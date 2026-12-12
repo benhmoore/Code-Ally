@@ -46,10 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Requires Node.js 22 or newer.
-- Ink is pinned to upstream commit 06385e9 until the next release: 7.1.1's
-  incremental renderer leaves stale rows behind whenever the live region
+- The terminal UI renders through Ink 8 on React 19. Ink 8 fixes the 7.1.1
+  incremental renderer leaving stale rows behind whenever the live region
   grows while it ends in a blank line at the bottom of the screen.
-- The terminal UI renders through Ink 7 on React 19.
 - An error raised while handling another error now carries the original as
   its `cause`.
 - `ToolValidator` validates nested objects, array items, enums and
