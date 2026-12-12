@@ -118,6 +118,10 @@ Mouse reporting is off by default so new approvals do not interrupt native termi
 | `/task kill <id>` | Kill background task |
 | `/plugin list` | List plugins |
 | `/plugin info <name>` | Plugin details |
+| `/mcp list` | List MCP servers with status |
+| `/mcp add [name]` | Add an MCP server (preset, `key=value`, or pasted JSON) |
+| `/mcp start <name>` | Connect a server and discover its tools |
+| `/mcp tools [name]` | List discovered MCP tools |
 | `/debug` | Debug tools (`enable`, `disable`, `calls`, `errors`, `dump`) |
 
 ## Input Modes
@@ -488,6 +492,54 @@ Plugins extend functionality through custom tools and agents.
 - `tagged` — Activate with `+plugin-name` in message
 
 See [docs/plugins.md](docs/plugins.md) for the full development guide.
+
+## MCP Servers
+
+Ally can connect to [Model Context Protocol](https://modelcontextprotocol.io) servers (browser control, GitHub, filesystem, etc.). Their tools show up as `mcp-<server>-<tool>`. Stdio servers launched with `npx` need Node.js installed.
+
+**Install a preset:**
+
+```
+/mcp add                              # list presets
+/mcp add chrome-devtools              # drive and inspect a real Chrome browser
+/mcp add github <token>               # needs a GitHub personal access token
+/mcp add filesystem /path/to/dir      # needs a directory to expose
+/mcp start chrome-devtools            # connect and discover tools
+```
+
+Presets: `github`, `chrome-devtools`, `playwright`, `filesystem`, `fetch`, `memory`, `sequential-thinking`.
+
+**Install any other server** by pasting the `mcpServers` block from its docs, or by giving the command directly:
+
+```
+/mcp import {"mcpServers": {"chrome": {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"]}}}
+/mcp add my-server command=npx args=-y,@scope/server
+/mcp add my-server {"command": "npx", "args": ["-y", "@scope/server"]}
+```
+
+Other commands: `/mcp list`, `/mcp status`, `/mcp stop|restart <name>`, `/mcp remove <name>`.
+
+**Config files** use the same format as Task Ally:
+
+- Profile: `~/.ally/profiles/<profile>/mcp-config.json`
+- Project: `<project>/.ally/mcp-config.json` (overrides the profile for same-named servers)
+
+```json
+{
+  "servers": {
+    "chrome-devtools": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest"],
+      "enabled": true,
+      "requiresConfirmation": false,
+      "autoStart": false
+    }
+  }
+}
+```
+
+`transport` is `stdio`, `sse` or `http` (the last two take `url` and optional `headers` instead of `command`). Servers don't connect at startup unless `autoStart` is `true`; otherwise run `/mcp start <name>`. Set `requiresConfirmation` to `true` to approve each tool call.
 
 ## Architecture
 
