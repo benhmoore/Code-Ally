@@ -251,10 +251,16 @@ export class OpenAICompatClient extends ModelClient {
       if (stop !== undefined && stop.length > 0) payload.stop = stop;
     }
 
-    // Only gpt-oss-style backends take reasoning_effort over the /v1 API; the
-    // `think` boolean is Ollama-native and has no /v1 equivalent, so it is omitted.
-    const reasoning = reasoningRequestFields(resolveModelProfile(this._modelName), this._reasoningEffort);
-    if (reasoning.reasoning_effort) payload.reasoning_effort = reasoning.reasoning_effort;
+    // Only gpt-oss-style backends and models flagged openAIReasoningEffort take
+    // reasoning_effort over the /v1 API; the `think` boolean is Ollama-native and
+    // has no /v1 equivalent, so it is omitted.
+    const profile = resolveModelProfile(this._modelName);
+    const reasoning = reasoningRequestFields(profile, this._reasoningEffort);
+    if (reasoning.reasoning_effort) {
+      payload.reasoning_effort = reasoning.reasoning_effort;
+    } else if (profile.reasoningControl?.openAIReasoningEffort && this._reasoningEffort) {
+      payload.reasoning_effort = this._reasoningEffort;
+    }
 
     if (functions && functions.length > 0) {
       payload.tools = functions;

@@ -23,6 +23,19 @@ describe('resolveModelProfile', () => {
     }
   });
 
+  it('maps Qwen4 to graded Ollama think that OpenAI-compatible servers take as reasoning_effort', () => {
+    for (const name of ['qwen4:35b-a3b-nvfp4', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M']) {
+      const profile = resolveModelProfile(name);
+      expect(profile.reasoningControl).toEqual({
+        field: 'think',
+        valueKind: 'level',
+        disabledValue: false,
+        openAIReasoningEffort: true,
+      });
+      expect(reasoningRequestFields(profile, 'low')).toEqual({ think: 'low' });
+    }
+  });
+
   it('maps older thinking families to boolean Ollama think', () => {
     for (const name of ['glm-4.6:cloud', 'deepseek-r1:32b', 'qwq', 'magistral:24b']) {
       const profile = resolveModelProfile(name);

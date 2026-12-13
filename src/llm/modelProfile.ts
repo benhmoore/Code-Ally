@@ -18,6 +18,11 @@ export interface ReasoningControl {
   valueKind: ReasoningValueKind;
   /** Wire value that explicitly disables reasoning, when the backend supports it. */
   disabledValue?: boolean | string;
+  /**
+   * True when OpenAI-compatible servers for this model take the graded effort as
+   * `reasoning_effort`, even though Ollama's native API takes it as `think`.
+   */
+  openAIReasoningEffort?: boolean;
 }
 
 interface ModelProfileRule {
@@ -35,6 +40,12 @@ const MODEL_PROFILE_RULES: readonly ModelProfileRule[] = [
     // boolean. Registry prefixes and quantization suffixes are matched too.
     patterns: [/qwen3\.8/, /(?:^|[/:_-])(?:muse[-_.]?)?glimmer(?:$|[/:_-])/],
     reasoning: { field: 'think', valueKind: 'level', disabledValue: false },
+  },
+  {
+    // Ollama takes `think` levels natively; Splash and other OpenAI-compatible
+    // servers take the same levels as `reasoning_effort`.
+    patterns: [/qwen4/],
+    reasoning: { field: 'think', valueKind: 'level', disabledValue: false, openAIReasoningEffort: true },
   },
   {
     patterns: [

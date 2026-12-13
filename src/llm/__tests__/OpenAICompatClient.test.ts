@@ -229,6 +229,31 @@ describe('OpenAICompatClient', () => {
     expect(JSON.parse(mockFetch.mock.calls[1][1].body).reasoning_effort).toBeUndefined();
   });
 
+  it('sends reasoning_effort for Qwen4 and leaves other think models alone', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    const qwen4 = new OpenAICompatClient({
+      endpoint: 'http://host', modelName: 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M', temperature: 0.3, contextSize: 8192, maxTokens: 100,
+      reasoningEffort: 'low',
+    });
+    await qwen4.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).reasoning_effort).toBe('low');
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    const unset = new OpenAICompatClient({
+      endpoint: 'http://host', modelName: 'qwen4:35b-a3b-nvfp4', temperature: 0.3, contextSize: 8192, maxTokens: 100,
+    });
+    await unset.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body).reasoning_effort).toBeUndefined();
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    const qwen38 = new OpenAICompatClient({
+      endpoint: 'http://host', modelName: 'qwen3.8:27b', temperature: 0.3, contextSize: 8192, maxTokens: 100,
+      reasoningEffort: 'high',
+    });
+    await qwen38.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
+    expect(JSON.parse(mockFetch.mock.calls[2][1].body).reasoning_effort).toBeUndefined();
+  });
+
   it('omits temperature when no override is configured', async () => {
     const modelDefault = new OpenAICompatClient({
       endpoint: 'http://host', modelName: 'llama3.2', contextSize: 8192, maxTokens: 100,
