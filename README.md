@@ -413,10 +413,11 @@ its parent instructions.
   recommendations while keeping manual approval. Configure a reviewer explicitly with
   `/config set reviewer_model=<decision-model>` and, if needed,
   `/config set reviewer_endpoint=http://<host>:11434`.
-- `allow-all` removes interactive approval prompts; use it only in a trusted,
+- `allow-all` removes interactive approval prompts for ordinary work; use it only in a trusted,
   isolated workspace. Choose it explicitly with `--permission-mode allow-all`.
   Hard run-policy denials and path restrictions still apply. Extremely sensitive
-  operations are denied in Allow-all, requiring an explicit decision in Manual.
+  operations still prompt in Allow-all, without an "always allow" option; unattended
+  runs, which cannot prompt, are denied.
   The legacy `--auto-confirm` flag remains an alias; `--no-auto-confirm` selects
   manual approval. Saved legacy `auto_confirm` values migrate to the matching
   canonical mode, without overriding an explicitly saved `permission_mode`.

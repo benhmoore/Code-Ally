@@ -5,7 +5,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { TrustManager, TrustScope, SensitivityTier } from './TrustManager';
+import { TrustManager, TrustScope, SensitivityTier, PermissionChoice } from './TrustManager';
+import { ActivityStream } from '../services/ActivityStream.js';
+import { ActivityEventType } from '../types/index.js';
 import { PermissionDeniedError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { RunPolicyManager } from '../services/RunPolicyManager.js';
 
@@ -49,15 +51,53 @@ describe('TrustManager', () => {
         .rejects.toBeInstanceOf(PolicyDeniedError);
     });
 
-    it('auto mode denies extremely sensitive commands without prompting', async () => {
-      const tm = new TrustManager('manual');
-      tm.setPermissionMode('allow-all');
+    it('allow-all still asks the user before extremely sensitive commands', async () => {
+      const stream = new ActivityStream();
+      const tm = new TrustManager('allow-all', stream);
+      const requests: any[] = [];
+      stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => {
+        requests.push(event.data);
+        stream.emit({
+          id: 'answer',
+          type: ActivityEventType.PERMISSION_RESPONSE,
+          timestamp: 0,
+          data: { requestId: (event.data as any).requestId, choice: PermissionChoice.ALLOW },
+        });
+      });
 
-      await expect(tm.checkPermission(
-        'watch',
-        { condition: 'shell', command: 'rm -rf *' },
-        { command: 'rm -rf *' }
-      )).rejects.toBeInstanceOf(PolicyDeniedError);
+      await expect(tm.checkPermission('watch', { condition: 'shell', command: 'rm -rf *' }, { command: 'rm -rf *' }))
+        .resolves.toBe(true);
+      expect(requests).toHaveLength(1);
+      expect(requests[0].options).not.toContain(PermissionChoice.ALWAYS_ALLOW);
+    });
+
+    it('allow-all denies an extremely sensitive command when the user declines', async () => {
+      const stream = new ActivityStream();
+      const tm = new TrustManager('allow-all', stream);
+      stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => {
+        stream.emit({
+          id: 'answer',
+          type: ActivityEventType.PERMISSION_RESPONSE,
+          timestamp: 0,
+          data: { requestId: (event.data as any).requestId, choice: PermissionChoice.DENY },
+        });
+      });
+
+      await expect(tm.checkPermission('bash', { command: 'rm -rf *' }, { command: 'rm -rf *' }))
+        .rejects.toBeInstanceOf(PermissionDeniedError);
+    });
+
+    it('allow-all gives an unattended run a structured denial instead of a prompt', async () => {
+      const tm = new TrustManager('allow-all');
+      tm.setRunPolicyManager(new RunPolicyManager({
+        interaction: 'none',
+        execution: 'headless',
+        completion: 'durable_objective',
+        authorizationPresetId: 'test',
+      }));
+
+      await expect(tm.checkPermission('bash', { command: 'rm -rf *' }, { command: 'rm -rf *' }))
+        .rejects.toBeInstanceOf(PolicyDeniedError);
     });
 
     it('classifies shell wrappers using their command path', () => {

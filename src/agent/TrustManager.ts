@@ -193,14 +193,16 @@ export class TrustManager {
     if (this.isTrusted(toolName, path)) return true;
     const mode = this.permissionPolicy?.getSnapshot().requestedMode ?? this.permissionMode;
     if (mode === 'allow-all') {
-      if (this.getCommandSensitivity(toolName, path) === SensitivityTier.EXTREMELY_SENSITIVE) {
-        throw new PolicyDeniedError(
-          'Allow-all does not permit this extremely sensitive operation',
-          'allow_all.extremely_sensitive',
-          ['Narrow the operation or use Manual mode for explicit approval']
-        );
-      }
-      return true;
+      // Allow-all covers ordinary work. A catastrophic-tier operation is still
+      // put to the user (without an "always allow" option) rather than refused.
+      if (this.getCommandSensitivity(toolName, path) !== SensitivityTier.EXTREMELY_SENSITIVE) return true;
+      return this.promptForPermission(
+        toolName,
+        args,
+        path,
+        'Allow-all mode still asks before extremely sensitive operations.',
+        context?.signal
+      );
     }
     let reason: string | undefined;
     if (mode === 'auto' && this.permissionPolicy) {

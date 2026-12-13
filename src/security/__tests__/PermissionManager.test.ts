@@ -1,9 +1,11 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { TrustManager } from '../../agent/TrustManager.js';
+import { TrustManager, PermissionChoice } from '../../agent/TrustManager.js';
+import { ActivityStream } from '../../services/ActivityStream.js';
+import { ActivityEventType } from '../../types/index.js';
 import { getProjectSessionsDir } from '../../config/paths.js';
 import { PermissionManager } from '../PermissionManager.js';
-import { PolicyDeniedError } from '../PathSecurity.js';
+import { PermissionDeniedError } from '../PathSecurity.js';
 import type { BaseTool } from '../../tools/BaseTool.js';
 import { ToolCapability } from '../../tools/ToolCapability.js';
 
@@ -27,14 +29,26 @@ describe('PermissionManager shell resources', () => {
     }, shellTool)).resolves.toBe(true);
   });
 
-  it('does not authorize a pipeline that reads an unapproved absolute path', async () => {
-    const trust = new TrustManager('manual');
+  it('does not silently authorize a pipeline that reads an unapproved absolute path', async () => {
+    const stream = new ActivityStream();
+    const requested: string[] = [];
+    stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => {
+      requested.push((event.data as { command?: string }).command ?? '');
+      stream.emit({
+        id: 'answer',
+        type: ActivityEventType.PERMISSION_RESPONSE,
+        timestamp: 0,
+        data: { requestId: (event.data as { requestId: string }).requestId, choice: PermissionChoice.DENY },
+      });
+    });
+    const trust = new TrustManager('manual', stream);
     trust.setPermissionMode('allow-all');
     const manager = new PermissionManager(trust);
 
     await expect(manager.checkPermission('bash', {
       command: 'grep root /etc/passwd | tail -5',
       working_dir: process.cwd(),
-    }, shellTool)).rejects.toBeInstanceOf(PolicyDeniedError);
+    }, shellTool)).rejects.toBeInstanceOf(PermissionDeniedError);
+    expect(requested).toHaveLength(1);
   });
 });
