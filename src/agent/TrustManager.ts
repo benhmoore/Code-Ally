@@ -67,6 +67,8 @@ interface PendingPermission {
   requestId: string;
   signature: string;
   createdAt: number;
+  /** Why the prompt was raised, as shown to the user. */
+  reason?: string;
   /** Set while a tool call is awaiting this prompt; absent once parked. */
   waiter?: { resolve: (choice: PermissionChoice) => void; reject: (error: Error) => void };
   timeoutId?: NodeJS.Timeout;
@@ -567,7 +569,7 @@ export class TrustManager {
 
       // Unique ID: perm_{timestamp}_{7-char-random} (base-36, skip '0.' prefix)
       const requestId = `perm_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-      const entry: PendingPermission = { requestId, signature, createdAt: Date.now() };
+      const entry: PendingPermission = { requestId, signature, createdAt: Date.now(), reason: decisionReason };
       this.pendingPermissions.set(requestId, entry);
       this.attachWaiter(entry, toolName, resolve, reject, signal);
 
@@ -669,7 +671,8 @@ export class TrustManager {
       reject(
         new PermissionPendingError(
           `The user has not responded to the permission prompt for ${toolName}.`,
-          waitedMs
+          waitedMs,
+          entry.reason
         )
       );
     }, API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);

@@ -1253,9 +1253,11 @@ export class ToolOrchestrator {
       // withdraws the prompt) or re-issue the same call to keep waiting.
       else if (isPermissionPendingError(error)) {
         const waitedMinutes = Math.max(1, Math.round(error.waitedMs / 60000));
+        const why = error.reason?.replace(/\s+/g, ' ').trim().slice(0, 500);
         result = createStructuredError(error.message, 'permission_pending', toolName, args);
         result.system_reminder =
           `The user has not responded to this permission prompt after ${waitedMinutes} minute(s); it is still open on their screen. ` +
+          (why ? `It was raised because: ${why} ` : '') +
           'If you can accomplish the goal another way that does not need this approval, do that now and the prompt will be withdrawn. ' +
           'If there is no alternative, call the same tool again with identical arguments: that keeps the prompt open and waits for their answer without checking in with you again, ' +
           'or stop and ask the user what they would like to do. Do not treat this as a denial.';

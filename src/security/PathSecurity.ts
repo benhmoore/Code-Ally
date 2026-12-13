@@ -367,7 +367,9 @@ export class PermissionPendingError extends Error {
 
   constructor(
     message: string,
-    public readonly waitedMs: number
+    public readonly waitedMs: number,
+    /** Why the operation needed approval, when the policy said. */
+    public readonly reason?: string
   ) {
     super(message);
     this.name = 'PermissionPendingError';
