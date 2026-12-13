@@ -1257,7 +1257,7 @@ export class ToolOrchestrator {
         result.system_reminder =
           `The user has not responded to this permission prompt after ${waitedMinutes} minute(s); it is still open on their screen. ` +
           'If you can accomplish the goal another way that does not need this approval, do that now and the prompt will be withdrawn. ' +
-          'If there is no alternative, call the same tool again with identical arguments to keep waiting for their answer, ' +
+          'If there is no alternative, call the same tool again with identical arguments: that keeps the prompt open and waits for their answer without checking in with you again, ' +
           'or stop and ask the user what they would like to do. Do not treat this as a denial.';
       }
       // Permission denied errors should propagate to Agent for handling

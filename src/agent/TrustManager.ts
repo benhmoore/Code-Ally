@@ -557,7 +557,9 @@ export class TrustManager {
           resolve(parked.answered);
           return;
         }
-        this.attachWaiter(parked, toolName, resolve, reject, signal);
+        // Re-issuing the identical call tells us the model has no other route,
+        // so this wait is indefinite: no further check-ins with the model.
+        this.attachWaiter(parked, toolName, resolve, reject, signal, false);
         return;
       }
 
@@ -611,7 +613,8 @@ export class TrustManager {
     toolName: string,
     resolve: (choice: PermissionChoice) => void,
     reject: (error: Error) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    softTimeout = true
   ): void {
     const detach = () => {
       signal?.removeEventListener('abort', abort);
@@ -637,6 +640,7 @@ export class TrustManager {
     };
     entry.waiter = waiter;
     signal?.addEventListener('abort', abort, { once: true });
+    if (!softTimeout) return;
     entry.timeoutId = setTimeout(() => {
       if (entry.waiter !== waiter) return;
       const waitedMs = Date.now() - entry.createdAt;

@@ -63,13 +63,20 @@ describe('TrustManager soft permission timeout', () => {
     expect(requests).toHaveLength(1);
   });
 
-  it('never times out into a denial while the call is waited on repeatedly', async () => {
-    for (let i = 0; i < 3; i++) {
-      const attempt = ask().catch(e => e);
-      await vi.advanceTimersByTimeAsync(API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);
-      expect(await attempt).toBeInstanceOf(PermissionPendingError);
-    }
+  it('waits indefinitely, with no further check-ins, once the model re-issues the call', async () => {
+    const first = ask().catch(e => e);
+    await vi.advanceTimersByTimeAsync(API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);
+    expect(await first).toBeInstanceOf(PermissionPendingError);
+
+    let settled = false;
+    const second = ask().finally(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT * 50);
+    expect(settled).toBe(false);
     expect(requests).toHaveLength(1);
+    expect(dismissed).toEqual([]);
+
+    answer(requests[0]!, PermissionChoice.ALLOW);
+    await expect(second).resolves.toBe(true);
   });
 
   it('dismisses a parked prompt the model moved on from', async () => {
