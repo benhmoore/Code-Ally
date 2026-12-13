@@ -326,7 +326,7 @@ export class TrustManager {
     // Detect command sensitivity tier
     const tier = this.getCommandSensitivity(toolName, path);
 
-    if (this.runPolicyManager && !this.runPolicyManager.isInteractionAvailable()) {
+    if (this.runPolicyManager && !this.runPolicyManager.isPermissionPromptAvailable()) {
       throw new PolicyDeniedError(`Automatic run cannot request permission for ${toolName}`, 'interaction.none', [
         'Use a tool that does not require confirmation',
         'Choose a policy-allowed operation',

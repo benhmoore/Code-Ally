@@ -37,7 +37,7 @@ describe('non-strict run authorization policy', () => {
   it('falls through to Allow-all while an unattended run still cannot do extreme operations', async () => {
     const manager = new TrustManager('allow-all');
     manager.setRunAuthorizationPolicy({ allowed_tools: ['read'] });
-    manager.setRunPolicyManager({ isInteractionAvailable: () => false } as never);
+    manager.setRunPolicyManager({ isPermissionPromptAvailable: () => false } as never);
 
     await expect(manager.checkPermission('write', {}, 'a.txt')).resolves.toBe(true);
     await expect(manager.checkPermission('bash', { command: 'rm -rf /' }, { command: 'rm -rf /' }))
@@ -47,7 +47,7 @@ describe('non-strict run authorization policy', () => {
   it('falls through to the interaction check when nothing else grants', async () => {
     const manager = new TrustManager('manual');
     manager.setRunAuthorizationPolicy({ allowed_tools: ['read'] });
-    manager.setRunPolicyManager({ isInteractionAvailable: () => false } as never);
+    manager.setRunPolicyManager({ isPermissionPromptAvailable: () => false } as never);
 
     await expect(manager.checkPermission('write', {}, 'a.txt'))
       .rejects.toBeInstanceOf(PolicyDeniedError);

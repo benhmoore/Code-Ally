@@ -45,6 +45,17 @@ export class RunPolicyManager {
     return this.getPolicy().interaction === 'human';
   }
 
+  /**
+   * Whether a person is present to answer a permission prompt. Terminal
+   * Allow-all suppresses questions the agent would otherwise raise, but its
+   * operator is still at the keyboard, so the overlay is ignored here: a
+   * catastrophic operation can still be put to them. Unattended runs have a
+   * base interaction of 'none' and stay denied.
+   */
+  isPermissionPromptAvailable(): boolean {
+    return this.basePolicy.interaction === 'human';
+  }
+
   updatePolicy(next: RunPolicy): void {
     const before = this.getPolicy();
     this.basePolicy = { ...next };

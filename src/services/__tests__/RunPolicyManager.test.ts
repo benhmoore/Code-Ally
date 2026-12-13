@@ -72,4 +72,20 @@ describe('RunPolicyManager', () => {
       authorizationPresetId: 'auto-confirm',
     });
   });
+
+  it('keeps permission prompts available under terminal auto-allow but not for unattended runs', () => {
+    const terminal = new RunPolicyManager();
+    terminal.setTerminalAutoAllow(true);
+    expect(terminal.isInteractionAvailable()).toBe(false);
+    expect(terminal.isPermissionPromptAvailable()).toBe(true);
+
+    const unattended = new RunPolicyManager({
+      interaction: 'none',
+      execution: 'headless',
+      completion: 'durable_objective',
+      authorizationPresetId: 'scheduled',
+    });
+    unattended.setTerminalAutoAllow(true);
+    expect(unattended.isPermissionPromptAvailable()).toBe(false);
+  });
 });

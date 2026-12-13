@@ -71,6 +71,28 @@ describe('TrustManager', () => {
       expect(requests[0].options).not.toContain(PermissionChoice.ALWAYS_ALLOW);
     });
 
+    it('allow-all prompts in the terminal even though auto-allow suppresses agent questions', async () => {
+      const stream = new ActivityStream();
+      const tm = new TrustManager('allow-all', stream);
+      const policy = new RunPolicyManager();
+      policy.setTerminalAutoAllow(true);
+      tm.setRunPolicyManager(policy);
+      let asked = 0;
+      stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => {
+        asked++;
+        stream.emit({
+          id: 'answer',
+          type: ActivityEventType.PERMISSION_RESPONSE,
+          timestamp: 0,
+          data: { requestId: (event.data as any).requestId, choice: PermissionChoice.ALLOW },
+        });
+      });
+
+      await expect(tm.checkPermission('bash', { command: 'rm -rf *' }, { command: 'rm -rf *' }))
+        .resolves.toBe(true);
+      expect(asked).toBe(1);
+    });
+
     it('allow-all denies an extremely sensitive command when the user declines', async () => {
       const stream = new ActivityStream();
       const tm = new TrustManager('allow-all', stream);
