@@ -10,6 +10,7 @@ export interface MCPToolDefinition {
 
 export interface MCPToolResult {
   content: Array<{ type: string; text?: string; [key: string]: any }>;
+  structuredContent?: unknown;
   isError: boolean;
 }
 

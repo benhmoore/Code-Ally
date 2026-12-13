@@ -6,15 +6,9 @@
  * using the official MCP SDK.
  */
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  ListToolsResultSchema,
-  CallToolResultSchema,
-  ListRootsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import type { Transport } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { promises as fs } from 'fs';
 import { basename, join, resolve } from 'path';
 import { pathToFileURL } from 'url';
@@ -36,10 +30,11 @@ import type { BaseTool } from '@tools/BaseTool.js';
 const CONNECTION_TIMEOUT_MS = 30_000;
 const DISCOVERY_TIMEOUT_MS = 30_000;
 const TOOL_CALL_TIMEOUT_MS = 120_000;
+const MCP_PROTOCOL_VERSION = '2026-07-28';
 
 export class MCPServerManager implements IService {
   private clients: Map<string, Client> = new Map();
-  private transports: Map<string, StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport> = new Map();
+  private transports: Map<string, Transport> = new Map();
   private statuses: Map<string, MCPServerStatusInfo> = new Map();
   private discoveredTools: Map<string, MCPToolDefinition[]> = new Map();
   private serverConfigs: Map<string, MCPServerConfig> = new Map();
@@ -152,6 +147,10 @@ export class MCPServerManager implements IService {
       const client = new Client(
         { name: 'code-ally', version: '0.3.0' },
         {
+          versionNegotiation: {
+            mode: { pin: MCP_PROTOCOL_VERSION },
+            probe: { timeoutMs: CONNECTION_TIMEOUT_MS },
+          },
           capabilities: this.projectRoot
             ? { roots: { listChanged: false } }
             : {},
@@ -159,7 +158,7 @@ export class MCPServerManager implements IService {
       );
       if (this.projectRoot) {
         const projectRoot = this.projectRoot;
-        client.setRequestHandler(ListRootsRequestSchema, async () => ({
+        client.setRequestHandler('roots/list', async () => ({
           roots: [{
             uri: pathToFileURL(projectRoot).href,
             name: basename(projectRoot),
@@ -192,16 +191,15 @@ export class MCPServerManager implements IService {
       this.clients.set(name, client);
 
       // Discover tools
-      const toolsResult = await client.request(
-        { method: 'tools/list' },
-        ListToolsResultSchema,
-        { timeout: DISCOVERY_TIMEOUT_MS, maxTotalTimeout: DISCOVERY_TIMEOUT_MS }
+      const toolsResult = await client.listTools(
+        undefined,
+        { signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) }
       );
 
       const definitions: MCPToolDefinition[] = (toolsResult.tools ?? []).map(t => ({
         name: t.name,
         description: t.description ?? '',
-        inputSchema: (t.inputSchema as Record<string, any>) ?? {},
+        inputSchema: t.inputSchema,
       }));
 
       this.discoveredTools.set(name, definitions);
@@ -278,17 +276,18 @@ export class MCPServerManager implements IService {
     }
 
     try {
-      const result = await client.request(
+      const deadline = AbortSignal.timeout(TOOL_CALL_TIMEOUT_MS);
+      const result = await client.callTool(
+        { name: toolName, arguments: args },
         {
-          method: 'tools/call',
-          params: { name: toolName, arguments: args },
-        },
-        CallToolResultSchema,
-        { signal, timeout: TOOL_CALL_TIMEOUT_MS, maxTotalTimeout: TOOL_CALL_TIMEOUT_MS }
+          signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+          timeout: TOOL_CALL_TIMEOUT_MS,
+        }
       );
 
       return {
-        content: (result.content ?? []) as MCPToolResult['content'],
+        content: result.content,
+        structuredContent: result.structuredContent,
         isError: result.isError ?? false,
       };
     } catch (error) {
@@ -427,7 +426,7 @@ export class MCPServerManager implements IService {
   // Private helpers
   // ===========================
 
-  private createTransport(name: string, config: MCPServerConfig): StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport {
+  private createTransport(name: string, config: MCPServerConfig): Transport {
     if (config.transport === 'stdio') {
       if (!config.command) {
         throw new MCPError('TRANSPORT_ERROR', `Server '${name}' has transport 'stdio' but no command specified`, name);
@@ -451,15 +450,6 @@ export class MCPServerManager implements IService {
       return transport;
     }
 
-    if (config.transport === 'sse') {
-      if (!config.url) {
-        throw new MCPError('TRANSPORT_ERROR', `Server '${name}' has transport 'sse' but no url specified`, name);
-      }
-      return new SSEClientTransport(new URL(config.url), {
-        requestInit: config.headers ? { headers: config.headers } : undefined,
-      });
-    }
-
     if (config.transport === 'http') {
       if (!config.url) {
         throw new MCPError('TRANSPORT_ERROR', `Server '${name}' has transport 'http' but no url specified`, name);
@@ -469,7 +459,7 @@ export class MCPServerManager implements IService {
       });
     }
 
-    throw new MCPError('TRANSPORT_ERROR', `Unknown transport type for server '${name}'`, name);
+    throw new MCPError('TRANSPORT_ERROR', `Server '${name}' uses unsupported transport '${config.transport}'. Use stdio or Streamable HTTP (http).`, name);
   }
 
   /** Maximum time to wait for a single MCP server to close during shutdown. */

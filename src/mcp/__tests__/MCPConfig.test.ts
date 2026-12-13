@@ -45,9 +45,9 @@ describe('applyConfigDefaults', () => {
       env: { KEY: 'value' },
     };
 
-    const sseConfig: MCPServerConfig = {
-      transport: 'sse',
-      url: 'https://example.com/sse',
+    const httpConfig: MCPServerConfig = {
+      transport: 'http',
+      url: 'https://example.com/mcp',
       headers: { Authorization: 'Bearer token' },
     };
 
@@ -56,8 +56,8 @@ describe('applyConfigDefaults', () => {
     expect(stdioResult.args).toEqual(['server.js']);
     expect(stdioResult.env).toEqual({ KEY: 'value' });
 
-    const sseResult = applyConfigDefaults(sseConfig);
-    expect(sseResult.url).toBe('https://example.com/sse');
-    expect(sseResult.headers).toEqual({ Authorization: 'Bearer token' });
+    const httpResult = applyConfigDefaults(httpConfig);
+    expect(httpResult.url).toBe('https://example.com/mcp');
+    expect(httpResult.headers).toEqual({ Authorization: 'Bearer token' });
   });
 });

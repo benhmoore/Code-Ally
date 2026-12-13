@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool for the run and reports the validated payload on the `result` event.
 
 ### Changed
+- MCP servers must support revision `2026-07-28` over stdio or Streamable HTTP.
+  Update existing servers and replace legacy SSE URLs with Streamable HTTP endpoints.
 - Requires Node.js 22 or newer.
 - The terminal UI renders through Ink 8 on React 19. Ink 8 fixes the 7.1.1
   incremental renderer leaving stale rows behind whenever the live region

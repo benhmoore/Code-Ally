@@ -34,11 +34,11 @@ describe('parseServerObject', () => {
     expect(result.config.url).toBe('https://example.com/mcp');
   });
 
-  it('infers sse transport from a /sse url', () => {
+  it('infers Streamable HTTP from a URL regardless of its path', () => {
     const result = parseServerObject({ url: 'https://example.com/sse' });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.config.transport).toBe('sse');
+    expect(result.config.transport).toBe('http');
   });
 
   it('normalizes type aliases (streamable-http -> http)', () => {
@@ -48,11 +48,11 @@ describe('parseServerObject', () => {
     expect(result.config.transport).toBe('http');
   });
 
-  it('honors an explicit type of sse even when url lacks /sse', () => {
+  it('rejects the legacy SSE transport', () => {
     const result = parseServerObject({ type: 'sse', url: 'https://x.test/stream' });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.config.transport).toBe('sse');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toContain("Unsupported transport 'sse' (expected stdio or http)");
   });
 
   it('accepts string booleans from JSON-ish input', () => {

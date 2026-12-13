@@ -496,24 +496,23 @@ See [docs/plugins.md](docs/plugins.md) for the full development guide.
 
 ## MCP Servers
 
-Ally can connect to [Model Context Protocol](https://modelcontextprotocol.io) servers (browser control, GitHub, filesystem, etc.). Their tools show up as `mcp-<server>-<tool>`. Stdio servers launched with `npx` need Node.js installed.
+Ally connects to servers that implement [MCP revision `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28). Their tools show up as `mcp-<server>-<tool>`. Upgrade older servers before connecting. For a server that used the legacy `sse` transport, change its configuration to `http` and use the server's Streamable HTTP endpoint.
 
 **Install a preset:**
 
 ```
 /mcp add                              # list presets
-/mcp add chrome-devtools              # drive and inspect a real Chrome browser
-/mcp add github <token>               # needs a GitHub personal access token
+/mcp add memory                       # store and retrieve a knowledge graph
 /mcp add filesystem /path/to/dir      # needs a directory to expose
-/mcp start chrome-devtools            # connect and discover tools
+/mcp start memory                     # connect and discover tools
 ```
 
-Presets: `github`, `chrome-devtools`, `playwright`, `filesystem`, `fetch`, `memory`, `sequential-thinking`.
+Available presets are `filesystem`, `memory`, and `sequential-thinking`.
 
-**Install any other server** by pasting the `mcpServers` block from its docs, or by giving the command directly:
+Add another compatible server by pasting the `mcpServers` block from its docs or giving the command directly.
 
 ```
-/mcp import {"mcpServers": {"chrome": {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"]}}}
+/mcp import {"mcpServers": {"memory": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]}}}
 /mcp add my-server command=npx args=-y,@scope/server
 /mcp add my-server {"command": "npx", "args": ["-y", "@scope/server"]}
 ```
@@ -528,10 +527,10 @@ Other commands: `/mcp list`, `/mcp status`, `/mcp stop|restart <name>`, `/mcp re
 ```json
 {
   "servers": {
-    "chrome-devtools": {
+    "memory": {
       "transport": "stdio",
       "command": "npx",
-      "args": ["-y", "chrome-devtools-mcp@latest"],
+      "args": ["-y", "@modelcontextprotocol/server-memory"],
       "enabled": true,
       "requiresConfirmation": false,
       "autoStart": false
@@ -540,7 +539,7 @@ Other commands: `/mcp list`, `/mcp status`, `/mcp stop|restart <name>`, `/mcp re
 }
 ```
 
-`transport` is `stdio`, `sse` or `http` (the last two take `url` and optional `headers` instead of `command`). Servers don't connect at startup unless `autoStart` is `true`; otherwise run `/mcp start <name>`. Set `requiresConfirmation` to `true` to approve each tool call.
+Use `stdio` with a `command` for a local process, or `http` with a `url` and optional `headers` for a Streamable HTTP endpoint. Set `autoStart` to `true` to connect at startup, or run `/mcp start <name>` to connect manually. Set `requiresConfirmation` to `true` to approve each tool call.
 
 ## Architecture
 

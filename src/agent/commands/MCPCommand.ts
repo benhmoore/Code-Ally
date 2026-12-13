@@ -137,7 +137,7 @@ export class MCPCommand extends Command {
       if (config) {
         if (config.transport === 'stdio' && config.command) {
           output += `  Command: \`${config.command} ${(config.args ?? []).join(' ')}\`\n`;
-        } else if (config.transport === 'sse' && config.url) {
+        } else if (config.url) {
           output += `  URL: ${config.url}\n`;
         }
       }
@@ -284,16 +284,8 @@ export class MCPCommand extends Command {
           `Usage: \`/mcp add ${name} /path/to/directory\``
         );
       }
-      if (preset.needsEnvKey && !extraArg) {
-        return this.createError(
-          `The '${name}' server requires a ${preset.needsEnvKey}.\n` +
-          `Usage: \`/mcp add ${name} <${preset.envHint || 'value'}>\``
-        );
-      }
-
       const path = preset.needsPath ? extraArg : undefined;
-      const envValue = preset.needsEnvKey ? extraArg : undefined;
-      const config = buildConfigFromPreset(preset, path, envValue);
+      const config = buildConfigFromPreset(preset, path);
 
       try {
         await manager.addServerConfig(name, config);
@@ -357,7 +349,7 @@ export class MCPCommand extends Command {
     if (!jsonText) {
       return this.createError(
         'Paste an MCP JSON config. Example:\n' +
-        '`/mcp import {"mcpServers": {"chrome": {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"]}}}`'
+        '`/mcp import {"mcpServers": {"memory": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]}}}`'
       );
     }
 
@@ -426,7 +418,6 @@ export class MCPCommand extends Command {
 
       let example = `/mcp add ${key}`;
       if (preset.needsPath) example += ` ${preset.pathHint || '/path'}`;
-      else if (preset.needsEnvKey) example += ` ${preset.envHint || '<value>'}`;
 
       output += `\`${example}\`\n`;
       output += `  ${preset.description}\n\n`;
@@ -435,8 +426,8 @@ export class MCPCommand extends Command {
     output += '**Custom server (key=value):**\n';
     output += '`/mcp add <name> command=<cmd> args=<a1>,<a2>`\n\n';
 
-    output += '**Paste JSON from any server\'s docs:**\n';
-    output += '`/mcp import {"mcpServers": {"chrome": {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"]}}}`\n';
+    output += '**Paste JSON from a compatible server\'s docs:**\n';
+    output += '`/mcp import {"mcpServers": {"memory": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]}}}`\n';
 
     return { handled: true, response: output };
   }

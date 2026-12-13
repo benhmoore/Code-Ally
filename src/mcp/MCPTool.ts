@@ -144,8 +144,9 @@ export class MCPTool extends BaseTool {
         .map(c => c.text)
         .join('\n');
 
+      const structuredText = JSON.stringify(result.structuredContent);
       return this.formatSuccessResponse({
-        content: contentText || (images.length > 0 ? `Returned ${images.length} image attachment(s).` : 'Success'),
+        content: contentText || structuredText || (images.length > 0 ? `Returned ${images.length} image attachment(s).` : 'Success'),
         ...(images.length > 0 && { images }),
       });
     } catch (error) {

@@ -57,20 +57,18 @@ const PACKAGE_RUNNERS = new Set([
 ]);
 
 /** Transports the spec layer understands. */
-const KNOWN_TRANSPORTS = new Set(['stdio', 'sse', 'http']);
+const KNOWN_TRANSPORTS = new Set(['stdio', 'http']);
 
 /**
  * Normalize the many spellings of a transport/type field down to our canonical
  * three. Returns undefined for an unrecognized value so callers can report it.
  */
-function normalizeTransport(value: unknown): 'stdio' | 'sse' | 'http' | undefined {
+function normalizeTransport(value: unknown): MCPServerConfig['transport'] | undefined {
   if (typeof value !== 'string') return undefined;
   const v = value.trim().toLowerCase();
   switch (v) {
     case 'stdio':
       return 'stdio';
-    case 'sse':
-      return 'sse';
     case 'http':
     case 'https':
     case 'streamable-http':
@@ -111,19 +109,17 @@ export function parseServerObject(raw: unknown): ParseResult {
   const obj = raw as Record<string, unknown>;
 
   // Resolve transport: explicit `transport`, then `type`, then inference.
-  let transport: 'stdio' | 'sse' | 'http' | undefined;
+  let transport: MCPServerConfig['transport'] | undefined;
   const transportField = obj.transport ?? obj.type;
   if (transportField !== undefined) {
     transport = normalizeTransport(transportField);
     if (!transport) {
-      errors.push(`Unknown transport '${String(transportField)}' (expected stdio, sse, or http)`);
+      errors.push(`Unsupported transport '${String(transportField)}' (expected stdio or http)`);
     }
   }
   if (!transport) {
     if (typeof obj.url === 'string') {
-      // Remote server. Default to modern Streamable HTTP unless the URL path
-      // clearly names an SSE endpoint.
-      transport = /\/sse\b/i.test(obj.url) ? 'sse' : 'http';
+      transport = 'http';
     } else if (typeof obj.command === 'string') {
       transport = 'stdio';
     }
@@ -159,7 +155,6 @@ export function parseServerObject(raw: unknown): ParseResult {
       }
     }
   } else {
-    // sse | http
     if (obj.url !== undefined) {
       if (typeof obj.url !== 'string') {
         errors.push('`url` must be a string');
@@ -261,7 +256,7 @@ export function parseImportPayload(raw: unknown, fallbackName?: string): ImportR
  * switch, this supports every field — including `args`, `env`, and `headers` —
  * and reports unknown keys as errors instead of silently dropping them.
  *
- *   command=npx args=-y,chrome-devtools-mcp@latest autoStart=true
+ *   command=npx args=-y,@modelcontextprotocol/server-memory autoStart=true
  *   env=GITHUB_TOKEN=ghp_xxx
  *   header=Authorization=Bearer xyz
  *
@@ -399,7 +394,7 @@ export function validateConfig(config: MCPServerConfig): { errors: string[]; war
   const warnings: string[] = [];
 
   if (!KNOWN_TRANSPORTS.has(config.transport)) {
-    errors.push(`Unknown transport '${config.transport}' (expected stdio, sse, or http)`);
+    errors.push(`Unsupported transport '${config.transport}' (expected stdio or http)`);
     return { errors, warnings };
   }
 
@@ -421,7 +416,6 @@ export function validateConfig(config: MCPServerConfig): { errors: string[]; war
       warnings.push('`url` is ignored for stdio transport');
     }
   } else {
-    // sse | http
     const url = config.url?.trim();
     if (!url) {
       errors.push(`${config.transport} servers require a \`url\``);
