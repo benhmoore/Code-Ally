@@ -5,6 +5,7 @@ import type { ActivityStream } from './ActivityStream.js';
 import { boundVisibleMessages, boundToolCalls } from './conversationBounds.js';
 import { resolveDisplayContent } from '../utils/toolResultContent.js';
 import { generateMessageId } from '../utils/id.js';
+import { isFinishedToolStatus, toolEndStatus } from '../utils/toolStatus.js';
 import { mergeToolAnnotations } from './conversationTools.js';
 
 export interface ConversationViewSnapshot {
@@ -252,7 +253,7 @@ export class ConversationViewStore {
           this.generationRate.stop();
           this.publish({ isThinking: false, isCompacting: false, streamingContent: undefined,
             activeToolCalls: this.snapshot.activeToolCalls.map(call =>
-              ['success', 'error', 'cancelled'].includes(call.status) ? call : {
+              isFinishedToolStatus(call.status) ? call : {
                 ...call, status: data.interrupted ? 'cancelled' : 'error', endTime: event.timestamp,
                 error: call.error ?? 'Tool did not report completion',
               }),
@@ -316,7 +317,7 @@ export class ConversationViewStore {
         if (data.groupExecution) break;
         const call = this.snapshot.activeToolCalls.find(item => item.id === event.id);
         this.updateTool(event.id, {
-          status: data.success ? 'success' : 'error', endTime: event.timestamp,
+          status: toolEndStatus(data.success, data.result?.error_type), endTime: event.timestamp,
           executionStartTime: data.executionStartTime ?? call?.executionStartTime,
           result: data.result, output: resolveDisplayContent(data.result) || data.output || call?.output,
           error: data.error, error_type: data.result?.error_type, agentId: data.result?.agent_id,

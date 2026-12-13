@@ -36,6 +36,8 @@ export const UI_SYMBOLS = {
     SCHEDULED: '◐',
     /** Executing/filled circle */
     EXECUTING: '●',
+    /** Settled while waiting on the user/dotted circle */
+    AWAITING_USER: '◌',
   },
 
   // ========================================

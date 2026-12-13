@@ -272,6 +272,8 @@ export enum ActivityEventType {
   PERMISSION_RESPONSE = 'permission_response',
   /** A pending permission prompt was withdrawn without a user answer. */
   PERMISSION_DISMISSED = 'permission_dismissed',
+  /** An open permission prompt changed what the agent is doing about it. */
+  PERMISSION_PHASE = 'permission_phase',
   MODEL_SELECT_REQUEST = 'model_select_request',
   MODEL_SELECT_RESPONSE = 'model_select_response',
   SESSION_SELECT_REQUEST = 'session_select_request',
@@ -402,6 +404,9 @@ export type ActivityCallback<T extends ActivityEventType = ActivityEventType> =
   (event: ActivityEvent<T>) => void;
 
 // ===========================
+/** What the agent is doing about a permission prompt the user has not answered. */
+export type PermissionPhase = 'reconsidering' | 'waiting';
+
 // Tool Status Types
 // ===========================
 
@@ -412,7 +417,9 @@ export type ToolStatus =
   | 'executing'
   | 'success'
   | 'error'
-  | 'cancelled';
+  | 'cancelled'
+  /** The call settled without a result because the user has not answered its permission prompt. */
+  | 'awaiting_user';
 
 export interface ToolCallAnnotation {
   id?: string;

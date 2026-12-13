@@ -71,6 +71,13 @@ export function useApprovalActivity({ modal, lifetime }: ActivitySubscriptionCon
     lifetime
   );
 
+  // Status only: it describes an open prompt and must not supersede UI work.
+  useDomainActivityEvent(
+    ActivityEventType.PERMISSION_PHASE,
+    event => modal.setPermissionPhase(event.data.requestId, event.data.phase),
+    lifetime
+  );
+
   useDomainActivityEvent(
     ActivityEventType.PLAN_APPROVAL_REQUEST,
     event => {

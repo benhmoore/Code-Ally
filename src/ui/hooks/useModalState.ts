@@ -34,7 +34,7 @@ import { ModelOption } from '../components/ModelSelector.js';
 import { PermissionRequest } from '../components/PermissionPrompt.js';
 import type { SelectorLoadState } from '../components/SelectorLoadStatus.js';
 import type { PlanApprovalRequest } from '../components/PlanApprovalPrompt.js';
-import type { SessionInfo, Message, PromptInfo, FormRequest, FormValue, FormValues } from '@shared/index.js';
+import type { SessionInfo, Message, PromptInfo, FormRequest, FormValue, FormValues, PermissionPhase } from '@shared/index.js';
 import type { FileChangeStats } from '../components/RewindOptionsSelector.js';
 import type { PatchMetadata, UndoPreview, UndoFileEntry } from '@services/PatchManager.js';
 
@@ -216,6 +216,7 @@ export type ModalAction =
   // Permission queue
   | { type: 'permission/add'; request: PermissionRequestWithId }
   | { type: 'permission/remove'; requestId: string }
+  | { type: 'permission/setPhase'; requestId: string; phase: PermissionPhase }
   | { type: 'permission/popHead' }
   // Tool-form queue
   | { type: 'toolForm/add'; request: FormRequest }
@@ -276,6 +277,13 @@ export function modalReducer(stack: ModalEntry[], action: ModalAction): ModalEnt
           : e
       );
     }
+
+    case 'permission/setPhase':
+      return stack.map(e =>
+        e.kind === 'permission'
+          ? { ...e, queue: e.queue.map(r => (r.requestId === action.requestId ? { ...r, phase: action.phase } : r)) }
+          : e
+      );
 
     case 'permission/popHead': {
       const existing = findEntry(stack, 'permission');
@@ -365,6 +373,7 @@ export interface ModalState {
   setPermissionRequest: (request?: PermissionRequestWithId) => void;
   addPermissionRequest: (request: PermissionRequestWithId) => void;
   removePermissionRequest: (requestId: string) => void;
+  setPermissionPhase: (requestId: string, phase: PermissionPhase) => void;
   setPermissionSelectedIndex: (index: number) => void;
   setPermissionInstructText: (text: string) => void;
   setPermissionCursorPosition: (position: number) => void;
@@ -529,6 +538,10 @@ export const useModalState = (): ModalState => {
     (requestId: string) => dispatch({ type: 'permission/remove', requestId }),
     []
   );
+  const setPermissionPhase = useCallback(
+    (requestId: string, phase: PermissionPhase) => dispatch({ type: 'permission/setPhase', requestId, phase }),
+    []
+  );
   const setPermissionRequest = useCallback((request?: PermissionRequestWithId) => {
     if (request === undefined) {
       dispatch({ type: 'permission/popHead' });
@@ -691,6 +704,7 @@ export const useModalState = (): ModalState => {
     setPermissionRequest,
     addPermissionRequest,
     removePermissionRequest,
+    setPermissionPhase,
     setPermissionSelectedIndex,
     setPermissionInstructText,
     setPermissionCursorPosition,

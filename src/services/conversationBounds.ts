@@ -1,4 +1,5 @@
 import type { Message, ToolCallState } from '../types/index.js';
+import { isFinishedToolStatus } from '../utils/toolStatus.js';
 
 const LIVE_MESSAGE_LIMIT = 500;
 const LIVE_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -76,7 +77,7 @@ function boundTool(call: ToolCallState): ToolCallState {
 }
 
 export function boundToolCalls(calls: ToolCallState[]): ToolCallState[] {
-  const running = calls.filter(call => !['success', 'error', 'cancelled'].includes(call.status));
-  const completed = calls.filter(call => ['success', 'error', 'cancelled'].includes(call.status)).slice(-COMPLETED_TOOL_LIMIT);
+  const running = calls.filter(call => !isFinishedToolStatus(call.status));
+  const completed = calls.filter(call => isFinishedToolStatus(call.status)).slice(-COMPLETED_TOOL_LIMIT);
   return [...completed, ...running].map(boundTool);
 }

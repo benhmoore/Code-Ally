@@ -4,15 +4,9 @@
 
 import { UI_SYMBOLS } from '@config/uiSymbols.js';
 import { UI_COLORS } from '../constants/colors.js';
+import type { ToolStatus } from '../../types/index.js';
 
-export type ToolStatus =
-  | 'pending'
-  | 'validating'
-  | 'scheduled'
-  | 'executing'
-  | 'success'
-  | 'error'
-  | 'cancelled';
+export type { ToolStatus };
 
 /**
  * Get the color for a tool status
@@ -27,6 +21,8 @@ export function getStatusColor(status: ToolStatus): string {
     case 'validating':
     case 'scheduled':
       return UI_COLORS.PRIMARY;
+    case 'awaiting_user':
+      return UI_COLORS.WARNING;
     case 'success':
       return UI_COLORS.TEXT_DEFAULT;
     case 'error':
@@ -61,6 +57,8 @@ export function getStatusIcon(status: ToolStatus): string {
       return UI_SYMBOLS.STATUS.ERROR;
     case 'cancelled':
       return UI_SYMBOLS.STATUS.CANCELLED;
+    case 'awaiting_user':
+      return UI_SYMBOLS.STATUS.AWAITING_USER;
     default:
       return '?';
   }

@@ -52,6 +52,24 @@ function mount(request: PermissionRequest) {
   return { stdout, stdin, frame };
 }
 
+describe('unanswered prompt status', () => {
+  it('says nothing until the agent reacts to the silence', async () => {
+    const f = mount(base);
+    await vi.waitFor(() => expect(f.frame()).toContain('Review required'));
+    expect(f.frame()).not.toContain('Ally is');
+  });
+
+  it.each([
+    ['reconsidering', 'looking for another way'],
+    ['waiting', 'waiting on your answer'],
+  ] as const)('shows the %s phase while the choices stay available', async (phase, note) => {
+    const f = mount({ ...base, phase });
+    await vi.waitFor(() => expect(f.frame()).toContain(note));
+    expect(f.frame()).toContain('Allow');
+    expect(f.frame()).toContain('Deny');
+  });
+});
+
 describe('permission operation inspection', () => {
   it('presents shell arguments as an operation and directory rather than serialized JSON', async () => {
     const f = mount({ ...base, command: 'git status --short --branch', arguments: { working_dir: '/project' } });

@@ -13,6 +13,7 @@ describe('TrustManager soft permission timeout', () => {
   let tm: TrustManager;
   let requests: string[];
   let dismissed: string[];
+  let phases: string[];
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -20,7 +21,9 @@ describe('TrustManager soft permission timeout', () => {
     tm = new TrustManager('manual', stream);
     requests = [];
     dismissed = [];
+    phases = [];
     stream.subscribe(ActivityEventType.PERMISSION_REQUEST, e => requests.push((e.data as any).requestId));
+    stream.subscribe(ActivityEventType.PERMISSION_PHASE, e => phases.push((e.data as any).phase));
     stream.subscribe(ActivityEventType.PERMISSION_DISMISSED, e => dismissed.push((e.data as any).requestId));
   });
   afterEach(() => {
@@ -40,6 +43,7 @@ describe('TrustManager soft permission timeout', () => {
     expect(error).toBeInstanceOf(PermissionPendingError);
     expect(error).not.toBeInstanceOf(PermissionDeniedError);
     expect(dismissed).toEqual([]);
+    expect(phases).toEqual(['reconsidering']);
   });
 
   it('re-attaches a re-issued call to the same prompt', async () => {
@@ -72,6 +76,7 @@ describe('TrustManager soft permission timeout', () => {
     const second = ask().finally(() => { settled = true; });
     await vi.advanceTimersByTimeAsync(API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT * 50);
     expect(settled).toBe(false);
+    expect(phases).toEqual(['reconsidering', 'waiting']);
     expect(requests).toHaveLength(1);
     expect(dismissed).toEqual([]);
 

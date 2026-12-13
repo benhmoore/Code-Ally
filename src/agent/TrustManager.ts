@@ -2,7 +2,7 @@ import path from 'node:path';
 /** One consent boundary: explicit run policy, exact session grants, selective review, then human approval. */
 
 import { ActivityStream } from '../services/ActivityStream.js';
-import { ActivityEventType, ActivityEvent } from '../types/index.js';
+import { ActivityEventType, ActivityEvent, type PermissionPhase } from '../types/index.js';
 import { API_TIMEOUTS, PERMISSION_MESSAGES } from '../config/constants.js';
 import { PermissionDeniedError, PermissionPendingError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { logger } from '../services/Logger.js';
@@ -597,6 +597,20 @@ export class TrustManager {
     });
   }
 
+  /** Tell the UI something about an open prompt, identified by its request. */
+  private signalPrompt(
+    type: ActivityEventType.PERMISSION_DISMISSED | ActivityEventType.PERMISSION_PHASE,
+    requestId: string,
+    data: { phase?: PermissionPhase }
+  ): void {
+    this.activityStream?.emit({
+      id: `${type}_${requestId}_${data.phase ?? ''}`,
+      type,
+      timestamp: Date.now(),
+      data: { requestId, ...data },
+    });
+  }
+
   private findParked(signature: string): PendingPermission | undefined {
     for (const entry of this.pendingPermissions.values()) {
       if (!entry.waiter && entry.signature === signature) return entry;
@@ -640,12 +654,16 @@ export class TrustManager {
     };
     entry.waiter = waiter;
     signal?.addEventListener('abort', abort, { once: true });
-    if (!softTimeout) return;
+    if (!softTimeout) {
+      this.signalPrompt(ActivityEventType.PERMISSION_PHASE, entry.requestId, { phase: 'waiting' });
+      return;
+    }
     entry.timeoutId = setTimeout(() => {
       if (entry.waiter !== waiter) return;
       const waitedMs = Date.now() - entry.createdAt;
       logger.info(`Permission request ${entry.requestId} unanswered after ${waitedMs}ms; returning control to the model`);
       detach();
+      this.signalPrompt(ActivityEventType.PERMISSION_PHASE, entry.requestId, { phase: 'reconsidering' });
       reject(
         new PermissionPendingError(
           `The user has not responded to the permission prompt for ${toolName}.`,
@@ -665,12 +683,7 @@ export class TrustManager {
       if (entry.waiter || keep?.has(entry.signature)) continue;
       this.pendingPermissions.delete(entry.requestId);
       if (entry.answered !== undefined) continue; // the UI already closed it
-      this.activityStream?.emit({
-        id: `dismiss_${entry.requestId}`,
-        type: ActivityEventType.PERMISSION_DISMISSED,
-        timestamp: Date.now(),
-        data: { requestId: entry.requestId },
-      });
+      this.signalPrompt(ActivityEventType.PERMISSION_DISMISSED, entry.requestId, {});
     }
   }
 

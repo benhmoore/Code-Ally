@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
+import type { PermissionPhase } from '../../types/index.js';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { KeyboardHintFooter } from './KeyboardHintFooter.js';
@@ -25,6 +26,8 @@ export interface PermissionRequest {
   sensitivity: SensitivityTier;
   options: PermissionChoice[];
   decisionReason?: string;
+  /** Set once the agent has been told the user has not answered. */
+  phase?: PermissionPhase;
 }
 
 export interface PermissionPromptProps {
@@ -40,6 +43,11 @@ export interface PermissionPromptProps {
   queueLength?: number;
   onOptionPress?: (index: number) => void;
 }
+
+const PHASE_NOTES: Record<PermissionPhase, string> = {
+  reconsidering: 'Ally is looking for another way.',
+  waiting: 'Ally is waiting on your answer.',
+};
 
 function operationDetails(request: PermissionRequest): string {
   const args = request.arguments ?? {};
@@ -109,6 +117,7 @@ export function PermissionPrompt({
       <Text wrap="truncate-end">
         {visiblePermissionText(request.decisionReason || 'This operation needs your approval.').replace(/\s+/g, ' ')}
       </Text>
+      {request.phase && <Text color={UI_COLORS.WARNING}>{PHASE_NOTES[request.phase]}</Text>}
       {modeChanged && <Text dimColor>Approve or deny this request; the new mode applies next.</Text>}
       <Box flexDirection="column">
         <Text>{lines.slice(start, start + previewRows).join('\n')}</Text>

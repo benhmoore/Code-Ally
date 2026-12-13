@@ -23,6 +23,7 @@ import { getStatusColor, getStatusIcon } from '../utils/statusUtils.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { wrapAnsiText } from '@utils/terminalText.js';
+import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { liveRegionBudget } from '../utils/layout.js';
 import { fitToolsToBudget, partitionCompletedToolCalls } from '../utils/liveToolCalls.js';
 
@@ -383,7 +384,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
   // Separate completed from running tool calls with stable references
   const { completedToolCalls, runningToolCalls } = React.useMemo(() => {
     const completed = toolCallTree.filter(
-      (tc) => tc.status === 'success' || tc.status === 'error' || tc.status === 'cancelled'
+      (tc) => isFinishedToolStatus(tc.status)
     );
     const running = toolCallTree.filter(
       (tc) => tc.status === 'executing' || tc.status === 'pending' || tc.status === 'validating'

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useConversationSelector, selectThinking } from '../useConversationSelector.js';
 import { ActivityEventType } from '@shared/index.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
+import { toolEndStatus } from '../../../utils/toolStatus.js';
 import { resolveDisplayContent } from '../../../utils/toolResultContent.js';
 import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.js';
 import { useDomainActivityEvent } from './useDomainActivityEvent.js';
@@ -26,7 +27,7 @@ export function useConversationActivity({ state, actions, modal, agent, lifetime
           .getToolCallHistory()
           ?.addCall({
             ...call,
-            status: event.data.success ? 'success' : 'error',
+            status: toolEndStatus(event.data.success, event.data.result?.error_type),
             endTime: event.timestamp,
             output: resolveDisplayContent(event.data.result) || event.data.output || call.output,
             error: event.data.error,

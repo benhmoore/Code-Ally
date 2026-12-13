@@ -6,6 +6,7 @@ import {
   type Config,
   type FormRequest,
   type Message,
+  type PermissionPhase,
 } from '@shared/index.js';
 import type { RewindOptions } from '@services/UndoCoordinator.js';
 import type {
@@ -25,6 +26,7 @@ interface ActivityDomainPayloads {
   [E.PERMISSION_REQUEST]: PermissionRequestWithId;
   [E.PERMISSION_RESPONSE]: { requestId?: string };
   [E.PERMISSION_DISMISSED]: { requestId: string };
+  [E.PERMISSION_PHASE]: { requestId: string; phase: PermissionPhase };
   [E.PLAN_APPROVAL_REQUEST]: PlanApprovalRequest;
   [E.TOOL_FORM_REQUEST]: FormRequest;
   [E.TOOL_FORM_RESPONSE]: { requestId?: string };
