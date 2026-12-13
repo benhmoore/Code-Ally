@@ -357,6 +357,28 @@ export class PolicyDeniedError extends PermissionDeniedError {
 }
 
 /**
+ * The user has not answered a permission prompt within the soft timeout. This
+ * is deliberately not a PermissionDeniedError: nothing was denied, so it must
+ * not interrupt the turn. The prompt stays open and the model decides whether
+ * to take another route or re-issue the same call to keep waiting.
+ */
+export class PermissionPendingError extends Error {
+  readonly code = 'permission_pending';
+
+  constructor(
+    message: string,
+    public readonly waitedMs: number
+  ) {
+    super(message);
+    this.name = 'PermissionPendingError';
+  }
+}
+
+export function isPermissionPendingError(error: unknown): error is PermissionPendingError {
+  return error instanceof PermissionPendingError;
+}
+
+/**
  * Type guard to check if an error is a PermissionDeniedError
  *
  * @param error Error to check

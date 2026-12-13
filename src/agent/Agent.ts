@@ -1373,6 +1373,8 @@ export class Agent {
    * Clean up request state after completion or error
    */
   private cleanupRequestState(): void {
+    // The turn is over, so any prompt the model never came back to is moot.
+    this.toolOrchestrator?.releaseParkedPermissionPrompts();
     this.invocationState.requestInProgress = false;
     this.invocationState.agentEndEmitted = false;
     this.interruptionManager.cleanup();

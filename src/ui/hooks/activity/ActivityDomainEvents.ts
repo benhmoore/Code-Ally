@@ -24,6 +24,7 @@ interface ActivityDomainPayloads {
   [E.AGENT_END]: { isSpecializedAgent?: boolean; agentName?: string };
   [E.PERMISSION_REQUEST]: PermissionRequestWithId;
   [E.PERMISSION_RESPONSE]: { requestId?: string };
+  [E.PERMISSION_DISMISSED]: { requestId: string };
   [E.PLAN_APPROVAL_REQUEST]: PlanApprovalRequest;
   [E.TOOL_FORM_REQUEST]: FormRequest;
   [E.TOOL_FORM_RESPONSE]: { requestId?: string };

@@ -187,6 +187,7 @@ export type ErrorType =
   | 'permission_error'
   | 'permission_denied'
   | 'policy_denied'
+  | 'permission_pending'
   | 'security_error'
   | 'timeout_error'
   | 'command_failed'
@@ -269,6 +270,8 @@ export enum ActivityEventType {
   ERROR = 'error',
   PERMISSION_REQUEST = 'permission_request',
   PERMISSION_RESPONSE = 'permission_response',
+  /** A pending permission prompt was withdrawn without a user answer. */
+  PERMISSION_DISMISSED = 'permission_dismissed',
   MODEL_SELECT_REQUEST = 'model_select_request',
   MODEL_SELECT_RESPONSE = 'model_select_response',
   SESSION_SELECT_REQUEST = 'session_select_request',

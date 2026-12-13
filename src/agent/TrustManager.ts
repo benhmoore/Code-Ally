@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityEventType, ActivityEvent } from '../types/index.js';
 import { API_TIMEOUTS, PERMISSION_MESSAGES } from '../config/constants.js';
-import { PermissionDeniedError, PolicyDeniedError } from '../security/PathSecurity.js';
+import { PermissionDeniedError, PermissionPendingError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { logger } from '../services/Logger.js';
 import type { ScheduledTaskPermissionPolicy } from '../services/ScheduledTaskManager.js';
 import type { RunPolicyManager } from '../services/RunPolicyManager.js';
@@ -63,6 +63,31 @@ export enum PermissionChoice {
   INSTRUCT = 'Tell Ally what to do differently',
 }
 
+interface PendingPermission {
+  requestId: string;
+  signature: string;
+  createdAt: number;
+  /** Set while a tool call is awaiting this prompt; absent once parked. */
+  waiter?: { resolve: (choice: PermissionChoice) => void; reject: (error: Error) => void };
+  timeoutId?: NodeJS.Timeout;
+  /** The user answered while the prompt was parked; applied if the call returns. */
+  answered?: PermissionChoice;
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
+}
+
+/** Identity of a tool call for matching a re-issued call to its parked prompt. */
+export function permissionSignature(toolName: string, args: unknown): string {
+  return `${toolName}\0${stableStringify(args)}`;
+}
+
 /**
  * TrustManager class
  *
@@ -115,16 +140,14 @@ export class TrustManager {
   private getActiveDelegationNameGetter?: () => string | undefined;
 
   /**
-   * Pending permission requests waiting for response
+   * Permission prompts the user has not answered yet.
+   *
+   * A prompt outlives the tool call that raised it. After the soft timeout the
+   * call settles with PermissionPendingError and the entry stays here, parked
+   * (no waiter), still visible to the user. Re-issuing the same call re-attaches
+   * to it; anything else releases it via releaseParkedPrompts().
    */
-  private pendingPermissions: Map<
-    string,
-    {
-      resolve: (choice: PermissionChoice) => void;
-      reject: (error: Error) => void;
-      timeoutId: NodeJS.Timeout;
-    }
-  > = new Map();
+  private pendingPermissions: Map<string, PendingPermission> = new Map();
 
   constructor(permissionMode: PermissionMode = 'manual', activityStream?: ActivityStream) {
     this.permissionMode = permissionMode;
@@ -141,7 +164,7 @@ export class TrustManager {
 
       // Reject any pending permission prompts when the user interrupts the
       // agent, so the awaiting tool unwinds immediately instead of hanging
-      // until the 2-minute timeout. The UI clears the prompt separately on
+      // until the soft timeout. The UI clears the prompt separately on
       // the same event (see useActivitySubscriptions).
       this.subscriptions.push(
         this.activityStream.subscribe(ActivityEventType.USER_INTERRUPT_INITIATED, () => {
@@ -522,40 +545,27 @@ export class TrustManager {
         reject(new PermissionDeniedError('Permission request interrupted'));
         return;
       }
-      // Generate unique ID for permission request: perm_{timestamp}_{7-char-random} (base-36, skip '0.' prefix)
-      const requestId = `perm_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 
-      const abort = () => {
-        const pending = this.pendingPermissions.get(requestId);
-        if (!pending) return;
-        clearTimeout(pending.timeoutId);
-        this.pendingPermissions.delete(requestId);
-        pending.reject(new PermissionDeniedError('Permission request interrupted'));
-      };
-      signal?.addEventListener('abort', abort, { once: true });
+      const signature = permissionSignature(toolName, args);
+      const parked = this.findParked(signature);
 
-      // Set up timeout to reject orphaned permissions after 2 minutes
-      const timeoutId = setTimeout(() => {
-        if (this.pendingPermissions.has(requestId)) {
-          logger.warn(`Permission request ${requestId} timed out after 2 minutes`);
-          this.pendingPermissions.delete(requestId);
-          signal?.removeEventListener('abort', abort);
-          reject(new PermissionDeniedError('Permission request timed out'));
+      // The model re-issued a call whose prompt is still open: keep waiting on
+      // that prompt instead of stacking a second one.
+      if (parked) {
+        if (parked.answered !== undefined) {
+          this.pendingPermissions.delete(parked.requestId);
+          resolve(parked.answered);
+          return;
         }
-      }, API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);
+        this.attachWaiter(parked, toolName, resolve, reject, signal);
+        return;
+      }
 
-      // Store resolver so we can complete it when response arrives
-      this.pendingPermissions.set(requestId, {
-        resolve: (choice: PermissionChoice) => {
-          signal?.removeEventListener('abort', abort);
-          resolve(choice);
-        },
-        reject: (error: Error) => {
-          signal?.removeEventListener('abort', abort);
-          reject(error);
-        },
-        timeoutId,
-      });
+      // Unique ID: perm_{timestamp}_{7-char-random} (base-36, skip '0.' prefix)
+      const requestId = `perm_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      const entry: PendingPermission = { requestId, signature, createdAt: Date.now() };
+      this.pendingPermissions.set(requestId, entry);
+      this.attachWaiter(entry, toolName, resolve, reject, signal);
 
       // Extract command string for display if this is a bash operation
       let command: string | undefined;
@@ -585,6 +595,81 @@ export class TrustManager {
     });
   }
 
+  private findParked(signature: string): PendingPermission | undefined {
+    for (const entry of this.pendingPermissions.values()) {
+      if (!entry.waiter && entry.signature === signature) return entry;
+    }
+    return undefined;
+  }
+
+  /**
+   * Wait on a prompt. The soft timeout settles this wait only: the prompt is
+   * left open so a late answer is not lost and the model can re-attach.
+   */
+  private attachWaiter(
+    entry: PendingPermission,
+    toolName: string,
+    resolve: (choice: PermissionChoice) => void,
+    reject: (error: Error) => void,
+    signal?: AbortSignal
+  ): void {
+    const detach = () => {
+      signal?.removeEventListener('abort', abort);
+      if (entry.timeoutId) clearTimeout(entry.timeoutId);
+      entry.timeoutId = undefined;
+      entry.waiter = undefined;
+    };
+    const abort = () => {
+      if (entry.waiter?.reject !== waiter.reject) return;
+      detach();
+      this.pendingPermissions.delete(entry.requestId);
+      reject(new PermissionDeniedError('Permission request interrupted'));
+    };
+    const waiter = {
+      resolve: (choice: PermissionChoice) => {
+        detach();
+        resolve(choice);
+      },
+      reject: (error: Error) => {
+        detach();
+        reject(error);
+      },
+    };
+    entry.waiter = waiter;
+    signal?.addEventListener('abort', abort, { once: true });
+    entry.timeoutId = setTimeout(() => {
+      if (entry.waiter !== waiter) return;
+      const waitedMs = Date.now() - entry.createdAt;
+      logger.info(`Permission request ${entry.requestId} unanswered after ${waitedMs}ms; returning control to the model`);
+      detach();
+      reject(
+        new PermissionPendingError(
+          `The user has not responded to the permission prompt for ${toolName}.`,
+          waitedMs
+        )
+      );
+    }, API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);
+  }
+
+  /**
+   * Withdraw parked prompts the model has moved on from. Call with the
+   * signatures of the calls about to run so a re-issued call keeps its prompt,
+   * or with nothing to release every parked prompt (end of turn).
+   */
+  releaseParkedPrompts(keep?: ReadonlySet<string>): void {
+    for (const entry of Array.from(this.pendingPermissions.values())) {
+      if (entry.waiter || keep?.has(entry.signature)) continue;
+      this.pendingPermissions.delete(entry.requestId);
+      if (entry.answered !== undefined) continue; // the UI already closed it
+      this.activityStream?.emit({
+        id: `dismiss_${entry.requestId}`,
+        type: ActivityEventType.PERMISSION_DISMISSED,
+        timestamp: Date.now(),
+        data: { requestId: entry.requestId },
+      });
+    }
+  }
+
   /**
    * Reject all pending permission requests (e.g., on user interrupt).
    * Clears each request's timeout so it cannot fire after rejection.
@@ -598,8 +683,8 @@ export class TrustManager {
     const pendings = Array.from(this.pendingPermissions.values());
     this.pendingPermissions.clear();
     for (const pending of pendings) {
-      clearTimeout(pending.timeoutId);
-      pending.reject(new PermissionDeniedError('Permission request interrupted'));
+      if (pending.timeoutId) clearTimeout(pending.timeoutId);
+      pending.waiter?.reject(new PermissionDeniedError('Permission request interrupted'));
     }
   }
 
@@ -615,19 +700,21 @@ export class TrustManager {
   private handlePermissionResponse(event: ActivityEvent<ActivityEventType.PERMISSION_RESPONSE>): void {
     const { requestId, choice } = event.data;
 
-    // Find pending permission request
     const pending = this.pendingPermissions.get(requestId);
     if (!pending) {
-      logger.error(`Unknown permission request ID: ${requestId}`);
+      // Late answer to a prompt the agent already withdrew; nothing is waiting.
+      logger.debug(`Ignoring response for unknown permission request: ${requestId}`);
       return;
     }
 
-    // Clear timeout to prevent it from firing after resolution
-    clearTimeout(pending.timeoutId);
+    if (!pending.waiter) {
+      // Parked: remember the answer for when the model re-issues the call.
+      pending.answered = choice;
+      return;
+    }
 
-    // Remove from pending and resolve with choice
     this.pendingPermissions.delete(requestId);
-    pending.resolve(choice);
+    pending.waiter.resolve(choice);
   }
 
   private commandDirectory(directory?: string): string {

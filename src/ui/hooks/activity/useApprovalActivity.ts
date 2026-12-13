@@ -60,6 +60,17 @@ export function useApprovalActivity({ modal, lifetime }: ActivitySubscriptionCon
     lifetime
   );
 
+  // The agent withdrew the prompt (the model took another route), so no answer
+  // is owed. Remove it without emitting a response.
+  useDomainActivityEvent(
+    ActivityEventType.PERMISSION_DISMISSED,
+    event => {
+      const { requestId } = event.data || {};
+      if (requestId) modal.removePermissionRequest(requestId);
+    },
+    lifetime
+  );
+
   useDomainActivityEvent(
     ActivityEventType.PLAN_APPROVAL_REQUEST,
     event => {

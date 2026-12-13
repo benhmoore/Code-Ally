@@ -68,7 +68,11 @@ export const API_TIMEOUTS = {
   /** Process SIGTERM grace period before SIGKILL (2 seconds) */
   PROCESS_KILL_GRACE_PERIOD: 2000,
 
-  /** Permission request timeout for orphaned requests (2 minutes) */
+  /**
+   * Soft timeout for an unanswered permission prompt (2 minutes). It does not
+   * deny anything: the model is told the user has not responded and the prompt
+   * stays open until the model takes another route or the turn ends.
+   */
   PERMISSION_REQUEST_TIMEOUT: 2 * 60 * 1000,
 } as const;
 

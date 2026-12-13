@@ -10,6 +10,7 @@ import type { ActivityRequestScope } from './ActivityRequestScope.js';
 const admissionEvents: ReadonlySet<ActivityEventType> = new Set([
   ActivityEventType.PERMISSION_REQUEST,
   ActivityEventType.PERMISSION_RESPONSE,
+  ActivityEventType.PERMISSION_DISMISSED,
   ActivityEventType.PLAN_APPROVAL_REQUEST,
   ActivityEventType.PLAN_APPROVAL_RESPONSE,
   ActivityEventType.TOOL_FORM_REQUEST,

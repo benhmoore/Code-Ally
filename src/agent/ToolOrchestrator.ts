@@ -25,6 +25,7 @@ import {
   PolicyDeniedError,
   isPermissionDeniedError,
   isPolicyDeniedError,
+  isPermissionPendingError,
 } from '../security/PathSecurity.js';
 import { evaluateRunAuthorization } from '../security/RunAuthorizationPolicy.js';
 import { STRUCTURED_OUTPUT_TOOL } from '../tools/StructuredOutputTool.js';
@@ -336,6 +337,12 @@ export class ToolOrchestrator {
 
     const outputBudget = this.createBatchOutputBudget(toolCalls);
 
+    // A prompt left open by an earlier unanswered call survives only if the
+    // model re-issues that exact call. Any other route withdraws it.
+    this.permissionManager?.releaseParkedPrompts(
+      toolCalls.map(call => ({ toolName: call.function.name, args: call.function.arguments }))
+    );
+
     // Determine execution mode
     // IMPORTANT: Single tools always use sequential execution
     // Concurrent execution is only beneficial for multiple tools running in parallel
@@ -348,6 +355,11 @@ export class ToolOrchestrator {
     } finally {
       for (const call of toolCalls) this.permissionDecisions.delete(call.id);
     }
+  }
+
+  /** Withdraw every permission prompt left open by an unanswered call. */
+  releaseParkedPermissionPrompts(): void {
+    this.permissionManager?.releaseParkedPrompts();
   }
 
   /**
@@ -1235,6 +1247,18 @@ export class ToolOrchestrator {
         });
         result.system_reminder =
           'This operation was denied by the automatic run policy. Do not ask the user; choose a safe alternative and continue.';
+      }
+      // The user has not answered yet. This is not a denial: return control to
+      // the model with the prompt left open, so it can take another route (which
+      // withdraws the prompt) or re-issue the same call to keep waiting.
+      else if (isPermissionPendingError(error)) {
+        const waitedMinutes = Math.max(1, Math.round(error.waitedMs / 60000));
+        result = createStructuredError(error.message, 'permission_pending', toolName, args);
+        result.system_reminder =
+          `The user has not responded to this permission prompt after ${waitedMinutes} minute(s); it is still open on their screen. ` +
+          'If you can accomplish the goal another way that does not need this approval, do that now and the prompt will be withdrawn. ' +
+          'If there is no alternative, call the same tool again with identical arguments to keep waiting for their answer, ' +
+          'or stop and ask the user what they would like to do. Do not treat this as a denial.';
       }
       // Permission denied errors should propagate to Agent for handling
       // Emit TOOL_CALL_END before re-throwing so UI shows the failed tool call
