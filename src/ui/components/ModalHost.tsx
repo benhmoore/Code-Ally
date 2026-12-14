@@ -1,5 +1,6 @@
 /** Render the top modal with one status boundary and one keyboard owner. */
 import type { PermissionMode } from '../../security/PermissionMode.js';
+import type { ModelClient } from '../../llm/ModelClient.js';
 import React from 'react';
 import { Box } from 'ink';
 import { ActivityEventType } from '@shared/index.js';
@@ -32,6 +33,7 @@ interface ModalHostProps {
   onPermissionModeCycle?: () => void;
   modal: ModalState;
   activityStream: ActivityStream;
+  modelClient?: ModelClient;
   status: React.ReactNode;
   children: React.ReactNode;
   onPermissionInstruct: (text: string) => void;
@@ -66,6 +68,7 @@ function select(
 export function ModalHost({
   modal,
   activityStream,
+  modelClient,
   status,
   children,
   onPermissionInstruct,
@@ -342,7 +345,9 @@ export function ModalHost({
         if (!request) return { content: null };
         return select(
           <PermissionPrompt
+            key={request.requestId}
             request={request}
+            modelClient={modelClient}
             selectedIndex={entry.selectedIndex}
             visible
             permissionMode={permissionMode}

@@ -378,6 +378,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       <>
 
       <ModalHost requestedPermissionMode={state.config.permission_mode} permissionMode={permission.effectiveMode} onPermissionModeCycle={permission.cycle} modal={modal} activityStream={activityStream} status={statusIndicator}
+        modelClient={foregroundAgent.getModelClient()}
         onPermissionInstruct={handleInterjection}
         reportError={content => actions.addMessage({ role: 'assistant', content, metadata: { isError: true } })}>
         {/* Bottom interaction region */}
