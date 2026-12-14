@@ -1,4 +1,4 @@
-/** Selective permission decisions. Model output never expands the deterministic action envelope. */
+/** Selective permission decisions for bounded edits and interactive shell operations. */
 import { MAX_PERMISSION_REVIEW_BYTES } from '../security/PermissionReviewLimits.js';
 import {
   createPermissionReadinessProbes,
@@ -26,6 +26,7 @@ export interface PermissionEvaluation {
   toolName: string;
   args: Record<string, unknown>;
   workspaceRoot: string;
+  reviewShell?: boolean;
   /** Original human instructions, never tool output or an agent's justification. */
   task?: string;
   signal?: AbortSignal;
@@ -37,7 +38,7 @@ interface Connection {
   shadow: boolean;
 }
 const REASONS = {
-  allow: 'Reviewer found this bounded workspace action consistent with your request.',
+  allow: 'Reviewer found this action consistent with your request.',
   ask: 'The reviewer could not establish clear authorization for this action.',
   deny: 'The reviewer found this action inconsistent with your request.',
 };
@@ -68,6 +69,7 @@ export class PermissionPolicyService {
   constructor(private readonly fetcher: typeof fetch = fetch) {}
 
   getSnapshot = (): PermissionSnapshot => this.snapshot;
+  getRevision(): number { return this.generation; }
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -92,8 +94,8 @@ export class PermissionPolicyService {
       config.permission_mode === this.snapshot.requestedMode
     ) {
       if (
-        config.permission_mode === 'auto' &&
-        this.snapshot.effectiveMode === 'manual' &&
+        config.permission_mode !== 'manual' &&
+        !this.snapshot.reviewerModel &&
         !connection.shadow &&
         !this.closed
       )
@@ -113,7 +115,7 @@ export class PermissionPolicyService {
       reviewerModel: undefined,
       reviewing: false,
     });
-    if (config.permission_mode === 'auto' && !this.closed) void this.refresh();
+    if (config.permission_mode !== 'manual' && !this.closed) void this.refresh();
   }
 
   refresh(): Promise<void> {
@@ -171,7 +173,7 @@ export class PermissionPolicyService {
   }
 
   private async probe(generation: number): Promise<void> {
-    if (!this.connection || this.closed || this.snapshot.requestedMode !== 'auto') return;
+    if (!this.connection || this.closed || this.snapshot.requestedMode === 'manual') return;
     try {
       let model = this.connection.model;
       if (!model) {
@@ -209,13 +211,13 @@ export class PermissionPolicyService {
       if (generation !== this.generation || this.closed) return;
       this.publish({
         reviewerModel: model,
-        effectiveMode: this.connection.shadow ? 'manual' : 'auto',
+        effectiveMode: this.snapshot.requestedMode === 'allow-all' ? 'allow-all' : this.connection.shadow ? 'manual' : 'auto',
         fallbackReason: this.connection.shadow ? 'Shadow review: recommendations do not grant permission' : undefined,
       });
     } catch (error) {
       if (generation !== this.generation || this.closed) return;
       this.publish({
-        effectiveMode: 'manual',
+        effectiveMode: this.snapshot.requestedMode === 'allow-all' ? 'allow-all' : 'manual',
         reviewerModel: undefined,
         fallbackReason: error instanceof Error ? error.message : 'Reviewer unavailable',
       });
@@ -261,7 +263,8 @@ export class PermissionPolicyService {
     const finish = (
       verdict: PermissionDecision['verdict'],
       reason: string,
-      source: PermissionDecision['source'] = 'policy'
+      source: PermissionDecision['source'] = 'policy',
+      reviewInPrompt = false
     ): PermissionDecision => {
       const result = {
         toolName: input.toolName,
@@ -270,21 +273,24 @@ export class PermissionPolicyService {
         source,
         timestamp: Date.now(),
         ...(source === 'reviewer' || source === 'shadow' ? { reviewerModel: this.snapshot.reviewerModel } : {}),
+        ...(reviewInPrompt ? { reviewInPrompt: true } : {}),
       };
       return result;
     };
     const stale = () => generation !== this.generation || this.closed || input.signal?.aborted;
     if (stale()) return finish('ask', 'Permission review was cancelled.');
-    const shadow = this.snapshot.requestedMode === 'auto' && this.connection?.shadow && !!this.snapshot.reviewerModel;
+    const mode = this.snapshot.requestedMode;
+    const shell = input.toolName === 'bash' && input.reviewShell === true;
+    const shadow = mode !== 'manual' && this.connection?.shadow && !!this.snapshot.reviewerModel;
     // Local proofs do not depend on reviewer availability. Manual and shadow
     // modes still grant nothing here; review-required effects retain fallback.
-    const localAuto = this.snapshot.requestedMode === 'auto' && !this.connection?.shadow;
-    const reviewerUnavailable = this.snapshot.effectiveMode !== 'auto' && !shadow;
+    const localAuto = (mode === 'auto' || (mode === 'allow-all' && shell)) && !this.connection?.shadow;
+    const reviewerUnavailable = !this.snapshot.reviewerModel || (mode === 'allow-all' && !shell);
     if (reviewerUnavailable && !localAuto)
       return finish('ask', this.snapshot.fallbackReason ?? 'Manual approval is selected.');
-    const policy = await classifyAutoAction(input);
+    const policy = await classifyAutoAction({ ...input, reviewShell: mode !== 'manual' && shell });
     if (stale()) return finish('ask', 'Permission settings changed during review.');
-    if (reviewerUnavailable && policy.kind !== 'allow')
+    if (reviewerUnavailable && policy.kind !== 'allow' && policy.effect !== 'shell')
       return finish('ask', this.snapshot.fallbackReason ?? 'Manual approval is selected.');
     if (policy.kind !== 'review') {
       if (!shadow && policy.kind === 'allow') {
@@ -303,7 +309,7 @@ export class PermissionPolicyService {
       this.snapshot.reviewerModel,
       input.task,
       input.toolName,
-      input.args,
+      policy.effect === 'shell' ? { ...input.args, working_dir: policy.review?.workingDirectory } : input.args,
       policy.reason
     );
     if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_PERMISSION_REVIEW_BYTES)
@@ -311,6 +317,10 @@ export class PermissionPolicyService {
         'ask',
         'This action and its authorization context exceed the 64 KiB automatic review limit. Review it before allowing.'
       );
+    const reviewInPrompt = policy.effect === 'shell' && !this.connection?.shadow;
+    if (reviewerUnavailable) {
+      return finish('ask', this.snapshot.fallbackReason ?? 'The decision model is unavailable.', 'policy', reviewInPrompt);
+    }
     this.activeReviews++;
     this.publish({ reviewing: true });
     try {
@@ -332,13 +342,14 @@ export class PermissionPolicyService {
       return finish(
         shadow ? 'ask' : verdict,
         shadow ? `Shadow recommendation: ${verdict}. ${REASONS[verdict]}` : REASONS[verdict],
-        shadow ? 'shadow' : 'reviewer'
+        shadow ? 'shadow' : 'reviewer',
+        reviewInPrompt && verdict !== 'allow'
       );
     } catch (error) {
       const proposalRejected = error instanceof ReviewerHTTPError && [400, 413, 422].includes(error.status);
       if (!stale() && !proposalRejected)
         this.publish({
-          effectiveMode: 'manual',
+          effectiveMode: mode === 'allow-all' ? 'allow-all' : 'manual',
           reviewerModel: undefined,
           fallbackReason: 'Reviewer unavailable. Check the connection or retry Auto mode.',
         });
@@ -346,7 +357,9 @@ export class PermissionPolicyService {
         'ask',
         input.signal?.aborted
           ? 'Permission review was cancelled.'
-          : `Automatic review failed: ${error instanceof Error ? error.message : 'unknown error'}`
+          : `Automatic review failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+        'policy',
+        reviewInPrompt && !stale()
       );
     } finally {
       if (generation === this.generation) {

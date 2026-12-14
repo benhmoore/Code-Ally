@@ -4,14 +4,129 @@
  * Basic test suite demonstrating TrustManager functionality
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { TrustManager, TrustScope, SensitivityTier, PermissionChoice } from './TrustManager';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { ActivityEventType } from '../types/index.js';
+import { ActivityEventType, type PermissionPresentation } from '../types/index.js';
 import { PermissionDeniedError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { RunPolicyManager } from '../services/RunPolicyManager.js';
+import type { ModelClient } from '../llm/ModelClient.js';
+import type { PermissionPolicyService } from '../services/PermissionPolicyService.js';
 
 describe('TrustManager', () => {
+  describe('interactive shell second review', () => {
+    function setup(mode: 'auto' | 'allow-all' | 'manual' = 'auto', verdict = 'deny') {
+      const stream = new ActivityStream();
+      const trust = new TrustManager(mode, stream);
+      const evaluate = vi.fn(async ({ reviewShell }) => ({
+        verdict: reviewShell ? verdict : 'ask', reason: 'The decision model asks for review.',
+        source: 'reviewer', timestamp: Date.now(), reviewInPrompt: reviewShell && verdict !== 'allow',
+      }));
+      let currentMode = mode;
+      trust.setPermissionPolicy({ getSnapshot: () => ({ requestedMode: currentMode, effectiveMode: currentMode }),
+        evaluate } as unknown as PermissionPolicyService);
+      const modelReply = Promise.withResolvers<{ role: 'assistant'; content: string }>();
+      const send = vi.fn<ModelClient['send']>().mockReturnValue(modelReply.promise);
+      const onDecision = vi.fn();
+      const request = Promise.withResolvers<string>();
+      stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => request.resolve(event.data.requestId));
+      const countdown = vi.fn();
+      stream.subscribe(ActivityEventType.PERMISSION_COUNTDOWN, event => countdown(event.data.deadline));
+      const presentation = (requestId: string, status: PermissionPresentation) => stream.emit({
+        id: status, timestamp: Date.now(), type: ActivityEventType.PERMISSION_PRESENTATION,
+        data: { requestId, presentation: status },
+      });
+      const answer = (requestId: string, choice: PermissionChoice) => stream.emit({
+        id: 'answer', timestamp: Date.now(), type: ActivityEventType.PERMISSION_RESPONSE, data: { requestId, choice },
+      });
+      const check = (command = 'rm -rf ./generated') => trust.checkPermission('bash', { command }, { command, path: '/workspace' }, {
+        workspaceRoot: '/workspace', requiresConfirmation: true, task: 'Remove the generated directory.',
+        reviewModel: { send, modelName: 'chat' } as unknown as ModelClient, onDecision,
+      });
+      const switchToManual = () => { currentMode = 'manual'; trust.setPermissionMode('manual'); };
+      return { trust, evaluate, check, request, modelReply, send, countdown, onDecision, presentation, answer, switchToManual };
+    }
+
+    it.each(['auto', 'allow-all'] as const)('lets %s override a decision only after a visible countdown', async mode => {
+      vi.useFakeTimers();
+      const f = setup(mode);
+      try {
+        const settled = vi.fn();
+        const result = f.check().then(settled);
+        const id = await f.request.promise;
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(f.send).not.toHaveBeenCalled();
+        expect(f.countdown).not.toHaveBeenCalled();
+        f.presentation(id, 'visible');
+        f.modelReply.resolve({ role: 'assistant', content: 'APPROVE' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(f.send.mock.calls[0]![0]).toEqual([
+          { role: 'system', content: expect.any(String) },
+          { role: 'user', content: JSON.stringify({ humanTask: 'Remove the generated directory.', operation: {
+            command: 'rm -rf ./generated', working_dir: '/workspace',
+          } }) },
+        ]);
+        expect(f.countdown).toHaveBeenCalledWith(Date.now() + 10_000);
+        await vi.advanceTimersByTimeAsync(9_999);
+        expect(settled).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await result;
+        expect(settled).toHaveBeenCalledExactlyOnceWith(true);
+        expect(f.onDecision).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'chat-reviewer', verdict: 'allow' }));
+      } finally {
+        f.trust.cleanup();
+        vi.useRealTimers();
+      }
+    });
+
+    it.each(['interacted', 'hidden', 'manual'] as const)('stops the countdown when the prompt becomes %s', async status => {
+      vi.useFakeTimers();
+      const f = setup();
+      try {
+        const result = f.check();
+        const denied = expect(result).rejects.toBeInstanceOf(PermissionDeniedError);
+        const id = await f.request.promise;
+        f.presentation(id, 'visible');
+        f.modelReply.resolve({ role: 'assistant', content: 'APPROVE' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(f.countdown).toHaveBeenCalledWith(Date.now() + 10_000);
+        if (status === 'manual') f.switchToManual();
+        else f.presentation(id, status);
+        expect(f.countdown).toHaveBeenLastCalledWith(undefined);
+        await vi.advanceTimersByTimeAsync(10_000);
+        f.answer(id, PermissionChoice.DENY);
+        await denied;
+        expect(f.onDecision).toHaveBeenCalledOnce();
+      } finally {
+        f.trust.cleanup();
+        vi.useRealTimers();
+      }
+    });
+
+    it('lets the decision model approve ordinary deletion without a second review', async () => {
+      const f = setup('auto', 'allow');
+      try {
+        await expect(f.check()).resolves.toBe(true);
+        expect(f.evaluate).toHaveBeenCalledWith(expect.objectContaining({ reviewShell: true }));
+        expect(f.send).not.toHaveBeenCalled();
+      } finally { f.trust.cleanup(); }
+    });
+
+    it.each([
+      ['auto', 'sudo du -sh .'], ['allow-all', 'shutdown -h now'], ['manual', 'rm -rf ./generated'],
+    ] as const)('keeps %s human approval for %s', async (mode, command) => {
+      const f = setup(mode, 'allow');
+      try {
+        const result = f.check(command);
+        const id = await f.request.promise;
+        f.presentation(id, 'visible');
+        expect(f.send).not.toHaveBeenCalled();
+        f.answer(id, PermissionChoice.ALLOW);
+        await expect(result).resolves.toBe(true);
+      } finally { f.trust.cleanup(); }
+    });
+  });
+
   it('publishes a detached immutable audit that cannot change the enforced verdict', async () => {
     const tm = new TrustManager('auto');
     const decision = { toolName: 'write', verdict: 'deny', source: 'reviewer', reason: 'Contradicts the task', timestamp: 1 };

@@ -79,6 +79,12 @@ export function useApprovalActivity({ modal, lifetime }: ActivitySubscriptionCon
   );
 
   useDomainActivityEvent(
+    ActivityEventType.PERMISSION_COUNTDOWN,
+    event => modal.setPermissionCountdown(event.data.requestId, event.data.deadline),
+    lifetime
+  );
+
+  useDomainActivityEvent(
     ActivityEventType.PLAN_APPROVAL_REQUEST,
     event => {
       const { planFilePath, planContent } = event.data || {};

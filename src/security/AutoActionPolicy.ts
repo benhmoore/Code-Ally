@@ -1,4 +1,4 @@
-/** Deterministic selective-Auto envelope. Review cannot authorize unknown execution or external effects. */
+/** Classify operations before invoking a permission model. */
 import { readFile, stat } from 'node:fs/promises';
 import { applyModelPatch } from '../utils/patchApplier.js';
 import { assertTextEditContent, decodeTextEditSource } from '../utils/textEditContent.js';
@@ -14,11 +14,13 @@ export interface AutoActionInput {
   toolName: string;
   args: Readonly<Record<string, unknown>>;
   workspaceRoot: string;
+  /** Interactive runs can present a decision about shell effects to the operator. */
+  reviewShell?: boolean;
 }
 export interface AutoActionDecision {
   kind: 'allow' | 'review' | 'ask' | 'deny';
   reason: string;
-  effect?: 'workspace_read' | 'workspace_edit';
+  effect?: 'workspace_read' | 'workspace_edit' | 'shell';
   review?: Record<string, unknown>;
   readCommand?: ReadCommandPlan;
   grepRead?: AutoGrepReadPlan;
@@ -26,21 +28,29 @@ export interface AutoActionDecision {
 const MAX_REVIEW_BYTES = 32 * 1024;
 const READ_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'tree']);
 
-/** Describe only code-owned, bounded effects; unknowns always need a person. */
 export async function classifyAutoAction(input: AutoActionInput): Promise<AutoActionDecision> {
   const { toolName, args, workspaceRoot } = input;
   if (toolName === 'bash') {
-    if (typeof args.command !== 'string' || args.run_in_background === true)
-      return ask('Only foreground literal read commands are eligible for Auto.');
+    if (typeof args.command !== 'string' || !args.command.trim()) return ask('The shell command is missing.');
     if (args.working_dir !== undefined && typeof args.working_dir !== 'string')
       return ask('The command working directory is not a literal path.');
     const workingDirectory =
       typeof args.working_dir === 'string' ? path.resolve(workspaceRoot, args.working_dir) : workspaceRoot;
-    const assessment = await assessReadCommand(args.command, workingDirectory, workspaceRoot);
-    const readCommand = assessment.plan;
-    return readCommand
-      ? { kind: 'allow', effect: 'workspace_read', reason: 'Verified read-only workspace command.', readCommand }
-      : ask(assessment.reason ?? 'Auto could not verify this command as read-only. Review it before allowing.');
+    const assessment = args.run_in_background === true
+      ? undefined
+      : await assessReadCommand(args.command, workingDirectory, workspaceRoot);
+    if (assessment?.plan) {
+      return { kind: 'allow', effect: 'workspace_read', reason: 'Verified read-only workspace command.', readCommand: assessment.plan };
+    }
+    if (input.reviewShell) {
+      return {
+        kind: 'review',
+        effect: 'shell',
+        reason: 'Shell execution can have effects beyond the verified read rules. Check the exact operation against the human task and require a person for significant or uncertain consequences.',
+        review: { workingDirectory },
+      };
+    }
+    return ask(assessment?.reason ?? 'Auto could not verify this command as read-only. Review it before allowing.');
   }
   if (READ_TOOLS.has(toolName)) {
     const values =

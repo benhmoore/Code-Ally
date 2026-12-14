@@ -274,6 +274,10 @@ export enum ActivityEventType {
   PERMISSION_DISMISSED = 'permission_dismissed',
   /** An open permission prompt changed what the agent is doing about it. */
   PERMISSION_PHASE = 'permission_phase',
+  /** The terminal has made a permission prompt visible, hidden, or taken input. */
+  PERMISSION_PRESENTATION = 'permission_presentation',
+  /** The request's auto-approval deadline changed. */
+  PERMISSION_COUNTDOWN = 'permission_countdown',
   MODEL_SELECT_REQUEST = 'model_select_request',
   MODEL_SELECT_RESPONSE = 'model_select_response',
   SESSION_SELECT_REQUEST = 'session_select_request',
@@ -406,6 +410,7 @@ export type ActivityCallback<T extends ActivityEventType = ActivityEventType> =
 // ===========================
 /** What the agent is doing about a permission prompt the user has not answered. */
 export type PermissionPhase = 'reconsidering' | 'waiting';
+export type PermissionPresentation = 'visible' | 'hidden' | 'interacted';
 
 // Tool Status Types
 // ===========================

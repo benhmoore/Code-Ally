@@ -144,7 +144,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
 
   // Execution Settings
   bash_timeout: 'Bash command timeout (seconds)',
-  permission_mode: 'manual asks for approval; auto selectively reviews actions and falls back to manual until a reviewer is ready; allow-all skips interactive approval.',
+  permission_mode: 'manual asks for approval; auto selectively reviews actions; allow-all admits ordinary non-shell work. Interactive shell review runs in auto and allow-all.',
   reviewer_model: 'SystemOne decision model. Unset auto-detects a local model advertising decision capability; remote-hosted models are excluded.',
   reviewer_endpoint: 'Reviewer server base URL supporting /v1/systemone, not a chat-completions endpoint. Unset inherits the main endpoint.',
   reviewer_api_key: 'Reviewer API key (encrypted). Unset inherits the main key only when reviewer and main endpoints match.',

@@ -151,6 +151,24 @@ describe('selective permission reviewer ownership', () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
+  it.each(['auto', 'allow-all'] as const)('reviews shell effects in interactive %s, including directory removal', async permission_mode => {
+    const { service, fetcher } = fixture(answer('deny'), { permission_mode });
+    await service.refresh();
+    const actual = await vi.importActual<typeof import('../../security/AutoActionPolicy.js')>(
+      '../../security/AutoActionPolicy.js'
+    );
+    classify.mockImplementation(actual.classifyAutoAction);
+    expect(await service.evaluate({
+      ...action, reviewShell: true, toolName: 'bash', args: { command: 'rm -rf ./generated' },
+      task: 'Remove the old generated files.',
+    })).toMatchObject({ verdict: 'deny', source: 'reviewer', reviewInPrompt: true });
+    const request = JSON.parse(String(fetcher.mock.calls.at(-1)?.[1]?.body));
+    expect(request.state).toMatchObject({
+      human_task: 'Remove the old generated files.',
+      proposed_action: { tool: 'bash', arguments: { command: 'rm -rf ./generated', working_dir: '/workspace' } },
+    });
+  });
+
   it('abstains on uncertain classification rather than treating confidence as authority', async () => {
     const { service } = fixture(answer('allow', 0.8));
     await service.refresh();

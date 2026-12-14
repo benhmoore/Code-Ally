@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
-import type { PermissionPhase } from '../../types/index.js';
+import type { PermissionPhase, PermissionPresentation } from '../../types/index.js';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
@@ -31,6 +31,7 @@ export interface PermissionRequest {
   decisionReason?: string;
   /** Set once the agent has been told the user has not answered. */
   phase?: PermissionPhase;
+  autoApproveAt?: number;
 }
 
 export interface PermissionPromptProps {
@@ -46,6 +47,7 @@ export interface PermissionPromptProps {
   onCursorChange?: (position: number) => void;
   queueLength?: number;
   onOptionPress?: (index: number) => void;
+  onPresentation?: (requestId: string, presentation: PermissionPresentation) => void;
 }
 
 const PHASE_NOTES: Record<PermissionPhase, string> = {
@@ -95,6 +97,7 @@ export function PermissionPrompt({
   onCursorChange = () => {},
   queueLength,
   onOptionPress,
+  onPresentation,
 }: PermissionPromptProps) {
   const admission = useRef({ request, id: request.requestId, mode: requestedPermissionMode });
   if (request.requestId ? admission.current.id !== request.requestId : admission.current.request !== request) {
@@ -155,8 +158,24 @@ export function PermissionPrompt({
   useEffect(() => {
     setOffset(0);
   }, [requestIdentity]);
+  const requestId = request.requestId;
+  const canPresentCountdown = visible && width >= 28 && rows >= request.options.length + 9;
+  useEffect(() => {
+    if (!canPresentCountdown || !requestId || !onPresentation) return;
+    onPresentation(requestId, 'visible');
+    return () => onPresentation(requestId, 'hidden');
+  }, [canPresentCountdown, requestId, onPresentation]);
+  const deadline = modeChanged ? undefined : request.autoApproveAt;
+  const [, updateCountdown] = useState(0);
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const timer = setInterval(() => updateCountdown(tick => tick + 1), 200);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  const seconds = deadline === undefined ? undefined : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
   useInput((_input, key) => {
     if (!visible || key.eventType === 'release') return;
+    if (requestId) onPresentation?.(requestId, 'interacted');
     if (key.pageUp) setOffset(current => Math.max(0, Math.min(current, maximum) - previewRows));
     if (key.pageDown) setOffset(current => Math.min(maximum, current + previewRows));
   });
@@ -236,7 +255,12 @@ export function PermissionPrompt({
                 />
               </>
             ) : (
-              <SelectionIndicator isSelected={index === selected}>{option}</SelectionIndicator>
+              <SelectionIndicator isSelected={index === selected}>
+                {option}
+                {option === PermissionChoice.ALLOW && seconds !== undefined && (
+                  <Text color={UI_COLORS.WARNING}> · Auto-allow in {seconds}s</Text>
+                )}
+              </SelectionIndicator>
             )}
           </Clickable>
         ))}

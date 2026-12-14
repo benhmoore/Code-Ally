@@ -344,7 +344,7 @@ ally --temperature 0.7
 ally --endpoint http://remote:11434
 ally --provider rapid-mlx --model rapid-mlx/your-model
 ally --permission-mode auto
-ally --permission-mode allow-all # Explicitly skip approval prompts
+ally --permission-mode allow-all # Allow ordinary non-shell work automatically
 ally --reasoning-effort high
 ```
 
@@ -397,14 +397,13 @@ its parent instructions.
 - Web fetches reject private, loopback, link-local, and metadata-network targets,
   including redirect and DNS-resolution bypasses, and cap response size.
 - Permission modes are `manual` (ask), `auto` (selective review), and
-  `allow-all` (skip interactive approval). Auto uses a dedicated SystemOne
-  reviewer endpoint, not a chat-completions model. It falls back to manual
-  while a compatible reviewer is unavailable. Automatic discovery excludes
-  models hosted through remote hosts.
+  `allow-all` (automatically allow ordinary non-shell work). Auto and Allow-all
+  use a dedicated SystemOne decision model for interactive shell review.
+  Automatic discovery excludes models hosted through remote hosts.
 - Auto is the default for new profiles. Shift+Tab cycles Manual → Auto →
   Allow-all and saves the choice to the profile; `/config set permission_mode=auto`
-  also selects Auto and retries an unavailable reviewer. Mode changes apply to
-  subsequent requests; an already-open approval still needs a decision.
+  also selects Auto and retries an unavailable reviewer. Changing modes cancels
+  the countdown on an open approval.
 - Review decisions appear beside their tool calls and survive session reloads.
   The footer shows the current mode, active review, and any Manual fallback;
   completed decisions do not linger there. Routine policy-approved reads retain
@@ -413,7 +412,7 @@ its parent instructions.
   recommendations while keeping manual approval. Configure a reviewer explicitly with
   `/config set reviewer_model=<decision-model>` and, if needed,
   `/config set reviewer_endpoint=http://<host>:11434`.
-- `allow-all` removes interactive approval prompts for ordinary work; use it only in a trusted,
+- `allow-all` removes interactive approval prompts for ordinary non-shell work. Use it only in a trusted,
   isolated workspace. Choose it explicitly with `--permission-mode allow-all`.
   Hard run-policy denials and path restrictions still apply. Extremely sensitive
   operations still prompt in Allow-all, without an "always allow" option; unattended
@@ -436,21 +435,27 @@ workspace reads with stdin transformations, including `find … | sort`; quoted
 patterns remain literal arguments. Each stage is checked for paths and effects.
 Git options
 are validated by operation family, including common aliases and flag ordering.
-Repositories with external content filters or submodules require approval for
-working-tree inspection. Scripts, unknown command forms, package runners,
-network tools, and unverified Git repository layouts still ask. Auto grep disables
-ripgrep configuration and inherited preprocessing settings. Bounded new-file
-writes and contextual patches require a positive reviewer decision. The reviewer
-cannot broaden this envelope. This is not an OS sandbox for arbitrary programs.
+Shell commands outside those verified read rules go to the decision model in
+interactive Auto and Allow-all. When it withholds approval or is unavailable,
+the prompt opens for a human decision and the chat model reviews the command
+independently. If the chat model approves, **Allow** shows a ten-second countdown.
+Interacting with the prompt stops the countdown. If it finishes while the prompt
+is visible, the exact command is allowed once. Clearly high-impact commands such
+as privileged shell operations require explicit human approval. Explicit run
+policy and execution restrictions still apply.
+
+Auto grep disables ripgrep configuration and inherited preprocessing settings.
+Bounded new-file writes and contextual patches require a positive decision from
+the dedicated reviewer.
 
 The reviewer receives original human directions and complete proposed arguments.
 The complete serialized review request has a shared 64 KiB UTF-8 budget; exceeding
 it asks for approval without truncating evidence. This budget does not change the
 coding model's 32K-or-larger context. Reviewers must pass both an authorized-action
 probe and a contradictory-authority probe. Decisions below the confidence cutoff
-ask for approval; these scores are not calibrated safety guarantees. Timeout,
-malformed output, or an unavailable reviewer falls back to human approval (or a
-structured denial in headless runs).
+ask for approval. A timeout or malformed response from the chat model leaves the
+shell prompt open for a human decision. Other operations with an unavailable
+reviewer retain the manual fallback or receive a structured denial in headless runs.
 
 ### Management
 

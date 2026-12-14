@@ -79,6 +79,16 @@ describe('unanswered prompt status', () => {
 });
 
 describe('permission operation inspection', () => {
+  it('shows the countdown next to Allow and removes it from the same prompt when cancelled', async () => {
+    const request = { ...base, requestId: 'countdown', autoApproveAt: Date.now() + 10_000 };
+    const f = mount(request, undefined, 100, 24);
+    await vi.waitFor(() => expect(f.frame()).toMatch(/Allow · Auto-allow in (10|9)s/));
+    f.rerender({ ...request, autoApproveAt: undefined });
+    await vi.waitFor(() => expect(f.frame()).not.toContain('Auto-allow in'));
+    expect(f.frame()).toContain('npm test');
+    expect(f.frame()).toContain('Allow');
+  });
+
   it('presents shell arguments as an operation and directory rather than serialized JSON', async () => {
     const f = mount({ ...base, command: 'git status --short --branch', arguments: { working_dir: '/project' } });
     await vi.waitFor(() => expect(f.frame()).toContain('│ git status --short --branch'));

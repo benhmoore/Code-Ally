@@ -2,7 +2,7 @@ import path from 'node:path';
 /** One consent boundary: explicit run policy, exact session grants, selective review, then human approval. */
 
 import { ActivityStream } from '../services/ActivityStream.js';
-import { ActivityEventType, ActivityEvent, type PermissionPhase } from '../types/index.js';
+import { ActivityEventType, ActivityEvent, type PermissionPhase, type PermissionPresentation } from '../types/index.js';
 import { API_TIMEOUTS, PERMISSION_MESSAGES } from '../config/constants.js';
 import { PermissionDeniedError, PermissionPendingError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { logger } from '../services/Logger.js';
@@ -12,6 +12,8 @@ import { evaluateRunAuthorization, type RunAuthorizationPolicy } from '../securi
 
 import type { PermissionMode } from '../security/PermissionMode.js';
 import type { PermissionPolicyService, PermissionEvaluation } from '../services/PermissionPolicyService.js';
+import type { ModelClient } from '../llm/ModelClient.js';
+import { reviewShellPermission } from '../security/reviewShellPermission.js';
 
 export interface PermissionContext {
   toolMetadata?: import('../security/ToolPermissionMetadata.js').ToolPermissionMetadata;
@@ -20,6 +22,7 @@ export interface PermissionContext {
   workspaceRoot: string;
   task?: string;
   signal?: AbortSignal;
+  reviewModel?: ModelClient;
 }
 
 /**
@@ -63,6 +66,16 @@ export enum PermissionChoice {
   INSTRUCT = 'Tell Ally what to do differently',
 }
 
+interface ShellPromptReview {
+  current: () => boolean;
+  assess: (signal: AbortSignal) => Promise<boolean>;
+  recordApproval: () => void;
+  controller?: AbortController;
+  approved?: boolean;
+  visible?: boolean;
+  timer?: NodeJS.Timeout;
+}
+
 interface PendingPermission {
   requestId: string;
   signature: string;
@@ -74,6 +87,7 @@ interface PendingPermission {
   timeoutId?: NodeJS.Timeout;
   /** The user answered while the prompt was parked; applied if the call returns. */
   answered?: PermissionChoice;
+  shellReview?: ShellPromptReview;
 }
 
 function stableStringify(value: unknown): string {
@@ -88,6 +102,14 @@ function stableStringify(value: unknown): string {
 /** Identity of a tool call for matching a re-issued call to its parked prompt. */
 export function permissionSignature(toolName: string, args: unknown): string {
   return `${toolName}\0${stableStringify(args)}`;
+}
+
+/** Recognizable system-wide effects still get a human decision. The prompt can allow them. */
+function requiresExplicitShellApproval(command: string): boolean {
+  return /(?:^|[;&|\n(])\s*(?:(?:\/usr)?\/(?:s?bin)\/)?(?:sudo|doas|su|mkfs(?:\.[\w-]+)?|shutdown|reboot|poweroff|halt|fdisk|parted)\b/i.test(command)
+    || /\brm\s+[^\n;&|]*\s(?:\/\*?|~\/?|\.\/?)(?=$|\s|[;&|])/i.test(command)
+    || /\b(?:curl|wget)\s+[^\n;&|]*\|\s*(?:bash|sh|zsh)\b/i.test(command)
+    || /(?:>|\bof=)\s*\/dev\/(?:sd[a-z]|disk\d+|nvme\d)/i.test(command);
 }
 
 /**
@@ -163,6 +185,10 @@ export class TrustManager {
           this.handlePermissionResponse(event);
         })
       );
+      this.subscriptions.push(this.activityStream.subscribe(ActivityEventType.PERMISSION_PRESENTATION, event => {
+        const { requestId, presentation } = event.data;
+        this.presentPermission(requestId, presentation);
+      }));
 
       // Reject any pending permission prompts when the user interrupts the
       // agent, so the awaiting tool unwinds immediately instead of hanging
@@ -193,8 +219,10 @@ export class TrustManager {
     if (context?.signal?.aborted) throw new PermissionDeniedError('Permission request interrupted');
     if (this.authorizationPolicy && this.checkPolicy(toolName, args, path)) return true;
     if (this.isTrusted(toolName, path)) return true;
-    const mode = this.permissionPolicy?.getSnapshot().requestedMode ?? this.permissionMode;
-    if (mode === 'allow-all') {
+    const mode = this.currentPermissionMode();
+    const interactiveShell = toolName === 'bash' && Boolean(context && this.permissionPolicy && this.activityStream)
+      && (this.runPolicyManager?.isPermissionPromptAvailable() ?? true);
+    if (mode === 'allow-all' && !interactiveShell) {
       // Allow-all covers ordinary work. A catastrophic-tier operation is still
       // put to the user (without an "always allow" option) rather than refused.
       if (this.getCommandSensitivity(toolName, path) !== SensitivityTier.EXTREMELY_SENSITIVE) return true;
@@ -206,9 +234,17 @@ export class TrustManager {
         context?.signal
       );
     }
+    if (interactiveShell && mode !== 'manual') {
+      const parked = this.findParked(permissionSignature(toolName, args));
+      if (parked) return this.promptForPermission(toolName, args, path, parked.reason, context?.signal);
+    }
     let reason: string | undefined;
-    if (mode === 'auto' && this.permissionPolicy) {
+    let shellReview: ShellPromptReview | undefined;
+    if ((mode === 'auto' || (mode === 'allow-all' && interactiveShell)) && this.permissionPolicy) {
       const startedInManual = this.permissionPolicy.getSnapshot().effectiveMode === 'manual';
+      const policyRevision = this.permissionPolicy.getRevision?.();
+      const shellCommand = typeof args.command === 'string' ? args.command : undefined;
+      const reviewShell = interactiveShell && Boolean(shellCommand && !requiresExplicitShellApproval(shellCommand));
       const input: PermissionEvaluation = {
         toolMetadata: context?.toolMetadata,
         toolName,
@@ -216,28 +252,59 @@ export class TrustManager {
         workspaceRoot: context?.workspaceRoot ?? process.cwd(),
         task: context?.task,
         signal: context?.signal,
+        reviewShell,
       };
       const result = await this.permissionPolicy.evaluate(input);
+      if (context?.signal?.aborted) throw new PermissionDeniedError('Permission review interrupted');
+      if (this.authorizationPolicy && this.checkPolicy(toolName, args, path)) return true;
       // Audit observers cannot alter the authorization result being enforced.
       context?.onDecision?.(Object.freeze({ ...result }));
       if (context?.signal?.aborted) throw new PermissionDeniedError('Permission review interrupted');
       if (result.verdict === 'allow') return true;
-      if (result.verdict === 'deny')
+      if (result.verdict === 'deny' && !result.reviewInPrompt)
         throw new PolicyDeniedError(result.reason, 'auto.denied', [
           'Choose an action consistent with the task or request explicit approval in Manual mode',
         ]);
       reason = result.reason;
+      if (interactiveShell && !reviewShell) reason = 'This command needs your explicit approval.';
+      if (reviewShell && result.reviewInPrompt && context?.task && context.reviewModel) {
+        const { task, reviewModel, onDecision } = context;
+        const signature = permissionSignature(toolName, args);
+        const workingDirectory = path && typeof path === 'object' && path.path
+          ? path.path : context.workspaceRoot;
+        const runEpoch = this.runPolicyManager?.getEpoch?.();
+        const reviewedArgs = structuredClone(args);
+        shellReview = {
+          current: () => this.currentPermissionMode() === mode && !context.signal?.aborted
+            && this.permissionPolicy?.getRevision?.() === policyRevision
+            && (this.runPolicyManager?.isPermissionPromptAvailable() ?? true)
+            && this.runPolicyManager?.getEpoch?.() === runEpoch
+            && permissionSignature(toolName, args) === signature,
+          assess: signal => reviewShellPermission(reviewModel, task, reviewedArgs, workingDirectory, signal),
+          recordApproval: () => onDecision?.(Object.freeze({
+            toolName, verdict: 'allow', source: 'chat-reviewer',
+            reviewerModel: reviewModel.modelName, timestamp: Date.now(),
+            reason: 'Chat model approved the exact command after the visible countdown.',
+          })),
+        };
+      }
       // Manual fallback preserves ordinary read-only behavior, but a live Auto
       // policy's explicit ask must not be bypassed by tool capability metadata.
-      if (startedInManual && context?.requiresConfirmation === false) return true;
+      if (!interactiveShell && startedInManual && context?.requiresConfirmation === false) return true;
     } else if (context?.requiresConfirmation === false) return true;
-    return this.promptForPermission(toolName, args, path, reason, context?.signal);
+    return this.promptForPermission(toolName, args, path, reason, context?.signal, shellReview);
+  }
+
+  private currentPermissionMode(): PermissionMode {
+    return this.permissionPolicy?.getSnapshot().requestedMode ?? this.permissionMode;
   }
 
   setPermissionPolicy(service: PermissionPolicyService): void {
     this.permissionPolicy = service;
   }
   setPermissionMode(mode: PermissionMode): void {
+    // Runtime configuration can change reviewer settings without changing mode.
+    this.cancelShellReviews();
     this.permissionMode = mode;
   }
 
@@ -248,6 +315,7 @@ export class TrustManager {
    * @param options.strict - Deny anything the policy does not name.
    */
   setRunAuthorizationPolicy(policy?: RunAuthorizationPolicy, options?: { strict?: boolean }): void {
+    this.cancelShellReviews();
     this.authorizationPolicy = policy;
     this.authorizationStrict = options?.strict ?? false;
   }
@@ -321,7 +389,8 @@ export class TrustManager {
     args: any,
     path?: CommandPath,
     decisionReason?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    shellReview?: ShellPromptReview
   ): Promise<boolean> {
     // Detect command sensitivity tier
     const tier = this.getCommandSensitivity(toolName, path);
@@ -352,7 +421,7 @@ export class TrustManager {
         : [PermissionChoice.ALLOW, PermissionChoice.ALWAYS_ALLOW, instructOption];
 
     // Get user choice with event-based UI
-    const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal);
+    const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal, shellReview);
 
     // Handle user selection
     switch (choice) {
@@ -542,7 +611,8 @@ export class TrustManager {
     path: CommandPath | undefined,
     options: (PermissionChoice | string)[],
     decisionReason?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    shellReview?: ShellPromptReview
   ): Promise<PermissionChoice> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
@@ -569,7 +639,7 @@ export class TrustManager {
 
       // Unique ID: perm_{timestamp}_{7-char-random} (base-36, skip '0.' prefix)
       const requestId = `perm_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-      const entry: PendingPermission = { requestId, signature, createdAt: Date.now(), reason: decisionReason };
+      const entry: PendingPermission = { requestId, signature, createdAt: Date.now(), reason: decisionReason, shellReview };
       this.pendingPermissions.set(requestId, entry);
       this.attachWaiter(entry, toolName, resolve, reject, signal);
 
@@ -599,6 +669,75 @@ export class TrustManager {
         },
       });
     });
+  }
+
+  private presentPermission(requestId: string, presentation: PermissionPresentation): void {
+    const entry = this.pendingPermissions.get(requestId);
+    const review = entry?.shellReview;
+    if (!entry?.waiter || !review) return;
+    if (presentation === 'interacted' || !review.current()) {
+      this.cancelShellReview(entry);
+    } else if (presentation === 'hidden') {
+      review.visible = false;
+      this.stopCountdown(entry);
+    } else if (presentation === 'visible') {
+      review.visible = true;
+      if (review.approved) this.startCountdown(entry, review);
+      else if (!review.controller) {
+        review.controller = new AbortController();
+        const signal = AbortSignal.any([
+          review.controller.signal, AbortSignal.timeout(API_TIMEOUTS.SHELL_SECOND_REVIEW_TIMEOUT),
+        ]);
+        void review.assess(signal).then(approved => {
+          if (signal.aborted || !approved || entry.shellReview !== review || !review.current()) return;
+          review.approved = true;
+          if (review.visible) this.startCountdown(entry, review);
+        }).catch(error => logger.debug('Shell permission second review failed', error));
+      }
+    }
+  }
+
+  private startCountdown(entry: PendingPermission, review: ShellPromptReview): void {
+    if (review.timer) return;
+    const deadline = Date.now() + API_TIMEOUTS.SHELL_AUTO_APPROVAL_DELAY;
+    review.timer = setTimeout(() => {
+      if (!entry.waiter || entry.shellReview !== review || !review.visible || !review.current()) {
+        this.cancelShellReview(entry);
+        return;
+      }
+      review.timer = undefined;
+      try { review.recordApproval(); }
+      catch (error) { logger.error('Unable to record the shell approval audit', error); }
+      this.activityStream?.emit({
+        id: `auto_approval_${entry.requestId}`, type: ActivityEventType.PERMISSION_RESPONSE,
+        timestamp: Date.now(), data: { requestId: entry.requestId, choice: PermissionChoice.ALLOW },
+      });
+    }, API_TIMEOUTS.SHELL_AUTO_APPROVAL_DELAY);
+    this.emitCountdown(entry.requestId, deadline);
+  }
+
+  private emitCountdown(requestId: string, deadline?: number): void {
+    this.activityStream?.emit({
+      id: `countdown_${requestId}_${deadline ?? 'stopped'}`, type: ActivityEventType.PERMISSION_COUNTDOWN,
+      timestamp: Date.now(), data: { requestId, deadline },
+    });
+  }
+
+  private stopCountdown(entry: PendingPermission): void {
+    if (!entry.shellReview?.timer) return;
+    clearTimeout(entry.shellReview.timer);
+    entry.shellReview.timer = undefined;
+    this.emitCountdown(entry.requestId);
+  }
+
+  private cancelShellReview(entry: PendingPermission): void {
+    this.stopCountdown(entry);
+    entry.shellReview?.controller?.abort();
+    entry.shellReview = undefined;
+  }
+
+  private cancelShellReviews(): void {
+    for (const entry of this.pendingPermissions.values()) this.cancelShellReview(entry);
   }
 
   /** Tell the UI something about an open prompt, identified by its request. */
@@ -635,6 +774,7 @@ export class TrustManager {
     softTimeout = true
   ): void {
     const detach = () => {
+      this.cancelShellReview(entry);
       signal?.removeEventListener('abort', abort);
       if (entry.timeoutId) clearTimeout(entry.timeoutId);
       entry.timeoutId = undefined;

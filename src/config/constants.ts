@@ -74,6 +74,8 @@ export const API_TIMEOUTS = {
    * stays open until the model takes another route or the turn ends.
    */
   PERMISSION_REQUEST_TIMEOUT: 2 * 60 * 1000,
+  SHELL_SECOND_REVIEW_TIMEOUT: 15_000,
+  SHELL_AUTO_APPROVAL_DELAY: 10_000,
 } as const;
 
 /**
