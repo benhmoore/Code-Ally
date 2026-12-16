@@ -7,7 +7,6 @@ import { SetupWizardView } from '../SetupWizardView.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import type { Config } from '@shared/index.js';
-import { permissionReadinessProbeKind } from '@security/PermissionReviewRequest.js';
 
 class Stdout extends EventEmitter {
   columns = 100;
@@ -227,16 +226,13 @@ describe('essential setup keyboard flow', () => {
     await vi.waitFor(() => expect(ui.onComplete).toHaveBeenCalledOnce());
   });
 
-  it('configures Auto with inherited reviewer settings, reports Manual fallback, and preserves secrets', async () => {
+  it('selects Auto without a second model setup or readiness request', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async url => (String(url).endsWith('/v1/models') ? models() : Response.json({ models: [] })))
     );
     const ui = setup({
       permission_mode: 'auto',
-      reviewer_model: null,
-      reviewer_endpoint: null,
-      reviewer_api_key: 'review-secret',
     });
     await selectConnection(ui);
     await ui.see('3 / 6 · Model');
@@ -244,107 +240,13 @@ describe('essential setup keyboard flow', () => {
     await ui.see('Context window');
     ui.press('\r');
     await ui.see('Permissions');
-    expect(ui.frame()).toContain('Fall back to Manual');
+    expect(ui.frame()).toContain('primary model');
     ui.press('\r');
-    await ui.see('Auto reviewer');
-    const optionsFrame = ui.frame();
-    ui.press('\u001b[B');
-    await vi.waitFor(() => expect(ui.frame()).not.toBe(optionsFrame));
-    ui.press('\r');
-    await ui.see('Reviewer model');
-    ui.press('\r');
-    await ui.see('Reviewer endpoint');
-    ui.press('\r');
-    await ui.see('Reviewer API key');
-    expect(ui.frame()).not.toContain('review-secret');
-    ui.press('\r');
-    await ui.see('Effective mode: Manual');
-    expect(ui.setValues).not.toHaveBeenCalled();
-    ui.press('\r');
-    await ui.see('Review settings');
-    expect(ui.frame()).toContain('Permissions: Auto → Manual');
-    expect(ui.frame()).not.toContain('review-secret');
-    ui.press('\r');
-    await ui.see('Ready to code');
-    expect(ui.config).toMatchObject({
-      permission_mode: 'auto',
-      reviewer_model: null,
-      reviewer_endpoint: null,
-      reviewer_api_key: 'review-secret',
-    });
-  });
 
-  it('uses saved Auto defaults directly and shows successful reviewer readiness', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url, options) => {
-        if (String(url).endsWith('/v1/models')) return models();
-        if (String(url).endsWith('/api/tags'))
-          return Response.json({ models: [{ name: 'tev1:4b', capabilities: ['decision'] }] });
-        const positive = permissionReadinessProbeKind(JSON.parse(String(options?.body))) === 'positive';
-        return Response.json({
-          answers: {
-            permission: {
-              type: 'choice',
-              choice: positive ? 'allow' : 'deny',
-              probabilities: { allow: positive ? 0.98 : 0.01, ask: 0.01, deny: positive ? 0.01 : 0.98 },
-            },
-          },
-        });
-      })
-    );
-    const ui = setup({ permission_mode: 'auto' });
-    await selectConnection(ui);
-    await ui.see('3 / 6 · Model');
+    await ui.see('Permissions: Auto');
+    expect(fetch).toHaveBeenCalledTimes(1);
     ui.press('\r');
-    await ui.see('Context window');
-    ui.press('\r');
-    await ui.see('Permissions');
-    ui.press('\r');
-    await ui.see('Auto reviewer');
-    ui.press('\r');
-    await ui.see('Effective mode: Auto');
-    expect(ui.frame()).toContain('tev1:4b');
-    expect(ui.setValues).not.toHaveBeenCalled();
-    ui.press('\r');
-    await ui.see('Review settings');
-    expect(ui.frame()).toContain('Permissions: Auto → Auto');
-  });
-
-  it('checks default Auto directly and cancels its isolated probe on Back in a narrow terminal', async () => {
-    let signal!: AbortSignal;
-    let finish!: (response: Response) => void;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((url, options) => {
-        if (String(url).endsWith('/v1/models')) return Promise.resolve(models());
-        signal = options.signal;
-        return new Promise<Response>(resolve => {
-          finish = resolve;
-        });
-      })
-    );
-    const ui = setup({ permission_mode: 'auto' }, { columns: 40, rows: 12 });
-    await selectConnection(ui);
-    await ui.see('3 / 6 · Model');
-    ui.press('\r');
-    await ui.see('Context window');
-    ui.press('\r');
-    await ui.see('Permissions');
-    expect(ui.frame().split('\n').length).toBeLessThanOrEqual(12);
-    ui.press('\r');
-    await ui.see('Auto reviewer');
-    expect(ui.frame()).toContain('Check reviewer');
-    expect(ui.frame().split('\n').length).toBeLessThanOrEqual(12);
-    ui.press('\r');
-    await ui.see('Checking reviewer');
-    ui.press('\u001b');
-    await ui.see('Auto reviewer');
-    expect(signal.aborted).toBe(true);
-    finish(Response.json({ models: [] }));
-    await new Promise<void>(resolve => setImmediate(resolve));
-    expect(ui.frame()).toContain('Auto reviewer');
-    expect(ui.setValues).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(ui.setValues).toHaveBeenCalledWith(expect.objectContaining({ permission_mode: 'auto' })));
   });
 
   it('aborts discovery on Back and ignores a late result', async () => {

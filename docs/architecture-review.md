@@ -98,21 +98,20 @@ Invocation cleanup releases prepared state after denial, interruption, failure, 
 
 Manual, Auto, and Allow-all have one configuration and runtime owner.
 Run-policy denials precede session trust and Auto decisions; switching modes does not approve an open request.
-In Auto, application policy first determines which actions are eligible; a decision model then reviews eligible writes.
+In Auto, application policy determines eligibility before the primary model reviews bounded edits and interactive shell commands in isolation.
 Ordinary workspace reads and code-owned bookkeeping need no model review.
 Supported literal read commands execute with validated argv, paths, environment, and executable ownership.
 Supported pipelines and conditionals use a fixed process executor rather than evaluating shell source.
-In Auto, unknown commands, external effects, protected writes, and paths outside the workspace require approval.
+Protected writes, high-impact shell commands, and unverified file targets require human approval.
 Each delegated action retains its own authorization boundary.
 
 Review receives the complete original user instructions and proposed arguments within a shared 64 KiB UTF-8 limit.
 Missing authorization or a request exceeding that limit requires approval; instructions are never silently truncated.
-The allow threshold is 0.95 and deny threshold is 0.98; other outcomes abstain.
-These confidence cutoffs are not safety guarantees.
-Readiness probes both authorized and contradictory actions through the production request builder.
-Unavailable or invalid review visibly falls back to Manual; deterministic local admissions remain available.
+An explicit allow admits the exact action immediately after revalidation.
+Both outcomes include a summary for chat and the likely effect. Human prompts also show the exact operation.
+Unavailable or invalid review requires human approval for that action.
 Shadow recommendations do not grant permission.
-Cancellation, generation checks, bounded responses, endpoint-scoped credentials, and cleanup reject stale reviews.
+Cancellation and policy revision checks reject stale reviews.
 This application permission boundary is not an operating-system sandbox.
 
 ## Asynchronous work and terminal presentation

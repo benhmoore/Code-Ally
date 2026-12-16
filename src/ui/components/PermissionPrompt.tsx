@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
-import type { PermissionPhase, PermissionPresentation } from '../../types/index.js';
+import type { PermissionDecision, PermissionPhase } from '../../types/index.js';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
@@ -17,7 +17,7 @@ import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useCommandExplanation } from '../hooks/useCommandExplanation.js';
 import { isInstructOption } from '../hooks/useModalActivation.js';
-import { visiblePermissionText } from '../utils/permissionPresentation.js';
+import { commandSummary, visiblePermissionText } from '../utils/permissionPresentation.js';
 import { stripAnsi, truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
 
 export interface PermissionRequest {
@@ -31,7 +31,7 @@ export interface PermissionRequest {
   decisionReason?: string;
   /** Set once the agent has been told the user has not answered. */
   phase?: PermissionPhase;
-  autoApproveAt?: number;
+  explanation?: PermissionDecision['explanation'];
 }
 
 export interface PermissionPromptProps {
@@ -47,7 +47,6 @@ export interface PermissionPromptProps {
   onCursorChange?: (position: number) => void;
   queueLength?: number;
   onOptionPress?: (index: number) => void;
-  onPresentation?: (requestId: string, presentation: PermissionPresentation) => void;
 }
 
 const PHASE_NOTES: Record<PermissionPhase, string> = {
@@ -97,7 +96,6 @@ export function PermissionPrompt({
   onCursorChange = () => {},
   queueLength,
   onOptionPress,
-  onPresentation,
 }: PermissionPromptProps) {
   const admission = useRef({ request, id: request.requestId, mode: requestedPermissionMode });
   if (request.requestId ? admission.current.id !== request.requestId : admission.current.request !== request) {
@@ -109,9 +107,12 @@ export function PermissionPrompt({
   const args = request.arguments;
   const command = request.command ?? (typeof args?.command === 'string' ? args.command : undefined);
   const workingDirectory = typeof args?.working_dir === 'string' ? args.working_dir : undefined;
-  const explanationModel = visible && request.toolName === 'bash' ? modelClient : undefined;
-  const canExplain = Boolean(explanationModel && request.requestId && command);
-  const explanation = useCommandExplanation(explanationModel, request.requestId, command, workingDirectory);
+  const explanationModel = visible && !request.explanation && request.toolName === 'bash' ? modelClient : undefined;
+  const canExplain = Boolean(request.explanation || (explanationModel && request.requestId && command));
+  const manualExplanation = useCommandExplanation(explanationModel, request.requestId, command, workingDirectory);
+  const explanation = typeof request.explanation === 'object'
+    ? { ...request.explanation, text: commandSummary(request.explanation) ?? 'Unavailable' }
+    : request.explanation ?? manualExplanation;
   const gutter = width >= 4 ? '│ ' : '';
   const commandWidth = width - gutter.length;
   const commandLines = useMemo(
@@ -158,24 +159,8 @@ export function PermissionPrompt({
   useEffect(() => {
     setOffset(0);
   }, [requestIdentity]);
-  const requestId = request.requestId;
-  const canPresentCountdown = visible && width >= 28 && rows >= request.options.length + 9;
-  useEffect(() => {
-    if (!canPresentCountdown || !requestId || !onPresentation) return;
-    onPresentation(requestId, 'visible');
-    return () => onPresentation(requestId, 'hidden');
-  }, [canPresentCountdown, requestId, onPresentation]);
-  const deadline = modeChanged ? undefined : request.autoApproveAt;
-  const [, updateCountdown] = useState(0);
-  useEffect(() => {
-    if (deadline === undefined) return;
-    const timer = setInterval(() => updateCountdown(tick => tick + 1), 200);
-    return () => clearInterval(timer);
-  }, [deadline]);
-  const seconds = deadline === undefined ? undefined : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
   useInput((_input, key) => {
     if (!visible || key.eventType === 'release') return;
-    if (requestId) onPresentation?.(requestId, 'interacted');
     if (key.pageUp) setOffset(current => Math.max(0, Math.min(current, maximum) - previewRows));
     if (key.pageDown) setOffset(current => Math.min(maximum, current + previewRows));
   });
@@ -257,9 +242,6 @@ export function PermissionPrompt({
             ) : (
               <SelectionIndicator isSelected={index === selected}>
                 {option}
-                {option === PermissionChoice.ALLOW && seconds !== undefined && (
-                  <Text color={UI_COLORS.WARNING}> · Auto-allow in {seconds}s</Text>
-                )}
               </SelectionIndicator>
             )}
           </Clickable>

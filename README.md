@@ -277,9 +277,7 @@ lives at `~/.ally/config.json`.
 
 Inside Ally, use `/config setup` to choose a provider, enter its endpoint and
 optional API key, select a model and context window, configure permissions, then
-review before saving. Auto checks reviewer readiness with a small decision request;
-you can use discovery on the model server or configure a separate reviewer model,
-endpoint, and API key. If the reviewer is unavailable, setup shows the Manual fallback.
+review before saving. Auto uses the primary model and its existing connection.
 Escape goes back a step (or closes the first step); Ctrl+C cancels setup.
 Rerunning setup preserves unrelated settings and integrations. `/config` shows
 common settings; `/config show all` shows the full catalogue, and
@@ -309,10 +307,7 @@ the primary model. Secrets are hidden in configuration output and completion.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `bash_timeout` | `120` | Command timeout (seconds) |
-| `permission_mode` | `auto` | Selective review; falls back to manual until a reviewer is ready |
-| `reviewer_model` | `null` | Auto-detect a local model advertising decision capability |
-| `reviewer_endpoint` | `null` | Reviewer server supporting `/v1/systemone`; inherits main endpoint |
-| `reviewer_api_key` | `null` | Encrypted reviewer key; inherits main key only for the same endpoint |
+| `permission_mode` | `auto` | Selective review by the primary model |
 | `reviewer_shadow` | `false` | Record reviewer recommendations while retaining manual approval |
 | `parallel_tools` | `true` | Enable parallel tool execution |
 | `stream_responses` | `true` | Stream model responses independently of tool parallelism |
@@ -398,20 +393,16 @@ its parent instructions.
   including redirect and DNS-resolution bypasses, and cap response size.
 - Permission modes are `manual` (ask), `auto` (selective review), and
   `allow-all` (automatically allow ordinary non-shell work). Auto and Allow-all
-  use a dedicated SystemOne decision model for interactive shell review.
-  Automatic discovery excludes models hosted through remote hosts.
+  use the primary model for interactive shell review.
 - Auto is the default for new profiles. Shift+Tab cycles Manual → Auto →
-  Allow-all and saves the choice to the profile; `/config set permission_mode=auto`
-  also selects Auto and retries an unavailable reviewer. Changing modes cancels
-  the countdown on an open approval.
-- Review decisions appear beside their tool calls and survive session reloads.
-  The footer shows the current mode, active review, and any Manual fallback;
-  completed decisions do not linger there. Routine policy-approved reads retain
-  their compact tool status.
+  Allow-all and saves the choice to the profile. Use `/config set permission_mode=auto`
+  to select Auto directly.
+- Bash rows show a short summary of the command. Verified reads use their
+  local execution plan. The status row changes from **Thinking** to
+  **Reviewing Operation** while the primary model reviews a proposal.
+  Review decisions remain in the session history.
 - With Auto selected, use `/config set reviewer_shadow=true` to evaluate
-  recommendations while keeping manual approval. Configure a reviewer explicitly with
-  `/config set reviewer_model=<decision-model>` and, if needed,
-  `/config set reviewer_endpoint=http://<host>:11434`.
+  primary-model recommendations while keeping manual approval.
 - `allow-all` removes interactive approval prompts for ordinary non-shell work. Use it only in a trusted,
   isolated workspace. Choose it explicitly with `--permission-mode allow-all`.
   Hard run-policy denials and path restrictions still apply. Extremely sensitive
@@ -435,27 +426,21 @@ workspace reads with stdin transformations, including `find … | sort`; quoted
 patterns remain literal arguments. Each stage is checked for paths and effects.
 Git options
 are validated by operation family, including common aliases and flag ordering.
-Shell commands outside those verified read rules go to the decision model in
-interactive Auto and Allow-all. When it withholds approval or is unavailable,
-the prompt opens for a human decision and the chat model reviews the command
-independently. If the chat model approves, **Allow** shows a ten-second countdown.
-Interacting with the prompt stops the countdown. If it finishes while the prompt
-is visible, the exact command is allowed once. Clearly high-impact commands such
-as privileged shell operations require explicit human approval. Explicit run
-policy and execution restrictions still apply.
+In interactive Auto and Allow-all, the primary model reviews eligible shell
+commands before any prompt appears. It receives the original human directions
+and the complete operation, including the working directory, in an isolated
+request without conversation history or tools. Approval runs the exact command
+immediately. Both outcomes include a short summary and likely effect in the
+same reply. Prompts also show the exact command for inspection. Only the user
+can approve an open prompt.
+Privileged and other high-impact commands still require explicit approval.
+Run policies and execution restrictions still apply.
 
 Auto grep disables ripgrep configuration and inherited preprocessing settings.
-Bounded new-file writes and contextual patches require a positive decision from
-the dedicated reviewer.
-
-The reviewer receives original human directions and complete proposed arguments.
-The complete serialized review request has a shared 64 KiB UTF-8 budget; exceeding
-it asks for approval without truncating evidence. This budget does not change the
-coding model's 32K-or-larger context. Reviewers must pass both an authorized-action
-probe and a contradictory-authority probe. Decisions below the confidence cutoff
-ask for approval. A timeout or malformed response from the chat model leaves the
-shell prompt open for a human decision. Other operations with an unavailable
-reviewer retain the manual fallback or receive a structured denial in headless runs.
+Auto uses the same isolated review for bounded new-file writes and contextual
+patches. Review messages have a shared 64 KiB UTF-8 limit. Missing authority,
+oversized messages, timeouts, and invalid replies require human approval.
+Headless runs deny actions that require a prompt.
 
 ### Management
 

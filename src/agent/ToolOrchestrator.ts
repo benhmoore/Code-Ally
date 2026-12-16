@@ -1122,7 +1122,7 @@ export class ToolOrchestrator {
         const rootAgent = ServiceRegistry.getInstance().get('agent');
         await this.permissionManager.checkPermission(toolName, args, tool, {
           task: rootAgent?.getPermissionTask?.(),
-          reviewModel: toolName === 'bash' ? rootAgent?.getModelClient?.() : undefined,
+          reviewModel: rootAgent?.getModelClient?.(),
           signal: this.agent.getToolAbortSignal() ?? this.agent.getTurnInterruptionSignal?.(),
           onDecision: decision => {
             this.permissionDecisions.set(id, decision);

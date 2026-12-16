@@ -29,7 +29,7 @@ import { linkFileNameIn, terminalHyperlinksEnabled } from '../utils/fileLinks.js
 import { resolveToolVisibility } from '../utils/toolVisibility.js';
 import { Clickable } from './Clickable.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
-import { permissionDecisionText } from '../utils/permissionPresentation.js';
+import { commandSummary, permissionDecisionText } from '../utils/permissionPresentation.js';
 
 interface ToolCallDisplayProps {
   /** Tool call to display */
@@ -86,6 +86,7 @@ function formatArgsPreview(args: any, toolName?: string): string {
   }
 
   // Filter out parameters shown in subtext or elsewhere
+  if (toolName === 'bash') paramsToFilter.add('command');
   const filteredKeys = keys.filter(k => !paramsToFilter.has(k));
 
   if (filteredKeys.length === 0) {
@@ -166,6 +167,12 @@ function extractSubtext(toolCall: ToolCallState, toolName: string, isAgentTool: 
   const args = toolCall.arguments;
   if (!args || typeof args !== 'object') {
     return '';
+  }
+
+  if (toolName === 'bash') {
+    const summary = commandSummary(toolCall.permissionDecision?.explanation);
+    if (summary) return args.run_in_background ? `${summary} - background` : summary;
+    if (toolCall.status === 'pending' || toolCall.status === 'validating') return '';
   }
 
   let subtext = '';

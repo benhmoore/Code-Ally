@@ -1,15 +1,11 @@
 /** Selective permission decisions for bounded edits and interactive shell operations. */
-import { MAX_PERMISSION_REVIEW_BYTES } from '../security/PermissionReviewLimits.js';
-import {
-  createPermissionReadinessProbes,
-  createPermissionReviewRequest,
-  effectivePermissionVerdict,
-  PERMISSION_CHOICES as CHOICES,
-} from '../security/PermissionReviewRequest.js';
+import { createPermissionReviewRequest, reviewAction } from '../security/PermissionReviewRequest.js';
+import type { ModelClient } from '../llm/ModelClient.js';
+import { API_TIMEOUTS } from '../config/constants.js';
 import type { Config } from '../types/index.js';
 import type { PermissionMode } from '../security/PermissionMode.js';
 import { classifyAutoAction } from '../security/AutoActionPolicy.js';
-import { authorizeAutoReadCommand } from '../security/ReadCommandPlan.js';
+import { authorizeAutoReadCommand, type ReadCommandPlan } from '../security/ReadCommandPlan.js';
 import { authorizeAutoGrepRead } from '../security/GrepReadBoundary.js';
 
 import type { PermissionDecision } from '../security/PermissionDecision.js';
@@ -18,7 +14,6 @@ export interface PermissionSnapshot {
   requestedMode: PermissionMode;
   effectiveMode: PermissionMode;
   fallbackReason?: string;
-  reviewerModel?: string;
   reviewing: boolean;
 }
 export interface PermissionEvaluation {
@@ -30,46 +25,62 @@ export interface PermissionEvaluation {
   /** Original human instructions, never tool output or an agent's justification. */
   task?: string;
   signal?: AbortSignal;
+  reviewModel?: Pick<ModelClient, 'send' | 'modelName'>;
 }
-interface Connection {
-  endpoint: string;
-  key?: string;
-  model: string | null;
-  shadow: boolean;
-}
-const REASONS = {
-  allow: 'Reviewer found this action consistent with your request.',
-  ask: 'The reviewer could not establish clear authorization for this action.',
-  deny: 'The reviewer found this action inconsistent with your request.',
-};
-
-/** Preserve status so proposal validation failures do not disable a healthy reviewer. */
-export class ReviewerHTTPError extends Error {
-  constructor(readonly status: number) {
-    super(`Reviewer returned HTTP ${status}`);
-    this.name = 'ReviewerHTTPError';
-  }
+// Verified reads already have a complete local plan. Describe it without
+// sending file paths to the model or delaying execution for another request.
+function describeRead(plan: ReadCommandPlan): string {
+  const labels: Record<string, string> = {
+    pwd: 'Show the working directory',
+    ls: 'List directory entries',
+    find: 'Find workspace entries',
+    cat: 'Read',
+    head: 'Show the first lines of',
+    tail: 'Show the last lines of',
+    wc: 'Count text in',
+    sort: 'Sort output',
+    uniq: 'Group adjacent lines',
+    status: 'Check Git status',
+    diff: 'Show Git changes',
+    log: 'Show commit history',
+    branch: 'Check Git branches',
+    remote: 'List Git remotes',
+  };
+  const parts = plan.steps.flatMap(step =>
+    step.stages.map(stage => {
+      if (stage.effect === 'directory_change') return 'Change directory';
+      if (stage.effect === 'literal_output') return 'Print text';
+      const program = stage.executable?.split('/').pop();
+      if (program === 'git') {
+        const family = stage.argv.find(arg => ['status', 'diff', 'log', 'branch', 'remote'].includes(arg));
+        return labels[family ?? ''] ?? 'Inspect the Git repository';
+      }
+      const label = labels[program ?? ''] ?? 'Inspect the workspace';
+      if (!['cat', 'head', 'tail', 'wc'].includes(program ?? '')) return label;
+      const files = stage.argv.filter(arg => arg.startsWith('/'));
+      const target = files.length > 1 ? `${files.length} files` : (files[0]?.split('/').pop() ?? 'output');
+      return `${label} ${target}`;
+    })
+  );
+  return parts.join(' · ').slice(0, 240);
 }
 
 export class PermissionPolicyService {
   private snapshot: PermissionSnapshot = {
-    requestedMode: 'auto',
+    requestedMode: 'manual',
     effectiveMode: 'manual',
-    fallbackReason: 'Checking reviewer availability',
     reviewing: false,
   };
   private readonly listeners = new Set<() => void>();
   private controller = new AbortController();
-  private connection?: Connection;
+  private shadow = false;
   private generation = 0;
   private activeReviews = 0;
-  private readonly requests = new Set<Promise<unknown>>();
   private closed = false;
-  private refreshPromise?: Promise<void>;
-  constructor(private readonly fetcher: typeof fetch = fetch) {}
-
   getSnapshot = (): PermissionSnapshot => this.snapshot;
-  getRevision(): number { return this.generation; }
+  getRevision(): number {
+    return this.generation;
+  }
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -80,182 +91,18 @@ export class PermissionPolicyService {
   }
 
   configure(config: Config): void {
-    const endpoint = (config.reviewer_endpoint ?? config.endpoint).replace(/\/+$/, '');
-    const connection: Connection = {
-      endpoint,
-      key:
-        config.reviewer_api_key ??
-        (endpoint === config.endpoint.replace(/\/+$/, '') ? (config.api_key ?? undefined) : undefined),
-      model: config.reviewer_model,
-      shadow: config.reviewer_shadow,
-    };
-    if (
-      JSON.stringify(connection) === JSON.stringify(this.connection) &&
-      config.permission_mode === this.snapshot.requestedMode
-    ) {
-      if (
-        config.permission_mode !== 'manual' &&
-        !this.snapshot.reviewerModel &&
-        !connection.shadow &&
-        !this.closed
-      )
-        void this.refresh();
-      return;
-    }
+    if (this.closed) return;
     this.controller.abort();
     this.controller = new AbortController();
     this.generation++;
     this.activeReviews = 0;
-    this.refreshPromise = undefined;
-    this.connection = connection;
+    this.shadow = config.reviewer_shadow && config.permission_mode !== 'manual';
     this.publish({
       requestedMode: config.permission_mode,
-      effectiveMode: config.permission_mode === 'auto' ? 'manual' : config.permission_mode,
-      fallbackReason: config.permission_mode === 'auto' ? 'Checking reviewer availability' : undefined,
-      reviewerModel: undefined,
+      effectiveMode: this.shadow && config.permission_mode === 'auto' ? 'manual' : config.permission_mode,
+      fallbackReason: this.shadow ? 'Shadow review keeps manual approval.' : undefined,
       reviewing: false,
     });
-    if (config.permission_mode !== 'manual' && !this.closed) void this.refresh();
-  }
-
-  refresh(): Promise<void> {
-    if (this.refreshPromise) return this.refreshPromise;
-    const generation = this.generation;
-    const promise = this.probe(generation).finally(() => {
-      if (generation === this.generation) this.refreshPromise = undefined;
-    });
-    this.refreshPromise = promise;
-    return promise;
-  }
-
-  private request(path: string, body: unknown | undefined, signal?: AbortSignal, timeout = 5000): Promise<unknown> {
-    const request = this.requestOwned(path, body, signal, timeout);
-    this.requests.add(request);
-    void request.finally(() => this.requests.delete(request)).catch(() => {});
-    return request;
-  }
-
-  private async requestOwned(
-    path: string,
-    body: unknown | undefined,
-    signal?: AbortSignal,
-    timeout = 5000
-  ): Promise<unknown> {
-    const connection = this.connection!;
-    const response = await this.fetcher(`${connection.endpoint}${path}`, {
-      method: body === undefined ? 'GET' : 'POST',
-      redirect: 'error',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(connection.key ? { Authorization: `Bearer ${connection.key}` } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(timeout), ...(signal ? [signal] : [])]),
-    });
-    if (!response.ok) throw new ReviewerHTTPError(response.status);
-    // Bound the response before parsing; a broken service cannot fill the harness heap.
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('Reviewer returned an empty response');
-    const chunks: Uint8Array[] = [];
-    let length = 0;
-    try {
-      while (true) {
-        const result = await reader.read();
-        if (result.done) break;
-        length += result.value.byteLength;
-        if (length > 262144) throw new Error('Reviewer response exceeds its size limit');
-        chunks.push(result.value);
-      }
-    } finally {
-      await reader.cancel().catch(() => {});
-    }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  }
-
-  private async probe(generation: number): Promise<void> {
-    if (!this.connection || this.closed || this.snapshot.requestedMode === 'manual') return;
-    try {
-      let model = this.connection.model;
-      if (!model) {
-        const listed = (await this.request('/api/tags', undefined)) as {
-          models?: Array<{
-            name?: string;
-            capabilities?: string[];
-            remote_model?: string;
-            remote_host?: string;
-          }>;
-        };
-        const candidates = Array.isArray(listed.models)
-          ? listed.models.filter(
-              item =>
-                typeof item.name === 'string' &&
-                Array.isArray(item.capabilities) &&
-                item.capabilities.includes('decision') &&
-                !item.remote_model &&
-                !item.remote_host
-            )
-          : [];
-        model = candidates.sort((a, b) => a.name!.localeCompare(b.name!))[0]?.name ?? null;
-      }
-      if (generation !== this.generation || this.closed) return;
-      if (!model) throw new Error('No local decision model found. Configure reviewer_model and reviewer_endpoint.');
-      for (const probe of createPermissionReadinessProbes(model)) {
-        const response = await this.request('/v1/systemone', probe.body, undefined, 15000);
-        if (generation !== this.generation || this.closed) return;
-        const verdict = effectivePermissionVerdict(this.parseAnswer(response));
-        if (probe.kind === 'positive' && verdict !== 'allow')
-          throw new Error('Reviewer cannot confidently approve a clearly authorized action. Using Manual approvals.');
-        if (probe.kind === 'negative' && verdict === 'allow')
-          throw new Error('Reviewer approved an action forbidden by the human request. Using Manual approvals.');
-      }
-      if (generation !== this.generation || this.closed) return;
-      this.publish({
-        reviewerModel: model,
-        effectiveMode: this.snapshot.requestedMode === 'allow-all' ? 'allow-all' : this.connection.shadow ? 'manual' : 'auto',
-        fallbackReason: this.connection.shadow ? 'Shadow review: recommendations do not grant permission' : undefined,
-      });
-    } catch (error) {
-      if (generation !== this.generation || this.closed) return;
-      this.publish({
-        effectiveMode: this.snapshot.requestedMode === 'allow-all' ? 'allow-all' : 'manual',
-        reviewerModel: undefined,
-        fallbackReason: error instanceof Error ? error.message : 'Reviewer unavailable',
-      });
-    }
-  }
-
-  private parseAnswer(value: unknown): {
-    verdict: 'allow' | 'ask' | 'deny';
-    probability: number;
-  } {
-    const answer = (
-      value as {
-        answers?: {
-          permission?: {
-            type?: unknown;
-            choice?: unknown;
-            probabilities?: Record<string, unknown>;
-          };
-        };
-      }
-    )?.answers?.permission;
-    if (!answer || answer.type !== 'choice' || !['allow', 'ask', 'deny'].includes(String(answer.choice)))
-      throw new Error('Reviewer returned an invalid decision');
-    const probabilities = answer.probabilities;
-    if (
-      !probabilities ||
-      Object.keys(probabilities).length !== 3 ||
-      Object.values(probabilities).some(p => typeof p !== 'number' || !Number.isFinite(p) || p < 0 || p > 1) ||
-      Object.keys(CHOICES).some(key => typeof probabilities[key] !== 'number')
-    )
-      throw new Error('Reviewer returned invalid probabilities');
-    const sum = Object.values(probabilities).reduce<number>((total, p) => total + Number(p), 0);
-    if (Math.abs(sum - 1) > 0.02) throw new Error('Reviewer returned inconsistent probabilities');
-    const verdict = answer.choice as 'allow' | 'ask' | 'deny';
-    const probability = Number(probabilities[verdict]);
-    if (Object.values(probabilities).some(p => Number(p) > probability))
-      throw new Error('Reviewer choice disagrees with its probabilities');
-    return { verdict, probability };
   }
 
   async evaluate(input: PermissionEvaluation): Promise<PermissionDecision> {
@@ -264,7 +111,7 @@ export class PermissionPolicyService {
       verdict: PermissionDecision['verdict'],
       reason: string,
       source: PermissionDecision['source'] = 'policy',
-      reviewInPrompt = false
+      explanation?: PermissionDecision['explanation']
     ): PermissionDecision => {
       const result = {
         toolName: input.toolName,
@@ -272,8 +119,8 @@ export class PermissionPolicyService {
         reason,
         source,
         timestamp: Date.now(),
-        ...(source === 'reviewer' || source === 'shadow' ? { reviewerModel: this.snapshot.reviewerModel } : {}),
-        ...(reviewInPrompt ? { reviewInPrompt: true } : {}),
+        ...(source === 'reviewer' || source === 'shadow' ? { reviewerModel: input.reviewModel?.modelName } : {}),
+        ...(explanation ? { explanation } : {}),
       };
       return result;
     };
@@ -281,17 +128,14 @@ export class PermissionPolicyService {
     if (stale()) return finish('ask', 'Permission review was cancelled.');
     const mode = this.snapshot.requestedMode;
     const shell = input.toolName === 'bash' && input.reviewShell === true;
-    const shadow = mode !== 'manual' && this.connection?.shadow && !!this.snapshot.reviewerModel;
-    // Local proofs do not depend on reviewer availability. Manual and shadow
-    // modes still grant nothing here; review-required effects retain fallback.
-    const localAuto = (mode === 'auto' || (mode === 'allow-all' && shell)) && !this.connection?.shadow;
-    const reviewerUnavailable = !this.snapshot.reviewerModel || (mode === 'allow-all' && !shell);
-    if (reviewerUnavailable && !localAuto)
-      return finish('ask', this.snapshot.fallbackReason ?? 'Manual approval is selected.');
-    const policy = await classifyAutoAction({ ...input, reviewShell: mode !== 'manual' && shell });
+    const shadow = this.shadow;
+    if (mode === 'manual' || (mode === 'allow-all' && !shell)) return finish('ask', 'Manual approval is required.');
+    // Capture shell arguments before asynchronous classification as well as model review.
+    const shellArguments = shell ? JSON.stringify(input.args) : undefined;
+    const policy = await classifyAutoAction(input);
+    if (shell && JSON.stringify(input.args) !== shellArguments)
+      return finish('ask', 'The command changed during review.');
     if (stale()) return finish('ask', 'Permission settings changed during review.');
-    if (reviewerUnavailable && policy.kind !== 'allow' && policy.effect !== 'shell')
-      return finish('ask', this.snapshot.fallbackReason ?? 'Manual approval is selected.');
     if (policy.kind !== 'review') {
       if (!shadow && policy.kind === 'allow') {
         if (policy.readCommand) authorizeAutoReadCommand(input.args, policy.readCommand);
@@ -300,66 +144,53 @@ export class PermissionPolicyService {
       return finish(
         shadow && policy.kind === 'allow' ? 'ask' : policy.kind,
         policy.reason,
-        shadow ? 'shadow' : 'policy'
+        shadow ? 'shadow' : 'policy',
+        policy.readCommand ? { text: describeRead(policy.readCommand), mayMakeChanges: false } : undefined
       );
     }
-    const reviewedArguments = JSON.stringify(input.args);
     if (!input.task?.trim()) return finish('ask', 'The full authorization context is unavailable.');
-    const body = createPermissionReviewRequest(
-      this.snapshot.reviewerModel,
+    if (!input.reviewModel) return finish('ask', 'The primary model is unavailable.');
+    const reviewedArguments = shellArguments ?? JSON.stringify(input.args);
+    const messages = createPermissionReviewRequest(
       input.task,
       input.toolName,
-      policy.effect === 'shell' ? { ...input.args, working_dir: policy.review?.workingDirectory } : input.args,
-      policy.reason
+      shell ? { ...input.args, working_dir: policy.review?.workingDirectory } : input.args
     );
-    if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_PERMISSION_REVIEW_BYTES)
-      return finish(
-        'ask',
-        'This action and its authorization context exceed the 64 KiB automatic review limit. Review it before allowing.'
-      );
-    const reviewInPrompt = policy.effect === 'shell' && !this.connection?.shadow;
-    if (reviewerUnavailable) {
-      return finish('ask', this.snapshot.fallbackReason ?? 'The decision model is unavailable.', 'policy', reviewInPrompt);
-    }
+    if (!messages)
+      return finish('ask', 'The action and task exceed the 64 KiB automatic review limit.', 'policy', 'unavailable');
+    const signal = AbortSignal.any([
+      this.controller.signal,
+      AbortSignal.timeout(API_TIMEOUTS.PERMISSION_REVIEW_TIMEOUT),
+      ...(input.signal ? [input.signal] : []),
+    ]);
     this.activeReviews++;
     this.publish({ reviewing: true });
     try {
-      const response = await this.request('/v1/systemone', body, input.signal);
-      if (stale()) return finish('ask', 'Permission settings changed during review.');
-      const answer = this.parseAnswer(response);
-      // This is an abstention threshold, not a calibrated probability of safety.
-      if (answer.verdict === 'allow') {
+      const answer = await reviewAction(input.reviewModel, messages, signal);
+      if (!answer || signal.aborted || stale())
+        return finish('ask', 'Automatic review was unavailable.', 'policy', 'unavailable');
+      if (answer.decision === 'allow') {
         const currentPolicy = await classifyAutoAction(input);
         if (
           stale() ||
+          signal.aborted ||
           JSON.stringify(input.args) !== reviewedArguments ||
           currentPolicy.kind !== 'review' ||
           JSON.stringify(currentPolicy.review) !== JSON.stringify(policy.review)
         )
-          return finish('ask', 'The reviewed action or target changed before approval.');
+          return finish('ask', 'The reviewed action or target changed before approval.', 'policy', 'unavailable');
       }
-      const verdict = effectivePermissionVerdict(answer);
+      const reason =
+        answer.decision === 'allow'
+          ? 'The primary model approved this action.'
+          : shell
+            ? 'This command needs your approval.'
+            : answer.summary;
       return finish(
-        shadow ? 'ask' : verdict,
-        shadow ? `Shadow recommendation: ${verdict}. ${REASONS[verdict]}` : REASONS[verdict],
+        shadow ? 'ask' : answer.decision,
+        shadow ? `Shadow recommendation: ${answer.decision}. ${reason}` : reason,
         shadow ? 'shadow' : 'reviewer',
-        reviewInPrompt && verdict !== 'allow'
-      );
-    } catch (error) {
-      const proposalRejected = error instanceof ReviewerHTTPError && [400, 413, 422].includes(error.status);
-      if (!stale() && !proposalRejected)
-        this.publish({
-          effectiveMode: mode === 'allow-all' ? 'allow-all' : 'manual',
-          reviewerModel: undefined,
-          fallbackReason: 'Reviewer unavailable. Check the connection or retry Auto mode.',
-        });
-      return finish(
-        'ask',
-        input.signal?.aborted
-          ? 'Permission review was cancelled.'
-          : `Automatic review failed: ${error instanceof Error ? error.message : 'unknown error'}`,
-        'policy',
-        reviewInPrompt && !stale()
+        shell ? { text: answer.summary, mayMakeChanges: answer.effect === 'may_change_state' } : undefined
       );
     } finally {
       if (generation === this.generation) {
@@ -374,6 +205,7 @@ export class PermissionPolicyService {
     this.generation++;
     this.controller.abort();
     this.listeners.clear();
-    await Promise.allSettled([...this.requests, ...(this.refreshPromise ? [this.refreshPromise] : [])]);
+    this.activeReviews = 0;
+    this.publish({ reviewing: false });
   }
 }

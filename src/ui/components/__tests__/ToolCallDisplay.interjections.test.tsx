@@ -32,23 +32,25 @@ describe('nested tool direction rendering', () => {
     expect(stdout.frames.at(-1)).not.toContain('\u001b[2J');
   });
 
-  it('keeps reviewer decisions beside their tool after remount, including collapsed calls', async () => {
+  it.each(['allow', 'ask'] as const)('shows the Bash summary after %s and remount, even when collapsed', async verdict => {
     const call: ToolCallState = {
-      id: 'reviewed', toolName: 'write', arguments: { file_path: 'example.ts' },
+      id: 'reviewed', toolName: 'bash', arguments: { command: 'grep -n foo src', description: 'Old description' },
       status: 'success', startTime: 1, endTime: 5, collapsed: true,
       permissionDecision: {
-        toolName: 'write', source: 'reviewer', verdict: 'allow',
-        reason: 'Authorized workspace edit', reviewerModel: 'tev1:4b', timestamp: 2,
+        toolName: 'bash', source: 'reviewer', verdict,
+        explanation: { text: 'Find references to foo in src.', mayMakeChanges: false },
+        reason: 'Shell review', reviewerModel: 'tev1:4b', timestamp: 2,
       },
     };
     for (let mount = 0; mount < 2; mount++) {
       const stdout = new Stdout();
-      const instance = render(<ToolCallDisplay toolCall={call}/>, {
+      const instance = render(<ToolCallDisplay toolCall={call} config={{ show_tool_parameters_in_chat: true }}/>, {
         stdout: stdout as unknown as NodeJS.WriteStream,
         debug: true, exitOnCtrlC: false, patchConsole: false,
       });
       mounted.push(instance);
-      await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain('Auto approved · tev1:4b'));
+      await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain('Find references to foo in src.'));
+      expect(stdout.frames.at(-1)).not.toMatch(/Auto approved|grep -n|Old description/);
       instance.unmount();
     }
   });

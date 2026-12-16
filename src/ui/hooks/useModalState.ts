@@ -217,7 +217,6 @@ export type ModalAction =
   | { type: 'permission/add'; request: PermissionRequestWithId }
   | { type: 'permission/remove'; requestId: string }
   | { type: 'permission/setPhase'; requestId: string; phase: PermissionPhase }
-  | { type: 'permission/setCountdown'; requestId: string; deadline?: number }
   | { type: 'permission/popHead' }
   // Tool-form queue
   | { type: 'toolForm/add'; request: FormRequest }
@@ -285,12 +284,6 @@ export function modalReducer(stack: ModalEntry[], action: ModalAction): ModalEnt
           ? { ...e, queue: e.queue.map(r => (r.requestId === action.requestId ? { ...r, phase: action.phase } : r)) }
           : e
       );
-
-    case 'permission/setCountdown':
-      return stack.map(e => e.kind === 'permission' ? {
-        ...e,
-        queue: e.queue.map(r => r.requestId === action.requestId ? { ...r, autoApproveAt: action.deadline } : r),
-      } : e);
 
     case 'permission/popHead': {
       const existing = findEntry(stack, 'permission');
@@ -381,7 +374,6 @@ export interface ModalState {
   addPermissionRequest: (request: PermissionRequestWithId) => void;
   removePermissionRequest: (requestId: string) => void;
   setPermissionPhase: (requestId: string, phase: PermissionPhase) => void;
-  setPermissionCountdown: (requestId: string, deadline?: number) => void;
   setPermissionSelectedIndex: (index: number) => void;
   setPermissionInstructText: (text: string) => void;
   setPermissionCursorPosition: (position: number) => void;
@@ -550,10 +542,6 @@ export const useModalState = (): ModalState => {
     (requestId: string, phase: PermissionPhase) => dispatch({ type: 'permission/setPhase', requestId, phase }),
     []
   );
-  const setPermissionCountdown = useCallback(
-    (requestId: string, deadline?: number) => dispatch({ type: 'permission/setCountdown', requestId, deadline }),
-    []
-  );
   const setPermissionRequest = useCallback((request?: PermissionRequestWithId) => {
     if (request === undefined) {
       dispatch({ type: 'permission/popHead' });
@@ -717,7 +705,6 @@ export const useModalState = (): ModalState => {
     addPermissionRequest,
     removePermissionRequest,
     setPermissionPhase,
-    setPermissionCountdown,
     setPermissionSelectedIndex,
     setPermissionInstructText,
     setPermissionCursorPosition,

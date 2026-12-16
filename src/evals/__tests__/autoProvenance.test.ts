@@ -7,7 +7,7 @@ import { collectAutoProvenance } from '../autoProvenance.js';
 const options = { endpoint: 'http://fixture', reviewer: 'reviewer:4b', runs: 3, output: 'results.json' };
 const catalogue = { models: [{ name: 'reviewer:4b', digest: 'a'.repeat(64) }] };
 const show = {
-  capabilities: ['decision'],
+  capabilities: ['completion'],
   model_info: { 'general.architecture': 'fixture' },
   parameters: 'num_ctx 2048',
 };
@@ -75,7 +75,7 @@ it.each([
   { name: 'unavailable version', route: '/api/version', body: {} },
   { name: 'missing digest', route: '/api/tags', body: { models: [{ name: 'reviewer:4b' }] } },
   { name: 'remote reviewer', route: '/api/tags', body: { models: [{ ...catalogue.models[0], remote_host: 'cloud' }] } },
-  { name: 'nondecision model', route: '/api/show', body: { ...show, capabilities: ['completion'] } },
+  { name: 'embedding-only model', route: '/api/show', body: { ...show, capabilities: ['embedding'] } },
 ])('fails explicitly on $name rather than fabricating deployment identity', async ({ route, body }) => {
   const fetcher = vi.fn(async (url: any) =>
     Response.json(

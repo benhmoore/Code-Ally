@@ -3,7 +3,7 @@ import { MODEL_PROVIDERS } from './providers.js';
 import { REASONING_EFFORT_API_VALUES } from './constants.js';
 import { PERMISSION_MODES } from '../security/PermissionMode.js';
 
-export const SECRET_CONFIG_KEYS = new Set<keyof Config>(['api_key', 'search_api_key', 'reviewer_api_key']);
+export const SECRET_CONFIG_KEYS = new Set<keyof Config>(['api_key', 'search_api_key']);
 
 export const CONFIG_SUGGESTIONS: Partial<Record<keyof Config, readonly unknown[]>> = {
   temperature: [null, 0, 0.3, 0.5, 0.7, 1],
@@ -77,6 +77,7 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
   'Execution Settings': [
     'bash_timeout',
     'permission_mode',
+    'reviewer_shadow',
     'parallel_tools',
     'stream_responses',
     'tool_call_activity_timeout',
@@ -114,7 +115,6 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
   'Read Tool': ['read_max_tokens'],
   Setup: ['setup_completed'],
   'Search Integration': ['search_provider', 'search_api_key'],
-  'Permission Reviewer': ['reviewer_model', 'reviewer_endpoint', 'reviewer_api_key', 'reviewer_shadow'],
 };
 
 export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
@@ -145,10 +145,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // Execution Settings
   bash_timeout: 'Bash command timeout (seconds)',
   permission_mode: 'manual asks for approval; auto selectively reviews actions; allow-all admits ordinary non-shell work. Interactive shell review runs in auto and allow-all.',
-  reviewer_model: 'SystemOne decision model. Unset auto-detects a local model advertising decision capability; remote-hosted models are excluded.',
-  reviewer_endpoint: 'Reviewer server base URL supporting /v1/systemone, not a chat-completions endpoint. Unset inherits the main endpoint.',
-  reviewer_api_key: 'Reviewer API key (encrypted). Unset inherits the main key only when reviewer and main endpoints match.',
-  reviewer_shadow: 'Observe reviewer recommendations while keeping manual approval. Useful when evaluating a reviewer before enabling selective Auto.',
+  reviewer_shadow: 'Observe primary model recommendations while keeping manual approval.',
   parallel_tools: 'Enable parallel tool execution',
   tool_call_activity_timeout: 'Agent no-tool activity timeout (seconds)',
 

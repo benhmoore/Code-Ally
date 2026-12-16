@@ -1,4 +1,4 @@
-/** Requested permission policy. Auto falls back to manual until a reviewer is ready. */
+/** Requested permission policy. */
 export const PERMISSION_MODES = ['manual', 'auto', 'allow-all'] as const;
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
 

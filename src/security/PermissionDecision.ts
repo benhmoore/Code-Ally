@@ -6,6 +6,5 @@ export interface PermissionDecision {
   source: 'policy' | 'reviewer' | 'shadow' | 'chat-reviewer';
   timestamp: number;
   reviewerModel?: string;
-  /** The exact shell operation is eligible for a second review while its prompt is visible. */
-  reviewInPrompt?: boolean;
+  explanation?: { text: string; mayMakeChanges: boolean } | 'unavailable';
 }

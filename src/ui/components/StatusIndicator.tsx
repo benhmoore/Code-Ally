@@ -11,6 +11,7 @@ import { setTerminalProgress, clearTerminalProgress } from '@utils/terminal.js';
 import { UI_DELAYS } from '@config/constants.js';
 import { UI_COLORS } from '../constants/colors.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
+import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 
@@ -58,6 +59,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   activityStream: selectedActivityStream,
   hideTodos = false,
 }) => {
+  const { reviewing } = usePermissionSnapshot('manual');
   const ownParentId = selectedActivityStream?.getParentId();
   const active = isProcessing || isCompacting || isCancelling;
   const width = useContentWidth();
@@ -222,11 +224,11 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
         ? 'Awaiting approval'
         : awaitingHuman === 'input'
           ? 'Awaiting input'
-          : (workLabel ?? 'Thinking');
+          : (workLabel ?? (reviewing ? 'Reviewing Operation' : 'Thinking'));
 
   // A grey hollow circle flashing on and off while the request is out with
   // nothing back; the yellow arc means output is actually arriving.
-  const showBlink = awaitingModel && !workLabel && !awaitingHuman && !isCancelling && !isCompacting;
+  const showBlink = awaitingModel && !reviewing && !workLabel && !awaitingHuman && !isCancelling && !isCompacting;
   const suffix = `${todoProgress ? ` · ${todoProgress}` : ''} · ${formatElapsed(elapsedSeconds)} · esc interrupt`;
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.

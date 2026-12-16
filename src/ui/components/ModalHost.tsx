@@ -3,7 +3,7 @@ import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import React from 'react';
 import { Box } from 'ink';
-import { ActivityEventType, type PermissionPresentation } from '@shared/index.js';
+import { ActivityEventType } from '@shared/index.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { useModalActivation, type ModalChoice } from '../hooks/useModalActivation.js';
@@ -84,12 +84,6 @@ export function ModalHost({
     reportError
   );
   const activation = useModalActivation({ activityStream, modal, onRewindSelect: rewind.select, onPermissionInstruct });
-  const presentPermission = React.useCallback((requestId: string, presentation: PermissionPresentation) => {
-    activityStream.emit({
-      id: `presentation_${requestId}_${presentation}`, type: ActivityEventType.PERMISSION_PRESENTATION,
-      timestamp: Date.now(), data: { requestId, presentation },
-    });
-  }, [activityStream]);
   const entry = modal.activeModal;
   if (!entry) return children;
   const emit = (type: ActivityEventType, data: Record<string, unknown> = {}, id = `${type}_${Date.now()}`) => {
@@ -354,7 +348,6 @@ export function ModalHost({
             key={request.requestId}
             request={request}
             modelClient={modelClient}
-            onPresentation={presentPermission}
             selectedIndex={entry.selectedIndex}
             visible
             permissionMode={permissionMode}

@@ -54,10 +54,7 @@ export const DEFAULT_CONFIG: Config = {
   // EXECUTION SETTINGS
   // ==========================================
   bash_timeout: TIMEOUT_LIMITS.DEFAULT / 1000, // Bash command timeout in seconds
-  permission_mode: 'auto', // Effective manual until the SystemOne reviewer is ready
-  reviewer_model: null, // Auto-detect a locally advertised decision model
-  reviewer_endpoint: null, // Inherit main endpoint; must support /v1/systemone
-  reviewer_api_key: null, // Inherit main credentials only when endpoints match
+  permission_mode: 'auto',
   reviewer_shadow: false, // Observe review decisions while keeping manual approval
   parallel_tools: true, // Enable parallel tool execution
   stream_responses: true, // Stream main-agent responses independently of tool parallelism
@@ -172,9 +169,6 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   // Execution Settings
   bash_timeout: 'number',
   permission_mode: 'string',
-  reviewer_model: 'string',
-  reviewer_endpoint: 'string',
-  reviewer_api_key: 'string',
   reviewer_shadow: 'boolean',
   parallel_tools: 'boolean',
   stream_responses: 'boolean',
@@ -249,10 +243,7 @@ export function validateConfigValue(
 ): { valid: boolean; coercedValue?: any; error?: string } {
   const expectedType = getConfigType(key);
 
-  if (['reviewer_model', 'reviewer_endpoint', 'reviewer_api_key'].includes(key) && (value === null || value === undefined || value === '')) {
-    return { valid: true, coercedValue: null };
-  }
-  if (key === 'endpoint' || key === 'reviewer_endpoint') {
+  if (key === 'endpoint') {
     try {
       if (typeof value !== 'string') throw new Error('Invalid URL');
       const url = new URL(value);

@@ -1,4 +1,4 @@
-/** Compact permission mode and active review status, independent of the editor. */
+/** Compact permission mode, independent of the editor. */
 import React from 'react';
 import { Box, Text } from 'ink';
 import type { PermissionMode } from '../../security/PermissionMode.js';
@@ -29,7 +29,6 @@ export function PermissionModeStatus({
           {snapshot.fallbackReason}
         </Text>
       )}
-      {snapshot.reviewing && <Text dimColor>Reviewing operation…</Text>}
     </Box>
   );
 }

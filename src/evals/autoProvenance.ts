@@ -128,11 +128,11 @@ export async function collectAutoProvenance(
     const show = await metadata(options.endpoint, '/api/show', fetcher, { model: model.name ?? model.model });
     if (
       !Array.isArray(show.capabilities) ||
-      !show.capabilities.includes('decision') ||
+      !show.capabilities.includes('completion') ||
       !show.model_info ||
       typeof show.model_info !== 'object'
     )
-      throw new Error('Reviewer decision capability or model metadata is missing');
+      throw new Error('Chat completion capability or model metadata is missing');
     return {
       capturedAt: new Date().toISOString(),
       nodeVersion: process.version,

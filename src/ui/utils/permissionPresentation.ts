@@ -26,9 +26,14 @@ export function visiblePermissionText(text: string): string {
   );
 }
 
-/** Routine read approvals use the tool's ordinary status; reviews stay visible in history. */
+export function commandSummary(explanation: PermissionDecision['explanation']): string | undefined {
+  if (typeof explanation !== 'object' || typeof explanation?.text !== 'string') return;
+  return visiblePermissionText(explanation.text).replace(/\s+/g, ' ').trim() || undefined;
+}
+
+/** Successful approvals stay in the audit record without adding a row to chat. */
 export function permissionDecisionText(decision: PermissionDecision | undefined): string | undefined {
-  if (!decision || (decision.source === 'policy' && decision.verdict === 'allow')) return undefined;
+  if (!decision || (decision.source !== 'shadow' && decision.verdict === 'allow')) return undefined;
   const verdict = { allow: 'approved', ask: 'needs approval', deny: 'denied' }[decision.verdict];
   const label = decision.source === 'shadow' ? `Shadow review: ${verdict}` : `Auto ${verdict}`;
   const model = decision.reviewerModel ? ` · ${decision.reviewerModel}` : '';

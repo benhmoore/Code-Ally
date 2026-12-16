@@ -219,13 +219,13 @@ describe('ConfigManager', () => {
       expect(reloaded.getValue('api_key')).toBe('sk-test-secret-value');
     });
 
-    it('encrypts reviewer credentials and restores them without exposing plaintext in config display', async () => {
-      await configManager.setValue('reviewer_api_key', 'reviewer-secret-token');
-      expect(await fs.readFile(configPath, 'utf8')).not.toContain('reviewer-secret-token');
-      expect(configManager.getDisplayValue('reviewer_api_key')).toBe('[REDACTED]');
+    it('ignores retired reviewer credentials and preserves their encrypted representation', async () => {
+      await fs.writeFile(configPath, JSON.stringify({ reviewer_api_key: 'encrypted-legacy-value' }));
       const restored = new ConfigManager(configPath);
       await restored.initialize();
-      expect(restored.getConfig().reviewer_api_key).toBe('reviewer-secret-token');
+      expect(restored.getConfig()).not.toHaveProperty('reviewer_api_key');
+      await restored.setValue('model', 'chat');
+      expect(JSON.parse(await fs.readFile(configPath, 'utf8')).reviewer_api_key).toBe('encrypted-legacy-value');
     });
 
     it('accepts legacy string command writes as canonical mode and rejects invalid aliases', async () => {

@@ -7,123 +7,74 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TrustManager, TrustScope, SensitivityTier, PermissionChoice } from './TrustManager';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { ActivityEventType, type PermissionPresentation } from '../types/index.js';
+import { ActivityEventType } from '../types/index.js';
 import { PermissionDeniedError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { RunPolicyManager } from '../services/RunPolicyManager.js';
 import type { ModelClient } from '../llm/ModelClient.js';
-import type { PermissionPolicyService } from '../services/PermissionPolicyService.js';
+import { DEFAULT_CONFIG } from '../config/defaults.js';
+import { PermissionPolicyService } from '../services/PermissionPolicyService.js';
 
 describe('TrustManager', () => {
-  describe('interactive shell second review', () => {
-    function setup(mode: 'auto' | 'allow-all' | 'manual' = 'auto', verdict = 'deny') {
+  describe('interactive shell review before prompting', () => {
+    function setup(mode: 'auto' | 'allow-all' | 'manual' = 'auto') {
       const stream = new ActivityStream();
       const trust = new TrustManager(mode, stream);
-      const evaluate = vi.fn(async ({ reviewShell }) => ({
-        verdict: reviewShell ? verdict : 'ask', reason: 'The decision model asks for review.',
-        source: 'reviewer', timestamp: Date.now(), reviewInPrompt: reviewShell && verdict !== 'allow',
-      }));
-      let currentMode = mode;
-      trust.setPermissionPolicy({ getSnapshot: () => ({ requestedMode: currentMode, effectiveMode: currentMode }),
-        evaluate } as unknown as PermissionPolicyService);
-      const modelReply = Promise.withResolvers<{ role: 'assistant'; content: string }>();
-      const send = vi.fn<ModelClient['send']>().mockReturnValue(modelReply.promise);
+      const policy = new PermissionPolicyService();
+      policy.configure({ ...DEFAULT_CONFIG, permission_mode: mode });
+      trust.setPermissionPolicy(policy);
+      const reply = Promise.withResolvers<{ role: 'assistant'; content: string }>();
+      const send = vi.fn<ModelClient['send']>().mockReturnValue(reply.promise);
       const onDecision = vi.fn();
-      const request = Promise.withResolvers<string>();
-      stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => request.resolve(event.data.requestId));
-      const countdown = vi.fn();
-      stream.subscribe(ActivityEventType.PERMISSION_COUNTDOWN, event => countdown(event.data.deadline));
-      const presentation = (requestId: string, status: PermissionPresentation) => stream.emit({
-        id: status, timestamp: Date.now(), type: ActivityEventType.PERMISSION_PRESENTATION,
-        data: { requestId, presentation: status },
+      const prompt = vi.fn();
+      stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => {
+        prompt(event.data);
+        stream.emit({ id: 'answer', timestamp: Date.now(), type: ActivityEventType.PERMISSION_RESPONSE,
+          data: { requestId: event.data.requestId, choice: PermissionChoice.DENY } });
       });
-      const answer = (requestId: string, choice: PermissionChoice) => stream.emit({
-        id: 'answer', timestamp: Date.now(), type: ActivityEventType.PERMISSION_RESPONSE, data: { requestId, choice },
+      const check = (command = 'rm -rf ./generated') => trust.checkPermission('bash', { command }, { command, path: process.cwd() }, {
+        workspaceRoot: process.cwd(), requiresConfirmation: true, task: 'Remove the generated directory.',
+        reviewModel: { send, modelName: 'chat' }, onDecision,
       });
-      const check = (command = 'rm -rf ./generated') => trust.checkPermission('bash', { command }, { command, path: '/workspace' }, {
-        workspaceRoot: '/workspace', requiresConfirmation: true, task: 'Remove the generated directory.',
-        reviewModel: { send, modelName: 'chat' } as unknown as ModelClient, onDecision,
-      });
-      const switchToManual = () => { currentMode = 'manual'; trust.setPermissionMode('manual'); };
-      return { trust, evaluate, check, request, modelReply, send, countdown, onDecision, presentation, answer, switchToManual };
+      return { check, reply, send, onDecision, prompt };
     }
 
-    it.each(['auto', 'allow-all'] as const)('lets %s override a decision only after a visible countdown', async mode => {
-      vi.useFakeTimers();
+    it.each(['auto', 'allow-all'] as const)('allows immediately in %s with one isolated call and a chat summary', async mode => {
       const f = setup(mode);
-      try {
-        const settled = vi.fn();
-        const result = f.check().then(settled);
-        const id = await f.request.promise;
-        await vi.advanceTimersByTimeAsync(20_000);
-        expect(f.send).not.toHaveBeenCalled();
-        expect(f.countdown).not.toHaveBeenCalled();
-        f.presentation(id, 'visible');
-        f.modelReply.resolve({ role: 'assistant', content: 'APPROVE' });
-        await vi.advanceTimersByTimeAsync(0);
-        expect(f.send.mock.calls[0]![0]).toEqual([
-          { role: 'system', content: expect.any(String) },
-          { role: 'user', content: JSON.stringify({ humanTask: 'Remove the generated directory.', operation: {
-            command: 'rm -rf ./generated', working_dir: '/workspace',
-          } }) },
-        ]);
-        expect(f.countdown).toHaveBeenCalledWith(Date.now() + 5_000);
-        await vi.advanceTimersByTimeAsync(4_999);
-        expect(settled).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(1);
-        await result;
-        expect(settled).toHaveBeenCalledExactlyOnceWith(true);
-        expect(f.onDecision).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'chat-reviewer', verdict: 'allow' }));
-      } finally {
-        f.trust.cleanup();
-        vi.useRealTimers();
-      }
+      const pending = f.check();
+      await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce());
+      expect(f.prompt).not.toHaveBeenCalled();
+      expect(f.send.mock.calls[0]![0]).toEqual([
+        { role: 'system', content: expect.stringContaining('imperative verb') },
+        { role: 'user', content: JSON.stringify({ humanTask: 'Remove the generated directory.', tool: 'bash',
+          operation: { command: 'rm -rf ./generated', working_dir: process.cwd() } }) },
+      ]);
+      f.reply.resolve({ role: 'assistant', content: '{"decision":"allow","summary":"Delete generated files.","effect":"may_change_state"}' });
+      await expect(pending).resolves.toBe(true);
+      expect(f.prompt).not.toHaveBeenCalled();
+      expect(f.onDecision).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reviewerModel: 'chat', verdict: 'allow' }));
+      expect(f.onDecision.mock.calls[0]![0].explanation.text).toBe('Delete generated files.');
     });
 
-    it.each(['interacted', 'hidden', 'manual'] as const)('stops the countdown when the prompt becomes %s', async status => {
-      vi.useFakeTimers();
+    it('escalates only after review and forwards the summary for a human decision', async () => {
       const f = setup();
-      try {
-        const result = f.check();
-        const denied = expect(result).rejects.toBeInstanceOf(PermissionDeniedError);
-        const id = await f.request.promise;
-        f.presentation(id, 'visible');
-        f.modelReply.resolve({ role: 'assistant', content: 'APPROVE' });
-        await vi.advanceTimersByTimeAsync(0);
-        expect(f.countdown).toHaveBeenCalledWith(Date.now() + 5_000);
-        if (status === 'manual') f.switchToManual();
-        else f.presentation(id, status);
-        expect(f.countdown).toHaveBeenLastCalledWith(undefined);
-        await vi.advanceTimersByTimeAsync(5_000);
-        f.answer(id, PermissionChoice.DENY);
-        await denied;
-        expect(f.onDecision).toHaveBeenCalledOnce();
-      } finally {
-        f.trust.cleanup();
-        vi.useRealTimers();
-      }
-    });
-
-    it('lets the decision model approve ordinary deletion without a second review', async () => {
-      const f = setup('auto', 'allow');
-      try {
-        await expect(f.check()).resolves.toBe(true);
-        expect(f.evaluate).toHaveBeenCalledWith(expect.objectContaining({ reviewShell: true }));
-        expect(f.send).not.toHaveBeenCalled();
-      } finally { f.trust.cleanup(); }
+      const denied = expect(f.check()).rejects.toBeInstanceOf(PermissionDeniedError);
+      await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce());
+      expect(f.prompt).not.toHaveBeenCalled();
+      f.reply.resolve({ role: 'assistant', content: '{"decision":"ask","summary":"Delete generated files.","effect":"may_change_state"}' });
+      await denied;
+      expect(f.prompt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        explanation: { text: 'Delete generated files.', mayMakeChanges: true },
+      }));
+      expect(f.send).toHaveBeenCalledOnce();
     });
 
     it.each([
       ['auto', 'sudo du -sh .'], ['allow-all', 'shutdown -h now'], ['manual', 'rm -rf ./generated'],
     ] as const)('keeps %s human approval for %s', async (mode, command) => {
-      const f = setup(mode, 'allow');
-      try {
-        const result = f.check(command);
-        const id = await f.request.promise;
-        f.presentation(id, 'visible');
-        expect(f.send).not.toHaveBeenCalled();
-        f.answer(id, PermissionChoice.ALLOW);
-        await expect(result).resolves.toBe(true);
-      } finally { f.trust.cleanup(); }
+      const f = setup(mode);
+      await expect(f.check(command)).rejects.toBeInstanceOf(PermissionDeniedError);
+      expect(f.send).not.toHaveBeenCalled();
+      expect(f.prompt).toHaveBeenCalledOnce();
     });
   });
 

@@ -3,7 +3,9 @@ import { SECRET_CONFIG_KEYS } from './metadata.js';
 
 /** Detect credential assignments by declared config metadata, never by value. */
 function secretKey(key: string): boolean {
-  return SECRET_CONFIG_KEYS.has(key.toLowerCase().replaceAll('-', '_') as keyof Config);
+  const normalized = key.toLowerCase().replaceAll('-', '_');
+  // Older command histories may still contain the retired reviewer credential.
+  return normalized === 'reviewer_api_key' || SECRET_CONFIG_KEYS.has(normalized as keyof Config);
 }
 
 export function isSensitiveConfigCommand(input: string): boolean {

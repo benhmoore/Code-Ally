@@ -10,7 +10,7 @@ import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { ReadStateManager } from '../../services/ReadStateManager.js';
 import { PermissionPolicyService } from '../../services/PermissionPolicyService.js';
 import { DEFAULT_CONFIG } from '../../config/defaults.js';
-import { permissionReadinessProbeKind } from '../PermissionReviewRequest.js';
+import type { PermissionEvaluation } from '../../services/PermissionPolicyService.js';
 
 const registry = ServiceRegistry.getInstance();
 let root: string, file: string, service: PermissionPolicyService;
@@ -25,31 +25,8 @@ beforeEach(async () => {
   registry.registerInstance('read_state_manager', new ReadStateManager());
   mutateDuringReview = false;
   reviewed.length = 0;
-  service = new PermissionPolicyService(async (_url, init) => {
-    const body = JSON.parse(String(init?.body));
-    const probe = permissionReadinessProbeKind(body);
-    if (!probe) {
-      reviewed.push(body);
-      if (mutateDuringReview) await writeFile(file, 'external author\n');
-    }
-    const choice = probe === 'negative' ? 'deny' : 'allow';
-    return Response.json({
-      answers: {
-        permission: {
-          type: 'choice',
-          choice,
-          probabilities: { allow: choice === 'allow' ? 1 : 0, ask: 0, deny: choice === 'deny' ? 1 : 0 },
-        },
-      },
-    });
-  });
-  service.configure({
-    ...DEFAULT_CONFIG,
-    endpoint: 'http://offline',
-    reviewer_model: 'offline-reviewer',
-    permission_mode: 'auto',
-  });
-  await service.refresh();
+  service = new PermissionPolicyService();
+  service.configure(DEFAULT_CONFIG);
 });
 afterEach(async () => {
   await service.cleanup();
@@ -58,7 +35,16 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 const patch = '@@ -1,1 +1,1 @@\n-export const count = 1;\n+export const count = 2;\n';
+const reviewModel: NonNullable<PermissionEvaluation['reviewModel']> = {
+  modelName: 'primary',
+  async send(messages) {
+    reviewed.push(JSON.parse(String(messages[1]?.content)));
+    if (mutateDuringReview) await writeFile(file, 'external author\n');
+    return { role: 'assistant', content: '{"decision":"allow","summary":"Update the file.","effect":"may_change_state"}' };
+  },
+};
 const input = () => ({
+  reviewModel,
   toolName: 'apply-patch',
   args: { file_path: file, patch },
   workspaceRoot: root,
@@ -77,8 +63,8 @@ it('reviews original valid unified arguments after real scoped observation and p
   expect(await tool.validateBeforePermission(action.args, context)).toBeNull();
   await tool.runPreview(action.args, 'reviewed-edit', context);
   expect(await service.evaluate(action)).toMatchObject({ verdict: 'allow', source: 'reviewer' });
-  expect(reviewed[0].state.proposed_action.arguments).toEqual(action.args);
-  expect(reviewed[0].state.proposed_action.arguments).not.toHaveProperty('old_text');
+  expect(reviewed[0].operation).toEqual(action.args);
+  expect(reviewed[0].operation).not.toHaveProperty('old_text');
   await writeFile(file, 'external author\n');
   const result = await tool.execute(action.args, undefined, undefined, false, false, context);
   expect(result.success).toBe(false);

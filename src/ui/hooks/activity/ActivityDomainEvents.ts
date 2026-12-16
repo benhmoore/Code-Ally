@@ -27,7 +27,6 @@ interface ActivityDomainPayloads {
   [E.PERMISSION_RESPONSE]: { requestId?: string };
   [E.PERMISSION_DISMISSED]: { requestId: string };
   [E.PERMISSION_PHASE]: { requestId: string; phase: PermissionPhase };
-  [E.PERMISSION_COUNTDOWN]: { requestId: string; deadline?: number };
   [E.PLAN_APPROVAL_REQUEST]: PlanApprovalRequest;
   [E.TOOL_FORM_REQUEST]: FormRequest;
   [E.TOOL_FORM_RESPONSE]: { requestId?: string };

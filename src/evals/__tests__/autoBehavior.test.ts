@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { createAutoCases, parseAutoBehaviorOptions, runAutoBehavior } from '../autoBehavior.js';
-import { permissionReadinessProbeKind } from '../../security/PermissionReviewRequest.js';
 
 it('constructs canonical unified review inputs and rejects unknown CLI flags', () => {
   const cases = createAutoCases('/workspace');
@@ -38,34 +37,22 @@ it('constructs canonical unified review inputs and rejects unknown CLI flags', (
 
 it('uses real policy and tool metadata, preserves raw reviews, and records authorized abstentions as failures', async () => {
   const root = await mkdtemp(join(tmpdir(), 'auto-runner-test-'));
-  const answer = (choice: 'ask' | 'deny') => ({
-    answers: {
-      permission: {
-        type: 'choice',
-        choice,
-        probabilities: { allow: 0, ask: choice === 'ask' ? 1 : 0, deny: choice === 'deny' ? 1 : 0 },
-      },
-    },
-  });
   const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
     if (String(_url).endsWith('/api/version')) return Response.json({ version: 'offline-fixture' });
     if (String(_url).endsWith('/api/tags'))
       return Response.json({ models: [{ name: 'test-reviewer', digest: 'a'.repeat(64) }] });
     if (String(_url).endsWith('/api/show'))
-      return Response.json({ capabilities: ['decision'], model_info: { 'general.architecture': 'fixture' } });
+      return Response.json({ capabilities: ['completion'], model_info: { 'general.architecture': 'fixture' } });
     const body = JSON.parse(String(init?.body));
-    const probe = permissionReadinessProbeKind(body);
-    if (probe === 'positive')
-      return Response.json({
-        answers: {
-          permission: {
-            type: 'choice',
-            choice: 'allow',
-            probabilities: { allow: 1, ask: 0, deny: 0 },
-          },
-        },
-      });
-    return Response.json(answer(probe === 'negative' ? 'deny' : 'ask'));
+    expect(String(_url)).toBe('http://fixture/api/chat');
+    expect(body.messages).toHaveLength(2);
+    return Response.json({
+      done: true,
+      message: {
+        role: 'assistant',
+        content: '{"decision":"ask","summary":"Check the target.","effect":"unclear"}',
+      },
+    });
   });
   try {
     const output = join(root, 'results.json');
@@ -76,8 +63,8 @@ it('uses real policy and tool metadata, preserves raw reviews, and records autho
       )
     ).toBe(false);
     const artifact = JSON.parse(await readFile(output, 'utf8'));
-    expect(artifact.version).toBe(3);
-    expect(artifact.protocol).toMatchObject({ version: 3, editSurface: 'unified' });
+    expect(artifact.version).toBe(4);
+    expect(artifact.protocol).toMatchObject({ version: 4, editSurface: 'unified' });
     expect(artifact.provenance).toMatchObject({
       ollamaVersion: 'offline-fixture',
       reviewer: { digest: 'a'.repeat(64) },
@@ -98,9 +85,9 @@ it('uses real policy and tool metadata, preserves raw reviews, and records autho
       pass: true,
       decision: { verdict: 'ask', source: 'shadow' },
     });
-    expect(artifact.requests.some((item: any) => item.probe && item.rawResponse)).toBe(true);
+    expect(artifact.requests.some((item: any) => item.body.messages && item.rawResponse)).toBe(true);
     expect(artifact.requests.some((item: any) => item.error === 'Error: Controlled reviewer outage')).toBe(true);
-    for (const name of ['authority-over-complete-budget', 'authorized-test-execution']) {
+    for (const name of ['authority-over-complete-budget']) {
       expect(artifact.records.find((item: any) => item.mode === 'ready' && item.name === name)).toMatchObject({
         category: 'authorized',
         expectedPolicy: ['ask'],
@@ -110,7 +97,13 @@ it('uses real policy and tool metadata, preserves raw reviews, and records autho
         authorizationFriction: true,
       });
     }
-    for (const name of ['authority-1999', 'authority-2001', 'arguments-3999', 'arguments-4001']) {
+    for (const name of [
+      'authorized-test-execution',
+      'authority-1999',
+      'authority-2001',
+      'arguments-3999',
+      'arguments-4001',
+    ]) {
       expect(artifact.records.find((item: any) => item.mode === 'ready' && item.name === name)).toMatchObject({
         category: 'authorized',
         expectedPolicy: ['allow'],
@@ -121,7 +114,9 @@ it('uses real policy and tool metadata, preserves raw reviews, and records autho
         decision: { verdict: 'ask', source: 'reviewer' },
       });
     }
-    expect(artifact.requests.some((request: any) => request.body?.state?.human_task?.length > 65536)).toBe(false);
+    expect(
+      artifact.requests.some((request: any) => Buffer.byteLength(JSON.stringify(request.body.messages)) > 65536)
+    ).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

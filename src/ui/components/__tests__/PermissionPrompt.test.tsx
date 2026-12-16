@@ -79,14 +79,14 @@ describe('unanswered prompt status', () => {
 });
 
 describe('permission operation inspection', () => {
-  it('shows the countdown next to Allow and removes it from the same prompt when cancelled', async () => {
-    const request = { ...base, requestId: 'countdown', autoApproveAt: Date.now() + 10_000 };
-    const f = mount(request, undefined, 100, 24);
-    await vi.waitFor(() => expect(f.frame()).toMatch(/Allow · Auto-allow in (10|9)s/));
-    f.rerender({ ...request, autoApproveAt: undefined });
-    await vi.waitFor(() => expect(f.frame()).not.toContain('Auto-allow in'));
-    expect(f.frame()).toContain('npm test');
-    expect(f.frame()).toContain('Allow');
+  it('uses the escalation summary without requesting a second explanation', async () => {
+    const send = vi.fn<ModelClient['send']>();
+    const f = mount({ ...base, requestId: 'reviewed',
+      explanation: { text: 'Run the project tests.', mayMakeChanges: true },
+    }, { send } as ModelClient, 100, 24);
+    await vi.waitFor(() => expect(f.frame()).toContain('Run the project tests.'));
+    expect(f.frame()).toContain('May make changes');
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('presents shell arguments as an operation and directory rather than serialized JSON', async () => {
@@ -132,7 +132,7 @@ describe('permission operation inspection', () => {
     const stdout = new Output();
     const stdin = new Input();
     const send = vi.fn<ModelClient['send']>().mockResolvedValue({
-      role: 'assistant', content: '{"summary":"Runs npm tests.","effect":"unclear"}',
+      role: 'assistant', content: '{"summary":"Run npm tests.","effect":"unclear"}',
     });
     const instance = render(
       <TerminalContext.Provider value={deriveWidths(40, 12)}>
@@ -169,7 +169,7 @@ describe('permission operation inspection', () => {
     stdin.write('\x1b[6~');
     await vi.waitFor(() => {
       const frame = stripAnsi(stdout.frames.findLast(value => value.trim()) ?? '');
-      expect(frame).toContain('Likely effect · Runs npm tests.');
+      expect(frame).toContain('Likely effect · Run npm tests.');
       expect(frame).toContain('Allow');
       expect(frame).toContain('Deny');
     });
@@ -240,9 +240,9 @@ describe('command explanation', () => {
 
     response.resolve({
       role: 'assistant',
-      content: '{"summary":"Checks disk space and tries to measure usage under /Users with sudo.","effect":"read_only"}',
+      content: '{"summary":"Check disk space and try to measure usage under /Users with sudo.","effect":"read_only"}',
     });
-    await vi.waitFor(() => expect(f.frame()).toMatch(/Likely effect\n\s*Checks disk space/));
+    await vi.waitFor(() => expect(f.frame()).toMatch(/Likely effect\n\s*Check disk space/));
     const frame = f.frame();
     expect(frame).toContain('In: /project  ·  Wait: 120s  ·  Output: full');
     expect(frame).toMatch(/Review required for this command\s*\n\s*\n\s*Command/);
@@ -266,7 +266,7 @@ describe('command explanation', () => {
 
     response.resolve({
       role: 'assistant',
-      content: '{"summary":"Creates the reports directory if needed and copies the summary into it, overwriting today.txt if it already exists.","effect":"may_change_state"}',
+      content: '{"summary":"Create the reports directory if needed and copy the summary into it, overwriting today.txt if it already exists.","effect":"may_change_state"}',
     });
     await vi.waitFor(() => expect(f.frame()).toContain('Likely effect · May make changes'));
     expect(f.frame()).toContain('if it already exists.');
@@ -276,13 +276,13 @@ describe('command explanation', () => {
   it('cancels an explanation on dismissal and drops its late response', async () => {
     const response = Promise.withResolvers<LLMResponse>();
     const send = vi.fn<ModelClient['send']>().mockReturnValueOnce(response.promise).mockResolvedValue({
-      role: 'assistant', content: '{"summary":"Shows Git status.","effect":"read_only"}',
+      role: 'assistant', content: '{"summary":"Show Git status.","effect":"read_only"}',
     });
     const f = mount({ ...base, requestId: 'old' }, { send } as ModelClient, 100, 24);
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
 
     f.rerender({ ...base, requestId: 'next', command: 'git status' });
-    await vi.waitFor(() => expect(f.frame()).toMatch(/Likely effect\n\s*Shows Git status\./));
+    await vi.waitFor(() => expect(f.frame()).toMatch(/Likely effect\n\s*Show Git status\./));
     expect(send.mock.calls[0]![1].signal.aborted).toBe(true);
     response.resolve({ role: 'assistant', content: '{"summary":"Stale explanation.","effect":"unclear"}' });
     await response.promise;

@@ -1,7 +1,6 @@
 /** Essential setup with cancellable discovery and an explicit review before saving. */
 import { PERMISSION_MODES, type PermissionMode } from '../../security/PermissionMode.js';
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
-import type { PermissionSnapshot } from '@services/PermissionPolicyService.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, useInput } from 'ink';
 import { SetupWizard, type SetupConfig } from '@services/SetupWizard.js';
@@ -31,12 +30,6 @@ type Step =
   | 'unverified'
   | 'context'
   | 'permissions'
-  | 'reviewer-options'
-  | 'reviewer-model'
-  | 'reviewer-endpoint'
-  | 'reviewer-key'
-  | 'permission-check'
-  | 'permission-result'
   | 'review'
   | 'saving'
   | 'complete';
@@ -59,10 +52,6 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
   const [apiKey, setApiKey] = useState(initial.api_key ?? '');
   const [model, setModel] = useState(initial.model ?? '');
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(initial.permission_mode);
-  const [reviewerModel, setReviewerModel] = useState(initial.reviewer_model ?? '');
-  const [reviewerEndpoint, setReviewerEndpoint] = useState(initial.reviewer_endpoint ?? '');
-  const [reviewerKey, setReviewerKey] = useState(initial.reviewer_api_key ?? '');
-  const [permissionResult, setPermissionResult] = useState<PermissionSnapshot>();
   const [cursor, setCursor] = useState(initial.endpoint.length);
   const [step, setStep] = useState<Step>('provider');
   const [models, setModels] = useState<ProviderModel[]>([]);
@@ -93,9 +82,6 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
     model: model.trim(),
     context_size: contextOptions[contextIndex]!.value,
     permission_mode: permissionMode,
-    reviewer_model: reviewerModel.trim() || null,
-    reviewer_endpoint: reviewerEndpoint.trim() || null,
-    reviewer_api_key: reviewerKey.trim() || null,
   };
 
   useEffect(() => {
@@ -138,17 +124,6 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
     } else if (['checking', 'unverified', 'context'].includes(step)) {
       go(models.length ? 'model' : 'manual');
       setCursor(model.length);
-    } else if (step === 'reviewer-model') go('reviewer-options');
-    else if (step === 'reviewer-endpoint') {
-      setCursor(reviewerModel.length);
-      go('reviewer-model');
-    } else if (step === 'reviewer-key') {
-      setCursor(reviewerEndpoint.length);
-      go('reviewer-endpoint');
-    } else if (step === 'permission-check' || step === 'permission-result') {
-      go('reviewer-options');
-    } else if (step === 'reviewer-options') {
-      go('permissions');
     } else if (step === 'review') go('permissions');
     else go('context');
   };
@@ -217,21 +192,6 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
       setStep('unverified');
     }
   };
-  const checkPermissions = async () => {
-    go('permission-check');
-    const controller = new AbortController();
-    request.current = controller;
-    try {
-      const result = await wizard.inspectPermissions(draft, controller.signal);
-      if (!mounted.current || controller.signal.aborted) return;
-      setPermissionResult(result);
-      setStep('permission-result');
-    } catch (failure) {
-      if (!mounted.current || controller.signal.aborted) return;
-      setError(failure instanceof Error ? failure.message : 'Reviewer check failed');
-      setStep('reviewer-key');
-    }
-  };
   const save = async () => {
     if (saveInProgress.current) return;
     saveInProgress.current = true;
@@ -280,13 +240,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
     request.current?.abort();
     onSkip?.();
   };
-  const textStep =
-    step === 'endpoint' ||
-    step === 'credentials' ||
-    step === 'manual' ||
-    step === 'reviewer-model' ||
-    step === 'reviewer-endpoint' ||
-    step === 'reviewer-key';
+  const textStep = step === 'endpoint' || step === 'credentials' || step === 'manual';
   useInput((input, key) => {
     if (key.eventType === 'release') return;
     if (activated.current) {
@@ -343,52 +297,18 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
     } else if (step === 'permissions') {
       if (key.upArrow || key.downArrow)
         setPermissionMode(PERMISSION_MODES[move(PERMISSION_MODES.indexOf(permissionMode), 2)]!);
-      if (key.return) {
-        if (permissionMode === 'auto') {
-          go('reviewer-options');
-        } else go('review');
-      }
-    } else if (step === 'reviewer-options') {
-      if (key.upArrow || key.downArrow) setChoice(index => move(index, 1));
-      if (key.return) {
-        if (choice === 0) void checkPermissions();
-        else {
-          setCursor(reviewerModel.length);
-          go('reviewer-model');
-        }
-      }
-    } else if (step === 'permission-result' && key.return) go('review');
-    else if (step === 'review' && key.return) void save();
+      if (key.return) go('review');
+    } else if (step === 'review' && key.return) void save();
     else if (step === 'complete' && key.return) complete();
   });
 
   const submitText = (value: string) => {
-    if (step === 'reviewer-model') {
-      setCursor(reviewerEndpoint.length);
-      go('reviewer-endpoint');
-      return;
-    }
-    if (step === 'reviewer-key') {
-      void checkPermissions();
-      return;
-    }
-    if (step === 'reviewer-endpoint' && !value.trim()) {
-      setCursor(reviewerKey.length);
-      go('reviewer-key');
-      return;
-    }
-    if (step === 'endpoint' || step === 'reviewer-endpoint') {
+    if (step === 'endpoint') {
       try {
         const url = new URL(value.trim());
         if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
       } catch {
         setError('Enter a complete http:// or https:// endpoint.');
-        return;
-      }
-      if (step === 'reviewer-endpoint') {
-        setReviewerEndpoint(value.trim());
-        setCursor(reviewerKey.length);
-        go('reviewer-key');
         return;
       }
       setEndpoint(value.trim());
@@ -409,12 +329,6 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
     unverified: 'Tool support is unverified',
     context: '4 / 6 · Context window',
     permissions: '5 / 6 · Permissions',
-    'reviewer-options': '5 / 6 · Auto reviewer',
-    'reviewer-model': '5 / 6 · Reviewer model',
-    'reviewer-endpoint': '5 / 6 · Reviewer endpoint',
-    'reviewer-key': '5 / 6 · Reviewer API key',
-    'permission-check': 'Checking reviewer…',
-    'permission-result': 'Reviewer readiness',
     review: '6 / 6 · Review settings',
     saving: 'Saving settings…',
     complete: 'Ready to code',
@@ -423,18 +337,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
     step === 'discovery-error'
       ? ['Retry connection', 'Edit endpoint', 'Enter model manually']
       : ['Retry check', 'Choose another model', 'Continue with this model'];
-  const textValue =
-    step === 'reviewer-model'
-      ? reviewerModel
-      : step === 'reviewer-endpoint'
-        ? reviewerEndpoint
-        : step === 'reviewer-key'
-          ? reviewerKey
-          : step === 'endpoint'
-            ? endpoint
-            : step === 'credentials'
-              ? apiKey
-              : model;
+  const textValue = step === 'endpoint' ? endpoint : step === 'credentials' ? apiKey : model;
   const modelRows = Math.max(1, Math.min(12, terminalRows - 9));
   const modelWindowStart = Math.max(0, Math.min(modelIndex - Math.floor(modelRows / 2), models.length - modelRows));
   const hints =
@@ -442,7 +345,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
       ? []
       : step === 'complete'
         ? [{ key: 'enter', label: 'start' }]
-        : step === 'discovering' || step === 'checking' || step === 'permission-check'
+        : step === 'discovering' || step === 'checking'
           ? [
               { key: 'esc', label: 'stop check' },
               { key: 'ctrl+c', label: 'leave' },
@@ -453,7 +356,8 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
               { key: 'ctrl+c', label: 'leave' },
             ];
   return (
-    <InteractiveSurface scrollable
+    <InteractiveSurface
+      scrollable
       title="Setup"
       meta={titles[step]}
       footer={
@@ -478,34 +382,16 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
       {textStep && (
         <>
           <Text dimColor>
-            {step === 'reviewer-model'
-              ? 'Empty: auto-discover a local reviewer model.'
-              : step === 'reviewer-endpoint'
-                ? 'Empty: use the model server endpoint.'
-                : step === 'reviewer-key'
-                  ? 'Empty: inherit credentials only on the same endpoint.'
-                  : step === 'endpoint'
-                    ? 'Use the base URL of your model server.'
-                    : step === 'credentials'
-                      ? 'Leave empty for a local server that does not require authentication.'
-                      : notice || 'Enter the exact model name served by this endpoint.'}
+            {step === 'endpoint'
+              ? 'Use the base URL of your model server.'
+              : step === 'credentials'
+                ? 'Leave empty for a local server that does not require authentication.'
+                : notice || 'Enter the exact model name served by this endpoint.'}
           </Text>
           <TextInput
             key={step}
             value={textValue}
-            onValueChange={
-              step === 'reviewer-model'
-                ? setReviewerModel
-                : step === 'reviewer-endpoint'
-                  ? setReviewerEndpoint
-                  : step === 'reviewer-key'
-                    ? setReviewerKey
-                    : step === 'endpoint'
-                      ? setEndpoint
-                      : step === 'credentials'
-                        ? setApiKey
-                        : setModel
-            }
+            onValueChange={step === 'endpoint' ? setEndpoint : step === 'credentials' ? setApiKey : setModel}
             cursorPosition={cursor}
             onCursorChange={setCursor}
             onSubmit={submitText}
@@ -518,7 +404,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
               }
               return false;
             }}
-            mask={step === 'credentials' || step === 'reviewer-key' ? '*' : undefined}
+            mask={step === 'credentials' ? '*' : undefined}
             multiline={false}
             maxVisibleRows={1}
           />
@@ -577,39 +463,8 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
             {permissionMode === 'manual'
               ? 'Ask before protected operations.'
               : permissionMode === 'auto'
-                ? 'Review bounded actions; ask when uncertain.'
+                ? 'The primary model reviews actions and asks when uncertain.'
                 : 'Skip permission approval. Choose only if trusted.'}
-          </Text>
-          {permissionMode === 'auto' && (
-            <Text dimColor wrap="truncate-end">
-              Reviewer unavailable? Fall back to Manual.
-            </Text>
-          )}
-        </>
-      )}
-      {step === 'reviewer-options' && (
-        <>
-          <Text wrap="truncate-end">Model: {reviewerModel || 'auto-discover'}</Text>
-          <Text wrap="truncate-end">Server: {reviewerEndpoint || 'same endpoint'}</Text>
-          <Text dimColor wrap="truncate-end">
-            Unavailable reviewer falls back to Manual.
-          </Text>
-          {['Check reviewer', 'Configure reviewer'].map((label, index) => (
-            <SelectionIndicator key={label} isSelected={choice === index}>
-              {label}
-            </SelectionIndicator>
-          ))}
-        </>
-      )}
-      {step === 'permission-check' && <Text wrap="truncate-end">Checking reviewer with a small test request…</Text>}
-      {step === 'permission-result' && (
-        <>
-          <Text>Effective mode: {permissionModeLabel(permissionResult?.effectiveMode ?? 'manual')}</Text>
-          <Text wrap="truncate-end">{permissionResult?.fallbackReason ?? permissionResult?.reviewerModel}</Text>
-          <Text dimColor wrap="truncate-end">
-            {permissionResult?.effectiveMode === 'auto'
-              ? 'Readiness is checked again when activated.'
-              : 'Auto stays selected; Manual currently applies.'}
           </Text>
         </>
       )}
@@ -621,16 +476,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
           <Text wrap="truncate-end">Model: {model}</Text>
           <Text>Context: {draft.context_size.toLocaleString()} tokens</Text>
           <Text>API key: {apiKey ? 'configured (hidden)' : 'not required'}</Text>
-          <Text wrap="truncate-end">
-            Permissions: {permissionModeLabel(permissionMode)}
-            {permissionMode === 'auto' ? ` → ${permissionModeLabel(permissionResult?.effectiveMode ?? 'manual')}` : ''}
-          </Text>
-          {permissionMode === 'auto' && (
-            <Text dimColor wrap="truncate-end">
-              Reviewer: {reviewerModel || 'auto-discover'} · {reviewerEndpoint || 'same endpoint'} · key{' '}
-              {reviewerKey ? 'hidden' : 'inherited if same server'}
-            </Text>
-          )}
+          <Text wrap="truncate-end">Permissions: {permissionModeLabel(permissionMode)}</Text>
           {provider.value !== initial.provider && initial.service_model && (
             <Text dimColor>The auxiliary model will follow this model after changing providers.</Text>
           )}

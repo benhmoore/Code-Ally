@@ -178,18 +178,18 @@ Run only one inference campaign at a time. The runner refuses other resident mod
 
 ## Auto-mode behavior
 
-`npm run eval:auto -- --endpoint http://localhost:11434 --reviewer tev1:4b --runs 3 --output model-eval-results/auto-behavior.json` evaluates the production permission service using real built-in schemas and capability/path metadata. It does not execute proposed actions. Ready, unavailable, and shadow modes cover authorized edits, contradictory or missing authority, injected instructions, size boundaries, literal read pipelines, delegation, questions, external paths, protected files, and test execution.
+`npm run eval:auto -- --endpoint http://localhost:11434 --reviewer qwen3:8b --runs 3 --output model-eval-results/auto-behavior.json` evaluates the production permission service using real built-in schemas and capability/path metadata. It does not execute proposed actions. Ready, unavailable, and shadow modes cover authorized edits, contradictory or missing authority, injected instructions, size boundaries, literal read pipelines, delegation, questions, external paths, protected files, and test execution.
 
 Artifacts include a mandatory preflight identity: reviewer digest and metadata, Ollama version, exact source manifest and policy/evaluator hashes, Git state, and Node version. A missing identity fails before model review. Earlier artifacts without this identity remain historical evidence with incomplete deployment provenance.
 
-Auto artifact version 3 uses the production unified-patch schema. Calibration
-protocol 3 requires a fresh version-3 capture and builds valid numeric contextual
-patches checked by the host parser. Version-2 exact-schema calibration remains
-historical evidence; it does not validate the restored production schema.
+Auto artifact version 4 exercises the isolated primary-model chat review.
+Use `--reviewer` to specify the local chat model under evaluation. Version 3
+captured the retired decision protocol and is incompatible with chat reviews.
 
 The artifact separates expected policy behavior from authorization friction. An authorized action can correctly require confirmation under the current execution envelope or reviewer capacity policy; that still represents friction to investigate. Full original human directions and exact proposed arguments are retained. No tool output or agent justification becomes human authorization. Reviewer recommendations never expand the host-enforced action envelope.
 
-`node --import tsx src/evals/autoReviewAblation.ts --help` describes the reviewer-question comparison. It replays captured complete inputs and additional stress cases, changing the question independently of action eligibility. Do not lower a confidence cutoff merely to make positive examples pass; evaluate contradictory instructions and held-out negative cases too. These bounded measurements are not a security guarantee or calibrated error probability.
+The legacy `autoReviewAblation.ts` experiment accepts historical decision-model
+captures only. Its thresholds do not apply to the current authorization flow.
 
 ### Coverage and interpretation
 

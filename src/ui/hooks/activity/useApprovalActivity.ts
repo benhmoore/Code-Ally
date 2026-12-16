@@ -23,6 +23,7 @@ export function useApprovalActivity({ modal, lifetime }: ActivitySubscriptionCon
         sensitivity,
         options,
         decisionReason,
+        explanation,
       } = event.data || {};
 
       if (!requestId) {
@@ -38,6 +39,7 @@ export function useApprovalActivity({ modal, lifetime }: ActivitySubscriptionCon
         sensitivity,
         options,
         decisionReason,
+        explanation,
       });
 
       // Send terminal bell to notify user of permission prompt
@@ -75,12 +77,6 @@ export function useApprovalActivity({ modal, lifetime }: ActivitySubscriptionCon
   useDomainActivityEvent(
     ActivityEventType.PERMISSION_PHASE,
     event => modal.setPermissionPhase(event.data.requestId, event.data.phase),
-    lifetime
-  );
-
-  useDomainActivityEvent(
-    ActivityEventType.PERMISSION_COUNTDOWN,
-    event => modal.setPermissionCountdown(event.data.requestId, event.data.deadline),
     lifetime
   );
 

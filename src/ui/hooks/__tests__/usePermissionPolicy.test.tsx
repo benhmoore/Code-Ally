@@ -7,6 +7,8 @@ import type { PermissionSnapshot } from '@services/PermissionPolicyService.js';
 import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { usePermissionMode } from '../usePermissionPolicy.js';
+import { BottomAlignedLayout } from '../../components/BottomAlignedLayout.js';
+import { StatusIndicator } from '../../components/StatusIndicator.js';
 import { PermissionModeStatus } from '../../components/PermissionModeStatus.js';
 
 vi.mock('@services/RuntimeConfigSync.js', () => ({ applyRuntimeConfigUpdates: vi.fn() }));
@@ -45,6 +47,42 @@ function policy(initial: PermissionSnapshot) {
 }
 
 describe('permission mode ownership', () => {
+  it('replaces Thinking on the same row when isolated reviews start and finish', async () => {
+    const source = policy({ requestedMode: 'auto', effectiveMode: 'auto', reviewing: false });
+    ServiceRegistry.getInstance().registerInstance('permission_policy', source as never);
+    const stdout = new Output();
+    mounted.push(
+      render(
+        <BottomAlignedLayout
+          historyKey={0}
+          footer={
+            <Box flexDirection="column">
+              <StatusIndicator isProcessing hideTodos />
+              <Text>Prompt</Text>
+              <PermissionModeStatus requestedMode="auto" onCycle={() => {}} />
+              <Text>Model</Text>
+            </Box>
+          }
+        >
+          {null}
+        </BottomAlignedLayout>,
+        { stdout, debug: true, patchConsole: false, exitOnCtrlC: false }
+      )
+    );
+    const row = (frame: string) => frame.split('\n').findIndex(line => /Thinking|Reviewing Operation/.test(line));
+    await vi.waitFor(() => expect(row(stdout.frames.at(-1) ?? '')).toBeGreaterThan(0));
+    const initial = row(stdout.frames.at(-1)!);
+    const start = stdout.frames.length;
+    for (const reviewing of [true, false, true, false]) {
+      source.publish({ reviewing });
+      await vi.waitFor(() => expect(stdout.frames.at(-1)?.includes('Reviewing Operation')).toBe(reviewing));
+      expect(stdout.frames.at(-1)?.includes('Thinking')).toBe(!reviewing);
+    }
+    for (const frame of stdout.frames.slice(start).filter(frame => frame.includes('Prompt'))) {
+      expect(row(frame)).toBe(initial);
+    }
+  });
+
   it('persists each explicit three-way transition and does not rerender the editor for audit decisions', async () => {
     const source = policy({ requestedMode: 'manual', effectiveMode: 'manual', reviewing: false });
     const registry = ServiceRegistry.getInstance();
@@ -70,6 +108,7 @@ describe('permission mode ownership', () => {
       render(
         <>
           <Editor />
+          <StatusIndicator isProcessing hideTodos />
           <PermissionModeStatus requestedMode="manual" onCycle={() => controls.cycle()} />
           <Box paddingLeft={1}>
             <Text>model metadata</Text>
@@ -81,18 +120,18 @@ describe('permission mode ownership', () => {
     await vi.waitFor(() => expect(controls).toBeDefined());
     const before = renders;
     source.publish({ reviewing: true });
-    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain(' Reviewing operation…'));
+    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain(' Reviewing Operation'));
     expect(renders).toBe(before);
     expect(stdout.frames.at(-1)).toContain(' Manual · shift+tab');
     expect(stdout.frames.at(-1)).not.toContain('Mode:');
     const lines = stdout.frames.at(-1)!.split('\n');
     expect(lines.find(line => line.includes('Manual · shift+tab'))?.indexOf('Manual')).toBe(1);
-    expect(lines.find(line => line.includes('Reviewing operation'))?.indexOf('Reviewing')).toBe(1);
+    expect(lines.find(line => line.includes('Manual · shift+tab'))).not.toContain('Reviewing Operation');
     expect(lines.find(line => line.includes('model metadata'))?.indexOf('model')).toBe(1);
     source.publish({
       reviewing: false,
     });
-    await vi.waitFor(() => expect(stdout.frames.at(-1)).not.toContain('Reviewing operation'));
+    await vi.waitFor(() => expect(stdout.frames.at(-1)).not.toContain('Reviewing Operation'));
     expect(stdout.frames.at(-1)).not.toContain('Within task');
     expect(stdout.frames.at(-1)).not.toContain('read');
     expect(renders).toBe(before);
