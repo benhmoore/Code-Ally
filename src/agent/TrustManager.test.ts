@@ -66,8 +66,8 @@ describe('TrustManager', () => {
             command: 'rm -rf ./generated', working_dir: '/workspace',
           } }) },
         ]);
-        expect(f.countdown).toHaveBeenCalledWith(Date.now() + 10_000);
-        await vi.advanceTimersByTimeAsync(9_999);
+        expect(f.countdown).toHaveBeenCalledWith(Date.now() + 5_000);
+        await vi.advanceTimersByTimeAsync(4_999);
         expect(settled).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1);
         await result;
@@ -89,11 +89,11 @@ describe('TrustManager', () => {
         f.presentation(id, 'visible');
         f.modelReply.resolve({ role: 'assistant', content: 'APPROVE' });
         await vi.advanceTimersByTimeAsync(0);
-        expect(f.countdown).toHaveBeenCalledWith(Date.now() + 10_000);
+        expect(f.countdown).toHaveBeenCalledWith(Date.now() + 5_000);
         if (status === 'manual') f.switchToManual();
         else f.presentation(id, status);
         expect(f.countdown).toHaveBeenLastCalledWith(undefined);
-        await vi.advanceTimersByTimeAsync(10_000);
+        await vi.advanceTimersByTimeAsync(5_000);
         f.answer(id, PermissionChoice.DENY);
         await denied;
         expect(f.onDecision).toHaveBeenCalledOnce();
