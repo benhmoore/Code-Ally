@@ -145,7 +145,7 @@ describe('OpenAICompatClient', () => {
     const emit = vi.fn();
     const result = await client.send(messages, { stream: false, signal: signal(), activityStream: { emit } });
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({
-      data: { message: expect.stringContaining('rejected image input') },
+      data: { message: expect.stringContaining('rejected image input'), severity: 'warning' },
     }));
     expect(result.content).toBe('recovered');
     expect(mockFetch).toHaveBeenCalledTimes(2);

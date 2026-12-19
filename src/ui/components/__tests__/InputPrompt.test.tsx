@@ -3,6 +3,7 @@ import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import { render } from 'ink';
 import { describe, expect, test, vi } from 'vitest';
+import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
 import { InputPrompt } from '../InputPrompt.js';
 import { EMPTY_DRAFT } from '../../hooks/usePromptDraft.js';
 import type { CompletionProvider } from '../../../services/CompletionProvider.js';
@@ -28,6 +29,33 @@ class FakeStdin extends PassThrough {
 
 const stripAnsi = (value: string): string => value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+
+test('short windows keep the draft and selected suggestion together without a border', async () => {
+  const stdout = new FakeStdout();
+  const stdin = new FakeStdin();
+  stdout.rows = 12;
+  stdout.columns = 40;
+  const completionProvider = { getCompletions: async () => ['first', 'second'].map(value =>
+    ({ value, type: 'command', description: 'long description '.repeat(10) })) } as unknown as CompletionProvider;
+  const instance = render(
+    <TerminalContext.Provider value={deriveWidths(stdout.columns, stdout.rows)}>
+      <InputPrompt prominent onSubmit={() => {}} completionProvider={completionProvider} />
+    </TerminalContext.Provider>,
+    { stdout, stdin, debug: true, patchConsole: false, exitOnCtrlC: false }
+  );
+  try {
+    const frame = () => stripAnsi(stdout.frames.findLast(value => value.trim()) ?? '');
+    stdin.write('/foo');
+    await vi.waitFor(() => expect(frame()).toContain('1/2 first'));
+    stdin.write('\x1b[B');
+    await vi.waitFor(() => expect(frame()).toContain('2/2 second'));
+    expect(frame()).toContain('/foo');
+    expect(frame()).not.toContain('╭');
+    expect(frame().trimEnd().split('\n')).toHaveLength(3);
+  } finally {
+    instance.unmount();
+  }
+});
 
 test('Escape cancels quit confirmation before another Ctrl+C', async () => {
   const stdout = new FakeStdout();
@@ -319,7 +347,7 @@ describe('InputPrompt controlled buffer', () => {
     stdin.write('\t');
     await settle();
 
-    expect(completionProvider.getCompletions).toHaveBeenLastCalledWith('/co', 3);
+    expect(completionProvider.getCompletions).toHaveBeenLastCalledWith('/co', 3, false);
     expect(onBufferChange).toHaveBeenLastCalledWith('/config ');
     instance.unmount();
   });
@@ -398,7 +426,7 @@ describe('InputPrompt controlled buffer', () => {
     await settle();
 
     expect(onBufferChange).toHaveBeenLastCalledWith('/example ');
-    expect(stripAnsi(stdout.frames.at(-1) ?? '')).toContain('/ /example');
+    expect(stripAnsi(stdout.frames.at(-1) ?? '')).toContain('> /example');
     expect(onSubmit).not.toHaveBeenCalled();
     instance.unmount();
   });
@@ -441,7 +469,7 @@ describe('InputPrompt controlled buffer', () => {
     await settle();
 
     expect(onBufferChange).toHaveBeenLastCalledWith('/config set model=');
-    expect(stripAnsi(stdout.frames.at(-1) ?? '')).toContain('/ /config set model=');
+    expect(stripAnsi(stdout.frames.at(-1) ?? '')).toContain('> /config set model=');
     expect(onSubmit).not.toHaveBeenCalled();
     instance.unmount();
   });
@@ -453,9 +481,9 @@ describe('InputPrompt controlled buffer', () => {
     const completionProvider = {
       getCompletions: vi.fn(async (input: string) => [
         {
-          value: 'clear',
+          value: 'help',
           type: 'command' as const,
-          insertText: '/clear',
+          insertText: '/help',
           enterBehavior: 'submit' as const,
           replaceStart: 0,
           replaceEnd: input.length,
@@ -470,12 +498,12 @@ describe('InputPrompt controlled buffer', () => {
       patchConsole: false,
     });
 
-    stdin.write('/cl');
+    stdin.write('/he');
     await new Promise(resolve => setTimeout(resolve, 200));
     stdin.write('\r');
     await settle();
 
-    expect(onSubmit).toHaveBeenCalledWith('/clear', undefined);
+    expect(onSubmit).toHaveBeenCalledWith('/help', undefined);
     instance.unmount();
   });
 

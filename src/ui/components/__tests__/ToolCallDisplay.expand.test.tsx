@@ -52,6 +52,22 @@ const mount = (element: React.ReactElement) => {
 };
 
 describe('ToolCallDisplay expansion', () => {
+  it.each([
+    ['awaiting_user', 'permission_pending', 'Awaiting approval'],
+    ['denied', 'permission_denied', 'Denied'],
+    ['cancelled', 'approval_cancelled', 'Withdrawn'],
+    ['cancelled', 'approval_conflict', 'Skipped'],
+    ['scheduled', undefined, 'Queued'],
+  ] as const)('identifies %s %s even for collapsed custom tools', async (status, error_type, label) => {
+    const row = mount(
+      <ActivityProvider activityStream={new ActivityStream()}>
+        <ToolCallDisplay toolCall={quietRead({ status, error_type, collapsed: true, displayIcon: 'CUSTOM' })} />
+      </ActivityProvider>
+    );
+    await vi.waitFor(() => expect(row.frames.at(-1)).toContain(label));
+    expect(row.frames.at(-1)).not.toContain('CUSTOM');
+  });
+
   it('keeps quiet output hidden until the call is opened', async () => {
     const closed = mount(
       <ActivityProvider activityStream={new ActivityStream()}>

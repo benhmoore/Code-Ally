@@ -59,7 +59,7 @@ describe('bottom interaction layout', () => {
     expect(committed.findIndex(line => line.includes('MODEL'))).toBe(22);
   });
 
-  it('keeps actual live frames below terminal height and never reprints committed history during streaming', async () => {
+  it('keeps live frames bounded and omits offscreen history during streaming', async () => {
     const messages: Message[] = Array.from({ length: 50 }, (_, i) => ({ id: String(i), role: 'user', content: `HISTORY ${i}`, timestamp: i }));
     const { stdout, instance } = mount(surface(messages), false);
     await settle();
@@ -112,5 +112,53 @@ describe('bottom interaction layout', () => {
     const closed = strip(stdout.frames.findLast(frame => strip(frame).trim().length > 0)!);
     expect(closed).not.toContain('command0');
     expect(closed.split('\n').findIndex(line => line.includes('MODEL'))).toBe(12);
+  });
+
+  it('keeps a history anchor across new replies and resizes, then returns to the live draft', async () => {
+    const messages: Message[] = Array.from({ length: 100 }, (_, i) =>
+      ({ role: 'user', content: 'ENTRY-' + String(i).padStart(3, '0'), id: String(i), timestamp: i + 1 }));
+    const { stdout, stdin, instance } = mount(surface(messages, { draft: 'unsent' }));
+    const frame = () => strip(stdout.frames.findLast(value => strip(value).trim().length > 0) ?? '');
+    await settle();
+    expect(frame()).toContain('ENTRY-099');
+    expect(frame()).not.toContain('ENTRY-000');
+    stdin.write('\x1b[5~');
+    await settle();
+    const reading = frame().match(/ENTRY-\d+/)?.[0];
+    expect(reading).toBeDefined();
+    expect(frame()).not.toContain('ENTRY-099');
+    const more: Message[] = [...messages, { id: 'new', role: 'assistant', content: 'NEW RESPONSE', timestamp: 150 }];
+    instance.rerender(surface(more, { rows: 16, columns: 48, draft: 'unsent' }));
+    await settle();
+    expect(frame().match(/ENTRY-\d+/)?.[0]).toBe(reading);
+    expect(frame()).not.toContain('NEW RESPONSE');
+    stdin.write('\x1b');
+    await settle();
+    expect(frame()).toContain('NEW RESPONSE');
+    expect(frame()).toContain('unsent');
+  });
+
+  it('searches past the mounted window, cycles matches and resets on conversation switch', async () => {
+    const messages: Message[] = Array.from({ length: 80 }, (_, i) => ({
+      role: 'user', content: i === 0 || i === 4 ? 'MATCH-' + i : 'ordinary-' + i, id: String(i), timestamp: i + 1,
+    }));
+    const { stdout, stdin, instance } = mount(surface(messages));
+    const frame = () => strip(stdout.frames.findLast(value => strip(value).trim().length > 0) ?? '');
+    await settle();
+    stdin.write('\x06');
+    await settle();
+    stdin.write('match');
+    await settle();
+    expect(frame()).toContain('Find match');
+    expect(frame().match(/MATCH-\d+/)?.[0]).toBe('MATCH-4');
+    stdin.write('\r');
+    await settle();
+    expect(frame().match(/MATCH-\d+/)?.[0]).toBe('MATCH-0');
+    instance.rerender(<BottomAlignedLayout historyKey="other" footer={<Text>OTHER</Text>}>
+      <ConversationView messages={messages} staticRemountKey={1}/>
+    </BottomAlignedLayout>);
+    await settle();
+    expect(frame()).not.toContain('Find match');
+    expect(frame()).toContain('ordinary-79');
   });
 });

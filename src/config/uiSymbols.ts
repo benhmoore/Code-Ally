@@ -28,6 +28,7 @@ export const UI_SYMBOLS = {
     ERROR: '✕',
     /** Cancelled/prohibited symbol */
     CANCELLED: '⊘',
+    DENIED: '⊗',
     /** Pending/empty circle */
     PENDING: '○',
     /** Validating/quarter circle */

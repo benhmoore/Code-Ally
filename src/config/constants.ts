@@ -593,7 +593,7 @@ export const IDLE_MESSAGE_GENERATION = {
  */
 export const COMMAND_TIPS = [
   'Resume a conversation with `ally --resume`',
-  '`/plugin list` to see all your plugins',
+  '`/marketplace status` to see all your plugins',
   '`/config set field=value` to customize Ally',
   '`ally --session-list` shows conversations',
   '`/model` to switch AI models',

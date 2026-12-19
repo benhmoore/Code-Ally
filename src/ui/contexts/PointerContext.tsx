@@ -7,8 +7,7 @@
  * click is mapped into region coordinates, and the innermost registered
  * target under it is activated.
  *
- * Only live-region elements can be targets. Committed history sits in the
- * terminal's scrollback where the app no longer knows where it is drawn.
+ * Only live-region elements register as targets. The transcript owns paging.
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
@@ -19,8 +18,7 @@ import type { MouseEvent, TerminalInputStream } from '@utils/terminalInput.js';
 import { logger } from '@services/Logger.js';
 import { absoluteLayout, hitTest, layoutRoot, liveRegionTop, type LayoutNode } from '../utils/pointer.js';
 
-/** Native scrollback cannot report its viewport offset. Only an explicit mouse
- * preference may let an unsolicited dialog capture the terminal's wheel. */
+/** Click tracking is opt-in to preserve ordinary terminal selection. */
 export function shouldTrackPointer(mode: MouseSupport | undefined, interactive: boolean): boolean {
   return mode === 'always' || (mode === 'dialogs' && interactive);
 }

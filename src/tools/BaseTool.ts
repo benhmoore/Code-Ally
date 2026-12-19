@@ -888,6 +888,7 @@ export abstract class BaseTool {
 
     // Try common content fields. display_content (the user-facing rendering) wins
     // over content so previews stay consistent with the rest of the display path.
+    if (result.display_content === '') return [];
     const contentFields = ['display_content', 'content', 'output', 'result', 'data'];
     for (const field of contentFields) {
       if (result[field]) {

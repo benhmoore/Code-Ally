@@ -15,6 +15,7 @@ import { ApprovalQueue, ApprovalWithdrawn, CANCEL_APPROVAL, type ApprovalGate } 
  */
 
 import { ToolManager } from '../tools/ToolManager.js';
+import { boundPreview } from '../services/conversationBounds.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityEventType, ToolExecutionContext, ToolResult } from '../types/index.js';
 import { AgentConfig } from './Agent.js';
@@ -1534,9 +1535,22 @@ export class ToolOrchestrator {
     // resume) renders from this — never from the wire string — so the UI shows the
     // same clean output the live path renders, not raw JSON. Both content channels
     // are persisted so resume resolves display the same way the live path does.
+    // Save the patch actually applied, never the proposal or either file snapshot.
+    // A write can be reconstructed from its existing arguments on replay.
+    const operationType = toolCall.function.name;
+    const edited = result.success && (operationType === 'write' || operationType === 'apply-patch');
+    const preview = edited && typeof result.diff === 'string' && result.diff
+      ? boundPreview({
+          filePath: result.file_path ?? '', operationType, patch: result.diff, oldContent: '', newContent: '',
+        })
+      : undefined;
     metadata.tool_result = {
       [toolCall.id]: {
         content: result.content,
+        ...(result._mcp && { mcp: result._mcp }),
+        ...(preview?.patch && { diff: preview.patch }),
+        ...(preview?.tooLarge && { diffTooLarge: true }),
+        ...(edited && result.file_check?.passed === false && { file_check: { passed: false } }),
         ...(result.display_content !== undefined && { display_content: result.display_content }),
         ...(result.error && { error: result.error }),
         ...(result.error_type !== undefined && { error_type: result.error_type }),

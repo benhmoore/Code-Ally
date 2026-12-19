@@ -36,6 +36,6 @@ export function emitModelRetryActivity(
     type: ActivityEventType.STATUS_MESSAGE,
     timestamp,
     parentId: activity.parentId,
-    data: { message: `${activity.label}, retrying in ${activity.delaySeconds}s...` },
+    data: { transient: 'retry', severity: 'warning', message: `${activity.label}, retrying in ${activity.delaySeconds}s...` },
   });
 }

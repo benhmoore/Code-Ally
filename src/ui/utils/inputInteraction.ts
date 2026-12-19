@@ -18,6 +18,7 @@ export function getCompletionAcceptDecision(
 ): CompletionAcceptDecision {
   const submit = key === 'enter' &&
     completion.type === 'command' &&
+    !completion.destructive &&
     completion.enterBehavior !== 'insert';
 
   const appendSpace = !submit && completion.continueInput !== true;

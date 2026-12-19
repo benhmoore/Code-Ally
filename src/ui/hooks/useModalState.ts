@@ -34,7 +34,7 @@ import { ModelOption } from '../components/ModelSelector.js';
 import { PermissionRequest } from '../components/PermissionPrompt.js';
 import type { SelectorLoadState } from '../components/SelectorLoadStatus.js';
 import type { PlanApprovalRequest } from '../components/PlanApprovalPrompt.js';
-import type { SessionInfo, Message, PromptInfo, FormRequest, FormValue, FormValues, PermissionPhase } from '@shared/index.js';
+import type { CommandMenuName, SessionInfo, Message, PromptInfo, FormRequest, FormValue, FormValues, PermissionPhase } from '@shared/index.js';
 import type { FileChangeStats } from '../components/RewindOptionsSelector.js';
 import type { PatchMetadata, UndoPreview, UndoFileEntry } from '@services/PatchManager.js';
 
@@ -153,7 +153,12 @@ export interface LibraryClearConfirmRequest {
  * A single open modal. Each entry owns its transient UI sub-state so that
  * closing the modal (removing the entry) cleans it up by construction.
  */
+export type CommandMenuRequest =
+  | { menu: CommandMenuName }
+  | { menu: 'confirm'; description: string; accept: () => Promise<void> };
+
 export type ModalEntry =
+  | { kind: 'commandMenu'; request: CommandMenuRequest }
   | {
       kind: 'permission';
       queue: PermissionRequestWithId[];
@@ -393,6 +398,7 @@ export interface ModalState {
   setSetupWizardOpen: (open: boolean) => void;
 
   // Project wizard
+  setCommandMenu: (request?: CommandMenuRequest) => void;
   setConnectionsOpen: (open: boolean, add?: boolean, slot?: 'ally' | 'service' | 'vision') => void;
   setMcpOpen: (open: boolean, add?: boolean) => void;
   projectWizardOpen: boolean;
@@ -688,6 +694,9 @@ export const useModalState = (): ModalState => {
 
   return {
     activeModal: stack.at(-1),
+    setCommandMenu: request => dispatch(request
+      ? { type: 'openExclusive', entry: { kind: 'commandMenu', request } }
+      : { type: 'close', kind: 'commandMenu' }),
     setConnectionsOpen: (open, add, slot) =>
       dispatch(open ? { type: 'openExclusive', entry: { kind: 'connections', add, slot } } : { type: 'close', kind: 'connections' }),
     setMcpOpen: (open, add) =>

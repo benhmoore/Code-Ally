@@ -1,19 +1,5 @@
 import { ConnectionsCommand } from './commands/ConnectionsCommand.js';
-/**
- * CommandHandler - Comprehensive slash command system
- *
- * Implements all slash commands:
- * - Core: help, config, model, debug, compact, rewind, exit
- * - Agent: agent create/ls/show/use/delete
- * - Focus: focus, defocus, focus-show
- * - Project: project init/edit/view/clear
- * - Plugin: plugin config
- * - Utility: undo
- *
- * Note: /memory inspects and prunes the autonomous memory store (see MemoryService);
- * the agent itself reads and writes memory via the memory tool.
- */
-
+import { CommandRegistry, CommandRegistryClass } from './commands/CommandRegistry.js';
 import { Agent } from './Agent.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { Message } from '../types/index.js';
@@ -53,17 +39,23 @@ import type { CommandExecutionContext } from './commands/types.js';
 
 export interface CommandResult {
   handled: boolean;
+  confirm?: string;
   response?: string;
+  /** Short terminal status for routine successes. Other clients still receive the full response. */
+  confirmation?: string;
   updatedMessages?: Message[];
   metadata?: MessageMetadata; // Presentation hints for command responses
 }
 
 export class CommandHandler {
+  readonly registry = new CommandRegistryClass();
+  private readonly dynamic = new Set<string>();
   private commands: Map<string, Command> = new Map();
 
   constructor(
     _agent: Agent | null,
-    private serviceRegistry: ServiceRegistry
+    private serviceRegistry: ServiceRegistry,
+    private readonly interactive = false,
   ) {
 
     // Register class-based commands
@@ -75,7 +67,7 @@ export class CommandHandler {
     this.registerCommand(new DefocusCommand());
     this.registerCommand(new ExitCommand());
     this.registerCommand(new FocusCommand());
-    this.registerCommand(new HelpCommand());
+    this.registerCommand(new HelpCommand(this.registry));
     this.registerCommand(new HistoryCommand());
     this.registerCommand(new RunCommand());
     this.registerCommand(new InitCommand());
@@ -112,21 +104,20 @@ export class CommandHandler {
    * Register a command instance
    */
   private registerCommand(command: Command): void {
-    // Strip the leading "/" from the command name
-    const commandName = command.name.startsWith('/') ? command.name.slice(1) : command.name;
-    this.commands.set(commandName, command);
+    const name = command.name.slice(1).toLowerCase();
+    const meta = CommandRegistry.get(name);
+    if (!meta) throw new Error('Missing command metadata for ' + name);
+    this.commands.set(name, command);
+    this.registry.register({ ...meta, scope: command.scope });
   }
 
-  /**
-   * Register a dynamic command (e.g., from a plugin's commands/*.md).
-   * Does not overwrite existing built-in commands.
-   */
+  /** A plugin may only add a new single-token command to this handler. */
   registerDynamicCommand(command: Command): boolean {
-    const commandName = command.name.startsWith('/') ? command.name.slice(1) : command.name;
-    if (this.commands.has(commandName)) {
-      return false; // Already registered
-    }
-    this.commands.set(commandName, command);
+    const name = command.name.replace(/^\//, '').toLowerCase();
+    if (!name || /[\s/\p{Cc}]/u.test(name) || this.commands.has(name)) return false;
+    this.commands.set(name, command);
+    this.dynamic.add(name);
+    this.registry.register({ name, description: command.description, helpCategory: 'Plugins', scope: command.scope });
     return true;
   }
 
@@ -156,15 +147,38 @@ export class CommandHandler {
       if (context.route.kind === 'child' && commandInstance.scope === 'primary-conversation') {
         return {
           handled: true,
+          metadata: { isError: true },
           response: `/${command} applies to the primary conversation. Return to main before running it.`,
         };
       }
-      return await commandInstance.execute(args, messages, this.serviceRegistry, context);
+      const interactive = context.interactive ?? this.interactive;
+      const meta = this.registry.get(command);
+      // Match the longest literal action first, e.g. "clear all" before "clear".
+      const action = args.join(' ').toLowerCase();
+      const sub = meta?.subcommands?.filter(item => item.name === action || action.startsWith(item.name + ' ')
+        || item.aliases?.includes(args[0]?.toLowerCase() ?? ''))
+        .sort((a, b) => b.name.length - a.name.length)[0];
+      const tokens = sub?.name.split(' ') ?? [];
+      if (sub) args.splice(0, tokens.length, ...tokens);
+      if (interactive && !context.confirmed && (meta?.destructive || (sub && sub.destructive))) {
+        if (sub && args.length === tokens.length && sub.args?.includes('<')) {
+          return { handled: true, response: 'Usage: /' + command + ' ' + sub.name + ' ' + sub.args };
+        }
+        const selected = sub ?? meta!;
+        const target = args.slice(tokens.length).join(' ');
+        if (target && (!sub || !sub.args)) {
+          return { handled: true, response: 'Usage: /' + [command, ...tokens].join(' ') };
+        }
+        const confirm = selected.confirmation?.(target) ?? selected.description + (target ? ' · ' + target : '') + '?';
+        return { handled: true, confirm };
+      }
+      return commandInstance.execute(args, messages, this.serviceRegistry, { ...context, interactive });
     }
 
     // Unknown command
     return {
       handled: true,
+      metadata: { isError: true },
       response: `Unknown command: /${command}. Type /help for available commands.`,
     };
   }
@@ -186,7 +200,7 @@ export class CommandHandler {
     const withoutSlash = trimmed.slice(1);
 
     // Split on first space to separate command from args
-    const spaceIndex = withoutSlash.indexOf(' ');
+    const spaceIndex = withoutSlash.search(/\s/);
 
     if (spaceIndex === -1) {
       return { command: withoutSlash.toLowerCase(), args: [] };
@@ -204,19 +218,9 @@ export class CommandHandler {
    * Does not allow removing built-in commands that were registered in the constructor.
    */
   unregisterDynamicCommand(commandName: string): boolean {
-    const name = commandName.startsWith('/') ? commandName.slice(1) : commandName;
-    if (!this.commands.has(name)) return false;
-    this.commands.delete(name);
-    return true;
+    const name = commandName.replace(/^\//, '').toLowerCase();
+    if (!this.dynamic.delete(name)) return false;
+    this.registry.unregister(name);
+    return this.commands.delete(name);
   }
-
-  // ===========================
-  // NOTE: Undo functionality removed
-  // ===========================
-  // Users should use git for undoing file operations:
-  // - git status        (see what changed)
-  // - git diff          (view changes)
-  // - git restore <file> (restore specific file)
-  // - git reset --hard  (reset all changes)
-
 }

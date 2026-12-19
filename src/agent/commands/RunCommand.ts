@@ -1,9 +1,9 @@
 import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
+import { ActivityEventType, type Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
 export class RunCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -12,14 +12,22 @@ export class RunCommand extends Command {
     helpCategory: 'Tasks',
     subcommands: [
       { name: 'list', description: 'List interrupted or blocked durable objectives' },
-      { name: 'resume', args: '<run-id>', description: 'Explicitly resume an interrupted or blocked objective' },
+      { name: 'resume', destructive: true, args: '<run-id>', description: 'Resume an interrupted or blocked objective' },
     ],
   };
   static { CommandRegistry.register(RunCommand.metadata); }
   readonly name = RunCommand.metadata.name;
   readonly description = RunCommand.metadata.description;
 
-  async execute(args: string[], _messages: Message[], registry: ServiceRegistry): Promise<CommandResult> {
+  async execute(
+    args: string[],
+    _messages: Message[],
+    registry: ServiceRegistry,
+    context?: CommandExecutionContext,
+  ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(registry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'run' });
+    }
     const supervisor = registry.get('run_supervisor');
     if (!supervisor) return this.createError('Durable run supervisor is unavailable');
     const action = args[0]?.toLowerCase() ?? 'list';
@@ -30,10 +38,10 @@ export class RunCommand extends Command {
         `\`${run.runId}\` — ${run.objective.slice(0, 160)} [${run.status}] (${new Date(run.updatedAt).toLocaleString()})`
       ).join('\n'));
     }
-    if (action === 'resume' && args[1]) {
+    if (action === 'resume' && args.length === 2 && args[1]) {
       const run = await supervisor.resumeRun(args[1]);
       return this.createResponse(
-        `Resumed durable objective \`${run.runId}\`. Send a continuation message to restart model execution; no work starts merely by opening Code-Ally.`
+        `Resumed durable objective \`${run.runId}\`. Send a message to continue. Ally will wait until you do.`
       );
     }
     return this.createError('Usage: /run list | /run resume <run-id>');

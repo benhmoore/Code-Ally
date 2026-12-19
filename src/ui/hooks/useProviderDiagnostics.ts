@@ -12,7 +12,7 @@ export function useProviderDiagnostics(enabled: boolean, config: Config, stream:
     const report = (message: string) => {
       if (controller.signal.aborted) return;
       stream.emit({ id: `provider-diagnostic-${Date.now()}`, timestamp: Date.now(),
-        type: ActivityEventType.STATUS_MESSAGE, data: { message } });
+        type: ActivityEventType.STATUS_MESSAGE, data: { message, severity: 'error' } });
     };
     // Snapshot only the values discovery uses, so unrelated config updates do
     // not restart requests. Cleanup rejects stale results after a model switch.

@@ -202,16 +202,17 @@ describe('UserShortcutService - memory shortcut', () => {
   it('creates ALLY.md when no instructions file exists', () => {
     const service = makeService();
 
-    service.saveMemoryShortcut('always run tests', '# always run tests', (m) =>
+    service.saveMemoryShortcut('always run tests', (m) =>
       rec.uiMessages.push(m)
     );
 
     const allyPath = path.join(projectDir, 'ALLY.md');
     expect(files.get(allyPath)).toBe('- always run tests\n');
-    expect(rec.uiMessages).toEqual([
-      { role: 'user', content: '# always run tests' },
-      { role: 'assistant', content: 'Memory saved to ALLY.md' },
-    ]);
+    expect(rec.uiMessages).toEqual([]);
+    expect(rec.events).toMatchObject([{
+      type: ActivityEventType.STATUS_MESSAGE,
+      data: { message: 'Memory saved to ALLY.md', transient: true },
+    }]);
   });
 
   it('appends a bullet to an existing instructions file', () => {
@@ -219,13 +220,11 @@ describe('UserShortcutService - memory shortcut', () => {
     files.set(allyPath, '# Project\n\n- first rule\n\n');
     const service = makeService();
 
-    service.saveMemoryShortcut('second rule', '# second rule', (m) => rec.uiMessages.push(m));
+    service.saveMemoryShortcut('second rule', (m) => rec.uiMessages.push(m));
 
     expect(files.get(allyPath)).toBe('# Project\n\n- first rule\n- second rule\n');
-    expect(rec.uiMessages[1]).toEqual({
-      role: 'assistant',
-      content: 'Memory saved to ALLY.md',
-    });
+    expect(rec.uiMessages).toEqual([]);
+    expect(rec.events[0].data).toEqual({ message: 'Memory saved to ALLY.md', transient: true });
   });
 
   it('reports a write failure as an error message and writes nothing', () => {
@@ -235,7 +234,7 @@ describe('UserShortcutService - memory shortcut', () => {
       },
     });
 
-    service.saveMemoryShortcut('unwritable', '# unwritable', (m) => rec.uiMessages.push(m));
+    service.saveMemoryShortcut('unwritable', (m) => rec.uiMessages.push(m));
 
     expect(files.size).toBe(0);
     expect(rec.uiMessages).toEqual([

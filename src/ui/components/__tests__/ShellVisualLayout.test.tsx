@@ -2,6 +2,8 @@ import React from 'react';
 import { Box, Text, renderToString } from 'ink';
 import { visibleLength } from '@utils/terminalText.js';
 import { describe, expect, it } from 'vitest';
+import { MarkdownText } from '../MarkdownText.js';
+import { PermissionModeStatus } from '../PermissionModeStatus.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { AgentFleetView } from '../AgentFleetView.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
@@ -56,5 +58,36 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
     expect(lines.join('\n')).toContain('esc back');
     expect(lines.join('\n')).not.toContain('to kill');
     expect(lines.length).toBeLessThanOrEqual(rows);
+  });
+});
+
+describe('terminal presentation', () => {
+  it('reserves Esc for the dialog, even during independent work', () => {
+    for (const awaitingHuman of ['approval', undefined] as const) {
+      const lines = frame(<StatusIndicator isProcessing dialogOpen awaitingHuman={awaitingHuman}/>, 40, 12);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).not.toContain('esc interrupt');
+      expect(lines[0]).toContain(awaitingHuman ? 'Awaiting approval' : 'Thinking');
+    }
+  });
+
+  it('keeps the mode and model on one line and drops the shortcut first', () => {
+    const lines = frame(<PermissionModeStatus requestedMode="manual" onCycle={() => {}}>
+      <Box flexShrink={1}><Text wrap="truncate-end">qwen4:35b-a3b-nvfp4</Text></Box>
+    </PermissionModeStatus>, 32, 12);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('Manual');
+    expect(lines[0]).toContain('qwen4:35b-a3b-nvfp4');
+    expect(lines[0]).not.toContain('shift+tab');
+  });
+
+  it('wraps code without losing the tail or misaligning wide characters', () => {
+    const fence = String.fromCharCode(96).repeat(3);
+    const content = [fence + 'sh', 'echo 界界 abcdefghijklmnopqrstuvwxyz', fence].join('\n');
+    const lines = frame(<MarkdownText content={content} width={22}/>, 24, 12).filter(line => line.trim());
+    expect(lines[0]).toContain('┌─ sh');
+    expect(lines.some(line => line.startsWith('┊'))).toBe(true);
+    expect(lines.join('\n')).toContain('xyz');
+    expect(lines.every(line => visibleLength(line) === 22)).toBe(true);
   });
 });

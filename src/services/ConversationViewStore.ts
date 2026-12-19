@@ -1,8 +1,8 @@
 import { GenerationRate } from './GenerationRate.js';
 import { ThinkingClock } from './ThinkingClock.js';
-import { ActivityEventType, type ActivityEvent, type Message, type ToolCallState } from '../types/index.js';
+import { ActivityEventType, type ActivityEvent, type Message, type NoticeSeverity, type ToolCallState } from '../types/index.js';
 import type { ActivityStream } from './ActivityStream.js';
-import { boundVisibleMessages, boundToolCalls } from './conversationBounds.js';
+import { boundVisibleMessages, boundToolCalls, isModelOnlyMessage } from './conversationBounds.js';
 import { resolveDisplayContent } from '../utils/toolResultContent.js';
 import { generateMessageId } from '../utils/id.js';
 import { isFinishedToolStatus, toolEndStatus } from '../utils/toolStatus.js';
@@ -16,7 +16,10 @@ export interface ConversationViewSnapshot {
   isCompacting: boolean;
   contextUsage: number;
   generationRate?: number;
-  statusMessages: Array<{ id: string; timestamp: number; message: string }>;
+  confirmation?: string;
+  progress?: { kind: 'retry' | 'vision'; message: string };
+  fallback?: { connection: string; model: string };
+  statusMessages: Array<{ id: string; timestamp: number; message: string; severity?: NoticeSeverity }>;
   compactionNotices: Array<{ id: string; timestamp: number; oldContextUsage: number; threshold: number; parentId?: string }>;
 
 }
@@ -31,6 +34,7 @@ export class ConversationViewStore {
   private displayMessages: Message[] = [];
   private readonly messageIds = new Set<string>();
   private notificationTimer?: ReturnType<typeof setTimeout>;
+  private confirmationTimer?: ReturnType<typeof setTimeout>;
   private closed = false;
   private readonly generationRate = new GenerationRate();
   private readonly thinkingClock = new ThinkingClock();
@@ -65,6 +69,16 @@ export class ConversationViewStore {
     }
   }
 
+  private confirm(message: string): void {
+    clearTimeout(this.confirmationTimer);
+    this.confirmationTimer = setTimeout(() => {
+      this.confirmationTimer = undefined;
+      this.publish({ confirmation: undefined });
+    }, 4000);
+    this.confirmationTimer.unref?.();
+    this.publish({ confirmation: message.replace(/\s+/g, ' ').trim() });
+  }
+
   private notify(): void {
     for (const listener of this.listeners) listener();
   }
@@ -84,7 +98,9 @@ export class ConversationViewStore {
   /** Persist the user's expansion choice in the owner projection across mounts. */
   toggleToolCallExpanded = (id: string): void => {
     const call = this.snapshot.activeToolCalls.find(candidate => candidate.id === id);
-    if (!this.closed && call) this.updateTool(id, { expanded: !(call.expanded ?? !call.collapsed) });
+    if (this.closed || !call) return;
+    const summarized = call.status === 'success' && !!(call.diffPreview || call.mcp);
+    this.updateTool(id, { expanded: !(call.expanded ?? (!summarized && !call.collapsed)) });
   };
 
   setToolCallsExpanded = (expanded: boolean): void => {
@@ -95,7 +111,7 @@ export class ConversationViewStore {
   /** Replace views only when history changes; compaction retains the visible transcript. */
   refresh = (replace = false): void => {
     if (this.closed) return;
-    if (replace) { this.displayMessages = []; this.generationRate.clear(); }
+    if (replace) { clearTimeout(this.confirmationTimer); this.displayMessages = []; this.generationRate.clear(); }
     const transcript = [...this.readMessages()];
     this.messageIds.clear();
     for (const message of transcript) {
@@ -106,7 +122,16 @@ export class ConversationViewStore {
     for (const entry of this.reconstruct(transcript)) {
       const recorded = entry.parentId === this.stream.getParentId() ? { ...entry, parentId: undefined } : entry;
       const live = calls.get(recorded.id);
-      // Results prove terminal state. Preserve live-only display flags and diffs.
+      // A parked receipt can outlive its prompt in the transcript. Never
+      // rewind an approved or completed call, or revive a prompt on resume.
+      if (recorded.status === 'awaiting_user') {
+        if (live && (live.status === 'executing' || isFinishedToolStatus(live.status))) continue;
+        if (!live && !this.snapshot.isThinking) {
+          calls.set(recorded.id, { ...recorded, status: 'cancelled', error: 'Approval expired', error_type: undefined });
+          continue;
+        }
+      }
+      // Preserve live-only display flags and diffs.
       calls.set(recorded.id, recordedIds.has(recorded.id)
         ? { ...live, ...recorded, interjections: mergeToolAnnotations(live?.interjections, recorded.interjections) }
         : live ? { ...live, interjections: mergeToolAnnotations(live.interjections, recorded.interjections) } : recorded);
@@ -117,7 +142,7 @@ export class ConversationViewStore {
     this.publish({ messages: boundVisibleMessages(messages.map(message =>
       message.role === 'assistant' && message.content && this.displayMessages.some(display => display.thinking === message.thinking && display.thinking)
         ? { ...message, thinking: undefined } : message)), activeToolCalls: boundToolCalls([...calls.values()]),
-      ...(replace ? { generationRate: undefined, streamingContent: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
+      ...(replace ? { confirmation: undefined, progress: undefined, fallback: undefined, generationRate: undefined, streamingContent: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
   };
 
   private appendMessage(message: Message): void {
@@ -126,18 +151,20 @@ export class ConversationViewStore {
     let entries: ToolCallState[] = [];
     if (message.role === 'assistant' && message.tool_calls?.length) {
       entries = this.reconstruct([message]);
-    } else if (message.role === 'tool' && message.tool_call_id) {
-      const id = message.tool_call_id;
-      const live = this.snapshot.activeToolCalls.find(call => call.id === id);
-      const source: Message | undefined = live ? {
-        role: 'assistant', content: '', timestamp: live.startTime,
-        tool_calls: [{ id, type: 'function', function: { name: live.toolName, arguments: live.arguments } }],
-      } : this.readMessages().find(candidate => candidate.tool_calls?.some(call => call.id === id));
-      if (source) entries = this.reconstruct([source, message]).filter(call => call.id === id);
+    } else if (message.role === 'tool' || message.metadata?.backgroundTaskResult) {
+      const ids = message.tool_call_id ? [message.tool_call_id] : Object.keys(message.metadata?.tool_result ?? {});
+      for (const id of ids) {
+        const live = this.snapshot.activeToolCalls.find(call => call.id === id);
+        const source: Message | undefined = live ? {
+          role: 'assistant', content: '', timestamp: live.startTime,
+          tool_calls: [{ id, type: 'function', function: { name: live.toolName, arguments: live.arguments } }],
+        } : this.readMessages().find(candidate => candidate.tool_calls?.some(call => call.id === id));
+        if (source) entries.push(...this.reconstruct([source, message]).filter(call => call.id === id));
+      }
     }
     const calls = new Map(this.snapshot.activeToolCalls.map(call => [call.id, call]));
     let annotationsChanged = false;
-    if (message.role === 'user' && message.metadata?.isInterjection && message.metadata.parentId) {
+    if (message.role === 'user' && !isModelOnlyMessage(message) && message.metadata?.isInterjection && message.metadata.parentId) {
       const call = calls.get(message.metadata.parentId);
       if (call) {
         const interjections = mergeToolAnnotations(call.interjections, [{
@@ -151,7 +178,14 @@ export class ConversationViewStore {
     }
     for (const entry of entries) {
       const existing = calls.get(entry.id);
-      calls.set(entry.id, message.role === 'tool' ? { ...existing, ...entry } : existing ?? entry);
+      if (entry.status === 'awaiting_user' && existing && isFinishedToolStatus(existing.status)) continue;
+      // Live previews precede the tool result. Reconstructing a write from
+      // already bounded arguments could turn an omission marker into a diff.
+      calls.set(entry.id, message.role !== 'assistant' ? {
+        ...existing, ...entry,
+        ...(entry.status === 'success' && existing?.diffPreview && { diffPreview: existing.diffPreview }),
+        ...(existing?.result && existing.status === entry.status && { result: existing.result }),
+      } : existing ?? entry);
     }
     const activeToolCalls = entries.length || annotationsChanged ? boundToolCalls([...calls.values()]) : this.snapshot.activeToolCalls;
     const messages = boundVisibleMessages([...this.snapshot.messages, message]);
@@ -189,17 +223,18 @@ export class ConversationViewStore {
         if (data.message) this.addDisplayMessage(data.message);
         break;
       case ActivityEventType.CONVERSATION_CLEAR:
+        clearTimeout(this.confirmationTimer);
         this.displayMessages = [];
         this.messageIds.clear();
         this.generationRate.clear();
-        this.publish({ messages: [], activeToolCalls: [], streamingContent: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined });
+        this.publish({ confirmation: undefined, progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined });
         break;
       case ActivityEventType.THOUGHT_CHUNK: {
         const key = event.parentId || 'root';
         if (data.thinking === true) this.thinkingClock.markRequestSent(key, event.timestamp);
         else if (data.chunk) {
           this.thinkingClock.markReasoningToken(key, event.timestamp);
-          if (own) this.publish({ generationRate: this.generationRate.add(data.chunk, event.timestamp) }, true);
+          if (own) this.publish({ progress: undefined, generationRate: this.generationRate.add(data.chunk, event.timestamp) }, true);
         }
         break;
       }
@@ -216,14 +251,18 @@ export class ConversationViewStore {
       case ActivityEventType.MODEL_REQUEST_START:
         if (own) {
           this.generationRate.start();
-          this.publish({ isThinking: true, generationRate: undefined });
+          this.publish({ progress: undefined, isThinking: true, generationRate: undefined });
         }
         break;
       case ActivityEventType.MODEL_REQUEST_END:
-        if (own) this.generationRate.stop();
+        if (own) {
+          this.generationRate.stop();
+          if (this.snapshot.progress) this.publish({ progress: undefined });
+        }
         break;
       case ActivityEventType.ASSISTANT_CHUNK:
         if (own && data.chunk) this.publish({
+          progress: undefined,
           generationRate: this.generationRate.add(data.chunk, event.timestamp),
           streamingContent: ((this.snapshot.streamingContent ?? '') + data.chunk).slice(-4 * 1024 * 1024),
           isThinking: true,
@@ -244,16 +283,18 @@ export class ConversationViewStore {
       case ActivityEventType.AGENT_START:
         if (ownLifecycle) {
           this.generationRate.clear();
-          this.publish({ isThinking: true, streamingContent: undefined, generationRate: undefined });
+          this.publish({ isThinking: true, streamingContent: undefined, generationRate: undefined, progress: undefined });
         }
         if (data.model) this.updateTool(event.id, { agentModel: data.model });
         break;
       case ActivityEventType.AGENT_END:
         if (ownLifecycle) {
           this.generationRate.stop();
-          this.publish({ isThinking: false, isCompacting: false, streamingContent: undefined,
+          this.publish({ fallback: undefined, progress: undefined, isThinking: false, isCompacting: false, streamingContent: undefined,
             activeToolCalls: this.snapshot.activeToolCalls.map(call =>
-              isFinishedToolStatus(call.status) ? call : {
+              isFinishedToolStatus(call.status) ? call : call.status === 'awaiting_user' ? {
+                ...call, status: 'cancelled', endTime: event.timestamp, error: 'Approval expired', error_type: undefined,
+              } : {
                 ...call, status: data.interrupted ? 'cancelled' : 'error', endTime: event.timestamp,
                 error: call.error ?? 'Tool did not report completion',
               }),
@@ -265,9 +306,27 @@ export class ConversationViewStore {
         });
         break;
       case ActivityEventType.STATUS_MESSAGE:
-        if (own && data.message) this.publish({ statusMessages: [
+        if (!own || !data.message) break;
+        if (data.route) {
+          const { connection, model, fallback } = data.route;
+          const current = this.snapshot.fallback;
+          if (fallback ? current?.connection !== connection || current?.model !== model : !!current) {
+            this.publish({ fallback: fallback ? { connection, model } : undefined, progress: undefined });
+            this.confirm(data.message);
+          }
+          break;
+        }
+        if (data.transient === 'retry' || data.transient === 'vision') {
+          if (this.snapshot.isThinking) this.publish({ progress: { kind: data.transient, message: data.message } });
+          break;
+        }
+        if (data.transient === true) {
+          this.confirm(data.message);
+          break;
+        }
+        this.publish({ statusMessages: [
           ...this.snapshot.statusMessages.filter(message => message.id !== event.id),
-          { id: event.id, timestamp: event.timestamp, message: data.message },
+          { id: event.id, timestamp: event.timestamp, message: data.message, severity: data.severity },
         ].slice(-50) });
         break;
       case ActivityEventType.COMPACTION_START:
@@ -301,7 +360,7 @@ export class ConversationViewStore {
         break;
       }
       case ActivityEventType.TOOL_EXECUTION_START:
-        this.updateTool(event.id, { status: 'executing', executionStartTime: event.timestamp });
+        this.updateTool(event.id, { status: 'executing', executionStartTime: event.timestamp, endTime: undefined, error: undefined, error_type: undefined });
         break;
       case ActivityEventType.TOOL_OUTPUT_CHUNK: {
         const call = this.snapshot.activeToolCalls.find(item => item.id === event.id);
@@ -317,10 +376,14 @@ export class ConversationViewStore {
         if (data.groupExecution) break;
         const call = this.snapshot.activeToolCalls.find(item => item.id === event.id);
         this.updateTool(event.id, {
-          status: toolEndStatus(data.success, data.result?.error_type), endTime: event.timestamp,
+          status: toolEndStatus(data.success, data.result?.error_type),
+          endTime: data.result?.error_type === 'permission_pending' ? undefined : event.timestamp,
           executionStartTime: data.executionStartTime ?? call?.executionStartTime,
-          result: data.result, output: resolveDisplayContent(data.result) || data.output || call?.output,
-          error: data.error, error_type: data.result?.error_type, agentId: data.result?.agent_id,
+          result: data.result,
+          ...(data.result?._mcp
+            ? { mcp: data.result._mcp, output: data.result.content }
+            : { output: resolveDisplayContent(data.result) || data.output || call?.output }),
+          error: data.result?.error_type === 'permission_pending' ? undefined : data.error, error_type: data.result?.error_type, agentId: data.result?.agent_id,
           ...(data.success ? {} : { diffPreview: undefined }),
           ...((data.shouldCollapse || call?.shouldCollapse) && !call?.isLinkedPlugin
             ? { collapsed: true } : data.collapsed !== undefined ? { collapsed: data.collapsed } : {}),
@@ -329,7 +392,7 @@ export class ConversationViewStore {
       }
       case ActivityEventType.DIFF_PREVIEW:
         this.updateTool(event.id, { diffPreview: {
-          oldContent: (data.oldContent ?? '').slice(0, 64 * 1024), newContent: (data.newContent ?? '').slice(0, 64 * 1024),
+          oldContent: data.oldContent ?? '', newContent: data.newContent ?? '',
           filePath: data.filePath, operationType: data.operationType, editsCount: data.editsCount,
         } });
         break;
@@ -343,6 +406,8 @@ export class ConversationViewStore {
 
   /** Retain the final snapshot for inspection; release event and timer ownership. */
   close(): void {
+    clearTimeout(this.confirmationTimer);
+    this.snapshot = { ...this.snapshot, confirmation: undefined, progress: undefined, fallback: undefined };
     this.closed = true;
     this.unsubscribe();
     if (this.notificationTimer) clearTimeout(this.notificationTimer);

@@ -31,11 +31,10 @@ export function configurationCategories(): Record<string, (keyof Config)[]> {
 }
 
 /** Return an actionable setting description without exposing secret values. */
-export function describeConfigSetting(config: Readonly<Config>, key: keyof Config): string {
+export function settingDetails(config: Readonly<Config>, key: keyof Config): string {
   if (key === 'model_connections') return 'Use /connections to manage model endpoints and backups.';
   const value = settingValue(config, key);
   const lines = [
-    `**${key}**`,
     CONFIG_DESCRIPTIONS[key] ?? 'Application setting.',
     '',
     `Current: ${value}`,
@@ -52,6 +51,13 @@ export function describeConfigSetting(config: Readonly<Config>, key: keyof Confi
     ].filter(Boolean);
     lines.push(`Accepted: ${bounds.join(', ')}`);
   }
+  return lines.join('\n');
+}
+
+export function describeConfigSetting(config: Readonly<Config>, key: keyof Config): string {
+  if (key === 'model_connections') return settingDetails(config, key);
+  const lines = ['**' + key + '**', settingDetails(config, key)];
+  const choices = CONFIG_CHOICES[key] ?? CONFIG_SUGGESTIONS[key];
   const example = choices?.find(value => value !== null) ?? DEFAULT_CONFIG[key];
   const exampleValue = example === undefined ? 'null' : JSON.stringify(example);
   lines.push('', `Change: /config set ${key}=${exampleValue}`, `Reset: /config reset ${key}`);

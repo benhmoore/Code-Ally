@@ -94,6 +94,20 @@ describe('SessionTitleGenerator', () => {
   });
 
   describe('generateTitle', () => {
+    it('uses submitted user text for generated and fallback titles', async () => {
+      const messages: Message[] = [
+        { role: 'user', content: 'private agent report', metadata: { source: 'agent' } },
+        { role: 'user', content: 'private hook', metadata: { submittedContent: 'Review the code' } },
+        { role: 'user', content: 'private evidence', metadata: { visionObservation: true } },
+      ];
+      const send = vi.spyOn(mockClient, 'send');
+      await generator.generateTitle(messages);
+      expect(JSON.stringify(send.mock.calls)).toContain('Review the code');
+      expect(JSON.stringify(send.mock.calls)).not.toContain('private');
+      generator.setEnabled(false);
+      expect(await generator.generateTitle(messages)).toBe('Review the code');
+    });
+
     it('should generate title from user messages', async () => {
       mockClient.setMockResponse('Debugging authentication issue');
 

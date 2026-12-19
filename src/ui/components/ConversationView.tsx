@@ -1,14 +1,17 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useLayoutEffect, useRef } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
-import { CommittedTranscript, useBottomLayout } from './BottomAlignedLayout.js';
+import { useBottomLayout } from './BottomAlignedLayout.js';
+import { TranscriptViewport } from './TranscriptViewport.js';
 import { Message, ToolCallState, ToolCallTreeNode, Config } from '@shared/index.js';
+import { isModelOnlyMessage } from '@services/conversationBounds.js';
 import { MessageDisplay } from './MessageDisplay.js';
 import { ToolCallDisplay } from './ToolCallDisplay.js';
 import { CompactionNotice, RewindNotice, StatusMessage } from '../contexts/AppContext.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { basename, dirname, join } from 'path';
 import { execSync } from 'child_process';
+import { isModelOnlyToolOutput } from '@utils/toolResultContent.js';
 import { LAYOUT } from '@config/constants.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { createDivider } from '../utils/uiHelpers.js';
@@ -19,13 +22,13 @@ import type {
   ToolCallSummaryTimelineItem,
   ToolCallTimelineItem,
 } from '../utils/toolCallSummaries.js';
-import { getStatusColor, getStatusIcon } from '../utils/statusUtils.js';
+import { getNoticeColor, getStatusColor, getStatusIcon } from '../utils/statusUtils.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { wrapAnsiText } from '@utils/terminalText.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { liveRegionBudget } from '../utils/layout.js';
-import { fitToolsToBudget, partitionCompletedToolCalls } from '../utils/liveToolCalls.js';
+import { fitToolsToBudget } from '../utils/liveToolCalls.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -62,7 +65,7 @@ interface ConversationViewProps {
   rewindNotices?: RewindNotice[];
   /** Status messages to display (connection retries, etc.) */
   statusMessages?: StatusMessage[];
-  /** Key to force Static remount for compaction/rewind */
+  /** Key to reset transcript navigation for compaction/rewind */
   staticRemountKey: number;
   /** Config for displaying model info */
   config?: Partial<Config>;
@@ -79,7 +82,8 @@ interface ConversationViewProps {
   startupNotices?: string[];
   /** Current agent name (to prefix non-ally responses) */
   currentAgent?: string;
-  /** Open or close a live-region tool call (click on its row, or ctrl+o for all). */
+  /** Show tool details without changing individual row preferences. */
+  expandTools?: boolean;
   onToggleToolCall?: (id: string) => void;
 }
 
@@ -192,16 +196,67 @@ type TimelineItem =
 type NonToolCallTimelineItem = Exclude<TimelineItem, { type: 'toolCall' }>;
 type CompletedTimelineItem = NonToolCallTimelineItem | ToolCallTimelineItem | ToolCallSummaryTimelineItem;
 
-type StaticTimelineEntry = {
+type TimelineEntry = {
   item: CompletedTimelineItem;
   key: string;
   spacingBefore: boolean;
 };
 
+// Combine adjacent timing markers without counting idle gaps or duplicate intervals.
+// Keep the original messages intact for detailed reasoning and session history.
+function combineThoughts(items: TimelineItem[]): TimelineItem[] {
+  const result: TimelineItem[] = [];
+  let pending: Extract<TimelineItem, { type: 'message' }> | undefined;
+  let intervals: [number, number][] = [];
+  function flush() {
+    if (!pending) return;
+    let duration = 0;
+    let previousEnd = 0;
+    for (const [start, end] of intervals.sort(([a], [b]) => a - b)) {
+      duration += Math.max(0, end - Math.max(start, previousEnd));
+      previousEnd = Math.max(previousEnd, end);
+    }
+    const start = pending.message.thinkingStartTime!;
+    result.push({ ...pending, message: { ...pending.message, thinkingEndTime: start + duration } });
+    pending = undefined;
+    intervals = [];
+  }
+  for (const item of items) {
+    if (item.type === 'message' && item.message.role === 'assistant') {
+      const { thinking, thinkingStartTime: start, thinkingEndTime: end, content } = item.message;
+      if (thinking?.trim() && start && end && end >= start) {
+        pending = item;
+        intervals.push([start, end]);
+        if (content?.trim()) flush();
+        continue;
+      }
+      if (!content?.trim()) continue;
+    }
+    flush();
+    result.push(item);
+  }
+  flush();
+  return result;
+}
+
+function searchableText({ item }: TimelineEntry): string {
+  switch (item.type) {
+    case 'message': return item.message.content ?? '';
+    case 'toolCall': return [item.toolCall.toolName, item.toolCall.error,
+      item.toolCall.diffPreview?.filePath,
+      item.toolCall.mcp?.label, item.toolCall.mcp?.summary, item.toolCall.mcp?.warning,
+      ((item.toolCall.hideOutput || item.toolCall.mcp) && !item.toolCall.expanded) || isModelOnlyToolOutput(item.toolCall.toolName) ? undefined : item.toolCall.output].join(' ');
+    case 'toolCallSummary': return item.summary.text;
+    case 'statusMessage': return item.statusMessage.message;
+    case 'compactionNotice': return 'Conversation compacted';
+    case 'rewindNotice': return 'Conversation rewound';
+  }
+}
+
 function timelineItemKey(item: CompletedTimelineItem): string {
   if (item.type === 'message') return `msg-${item.message.id || item.index}`;
   if (item.type === 'toolCall') return `tool-${item.toolCall.id}`;
-  if (item.type === 'toolCallSummary') return `tool-summary-${item.summary.id}`;
+  if (item.type === 'toolCallSummary') return `tool-${item.summary.calls[0]!.id}`;
   if (item.type === 'compactionNotice') return `compaction-${item.notice.id}`;
   if (item.type === 'rewindNotice') return `rewind-${item.notice.id}`;
   return `status-${item.statusMessage.id}`;
@@ -214,18 +269,11 @@ function timelineItemKey(item: CompletedTimelineItem): string {
 const ToolCallSummaryDisplay: React.FC<{ summary: ToolCallSummary }> = ({ summary }) => (
   <Box>
     <Text color={getStatusColor('success')}>{getStatusIcon('success')} </Text>
-    <Text dimColor>{summary.text}</Text>
+    <Text dimColor wrap="truncate-end">{summary.text}</Text>
   </Box>
 );
 
-/**
- * Memoized active content - only re-renders when active tools change
- */
-/**
- * Maximum number of root-level running tool calls to render.
- * Keeps dynamic output height bounded, preventing Ink's catastrophic
- * clearTerminal+fullStaticOutput rewrite path when output exceeds terminal rows.
- */
+// Bound measurement work while several tools run at once.
 const MAX_VISIBLE_RUNNING_TOOLS = 8;
 
 /**
@@ -235,33 +283,29 @@ const MAX_VISIBLE_RUNNING_TOOLS = 8;
 const MAX_STREAMING_LINES = 60;
 
 export const ActiveContent = React.memo<{
-  /** Completed calls of the current turn, still open to expansion. */
-  completedToolCalls: ToolCallTreeNode[];
   runningToolCalls: ToolCallTreeNode[];
   streamingContent?: string;
   config?: Partial<Config>;
   compactionNotices?: CompactionNotice[];
-  pendingSummary?: ToolCallSummary;
   width: number;
   onToggleToolCall?: (id: string) => void;
-}>(({ completedToolCalls, runningToolCalls, streamingContent, config, compactionNotices, pendingSummary, width, onToggleToolCall }) => {
+}>(({ runningToolCalls, streamingContent, config, compactionNotices, width, onToggleToolCall }) => {
   const terminalRows = useTerminalRows();
   const layout = useBottomLayout();
   const maxActiveHeight = Math.min(liveRegionBudget(terminalRows), layout?.liveRows ?? Infinity);
 
   // Measure the actual renderer, rather than keeping a second approximation of
-  // every row it can produce. Like committed transcript preflight, this subtree
+  // every row it can produce. This subtree
   // is absolutely positioned and clipped to zero height before it can paint.
   const visibleRunning = React.useMemo(() => runningToolCalls.slice(-MAX_VISIBLE_RUNNING_TOOLS), [runningToolCalls]);
-  const candidates = React.useMemo(() => [...completedToolCalls, ...visibleRunning], [completedToolCalls, visibleRunning]);
   const measuredNodes = useRef(new Map<string, DOMElement>());
   const [measuredRows, setMeasuredRows] = useState(new Map<string, number>());
   useLayoutEffect(() => {
-    const next = new Map(candidates.map(call => [call.id,
+    const next = new Map(visibleRunning.map(call => [call.id,
       measuredNodes.current.has(call.id) ? measureElement(measuredNodes.current.get(call.id)!).height : 0]));
     setMeasuredRows(previous => previous.size === next.size && [...next].every(([id, rows]) => previous.get(id) === rows)
       ? previous : next);
-  }, [candidates, width, config, compactionNotices]);
+  }, [visibleRunning, width, config, compactionNotices]);
   const toolView = (call: ToolCallTreeNode, measuring = false) => (
     <Box key={call.id} paddingLeft={2} width={width} flexShrink={0}
       ref={measuring ? node => { if (node) measuredNodes.current.set(call.id, node); else measuredNodes.current.delete(call.id); } : undefined}>
@@ -272,23 +316,25 @@ export const ActiveContent = React.memo<{
   );
   const measurement = (
     <Box position="absolute" width={width} height={0} overflow="hidden">
-      <Box position="absolute" width={width} flexDirection="column">{candidates.map(call => toolView(call, true))}</Box>
+      <Box position="absolute" width={width} flexDirection="column">{visibleRunning.map(call => toolView(call, true))}</Box>
     </Box>
   );
-  if (maxActiveHeight === 0 || (candidates.length === 0 && !streamingContent && !pendingSummary)) return measurement;
+  if (maxActiveHeight === 0 || (visibleRunning.length === 0 && !streamingContent)) return measurement;
 
   const hiddenToolCount = runningToolCalls.length - visibleRunning.length;
-  const noticeRows = (pendingSummary ? 1 : 0) + (hiddenToolCount > 0 ? 1 : 0);
+  const noticeBudget = Math.max(0, maxActiveHeight - (streamingContent ? 1 : 0) - (visibleRunning.length ? 1 : 0));
+  const showHidden = hiddenToolCount > 0 && noticeBudget > 0;
+  const noticeRows = Number(showHidden);
 
   // The newest streaming lines come first within the budget; tools take what
   // is left, dropping the oldest, so an expanded call never hides the reply.
   const rowsFor = (toolCall: ToolCallTreeNode) => measuredRows.get(toolCall.id) ?? 0;
-  const wantedToolRows = [...completedToolCalls, ...visibleRunning].reduce((sum, toolCall) => sum + rowsFor(toolCall), 0);
+  const reservedToolRows = visibleRunning.length ? Math.min(rowsFor(visibleRunning.at(-1)!), Math.floor(maxActiveHeight / 2)) : 0;
   let displayStreaming = streamingContent?.trimStart();
   let streamingRows = 0;
   if (displayStreaming) {
     const lines = wrapAnsiText(displayStreaming.slice(-maxActiveHeight * width * 4), Math.max(1, width - 2));
-    const availableStreamingRows = Math.max(1, Math.min(MAX_STREAMING_LINES, maxActiveHeight - noticeRows - wantedToolRows));
+    const availableStreamingRows = Math.max(1, Math.min(MAX_STREAMING_LINES, maxActiveHeight - noticeRows - reservedToolRows));
     if (lines.length > availableStreamingRows) {
       displayStreaming = lines.slice(-availableStreamingRows).join('\n');
     } else {
@@ -296,8 +342,8 @@ export const ActiveContent = React.memo<{
     }
     streamingRows = Math.min(lines.length, availableStreamingRows);
   }
-  const toolBudget = Math.max(1, maxActiveHeight - noticeRows - streamingRows);
-  const visibleTools = fitToolsToBudget(candidates.filter(call => rowsFor(call) > 0), toolBudget, rowsFor);
+  const toolBudget = Math.max(0, maxActiveHeight - noticeRows - streamingRows);
+  const visibleTools = toolBudget === 0 ? [] : fitToolsToBudget(visibleRunning.filter(call => rowsFor(call) > 0), toolBudget, rowsFor);
 
   const measuredHeight = noticeRows + streamingRows + visibleTools.reduce((sum, toolCall) => sum + rowsFor(toolCall), 0);
   const constrainedHeight = Math.min(maxActiveHeight, Math.max(1, measuredHeight));
@@ -305,18 +351,10 @@ export const ActiveContent = React.memo<{
   return (
     // The shell owns the outer clip when docked; the tool-only viewport
     // separately bounds expanded content before the streaming reply.
-    <Box flexDirection="column" height={constrainedHeight} overflowY={layout ? undefined : 'hidden'}>
+    <Box flexDirection="column" height={constrainedHeight} overflowY="hidden">
       {measurement}
-      {/* Trailing context group, deferred out of Static so it can still absorb
-          later context calls without rewriting already-printed output */}
-      {pendingSummary && (
-        <Box paddingLeft={2}>
-          <ToolCallSummaryDisplay summary={pendingSummary} />
-        </Box>
-      )}
-
-      {hiddenToolCount > 0 && (
-        <Box paddingLeft={2}>
+      {showHidden && (
+        <Box paddingLeft={2} height={1} overflow="hidden">
           <Text dimColor>({hiddenToolCount} more tool{hiddenToolCount !== 1 ? 's' : ''} running...)</Text>
         </Box>
       )}
@@ -336,12 +374,11 @@ export const ActiveContent = React.memo<{
 
 /**
  * ConversationView - renders completed and active content separately
- * Uses Static component to prevent thrashing, with header rendered outside Static
- * to minimize duplication during compaction/rewind
+ * Completed entries are windowed independently from streaming updates.
  */
 const ConversationViewComponent: React.FC<ConversationViewProps> = ({
   messages,
-  isThinking = false,
+  expandTools = false,
   streamingContent,
   activeToolCalls = [],
   compactionNotices = [],
@@ -359,72 +396,28 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
 }) => {
   const terminalWidth = useContentWidth();
 
-  // Ref to store compactionNotices for use in memoized callbacks without triggering recalculation
-  // This prevents the completedJSXItems useMemo from being invalidated when compactionNotices changes
-  // which was causing Ink's Static component to recalculate layout and accumulate blank lines
-  const compactionNoticesRef = useRef(compactionNotices);
-  useEffect(() => {
-    compactionNoticesRef.current = compactionNotices;
-  }, [compactionNotices]);
-
-  // Resolve synchronously so the startup header never grows after first paint.
-  const [gitBranch] = useState(getGitBranch);
+  const rows = useTerminalRows();
+  // Run git only for the startup header, never while switching populated conversations.
+  const [gitBranch] = useState(() => messages.length ? null : getGitBranch());
 
   // Memoize toolCallTree with reference equality check to prevent unnecessary recalculations
-  const toolCallTree = React.useMemo(() => buildToolCallTree(activeToolCalls), [activeToolCalls]);
-  // Latest tree for the timeline memo, which must not recompute on every update
-  const toolCallTreeRef = useRef(toolCallTree);
-  toolCallTreeRef.current = toolCallTree;
-
-  // Track completed tool IDs to stabilize completedToolCalls reference
-  // This prevents the Static component from recalculating when only running tools update
-  const prevCompletedIdsRef = useRef<Set<string>>(new Set());
-  const prevCompletedToolCallsRef = useRef<ToolCallTreeNode[]>([]);
-
-  // Separate completed from running tool calls with stable references
-  const { completedToolCalls, runningToolCalls } = React.useMemo(() => {
-    const completed = toolCallTree.filter(
-      (tc) => isFinishedToolStatus(tc.status)
-    );
-    const running = toolCallTree.filter(
-      (tc) => tc.status === 'executing' || tc.status === 'pending' || tc.status === 'validating'
-    );
-
-    // Check if completed tools set has actually changed (by ID)
-    const currentCompletedIds = new Set(completed.map(tc => tc.id));
-    const prevIds = prevCompletedIdsRef.current;
-
-    // Compare sets: same size and all current IDs exist in previous
-    const sameCompletedSet = currentCompletedIds.size === prevIds.size &&
-      [...currentCompletedIds].every(id => prevIds.has(id));
-
-    if (sameCompletedSet) {
-      // Return previous reference to prevent downstream recalculation
-      return { completedToolCalls: prevCompletedToolCallsRef.current, runningToolCalls: running };
-    }
-
-    // Completed set changed - update refs and return new array
-    prevCompletedIdsRef.current = currentCompletedIds;
-    prevCompletedToolCallsRef.current = completed;
-    return { completedToolCalls: completed, runningToolCalls: running };
-  }, [toolCallTree]);
+  const toolCallTree = React.useMemo(() => buildToolCallTree(
+    expandTools ? activeToolCalls.map(call => ({ ...call, expanded: true })) : activeToolCalls
+  ), [activeToolCalls, expandTools]);
+  // Calls can change state, expansion or output without changing identity.
+  const { completedToolCalls, runningToolCalls } = React.useMemo(() => ({
+    completedToolCalls: toolCallTree.filter(call => isFinishedToolStatus(call.status)),
+    runningToolCalls: toolCallTree.filter(call => !isFinishedToolStatus(call.status)),
+  }), [toolCallTree]);
 
   // Build completed timeline (messages + completed tools + compaction notices)
   // Relies on React's memoization + AppContext ref equality for efficient updates
-  const { completedTimeline, pendingContextSummary, liveCompletedIds } = React.useMemo(() => {
+  const completedTimeline = React.useMemo(() => {
     const timeline: TimelineItem[] = [];
 
     // Add all messages (except tool/system role messages and empty assistant messages)
     messages.forEach((message, index) => {
-      // Skip tool role messages - they should only appear via ToolCallDisplay with ToolCallState
-      if (message.role === 'tool') {
-        return;
-      }
-
-      // Skip system messages - they're internal prompts
-      if (message.role === 'system') {
-        return;
-      }
+      if (isModelOnlyMessage(message)) return;
 
       // Skip interjection messages that are nested under tool calls (non-root parentId)
       // Interjections to main agent (parentId: 'root' or undefined) should appear in main conversation
@@ -435,7 +428,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
       }
 
       // Skip assistant messages that only have tool_calls and no content
-      if (message.role === 'assistant' && message.tool_calls && !message.content) {
+      if (message.role === 'assistant' && message.tool_calls && !message.content && !message.thinking) {
         return;
       }
 
@@ -447,26 +440,14 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
       });
     });
 
-    // Completed tool calls later than every committed non-tool item stay in the
-    // live region during the turn, where they can still be opened and closed.
-    const lastCommittedTimestamp = Math.max(
-      0,
-      ...timeline.map((item) => item.timestamp),
-      ...compactionNotices.filter((notice) => !notice.parentId).map((notice) => notice.timestamp),
-      ...rewindNotices.map((notice) => notice.timestamp),
-      ...statusMessages.map((statusMessage) => statusMessage.timestamp),
-    );
-    const partition = partitionCompletedToolCalls(completedToolCalls, lastCommittedTimestamp, isThinking);
-    // Commit the current objects: a call toggled while live keeps that state.
-    const latest = new Map(toolCallTreeRef.current.map((toolCall) => [toolCall.id, toolCall]));
-    partition.committed.forEach((toolCall) => {
+    completedToolCalls.forEach((toolCall) => {
       timeline.push({
         type: 'toolCall',
-        toolCall: latest.get(toolCall.id) ?? toolCall,
+        toolCall,
         timestamp: toolCall.startTime,
       });
     });
-    const liveCompletedIds = new Set(partition.live.map((toolCall) => toolCall.id));
+
 
     // Add compaction notices (only top-level ones without parentId)
     compactionNotices.forEach((notice) => {
@@ -491,7 +472,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
       });
     });
 
-    // Add status messages (connection retries, etc.)
+    // Only durable notices enter the timeline.
     statusMessages.forEach((statusMsg) => {
       timeline.push({
         type: 'statusMessage',
@@ -502,72 +483,21 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
 
     timeline.sort((a, b) => a.timestamp - b.timestamp);
 
-    // Collapse consecutive context-gathering calls into one line. The trailing group is
-    // deferred to the dynamic region: Static output is append-only, so a group that can
-    // still grow must not be printed until a non-context item closes it.
-    const grouped = groupToolCallTimeline<NonToolCallTimelineItem>(timeline, {
+    const items = config?.show_thinking_in_chat ? timeline : combineThoughts(timeline);
+    const grouped = groupToolCallTimeline<NonToolCallTimelineItem>(items, {
       disabled: config?.show_full_tool_output === true,
     });
+    const summary = grouped.pendingSummary;
+    if (summary) grouped.items.push({ type: 'toolCallSummary', summary, timestamp: summary.startTime });
+    return grouped.items;
+  }, [messages, completedToolCalls, compactionNotices, rewindNotices, statusMessages,
+    config?.show_full_tool_output, config?.show_thinking_in_chat]);
 
-    return { completedTimeline: grouped.items, pendingContextSummary: grouped.pendingSummary, liveCompletedIds };
-  }, [messages, completedToolCalls, compactionNotices, rewindNotices, statusMessages, config?.show_full_tool_output, isThinking]);
+  const entries = React.useMemo(() => completedTimeline.map((item, index) => ({
+    key: timelineItemKey(item), item, spacingBefore: index > 0,
+  })), [completedTimeline]);
 
-  const liveCompletedToolCalls = React.useMemo(
-    () => toolCallTree.filter((toolCall) => liveCompletedIds.has(toolCall.id)),
-    [toolCallTree, liveCompletedIds]
-  );
-
-  // Commit only newly-finalized timeline items to Ink's static output. Static
-  // content lives in the terminal scrollback and is excluded from Ink's live
-  // layout, so streaming updates never redraw a terminalful of history. Keep
-  // only the latest commit batch in React; retaining one JSX element per item
-  // would recreate the long-session memory leak this viewport replaced.
-  const committedKeysRef = useRef<Set<string>>(new Set());
-  const hadCommittedItemsRef = useRef(false);
-  const lastStaticRemountKeyRef = useRef(staticRemountKey);
-  const staticGenerationRef = useRef(0);
-  const staticBatchRef = useRef<{ generation: number; entries: StaticTimelineEntry[] }>({
-    generation: 0,
-    entries: [],
-  });
-
-  const staticBatch = React.useMemo(() => {
-    if (lastStaticRemountKeyRef.current !== staticRemountKey) {
-      committedKeysRef.current.clear();
-      hadCommittedItemsRef.current = false;
-      lastStaticRemountKeyRef.current = staticRemountKey;
-    }
-
-    const currentKeys = new Set<string>();
-    const entries: StaticTimelineEntry[] = [];
-    for (const item of completedTimeline) {
-      const key = timelineItemKey(item);
-      currentKeys.add(key);
-      if (!committedKeysRef.current.has(key)) {
-        entries.push({
-          item,
-          key,
-          spacingBefore: hadCommittedItemsRef.current || entries.length > 0,
-        });
-      }
-    }
-
-    // Only currently visible identifiers are needed for duplicate detection.
-    // Dropped history cannot reappear without a reset/remount, keeping this set
-    // bounded with the live transcript window.
-    committedKeysRef.current = currentKeys;
-    if (entries.length > 0) {
-      hadCommittedItemsRef.current = true;
-      staticGenerationRef.current += 1;
-      staticBatchRef.current = {
-        generation: staticGenerationRef.current,
-        entries,
-      };
-    }
-    return staticBatchRef.current;
-  }, [completedTimeline, staticRemountKey]);
-
-  const renderCompletedItem = React.useCallback((entry: StaticTimelineEntry) => {
+  const renderCompletedItem = React.useCallback((entry: TimelineEntry) => {
     const divider = createDivider(terminalWidth - LAYOUT.MESSAGE_INDENT);
     const item = entry.item;
     const spacing = { marginTop: entry.spacingBefore ? 1 : 0 };
@@ -596,16 +526,17 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
                 item.toolCall,
                 0,
                 config,
-                compactionNoticesRef.current,
+                compactionNotices,
                 Math.max(1, terminalWidth - 2),
+                onToggleToolCall,
               )}
             </ErrorBoundary>
           </Box>
         );
     } else if (item.type === 'toolCallSummary') {
         return (
-          <Box key={`tool-summary-${item.summary.id}`} {...spacing} paddingLeft={2}>
-            <ErrorBoundary label={`tool-summary-${item.summary.id}`}>
+          <Box key={`tool-${item.summary.calls[0]!.id}`} {...spacing} paddingLeft={2}>
+            <ErrorBoundary label={`tool-${item.summary.calls[0]!.id}`}>
               <ToolCallSummaryDisplay summary={item.summary} />
             </ErrorBoundary>
           </Box>
@@ -658,26 +589,25 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
     } else if (item.type === 'statusMessage') {
         return (
           <Box key={`status-${item.statusMessage.id}`} {...spacing} paddingLeft={2}>
-            <Text color={UI_COLORS.ERROR}>{item.statusMessage.message}</Text>
+            <Text color={getNoticeColor(item.statusMessage.severity)}>{item.statusMessage.message}</Text>
           </Box>
         );
     }
     return null;
-  }, [terminalWidth, config, currentAgent]);
+  }, [terminalWidth, config, currentAgent, compactionNotices, onToggleToolCall]);
 
   return (
     <Box flexDirection="column">
       {/* Header - only show when no messages */}
       {messages.length === 0 && (
-        <Box flexDirection="column" marginBottom={1}>
-          <Text>
-            <Text color={UI_COLORS.PRIMARY} bold>( o)&gt; </Text>
-            <Text bold>Ally</Text>
-            <Text dimColor> v{packageJson.version} · {config?.model || 'no model'}</Text>
+        <Box flexDirection="column" paddingLeft={1} marginTop={rows >= 18 ? 1 : 0}>
+          <Text wrap="truncate-end">
+            <Text color={UI_COLORS.PRIMARY} bold>( o)&gt;  Ally</Text>
+            <Text dimColor> v{packageJson.version}   /   </Text>
+            <Text bold>{basename(process.cwd()) || process.cwd()}</Text>
+            {gitBranch && <Text dimColor> · {gitBranch}</Text>}
           </Text>
-          <Text dimColor>
-            {process.cwd()}{gitBranch ? ` · ${gitBranch}` : ''}
-          </Text>
+          <Text dimColor wrap="truncate-start">{process.cwd()}</Text>
           {((totalPluginCount ?? 0) > 0 || (totalMcpCount ?? 0) > 0) && (
             <Text dimColor>
               {(totalPluginCount ?? 0) > 0 ? `${activePluginCount ?? 0}/${totalPluginCount} plugins` : ''}
@@ -685,53 +615,34 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
               {(totalMcpCount ?? 0) > 0 ? `${activeMcpCount ?? 0}/${totalMcpCount} MCP` : ''}
             </Text>
           )}
+          {rows >= 18 && terminalWidth >= 56 && (
+            <Box marginTop={1}>
+              <Text wrap="truncate-end">
+                <Text color={UI_COLORS.PRIMARY}>/resume</Text><Text dimColor> open a session    </Text>
+                <Text color={UI_COLORS.PRIMARY}>/model</Text><Text dimColor> switch models    </Text>
+                <Text color={UI_COLORS.PRIMARY}>/help</Text>
+              </Text>
+            </Box>
+          )}
           {startupNotices.map((notice, index) => (
             <Text key={`startup-notice-${index}`} dimColor>{notice}</Text>
           ))}
         </Box>
       )}
 
-      {/* Static is absolutely positioned: give it the conversation width so
-          committed history cannot shrink to the live region's intrinsic width. */}
-      <CommittedTranscript key={`static-${staticRemountKey}-${staticBatch.generation}`} width={terminalWidth}>
-        {staticBatch.entries.map(entry => <React.Fragment key={entry.key}>{renderCompletedItem(entry)}</React.Fragment>)}
-      </CommittedTranscript>
-
-      {/* Active content - only re-renders when active tools change */}
-      <ActiveContent
-        completedToolCalls={liveCompletedToolCalls}
-        runningToolCalls={runningToolCalls}
-        streamingContent={streamingContent}
-        config={config}
-        compactionNotices={compactionNotices}
-        pendingSummary={pendingContextSummary}
-        width={terminalWidth}
-        onToggleToolCall={onToggleToolCall}
-      />
+      <TranscriptViewport key={staticRemountKey} entries={entries} width={terminalWidth}
+        renderItem={renderCompletedItem} searchableText={searchableText}>
+        <ActiveContent
+          runningToolCalls={runningToolCalls}
+          streamingContent={runningToolCalls.some(call => call.status === 'awaiting_user') ? undefined : streamingContent}
+          config={config}
+          compactionNotices={compactionNotices}
+          width={terminalWidth}
+          onToggleToolCall={onToggleToolCall}
+        />
+      </TranscriptViewport>
     </Box>
   );
 };
 
-/**
- * Memoized ConversationView - only re-renders when props actually change
- */
-export const ConversationView = React.memo(ConversationViewComponent, (prevProps, nextProps) => {
-  const messagesSame = prevProps.messages === nextProps.messages;
-  const streamingSame = prevProps.streamingContent === nextProps.streamingContent;
-  const toolCallsSame = prevProps.activeToolCalls === nextProps.activeToolCalls;
-  const compactionNoticesSame = prevProps.compactionNotices === nextProps.compactionNotices;
-  const rewindNoticesSame = prevProps.rewindNotices === nextProps.rewindNotices;
-  const statusMessagesSame = prevProps.statusMessages === nextProps.statusMessages;
-  const isThinkingSame = prevProps.isThinking === nextProps.isThinking;
-  const staticKeySame = prevProps.staticRemountKey === nextProps.staticRemountKey;
-  const configSame = prevProps.config === nextProps.config;
-  const currentAgentSame = prevProps.currentAgent === nextProps.currentAgent;
-  const toggleSame = prevProps.onToggleToolCall === nextProps.onToggleToolCall;
-  const integrationCountsSame =
-    prevProps.activePluginCount === nextProps.activePluginCount &&
-    prevProps.totalPluginCount === nextProps.totalPluginCount &&
-    prevProps.activeMcpCount === nextProps.activeMcpCount &&
-    prevProps.totalMcpCount === nextProps.totalMcpCount;
-
-  return messagesSame && streamingSame && toolCallsSame && compactionNoticesSame && rewindNoticesSame && statusMessagesSame && isThinkingSame && staticKeySame && configSame && currentAgentSame && toggleSame && integrationCountsSame;
-});
+export const ConversationView = React.memo(ConversationViewComponent);

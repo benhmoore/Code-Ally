@@ -203,7 +203,7 @@ Access in tool via environment:
 api_key = os.environ.get('PLUGIN_CONFIG_API_KEY')
 ```
 
-Reconfigure: `/plugin configure my-plugin`
+Use `/marketplace` to manage installed plugins.
 
 ### Activation Modes
 
@@ -374,8 +374,8 @@ ally --debug
 ### Plugin Commands
 
 ```bash
-/plugin list          # List loaded plugins
-/plugin info my-plugin  # Check plugin status
+/marketplace list     # Browse plugin sources
+/marketplace status   # Check installed plugins
 ```
 
 ### Common Issues

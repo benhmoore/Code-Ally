@@ -18,7 +18,7 @@ import React, { useRef, useLayoutEffect, useMemo } from 'react';
 import { Box, Text, useInput, type Key } from 'ink';
 import stringWidth from 'string-width';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
-import { stripAnsi, wrapAnsiText } from '@utils/terminalText.js';
+import { stripAnsi, truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
 import { useSurfaceFocus, useSurfaceInputRows } from '../contexts/SurfaceViewportContext.js';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -41,6 +41,8 @@ export interface TextInputProps {
   /** Current text value */
   value: string;
   maxVisibleRows?: number;
+  /** Available columns when nested inside a narrower interaction surface. */
+  availableWidth?: number;
   /** Callback when value changes */
   onValueChange: (value: string) => void;
   /** Current cursor position (0-indexed character position) */
@@ -113,6 +115,7 @@ export function enterInsertsNewline(multiline: boolean, shift: boolean): boolean
 export const TextInput: React.FC<TextInputProps> = ({
   value,
   maxVisibleRows,
+  availableWidth,
   onValueChange: notifyValueChange,
   cursorPosition,
   onCursorChange: notifyCursorChange,
@@ -167,7 +170,7 @@ export const TextInput: React.FC<TextInputProps> = ({
   const hasPrompt = bordered || showPrompt;
   const promptWidth = hasPrompt ? stringWidth(promptText) : 0;
   const containerOverhead = bordered ? 4 : 1;
-  const contentWidth = Math.max(10, terminalWidth - containerOverhead);
+  const contentWidth = Math.max(promptWidth + 1, (availableWidth ?? terminalWidth) - containerOverhead);
 
   /**
    * Calculate cursor line and position within that line
@@ -672,7 +675,7 @@ export const TextInput: React.FC<TextInputProps> = ({
       // Handle empty logical lines
       if (logicalLine.length === 0) {
         const isPlaceholder = isEmpty && isFirstLogicalLine;
-        const displayText = isPlaceholder ? placeholder : ' ';
+        const displayText = isPlaceholder ? truncateAnsiToWidth(placeholder, lineWidth, '…') : ' ';
 
         result.push({
           text: displayText,

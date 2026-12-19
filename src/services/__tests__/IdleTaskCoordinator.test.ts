@@ -15,6 +15,18 @@ function idleGenerator() {
 }
 
 describe('IdleTaskCoordinator admission ownership', () => {
+  it('excludes private model context before generating idle messages', async () => {
+    const idle = idleGenerator();
+    const coordinator = new IdleTaskCoordinator(null, idle as unknown as IdleMessageGenerator, null, {} as SessionManager);
+    await coordinator.checkAndRunIdleTasks([
+      { role: 'user', content: 'hook', metadata: { submittedContent: 'Review the code' } },
+      { role: 'user', content: 'agent report', metadata: { source: 'agent' } },
+      { role: 'tool', content: 'wire' },
+    ]);
+    expect(idle.generateMessageBackground.mock.calls[0]?.[0]).toEqual([{ role: 'user', content: 'Review the code' }]);
+    await coordinator.cleanup();
+  });
+
   it('uses the live replacement and stops using disabled idle generators', async () => {
     const first = idleGenerator();
     const second = idleGenerator();

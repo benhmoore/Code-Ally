@@ -67,9 +67,14 @@ export async function setVision(registry: ServiceRegistry, target?: Target) {
 }
 
 export async function choose(registry: ServiceRegistry, slot: ModelRole, target: Target, backups: Target[] = []) {
+  return (await chooseWithDetails(registry, slot, target, backups)).message;
+}
+
+export async function chooseWithDetails(registry: ServiceRegistry, slot: ModelRole, target: Target, backups: Target[] = []) {
   if (slot === 'vision') {
     if (backups.length) throw new Error('Choose one connection for images.');
-    return setVision(registry, target);
+    const message = await setVision(registry, target);
+    return { message, confirmation: message };
   }
   const outcome = await createModelConfigCoordinator(registry).switchModel(target.model, slot, undefined, {
     target,
@@ -77,7 +82,7 @@ export async function choose(registry: ServiceRegistry, slot: ModelRole, target:
   });
   if (outcome.configUpdate) notifySelection(registry, outcome.configUpdate);
   if (outcome.status !== 'switched') throw new Error(outcome.messages.join(' ') || 'Selection superseded.');
-  return outcome.messages.join(' ');
+  return { message: outcome.messages.join(' '), confirmation: outcome.confirmation };
 }
 
 export async function followPrimary(registry: ServiceRegistry) {

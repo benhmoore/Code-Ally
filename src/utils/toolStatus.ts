@@ -9,11 +9,13 @@ export function isApprovalDelay(errorType?: ErrorType): boolean {
 /** Status of a call that has just ended, from its result. */
 export function toolEndStatus(success: boolean, errorType?: ErrorType): ToolStatus {
   if (success) return 'success';
-  if (errorType === 'approval_conflict' || errorType === 'approval_cancelled') return 'cancelled';
+  if (errorType === 'permission_denied' || errorType === 'policy_denied') return 'denied';
+  if (errorType === 'approval_conflict' || errorType === 'approval_cancelled'
+    || errorType === 'interrupted' || errorType === 'form_cancelled') return 'cancelled';
   return errorType === 'permission_pending' ? 'awaiting_user' : 'error';
 }
 
-const FINISHED: ReadonlySet<ToolStatus> = new Set(['success', 'error', 'cancelled', 'awaiting_user']);
+const FINISHED: ReadonlySet<ToolStatus> = new Set(['success', 'error', 'cancelled', 'denied']);
 
 /** Whether a call has ended, so it no longer belongs with the running ones. */
 export function isFinishedToolStatus(status: ToolStatus): boolean {

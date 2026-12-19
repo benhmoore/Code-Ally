@@ -163,13 +163,16 @@ export class ConfigurableModelClient extends ModelClient {
               supportsImages: undefined,
             });
         try {
-          if (backup || index)
+          if (options.retryPolicy !== 'auxiliary' && (backup || index || cooldown.size > 0))
             (options.activityStream ?? config.activityStream)?.emit({
               id: 'model-route-' + Date.now(),
               type: ActivityEventType.STATUS_MESSAGE,
               timestamp: Date.now(),
               parentId: options.parentId,
-              data: { message: 'Using ' + name + ' · ' + client.modelName },
+              data: {
+                message: 'Using ' + name + ' · ' + client.modelName,
+                route: { connection: name, model: client.modelName, fallback: !!backup },
+              },
             });
           const result = await client.send(messages, { ...options, allowFailover: index < order.length - 1 });
           if (!result.interrupted && !result.error) cooldown.delete(name);

@@ -17,9 +17,11 @@ import { truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
+  activity?: string;
   isCompacting?: boolean;
   isCancelling?: boolean;
   activeToolCalls?: ToolCallState[];
+  dialogOpen?: boolean;
   awaitingHuman?: 'approval' | 'input';
   activityStream?: ActivityStream;
   hideTodos?: boolean;
@@ -52,10 +54,12 @@ export function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: strin
  */
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   isProcessing,
+  activity,
   isCompacting = false,
   isCancelling = false,
   activeToolCalls = [],
   awaitingHuman,
+  dialogOpen,
   activityStream: selectedActivityStream,
   hideTodos = false,
 }) => {
@@ -217,25 +221,39 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   const todoProgress = todos.length > 0 ? `${completedCount}/${todos.length}` : null;
   const workLabel = foregroundWorkLabel(activeToolCalls, ownParentId);
   const label = isCancelling
-    ? 'Cancelling'
+    ? 'Canceling'
     : isCompacting
       ? 'Compacting conversation'
       : awaitingHuman === 'approval'
         ? 'Awaiting approval'
         : awaitingHuman === 'input'
           ? 'Awaiting input'
-          : (workLabel ?? (reviewing ? 'Reviewing Operation' : 'Thinking'));
+          : (reviewing ? 'Reviewing Operation' : activity ?? workLabel ?? 'Thinking');
 
-  // A grey hollow circle flashing on and off while the request is out with
+  // A gray hollow circle flashing on and off while the request is out with
   // nothing back; the yellow arc means output is actually arriving.
-  const showBlink = awaitingModel && !reviewing && !workLabel && !awaitingHuman && !isCancelling && !isCompacting;
-  const suffix = `${todoProgress ? ` · ${todoProgress}` : ''} · ${formatElapsed(elapsedSeconds)} · esc interrupt`;
+  const showBlink = awaitingModel && !activity && !reviewing && !workLabel && !awaitingHuman && !isCancelling && !isCompacting;
+  // The dialog owns Esc. A pending decision is stationary.
+  const waiting = awaitingHuman && !isCancelling && !isCompacting;
+  const time = formatElapsed(elapsedSeconds);
+  const showInterrupt = !waiting && !dialogOpen && !isCancelling && width >= 32;
+  const suffix = [
+    !waiting && todoProgress,
+    width >= 24 && time,
+    showInterrupt && 'esc interrupt',
+  ].filter(Boolean).map(value => ' · ' + value).join('');
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.
   const labelWidth = Math.max(1, width - 3 - visibleLength(suffix));
   const visibleLabel = truncateAnsiToWidth(label.replace(/\s+/g, ' '), labelWidth, '…');
 
   if (!active) return null;
+  if (waiting) return (
+    <Box paddingLeft={1} width={width}>
+      <Text color={UI_COLORS.PRIMARY}>◌ {visibleLabel}</Text>
+      <Text dimColor>{suffix}</Text>
+    </Box>
+  );
 
   return (
     <Box paddingLeft={1} width={width}>

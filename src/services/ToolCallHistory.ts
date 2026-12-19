@@ -1,3 +1,4 @@
+import { isFinishedToolStatus } from '../utils/toolStatus.js';
 import type { ToolCallState } from '@shared/index.js';
 
 /**
@@ -19,8 +20,7 @@ export class ToolCallHistory {
    * Add a completed tool call to the history
    */
   addCall(toolCall: ToolCallState): void {
-    // Only store completed calls (success or error)
-    if (toolCall.status !== 'success' && toolCall.status !== 'error') {
+    if (!isFinishedToolStatus(toolCall.status)) {
       return;
     }
 

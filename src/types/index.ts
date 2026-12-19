@@ -83,6 +83,8 @@ export interface MessageMetadata {
   backgroundTaskResult?: boolean;
   /** Retain the original attachment locally, use separate observations for model input. */
   visionRouted?: boolean;
+  /** Internal observations from the image inspection model. */
+  visionObservation?: boolean;
   /** Whether this is a user interjection mid-response */
   isInterjection?: boolean;
   /** Parent ID for nested interjections (tool call ID or 'root') */
@@ -125,7 +127,17 @@ export interface MessageMetadata {
    * (entered fleet agents, session resume) — kept separate from the message's
    * `content`, which holds the LLM wire format and must not be shown to the user.
    */
-  tool_result?: Record<string, { content?: string; display_content?: string; error?: string; error_type?: ErrorType }>;
+  tool_result?: Record<string, {
+    mcp?: MCPPresentation;
+    content?: string;
+    display_content?: string;
+    error?: string;
+    error_type?: ErrorType;
+    /** Only complete, bounded patches. New files reuse the original write arguments. */
+    diff?: string;
+    diffTooLarge?: true;
+    file_check?: { passed: false };
+  }>;
   /** Agent that generated this message (for displaying agent name prefix) */
   agentName?: string;
 
@@ -203,7 +215,16 @@ export type ErrorType =
   | 'form_cancelled'
   | 'general';
 
+export interface MCPPresentation {
+  label: string;
+  summary: string;
+  groupable: boolean;
+  warning?: string;
+}
+
 export interface ToolResult {
+  /** Display metadata omitted by toModelToolResult. */
+  _mcp?: MCPPresentation;
   approvalRequest?: string;
   success: boolean;
   error: string;
@@ -245,7 +266,11 @@ export interface ToolResult {
 // Activity Stream Types
 // ===========================
 
+export type CommandMenuName = 'run' | 'instructions' | 'help' | 'config' | 'task' | 'todo' | 'memory' | 'schedule'
+  | 'skill' | 'marketplace' | 'project' | 'debug';
+
 export enum ActivityEventType {
+  COMMAND_MENU_REQUEST = 'command_menu_request',
   TOOL_CALL_START = 'tool_call_start',
   TOOL_CALL_END = 'tool_call_end',
   TOOL_PERMISSION_DECISION = 'tool_permission_decision',
@@ -374,7 +399,13 @@ export type ActivityEventData<T extends ActivityEventType> =
   T extends ActivityEventType.MODEL_STREAM_RESET ? { reason: string; attempt: number } :
   T extends ActivityEventType.THOUGHT_CHUNK ? { chunk?: string; thinking?: boolean } :
   T extends ActivityEventType.THOUGHT_COMPLETE ? { thinking: string } :
-  T extends ActivityEventType.STATUS_MESSAGE ? { message: string } :
+  T extends ActivityEventType.STATUS_MESSAGE ? {
+    message: string;
+    severity?: NoticeSeverity;
+    /** Timed confirmations or operation-scoped progress. Omit for a transcript notice. */
+    transient?: true | 'retry' | 'vision';
+    route?: { connection: string; model: string; fallback: boolean };
+  } :
   T extends ActivityEventType.ERROR ? { error?: string; message?: string; groupExecution?: boolean } :
   Record<string, any>;
 
@@ -398,6 +429,8 @@ export type PermissionPhase = 'working' | 'reconsidering' | 'waiting';
 // Tool Status Types
 // ===========================
 
+export type NoticeSeverity = 'info' | 'warning' | 'error';
+
 export type ToolStatus =
   | 'pending'
   | 'validating'
@@ -406,7 +439,8 @@ export type ToolStatus =
   | 'success'
   | 'error'
   | 'cancelled'
-  /** The call settled without a result because the user has not answered its permission prompt. */
+  | 'denied'
+  /** The request remains open until approved, denied or withdrawn. */
   | 'awaiting_user';
 
 export interface ToolCallAnnotation {
@@ -416,6 +450,7 @@ export interface ToolCallAnnotation {
 }
 
 export interface ToolCallState {
+  mcp?: MCPPresentation;
   permissionDecision?: PermissionDecision;
   id: string;
   status: ToolStatus;
@@ -448,6 +483,9 @@ export interface ToolCallState {
   toolUseCount?: number; // Tool uses made by an agent delegation (from AGENT_END), shown in the collapsed summary
   isCompacting?: boolean; // Whether this agent is currently compacting its context
   diffPreview?: {
+    /** Bounded unified diff when full revisions cannot be retained. */
+    patch?: string;
+    tooLarge?: boolean;
     oldContent: string;
     newContent: string;
     filePath: string;
@@ -475,9 +513,8 @@ export interface ToolCallTreeNode extends ToolCallState {
 // ===========================
 
 /**
- * When mouse tracking is on. While it is on, the terminal sends clicks and
- * wheel events to the app instead of scrolling its own scrollback, so the
- * default limits it to dialogs, where nothing needs scrolling.
+ * Mouse reporting is off by default to preserve terminal selection.
+ * Always-on reporting also routes wheel events to transcript navigation.
  */
 export const MOUSE_SUPPORT_VALUES = ['off', 'dialogs', 'always'] as const;
 

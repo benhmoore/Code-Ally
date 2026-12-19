@@ -88,6 +88,7 @@ export function imageInputUnavailable(
     timestamp,
     parentId: options.parentId,
     data: {
+      severity: 'warning',
       message:
         model +
         (rejected ? ' rejected image input.' : ' does not accept images.') +

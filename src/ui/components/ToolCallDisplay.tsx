@@ -10,15 +10,17 @@
  */
 
 import React from 'react';
-import { truncateAnsiToWidth } from '@utils/terminalText.js';
+import { isModelOnlyToolOutput } from '@utils/toolResultContent.js';
+import { stripAnsi, truncateAnsiToWidth } from '@utils/terminalText.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { Box, Text } from 'ink';
 import { ToolCallState } from '@shared/index.js';
 import type { ToolCallTreeNode } from '@shared/index.js';
 import { CompactionNotice } from '../contexts/AppContext.js';
-import { DiffDisplay } from './DiffDisplay.js';
+import { basename } from 'node:path';
+import { DiffDisplay, EditCounts } from './DiffDisplay.js';
 import { formatDuration } from '../utils/timeUtils.js';
-import { getStatusColor, getStatusIcon } from '../utils/statusUtils.js';
+import { getOutcomeLabel, getStatusColor, getStatusIcon } from '../utils/statusUtils.js';
 import { formatDisplayName } from '../utils/uiHelpers.js';
 import { TEXT_LIMITS, isAgentDelegationTool, UI_DELAYS, BUFFER_SIZES } from '@config/constants.js';
 import { UI_SYMBOLS } from '@config/uiSymbols.js';
@@ -210,8 +212,9 @@ function extractSubtext(toolCall: ToolCallState, toolName: string, isAgentTool: 
 /** Physical prompt-preview rows, bounded while an agent is active. */
 export function agentPreviewLines(toolCall: ToolCallTreeNode, width: number, level = 0): string[] {
   if (!isAgentDelegationTool(toolCall.toolName)) return [];
-  const subtext = extractSubtext(toolCall, toolCall.toolName, true);
-  if (!subtext) return [];
+  const prompt = toolCall.toolName === 'sessions' ? toolCall.arguments?.task : extractSubtext(toolCall, toolCall.toolName, true);
+  if (typeof prompt !== 'string' || !prompt) return [];
+  const subtext = stripAnsi(prompt);
   const running = toolCall.status === 'pending' || toolCall.status === 'validating' || toolCall.status === 'executing';
   const lines = subtext.split('\n');
   const limit = running && toolCall.expanded === true && !(toolCall.children?.length) ? 5 : 1;
@@ -255,8 +258,14 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 }) => {
   const contentWidth = useContentWidth();
   const isRunning = toolCall.status === 'executing' || toolCall.status === 'pending' || toolCall.status === 'validating';
-  const permissionAudit = permissionDecisionText(toolCall.permissionDecision);
+  const decision = toolCall.permissionDecision;
+  const permissionAudit = toolCall.status === 'success' && decision?.verdict === 'ask'
+    && decision.source !== 'shadow' && !config?.show_full_tool_output && !toolCall.expanded
+    ? undefined : permissionDecisionText(decision);
   const visibility = resolveToolVisibility(toolCall, config);
+
+  const compactMcp = toolCall.status === 'success' && !toolCall.expanded && !visibility.fullOutput && !toolCall.isLinkedPlugin
+    ? toolCall.mcp : undefined;
 
   const interjections = toolCall.interjections ?? [];
   const acknowledgments = toolCall.acknowledgments ?? [];
@@ -268,10 +277,15 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 
   // Check if this is an agent delegation
   const isAgentDelegation = isAgentDelegationTool(toolCall.toolName);
+  const showAgentDetails = isAgentDelegation && (toolCall.expanded === true || config?.show_full_tool_output === true);
+  const compactAgent = isAgentDelegation && toolCall.expanded === undefined && visibility.collapsed;
+  const taskLabel = isAgentDelegation && (toolCall.arguments?.description || toolCall.arguments?.task_prompt || toolCall.arguments?.task);
 
   // Determine display name:
   let displayName: string;
-  if (isAgentDelegation) {
+  if (toolCall.mcp) {
+    displayName = toolCall.mcp.label;
+  } else if (isAgentDelegation) {
     displayName = toolCall.toolName === 'agent' ? (toolCall.arguments?.read_only ? 'Read-only Task' : 'Task') : formatDisplayName(toolCall.toolName);
   } else {
     // Try to get custom displayName from tool instance
@@ -290,11 +304,15 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 
   // Extract subtext for display (pass isAgentDelegation to prevent truncation in extractSubtext)
   // We'll handle truncation for completed agents separately in the rendering
-  const subtext = extractSubtext(toolCall, toolCall.toolName, isAgentDelegation);
+  const edit = toolCall.status === 'success' && !toolCall.expanded && !config?.show_full_tool_output
+    && !toolCall.alwaysShowFullOutput && !toolCall.isLinkedPlugin && config?.diff_display_enabled !== false
+    ? toolCall.diffPreview : undefined;
+  const subtext = compactMcp ? compactMcp.summary : edit ? basename(edit.filePath)
+    : toolCall.toolName === 'tool-search' && toolCall.status === 'success' && toolCall.output
+      ? '' : extractSubtext(toolCall, toolCall.toolName, isAgentDelegation);
 
-  // The file name inside the subtext opens the file when the terminal supports it
   const hyperlinks = terminalHyperlinksEnabled(config);
-  const subtextFilePath = hyperlinks ? extractSubtextFilePath(toolCall, toolCall.toolName) : null;
+  const subtextFilePath = hyperlinks && !compactMcp ? edit?.filePath ?? extractSubtextFilePath(toolCall, toolCall.toolName) : null;
   const linkedSubtext = subtextFilePath ? linkFileNameIn(subtext, subtextFilePath) : subtext;
 
   // Extract thoroughness for agent delegation tools
@@ -303,15 +321,15 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   // Indent based on level
   const indent = '    '.repeat(level);
 
-  // Status indicator - errors/cancellations always use standard styling for consistency
-  const isErrorState = toolCall.status === 'error' || toolCall.status === 'cancelled';
-  const statusColor = isErrorState
+  // Custom tool branding must not hide permission or failure states.
+  const outcome = getOutcomeLabel(toolCall);
+  const standardStatus = toolCall.status === 'error' || !!outcome;
+  const statusColor = standardStatus
     ? getStatusColor(toolCall.status)
     : (toolCall.displayColor || getStatusColor(toolCall.status));
   const statusIcon = getStatusIcon(toolCall.status);
 
-  // Prefix icon: errors always show standard icon, otherwise custom or status-based
-  const prefixIcon = isErrorState
+  const prefixIcon = standardStatus
     ? statusIcon
     : toolCall.displayIcon
       ? toolCall.displayIcon
@@ -325,7 +343,8 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   const toolCallCount = (isAgentDelegation ? toolCall.toolUseCount : undefined) ?? toolCall.totalChildCount ?? 0;
 
   // Trim all leading/trailing whitespace from output for clean display
-  const trimmedOutput = toolCall.output?.trim();
+  const trimmedOutput = compactMcp || isModelOnlyToolOutput(toolCall.toolName) ? undefined
+    : toolCall.mcp && toolCall.output ? stripAnsi(toolCall.output).trim() : toolCall.output?.trim();
 
   return (
     <Box flexDirection="column" width={width} flexShrink={0}>
@@ -336,6 +355,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 
         {/* Status prefix icon */}
         <Text color={statusColor}>{prefixIcon} </Text>
+        {outcome && <Text color={statusColor}>{outcome} · </Text>}
 
         {/* Tool name (or agent name for agent tool) - hidden if hideToolName is true */}
         {!toolCall.hideToolName && (
@@ -349,13 +369,17 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
           <Text color={statusColor}>{linkedSubtext}</Text>
         )}
 
+        {!toolCall.hideToolName && !showAgentDetails && typeof taskLabel === 'string' && (
+          <Text dimColor wrap="truncate-end"> · {truncateAnsiToWidth(stripAnsi(taskLabel).trim().replace(/\s+/g, ' '), TEXT_LIMITS.DESCRIPTION_MAX, '…')}</Text>
+        )}
+
         {/* Model - show for agent delegations only if different from primary */}
-        {!toolCall.hideToolName && isAgentDelegation && toolCall.agentModel && config?.model && toolCall.agentModel !== config.model && (
+        {!toolCall.hideToolName && showAgentDetails && toolCall.agentModel && config?.model && toolCall.agentModel !== config.model && (
           <Text dimColor> · {toolCall.agentModel}</Text>
         )}
 
         {/* Thoroughness - show for agent delegations */}
-        {!toolCall.hideToolName && thoroughness && (
+        {!toolCall.hideToolName && showAgentDetails && thoroughness && (
           <Text dimColor> · {thoroughness}</Text>
         )}
 
@@ -366,19 +390,26 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 
         {/* Subtext - contextual information (not shown inline for agents or when hideToolName) */}
         {!toolCall.hideToolName && subtext && !isAgentDelegation && (
-          <Text dimColor> · {linkedSubtext}</Text>
+          <Text dimColor wrap="truncate-end"> · {linkedSubtext}</Text>
         )}
+
+        {edit && <EditCounts preview={edit}/>}
 
         {/* Arguments preview - only show if config enabled and not hideToolName */}
         {!toolCall.hideToolName && argsPreview && config?.show_tool_parameters_in_chat && (
           <Text dimColor> ({argsPreview})</Text>
         )}
 
-        {/* Duration - always show for agents, show for others if > 5 seconds (not for hideToolName) */}
-        {!toolCall.hideToolName && (isAgentDelegation || duration > UI_DELAYS.TOOL_DURATION_DISPLAY_THRESHOLD) && (
+        {!toolCall.hideToolName && (isAgentDelegation ? showAgentDetails : duration > UI_DELAYS.TOOL_DURATION_DISPLAY_THRESHOLD) && (
           <Text dimColor> · {durationStr}</Text>
         )}
       </Clickable>
+
+      {toolCall.mcp?.warning && (
+        <Box paddingLeft={indent.length + 2}>
+          <Text color={UI_COLORS.WARNING}>{toolCall.mcp.warning}</Text>
+        </Box>
+      )}
 
       {permissionAudit && (
         <Box paddingLeft={indent.length + 2}>
@@ -387,7 +418,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
       )}
 
       {/* Prompt previews use bounded physical rows. */}
-      {isAgentDelegation && agentPreviewLines(toolCall, width ?? contentWidth, level).map((line, index) => (
+      {showAgentDetails && agentPreviewLines(toolCall, width ?? contentWidth, level).map((line, index) => (
         <Box key={index} flexShrink={0}>
           <Text>{indent}    </Text>
           <Text color={UI_COLORS.PRIMARY}>{index === 0 ? '> ' : '  '}</Text>
@@ -395,10 +426,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         </Box>
       ))}
 
-      {/* Thinking content - displayed inline for agent delegations */}
-      {/* ALWAYS show truncated form for agents, regardless of config */}
-      {/* Only show after thinking completes (when thinkingEndTime is set) */}
-      {isAgentDelegation && toolCall.thinking && toolCall.thinkingStartTime && toolCall.thinkingEndTime && (
+      {showAgentDetails && toolCall.thinking && toolCall.thinkingStartTime && toolCall.thinkingEndTime && (
         <Box>
           <Text>{indent}    </Text>
           <Text dimColor italic>
@@ -407,10 +435,16 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         </Box>
       )}
 
-      {/* Diff preview (hidden only if collapsed; always shown regardless of hideOutput) */}
-      {!visibility.collapsed && toolCall.diffPreview && config?.diff_display_enabled !== false && (
+      {toolCall.result?.file_check?.passed === false && (
+        <Text color={UI_COLORS.ERROR} wrap="truncate-end">{indent}    File check failed{toolCall.result.file_check.errors?.[0]?.message
+          ? ' · ' + stripAnsi(String(toolCall.result.file_check.errors[0].message)).replace(/\s+/g, ' ') : ''}</Text>
+      )}
+      {!edit && (toolCall.status !== 'awaiting_user' || toolCall.expanded || config?.show_full_tool_output)
+        && !visibility.collapsed && toolCall.diffPreview && config?.diff_display_enabled !== false && (
         <Box flexDirection="column" paddingLeft={indent.length + 4}>
           <DiffDisplay
+            patch={toolCall.diffPreview.patch}
+            tooLarge={toolCall.diffPreview.tooLarge}
             oldContent={toolCall.diffPreview.oldContent}
             newContent={toolCall.diffPreview.newContent}
             filePath={toolCall.diffPreview.filePath}
@@ -432,10 +466,10 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
       {/* Output as threaded child (hidden if collapsed or own hideOutput, unless show_full_tool_output is enabled) */}
       {/* For linked plugins (dev mode) or alwaysShowFullOutput tools, always show output - overrides all other settings */}
       {(() => {
-        if (!visibility.showOutput || !trimmedOutput) return null;
+        if (edit || !visibility.showOutput || !trimmedOutput) return null;
 
         // Get the output text to display
-        const displayOutput = visibility.fullOutput || trimmedOutput.length <= TEXT_LIMITS.CONTENT_PREVIEW_MAX
+        const displayOutput = visibility.fullOutput || toolCall.mcp || trimmedOutput.length <= TEXT_LIMITS.CONTENT_PREVIEW_MAX
           ? trimmedOutput
           : `${trimmedOutput.slice(0, TEXT_LIMITS.CONTENT_PREVIEW_MAX - 3)}...`;
 
@@ -488,8 +522,8 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
       {/* Error output */}
       {/* For linked plugins (dev mode), always show errors - overrides all other settings */}
       {(() => {
-        if (visibility.collapsed || !toolCall.error) return null;
-        const errorMessage = toolCall.result?.error ?? toolCall.error;
+        if (visibility.collapsed || !toolCall.error || toolCall.status === 'awaiting_user') return null;
+        const errorMessage = stripAnsi(toolCall.result?.error ?? toolCall.error);
         // For linked plugins, show last N lines; otherwise truncate to first line
         const isLinked = toolCall.isLinkedPlugin;
         const allLines = errorMessage.split('\n');
@@ -498,7 +532,9 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         let displayLines: string[];
         let needsHint = false;
 
-        if (isLinked) {
+        if (toolCall.expanded || visibility.fullOutput) {
+          displayLines = allLines;
+        } else if (isLinked) {
           // Show last N lines for linked plugins (dev mode)
           if (allLines.length > BUFFER_SIZES.LINKED_PLUGIN_ERROR_LINES) {
             displayLines = allLines.slice(-BUFFER_SIZES.LINKED_PLUGIN_ERROR_LINES);
@@ -509,7 +545,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         } else {
           // Truncate to first 60 chars for regular plugins
           const truncated = firstLine.slice(0, TEXT_LIMITS.ERROR_DISPLAY_MAX);
-          const needsTruncation = errorMessage.length > TEXT_LIMITS.ERROR_DISPLAY_MAX;
+          const needsTruncation = allLines.length > 1 || errorMessage.length > TEXT_LIMITS.ERROR_DISPLAY_MAX;
           displayLines = [truncated + (needsTruncation ? '...' : '')];
           needsHint = needsTruncation;
         }
@@ -518,12 +554,12 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
           <Box flexDirection="column">
             <Box paddingLeft={indent.length + 4} flexDirection="column">
               {displayLines.map((line, i) => (
-                <Text key={i} color="red" dimColor>
+                <Text key={i} color={statusColor} dimColor>
                   {line}
                 </Text>
               ))}
             </Box>
-            {needsHint && (
+            {needsHint && toolCall.status === 'error' && (
               <Box paddingLeft={indent.length + 4}>
                 <Text color="gray" dimColor>
                   {isLinked ? 'Full error: /debug dump' : 'Full error: /debug errors'}
@@ -536,7 +572,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 
       {/* Nested content: interleaved tool calls, interjections, and compaction notices sorted by timestamp */}
       {/* Render if: has interjections, has compaction notices, not collapsed, or show_full_tool_output enabled */}
-      {(interjections.length > 0 || compactionNotices.some(n => n.parentId === toolCall.id) || visibility.showChildren) && (() => {
+      {(compactAgent || interjections.length > 0 || compactionNotices.some(n => n.parentId === toolCall.id) || visibility.showChildren) && (() => {
         // Build combined list of children, interjections, and compaction notices
         type NestedItem =
           | { type: 'toolCall'; data: ToolCallState; timestamp: number }
@@ -548,7 +584,9 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         // Add nested tool calls with conditional visibility
         if (toolCall.children) {
           toolCall.children.forEach(child => {
-            if (shouldShowChildTool(child, visibility.collapsed, toolCall.hideOutput, config)) {
+            // An agent's default compact view must still expose pending decisions and failures.
+            const needsAttention = child.status === 'awaiting_user' || child.status === 'error' || child.status === 'denied';
+            if ((compactAgent && needsAttention) || shouldShowChildTool(child, visibility.collapsed, toolCall.hideOutput, config)) {
               items.push({
                 type: 'toolCall',
                 data: child,
@@ -585,7 +623,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 
         // For agent delegations: limit tool calls + compaction notices
         // Interjections are always shown (they don't count toward the limit)
-        if (isAgentDelegation && !config?.show_full_tool_output) {
+        if (isAgentDelegation && !compactAgent && !showAgentDetails) {
           const interjectionItems = items.filter(i => i.type === 'interjection');
           const otherItems = items.filter(i => i.type !== 'interjection');
 
@@ -664,11 +702,10 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         );
       })()}
 
-      {/* Completion summary for finished agents - always show even when collapsed */}
-      {isAgentDelegation && !isRunning && toolCallCount > 0 && toolCall.endTime && (
+      {showAgentDetails && toolCall.status === 'success' && toolCallCount > 0 && (
         <Box>
           <Text>{indent}    </Text>
-          <Text dimColor>Done ({toolCallCount} tool use{toolCallCount === 1 ? '' : 's'} · {durationStr})</Text>
+          <Text dimColor>{toolCallCount} tool use{toolCallCount === 1 ? '' : 's'}</Text>
         </Box>
       )}
     </Box>

@@ -3,11 +3,11 @@
  */
 
 import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
+import { ActivityEventType, type Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import type { ScheduledTaskManager, ScheduledTask } from '@services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from '@services/SchedulerInstaller.js';
 import { spawn } from 'child_process';
@@ -36,7 +36,7 @@ function renderTask(task: ScheduledTask): string {
   ].join('\n');
 }
 
-function formatSchedule(task: ScheduledTask): string {
+export function formatSchedule(task: ScheduledTask): string {
   if (task.schedule.type === 'once') {
     return `once ${formatInstantInTimeZone(task.schedule.run_at, task.schedule.timezone)}`;
   }
@@ -97,11 +97,11 @@ export class ScheduleCommand extends Command {
     subcommands: [
       { name: 'list', description: 'List scheduled tasks' },
       { name: 'status', description: 'Show scheduler install status' },
-      { name: 'install', description: 'Install the OS scheduler tick job' },
-      { name: 'uninstall', description: 'Uninstall the OS scheduler tick job' },
-      { name: 'run', description: 'Run a scheduled task now', args: '<id>' },
-      { name: 'delete', description: 'Delete a scheduled task', args: '<id>' },
-      { name: 'delete-all', description: 'Delete all scheduled tasks for this project' },
+      { name: 'install', destructive: true, description: 'Install the OS scheduler tick job' },
+      { name: 'uninstall', destructive: true, description: 'Uninstall the OS scheduler tick job' },
+      { name: 'run', destructive: true, description: 'Run a scheduled task now', args: '<id>' },
+      { name: 'delete', destructive: true, aliases: ['remove'], description: 'Delete a scheduled task', args: '<id>' },
+      { name: 'delete-all', destructive: true, aliases: ['remove-all', 'clear'], description: 'Delete all scheduled tasks for this project' },
     ],
     useYellowOutput: true,
   };
@@ -118,11 +118,17 @@ export class ScheduleCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'schedule' });
+    }
     const manager = this.getRequiredService(serviceRegistry, 'scheduled_task_manager', 'Scheduled tasks');
     if ('handled' in manager) return manager;
 
     const subcommand = (args[0] || 'list').toLowerCase();
+    const acceptsId = ['run', 'delete', 'remove'].includes(subcommand);
+    if (args.length > (acceptsId ? 2 : 1)) return this.createError('Unexpected arguments. Use /help schedule.');
     switch (subcommand) {
       case 'list':
         return { handled: true, response: renderTasks(await manager.listCurrentProject()) };

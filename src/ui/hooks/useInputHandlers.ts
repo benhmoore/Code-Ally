@@ -15,6 +15,8 @@
  * execution, tool-result construction, event emission and history mutation.
  */
 
+import { isSubmittedPrompt } from '@services/conversationBounds.js';
+import { confirmActivity } from '@services/confirmActivity.js';
 import { useCallback } from 'react';
 import { CommandHandler } from '@agent/CommandHandler.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -69,7 +71,8 @@ export interface InputHandlers {
 export const useInputHandlers = (
   commandHandler: CommandHandler | null,
   route: ConversationRoute,
-  actions: AppActions
+  actions: AppActions,
+  confirmCommand?: (description: string, accept: () => Promise<void>) => void,
 ): InputHandlers => {
   const ensureRouteAvailable = useCallback(() => {
     if (route.isAvailable()) return true;
@@ -97,7 +100,7 @@ export const useInputHandlers = (
   /**
    * Handle user input (messages, commands, bash shortcuts)
    */
-  const executeInput = useCallback(async (input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }, signal?: AbortSignal) => {
+  const executeInput = useCallback(async function executeInput(input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }, signal?: AbortSignal, confirmed = false): Promise<void> {
     if (signal?.aborted) return;
     if (!ensureRouteAvailable()) return;
     const serviceRegistry = ServiceRegistry.getInstance();
@@ -144,7 +147,7 @@ export const useInputHandlers = (
           agent.getToolManager(),
           activityStream
         );
-        shortcutService.saveMemoryShortcut(memoryContent, trimmed, shortcutMessageSink);
+        shortcutService.saveMemoryShortcut(memoryContent, shortcutMessageSink);
         return;
       }
     }
@@ -153,17 +156,27 @@ export const useInputHandlers = (
     if (trimmed.startsWith('/') && commandHandler) {
       try {
         const routeMessages = agent.getMessages().filter((message) => message.role !== 'system') as Message[];
-        const result = await commandHandler.handleCommand(trimmed, routeMessages, { route });
+        const result = await commandHandler.handleCommand(trimmed, routeMessages, { route, ...(confirmed && { confirmed }) });
+        if (result.confirm) {
+          if (!confirmCommand || confirmed) throw new Error('This command requires interactive confirmation.');
+          let accepted = false;
+          confirmCommand(result.confirm, async () => {
+            if (accepted) return;
+            accepted = true;
+            await executeInput(trimmed, mentions, signal, true);
+          });
+          return;
+        }
 
         if (result.handled) {
-          // Add user message
-          addDisplayMessage({
-            role: 'user',
-            content: redactSensitiveConfigCommand(trimmed),
-          });
-
-          // Add command response if provided
-          if (result.response) {
+          // InputPrompt owns recall. Opening a selector needs no transcript entry.
+          if (result.confirmation) {
+            confirmActivity(activityStream, result.confirmation);
+          } else if (result.response) {
+            addDisplayMessage({
+              role: 'user',
+              content: redactSensitiveConfigCommand(trimmed),
+            });
             addDisplayMessage({
               role: 'assistant',
               content: redactSensitiveConfigCommandsInText(result.response),
@@ -184,6 +197,7 @@ export const useInputHandlers = (
         // Add error message for failed command
         addDisplayMessage({
           role: 'assistant',
+          metadata: { isError: true },
           content: redactSensitiveConfigCommandsInText(`Command error: ${error instanceof Error ? error.message : 'Unknown error'}`),
         });
         return;
@@ -330,11 +344,7 @@ export const useInputHandlers = (
             const patchManager = serviceRegistry.get('patch_manager');
 
             if (patchManager) {
-              // Get the last user message timestamp
-              const messages = agent.getMessages();
-              const userMessages = messages.filter(m => m.role === 'user');
-              const lastUserMessage = userMessages[userMessages.length - 1];
-
+              const lastUserMessage = agent.getMessages().findLast(isSubmittedPrompt);
               if (lastUserMessage?.timestamp) {
                 // Check if there are any patches since the last user message
                 const patches = await (patchManager as any).getPatchesSinceTimestamp(lastUserMessage.timestamp);
@@ -383,7 +393,7 @@ export const useInputHandlers = (
         sendTerminalNotification();
       }
     }
-  }, [addDisplayMessage, commandHandler, ensureRouteAvailable, route, actions]);
+  }, [addDisplayMessage, commandHandler, ensureRouteAvailable, route, actions, confirmCommand]);
 
   const handleFollowUp = useCallback((input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }) => {
     if (!ensureRouteAvailable()) return Promise.resolve();

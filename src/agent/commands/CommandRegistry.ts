@@ -9,7 +9,17 @@
 
 import type { CommandMetadata, HelpCategory, SubcommandEntry } from './types.js';
 
-class CommandRegistryClass {
+export interface HelpEntry {
+  usage: string;
+  description: string;
+}
+
+export interface HelpSection {
+  name: HelpCategory;
+  entries: HelpEntry[];
+}
+
+export class CommandRegistryClass {
   private metadata: Map<string, CommandMetadata> = new Map();
 
   /**
@@ -33,17 +43,22 @@ class CommandRegistryClass {
   /**
    * Get all registered command metadata
    */
-  getAll(): CommandMetadata[] {
-    return Array.from(this.metadata.values());
+  getAll(child = false): CommandMetadata[] {
+    return Array.from(this.metadata.values()).filter(meta =>
+      !child || meta.scope === 'application' || meta.scope === 'foreground-conversation');
+  }
+
+  unregister(name: string): boolean {
+    return this.metadata.delete(name.startsWith('/') ? name : '/' + name);
   }
 
   /**
    * Get commands grouped by help category
    */
-  getByCategory(): Map<HelpCategory, CommandMetadata[]> {
+  getByCategory(child = false): Map<HelpCategory, CommandMetadata[]> {
     const byCategory = new Map<HelpCategory, CommandMetadata[]>();
 
-    for (const meta of this.metadata.values()) {
+    for (const meta of this.getAll(child)) {
       const existing = byCategory.get(meta.helpCategory) || [];
       existing.push(meta);
       byCategory.set(meta.helpCategory, existing);
@@ -60,66 +75,43 @@ class CommandRegistryClass {
     return meta?.subcommands || [];
   }
 
-  /**
-   * Generate formatted help lines for a command
-   * Returns array of formatted strings like "`/skill list`  List skills"
-   */
-  getHelpLines(commandName: string): string[] {
-    const meta = this.get(commandName);
-    if (!meta) return [];
-
-    if (meta.subcommands && meta.subcommands.length > 0) {
-      return meta.subcommands.map(sub => {
-        const fullCmd = sub.args
-          ? `${meta.name} ${sub.name} ${sub.args}`
-          : `${meta.name} ${sub.name}`;
-        return `\`${fullCmd}\`  ${sub.description}`;
-      });
+  /** A single source of usage text for the menu, direct help and completion. */
+  helpSections(child = false): HelpSection[] {
+    const sections: HelpSection[] = [{
+      name: 'Input Modes',
+      entries: [
+        { usage: '!', description: 'Run a shell command' },
+        { usage: '#', description: 'Save a memory to ALLY.md' },
+        { usage: '@', description: 'Mention a file or directory' },
+      ],
+    }];
+    const categories = [...this.getByCategory(child)].sort(([a], [b]) => a.localeCompare(b));
+    for (const [name, commands] of categories) {
+      const entries: HelpEntry[] = [];
+      for (const meta of commands.sort((a, b) => a.name.localeCompare(b.name))) {
+        entries.push({ usage: meta.name, description: meta.description });
+        for (const sub of meta.subcommands ?? []) {
+          entries.push({ usage: [meta.name, sub.name, sub.args].filter(Boolean).join(' '), description: sub.description });
+        }
+      }
+      sections.push({ name, entries });
     }
-
-    // Command without subcommands
-    return [`\`${meta.name}\`  ${meta.description}`];
+    return sections;
   }
 
-  /**
-   * Generate all help content grouped by category
-   * Returns formatted sections ready for display
-   */
-  generateHelpSections(): Array<{ name: HelpCategory; content: string }> {
-    const byCategory = this.getByCategory();
-    const sections: Array<{ name: HelpCategory; content: string }> = [];
-
-    // Define category order
-    const categoryOrder: HelpCategory[] = [
-      'Input Modes',
-      'Core',
-      'Prompts',
-      'Project',
-      'Memory',
-      'Todos',
-      'Tasks',
-      'Marketplace',
-      'MCP',
-    ];
-
-    for (const category of categoryOrder) {
-      const commands = byCategory.get(category);
-      if (!commands || commands.length === 0) continue;
-
-      const lines: string[] = [];
-      for (const meta of commands) {
-        lines.push(...this.getHelpLines(meta.name));
-      }
-
-      if (lines.length > 0) {
-        sections.push({
-          name: category,
-          content: lines.join('\n'),
-        });
-      }
+  searchHelp(query: string, child = false): HelpSection[] {
+    const sections = this.helpSections(child);
+    const term = query.toLowerCase().trim().replace(/^\//, '');
+    if (!term) return sections;
+    for (const { name, entries } of sections) {
+      const matched = entries.filter(entry => entry.usage === '/' + term || entry.usage.startsWith('/' + term + ' '));
+      if (matched.length) return [{ name, entries: matched }];
     }
-
-    return sections;
+    return sections.map(section => ({
+      name: section.name,
+      entries: section.name.toLowerCase().includes(term) ? section.entries :
+        section.entries.filter(entry => (entry.usage + ' ' + entry.description).toLowerCase().includes(term)),
+    })).filter(section => section.entries.length);
   }
 
   /**

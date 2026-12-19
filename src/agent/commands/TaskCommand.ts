@@ -6,22 +6,21 @@
  */
 
 import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
+import { ActivityEventType, type Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import { formatDuration } from '../../ui/utils/timeUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
 export class TaskCommand extends Command {
   static readonly metadata: CommandMetadata = {
     name: '/task',
     description: 'Manage background tasks',
     helpCategory: 'Tasks',
-    completion: { enterBehavior: 'insert' },
     subcommands: [
       { name: 'list', description: 'List background tasks' },
-      { name: 'kill', description: 'Kill a task', args: '<id>' },
+      { name: 'kill', destructive: true, description: 'Kill a task', args: '<id>' },
     ],
     useYellowOutput: true,
   };
@@ -37,8 +36,12 @@ export class TaskCommand extends Command {
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'task' });
+    }
     const argString = args.join(' ').trim();
 
     // No args → show usage
@@ -116,25 +119,12 @@ ${lines.join('\n')}
     }
 
     let output = `**Background Processes** (${runningProcesses.length} running)\n\n`;
-    output += '| # | ID | Command | PID | Running |\n';
-    output += '|---|-----|---------|-----|----------|\n';
-
     const now = Date.now();
-    runningProcesses.forEach((proc, index) => {
+    for (const proc of runningProcesses) {
       const elapsed = formatDuration(now - proc.startTime);
-      // Extract meaningful part of shell ID for display
-      // Format: shell-1234567890-abc123 → 12345678
-      const shortId = proc.id.startsWith('shell-')
-        ? proc.id.substring(6, 14) // Show first 8 digits after "shell-"
-        : proc.id;
-
-      output += `| ${index + 1} | \`${shortId}\` | ${proc.command} | ${proc.pid} | ${elapsed} |\n`;
-    });
-
-    output += '\n---\n\n';
-    output += '**Commands**\n';
-    output += '`/task kill <full-id>`  Kill a process\n';
-    output += '`bash-output(shell_id="<id>")`  Read process output';
+      output += proc.command.replace(/\s+/g, ' ') + '\n';
+      output += 'PID ' + proc.pid + ' · ' + elapsed + ' · /task kill ' + proc.id + '\n\n';
+    }
 
     return {
       handled: true,
@@ -159,6 +149,7 @@ ${lines.join('\n')}
       return this.createError('Shell ID required. Usage: /task kill <shell_id>\n\nUse /task list to see running processes.');
     }
 
+    if (args.length !== 1) return this.createError('Usage: /task kill <id>');
     const shellId = args[0]!; // Safe: args.length checked above
 
     // Get process info before killing
@@ -193,7 +184,8 @@ ${lines.join('\n')}
 
     return {
       handled: true,
-      response: `Killed background process ${shellId}\nCommand: ${processInfo.command}\nRunning time: ${elapsed}`,
+      confirmation: 'Stop requested for ' + shellId,
+      response: `Requested stop for background process ${shellId}\nCommand: ${processInfo.command}\nRunning time: ${elapsed}`,
     };
   }
 }

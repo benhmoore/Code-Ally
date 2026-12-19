@@ -143,6 +143,9 @@ Returns results inline once they finish (or partial state on timeout).`;
         ? `[${t.status}] ${t.label} (${elapsed})`
         : `${t.kind} ${t.id} [${t.status}] (${t.label}, ${elapsed})`;
       if (t.status === 'running') return `${header}: still running`;
+      // The child owns its full report. The parent needs the report for
+      // reasoning, while chat only needs the outcome of the join.
+      if (forDisplay && t.kind === 'agent') return header;
       const body = t.result ?? t.error;
       if (!body) {
         // The model is told explicitly there was no output; the user just sees the header.

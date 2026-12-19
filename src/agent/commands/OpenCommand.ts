@@ -70,7 +70,7 @@ export class OpenCommand extends Command {
     try {
       await this.launchExternal(resolvedTarget);
       const displayPath = this.formatDisplayPath(resolvedTarget);
-      return this.createResponse(`Opened: ${displayPath}`);
+      return this.createConfirmation(`Opened: ${displayPath}`);
     } catch (error) {
       return this.createError(
         `Failed to open: ${error instanceof Error ? error.message : String(error)}`

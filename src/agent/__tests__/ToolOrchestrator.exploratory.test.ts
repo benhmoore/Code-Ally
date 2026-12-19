@@ -8,6 +8,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ToolOrchestrator, IAgentForOrchestrator } from '../ToolOrchestrator.js';
 import { ToolManager } from '../../tools/ToolManager.js';
+import { reconstructToolCallsFromMessages } from '../../services/conversationTools.js';
+import { boundToolCalls } from '../../services/conversationBounds.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { TOOL_GUIDANCE } from '../../config/constants.js';
 import type { AgentConfig } from '../../types/index.js';
@@ -368,6 +370,65 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       } finally {
         get.mockRestore();
       }
+    });
+  });
+
+  describe('saved tool display', () => {
+    async function replay(name: string, args: object, fields: object, deferred = false) {
+      const call = createToolCall(name);
+      call.function.arguments = JSON.stringify({ file_path: 'a.ts', ...args });
+      await (orchestrator as any).processToolResult(call, {
+        success: true, error: '', content: 'Done', file_path: '/project/a.ts', ...fields,
+      }, undefined, deferred);
+      const message = vi.mocked(mockAgent.addMessage).mock.calls[0]![0];
+      const history = JSON.parse(JSON.stringify([
+        { role: 'assistant', content: '', tool_calls: [call] }, message,
+      ]));
+      const calls = reconstructToolCallsFromMessages(history, { get: () => null });
+      return { display: message.metadata.tool_result[call.id], restored: boundToolCalls(calls)[0]! };
+    }
+
+    it.each([false, true])('restores MCP details without a live server (deferred %s)', async deferred => {
+      const content = '{"items":[{"id":"raw-id"}]}';
+      const mcp = { label: 'Example / Search', summary: '1 result', groupable: true };
+      const { display, restored } = await replay('mcp-example-search', {}, {
+        content, display_content: mcp.summary, _mcp: mcp,
+      }, deferred);
+      expect(display).toEqual({ mcp, content, display_content: mcp.summary });
+      expect(restored).toMatchObject({ mcp, status: 'success', output: content });
+    });
+
+    it('replays the actual deferred patch and failed check without copying snapshots or diagnostics', async () => {
+      const diff = '--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-before\n+after\n';
+      const { display, restored } = await replay('apply-patch', { patch: 'proposal' }, {
+        diff, updated_content: 'full snapshot', file_check: { passed: false, errors: ['details'] },
+      }, true);
+      expect(display).toEqual({ content: 'Done', diff, file_check: { passed: false } });
+      expect(restored.diffPreview).toMatchObject({ patch: diff, filePath: 'a.ts' });
+      expect(restored.result?.file_check?.passed).toBe(false);
+    });
+
+    it('reconstructs a new file directly from existing arguments', async () => {
+      const { display, restored } = await replay('write', { content: 'new file' }, {});
+      expect(display).toEqual({ content: 'Done' });
+      expect(restored.diffPreview).toMatchObject({ newContent: 'new file', oldContent: '' });
+    });
+
+    it('marks oversized patches without displaying an empty diff or losing check failures', async () => {
+      const bulk = 'x'.repeat(100_000);
+      const { display, restored } = await replay('apply-patch', { patch: bulk }, {
+        diff: bulk, file_check: { passed: false },
+      });
+      expect(display).toEqual({ content: 'Done', diffTooLarge: true, file_check: { passed: false } });
+      expect(restored.diffPreview?.tooLarge).toBe(true);
+      expect(restored.diffPreview?.patch).toBeUndefined();
+      expect(restored.result?.file_check?.passed).toBe(false);
+      expect(Buffer.byteLength(JSON.stringify(restored))).toBeLessThanOrEqual(64 * 1024);
+    });
+
+    it('does not reconstruct a failed write as an applied edit', async () => {
+      const { restored } = await replay('write', { content: 'proposal' }, { success: false, error: 'File exists' });
+      expect(restored.diffPreview).toBeUndefined();
     });
   });
 

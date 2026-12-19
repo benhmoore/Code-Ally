@@ -26,6 +26,8 @@ export interface DiffLine {
 }
 
 export interface DiffDisplayProps {
+  patch?: string;
+  tooLarge?: boolean;
   /** Original file content */
   oldContent: string;
   /** New file content */
@@ -163,6 +165,8 @@ export function pairDiffRows(lines: readonly DiffLine[]): DiffRow[] {
 export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   oldContent,
   newContent,
+  patch,
+  tooLarge,
   filePath = 'file',
   maxLinesPerHunk = 10,
   editsCount,
@@ -184,6 +188,8 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   const syntaxHighlightEnabled = syntaxHighlight && diffTheme !== 'minimal';
 
   const diffLines = useMemo(() => {
+    if (tooLarge) return [];
+    if (patch) return parseDiffLines(patch);
     const generatedLines = generateDiffLines(oldContent, newContent, filePath, contextLines);
 
     return applySyntaxHighlightingToDiffLines(generatedLines, oldContent, newContent, filePath, {
@@ -191,7 +197,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
       theme: resolvedSyntaxTheme,
       maxBytes: maxHighlightBytes,
     });
-  }, [oldContent, newContent, filePath, contextLines, syntaxHighlightEnabled, resolvedSyntaxTheme, maxHighlightBytes]);
+  }, [patch, tooLarge, oldContent, newContent, filePath, contextLines, syntaxHighlightEnabled, resolvedSyntaxTheme, maxHighlightBytes]);
 
   // Group lines into hunks
   const hunks = useMemo(() => groupIntoHunks(diffLines), [diffLines]);
@@ -212,22 +218,14 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   }
   if (additions > 0) parts.push(`${additions} addition${additions !== 1 ? 's' : ''}`);
   if (deletions > 0) parts.push(`${deletions} deletion${deletions !== 1 ? 's' : ''}`);
-  const summary = parts.length > 0 ? parts.join(', ') : 'no changes';
-
-  // Convert to display-friendly path (relative to cwd when possible)
+  if (!tooLarge && !additions && !deletions) return null;
+  const summary = tooLarge ? 'Diff too large to preview' : parts.join(' · ');
   const displayPath = getDisplayPath(filePath);
-
   return (
     <Box flexDirection="column">
-      {/* File path header */}
-      <Box>
-        <Text>{hyperlinks ? fileHyperlink(displayPath, filePath) : displayPath}</Text>
-      </Box>
-
-      {/* Changes summary */}
-      <Box>
-        <Text dimColor>Changes ({summary}):</Text>
-      </Box>
+      <Text dimColor wrap="truncate-end">
+        {summary} · {hyperlinks ? fileHyperlink(displayPath, filePath) : displayPath}
+      </Text>
 
       {/* Render each hunk separately */}
       <Box flexDirection="column">
@@ -237,6 +235,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
             hunk={hunk}
             maxLines={maxLinesPerHunk}
             isLast={hunkIdx === hunks.length - 1}
+            showHeader={hunks.length > 1}
             contentWidth={renderWidth}
             styles={styles}
             layout={resolvedLayout}
@@ -254,10 +253,11 @@ const DiffHunkDisplay: React.FC<{
   hunk: DiffHunk;
   maxLines: number;
   isLast: boolean;
+  showHeader: boolean;
   contentWidth: number;
   styles: DiffStyles;
   layout: 'unified' | 'side-by-side';
-}> = ({ hunk, maxLines, isLast, contentWidth, styles, layout }) => {
+}> = ({ hunk, maxLines, isLast, showHeader, contentWidth, styles, layout }) => {
   const displayLines = maxLines > 0 ? hunk.lines.slice(0, maxLines) : hunk.lines;
   const truncated = maxLines > 0 && hunk.lines.length > maxLines;
   const hiddenCount = truncated ? hunk.lines.length - maxLines : 0;
@@ -265,7 +265,7 @@ const DiffHunkDisplay: React.FC<{
 
   return (
     <Box flexDirection="column">
-      {hunk.header && <DiffLineComponent line={hunk.header} contentWidth={contentWidth} styles={styles} />}
+      {showHeader && hunk.header && <DiffLineComponent line={hunk.header} contentWidth={contentWidth} styles={styles} />}
       {layout === 'unified'
         ? displayLines.map((line, idx) => (
             <DiffLineComponent key={idx} line={line} contentWidth={contentWidth} styles={styles} />
@@ -379,9 +379,19 @@ const DiffCell: React.FC<{
   );
 };
 
-/**
- * Generate diff lines from old and new content
- */
+// No highlighting, gutters or syntax parsing for a collapsed edit.
+export const EditCounts = React.memo(function EditCounts({ preview }: {
+  preview: Pick<DiffDisplayProps, 'oldContent' | 'newContent' | 'patch' | 'tooLarge'>;
+}) {
+  if (preview.tooLarge) return <Text dimColor> · Preview unavailable</Text>;
+  const lines = preview.patch ? parseDiffLines(preview.patch)
+    : generateDiffLines(preview.oldContent, preview.newContent, 'file', 0);
+  const added = lines.filter(line => line.type === 'add').length;
+  const removed = lines.filter(line => line.type === 'remove').length;
+  if (!added && !removed) return null;
+  return <Text> · <Text color={UI_COLORS.SUCCESS}>+{added}</Text> <Text color={UI_COLORS.ERROR}>−{removed}</Text></Text>;
+});
+
 export function generateDiffLines(
   oldContent: string,
   newContent: string,
@@ -392,16 +402,18 @@ export function generateDiffLines(
     context: Math.max(0, contextLines),
   });
 
+  return parseDiffLines(patch);
+}
+
+function parseDiffLines(patch: string): DiffLine[] {
   const lines = patch.split('\n');
   const diffLines: DiffLine[] = [];
   let oldLineNum = 0;
   let newLineNum = 0;
 
   for (const line of lines) {
-    // Skip file header lines (---, +++, Index:, ===)
-    if (line.startsWith('---') || line.startsWith('+++') || line.startsWith('Index:') || line.startsWith('===')) {
-      continue;
-    }
+    // Inside a hunk, +++ and --- can be real source lines.
+    if (!diffLines.length && !line.startsWith('@@')) continue;
 
     // Parse chunk header (@@ -1,3 +1,4 @@)
     if (line.startsWith('@@')) {

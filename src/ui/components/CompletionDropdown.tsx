@@ -13,6 +13,7 @@ import { Box, Text } from 'ink';
 import { Completion } from '@services/CompletionProvider.js';
 import { UI_COLORS } from '../constants/colors.js';
 import { UI_SYMBOLS } from '@config/uiSymbols.js';
+import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { centeredWindow, visibleItemBudget } from '../utils/layout.js';
 import { getCompletionAcceptDecision } from '../utils/inputInteraction.js';
@@ -34,8 +35,6 @@ export interface CompletionDropdownProps {
  */
 function getCompletionIcon(type: Completion['type']): string {
   switch (type) {
-    case 'command':
-      return '/';
     case 'file':
       return 'f';
     case 'directory':
@@ -57,6 +56,7 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
   visible = true,
 }) => {
   const terminalRows = useTerminalRows();
+  const width = useInnerWidth();
 
   if (!visible || completions.length === 0) {
     return null;
@@ -66,6 +66,22 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
   const enterDecision = selectedCompletion
     ? getCompletionAcceptDecision(selectedCompletion, 'enter')
     : null;
+
+  const enterLabel = enterDecision?.submit ? 'run' : 'accept';
+
+  // Keep the editor and selected completion together in short or narrow windows.
+  if (selectedCompletion && (terminalRows < 18 || width < 54)) {
+    return (
+      <Box flexDirection="column" paddingLeft={1}>
+        <Text wrap="truncate-end" color={UI_COLORS.PRIMARY}>
+          {UI_SYMBOLS.NAVIGATION.CHEVRON_RIGHT} {selectedIndex + 1}/{completions.length} {selectedCompletion.value}
+        </Text>
+        {terminalRows >= 10 && (
+          <Text dimColor wrap="truncate-end">↑↓ · enter {enterLabel} · tab complete · esc</Text>
+        )}
+      </Box>
+    );
+  }
 
   const visibleCount = Math.min(
     maxHeight,
@@ -101,19 +117,20 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
                 {isSelected ? `${UI_SYMBOLS.NAVIGATION.CHEVRON_RIGHT} ` : '  '}
               </Text>
 
-              {/* Icon */}
-              <Text color={isSelected ? UI_COLORS.PRIMARY : UI_COLORS.TEXT_DIM}>
-                {getCompletionIcon(completion.type)}{' '}
-              </Text>
+              {completion.type !== 'command' && (
+                <Text color={isSelected ? UI_COLORS.PRIMARY : UI_COLORS.TEXT_DIM}>
+                  {getCompletionIcon(completion.type)}{' '}
+                </Text>
+              )}
 
               {/* Value */}
               <Box width="30%">
                 <Text
-                  color={isSelected ? UI_COLORS.PRIMARY : undefined}
+                  color={completion.destructive ? UI_COLORS.WARNING : isSelected ? UI_COLORS.PRIMARY : undefined}
                   bold={isSelected}
                   wrap="truncate"
                 >
-                  {completion.value}
+                  {completion.insertText?.startsWith('/') ? completion.insertText : completion.value}
                 </Text>
               </Box>
 
@@ -145,7 +162,7 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
         <KeyboardHintFooter
           hints={[
             { key: '↑↓', label: 'move' },
-            { key: 'enter', label: enterDecision?.submit ? 'run' : 'accept' },
+            { key: 'enter', label: enterLabel },
             { key: 'tab', label: 'complete' },
             { key: 'esc', label: 'dismiss' },
           ]}

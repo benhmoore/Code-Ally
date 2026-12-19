@@ -5,7 +5,7 @@
  */
 
 import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
+import { ActivityEventType, type Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import type { ToolCallHistory } from '@services/ToolCallHistory.js';
@@ -18,9 +18,10 @@ import * as os from 'os';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import { redactSensitiveText } from '../../utils/redaction.js';
 import { tokenCounter } from '../../services/TokenCounter.js';
+import { getOutcomeLabel, getStatusIcon } from '../../ui/utils/statusUtils.js';
 import { getToolCallTiming } from '../../utils/toolTiming.js';
 
 /**
@@ -36,15 +37,14 @@ export class DebugCommand extends Command {
     name: '/debug',
     description: 'Show debug information',
     helpCategory: 'Core',
-    completion: { enterBehavior: 'insert' },
     subcommands: [
       { name: 'enable', description: 'Enable debug logging' },
       { name: 'disable', description: 'Disable debug logging' },
-      { name: 'calls', description: 'Show recent tool calls' },
-      { name: 'errors', description: 'Show failed tool calls' },
-      { name: 'dump', description: 'Generate debug dump file' },
-      { name: 'request', description: 'Export the last provider-ready model request' },
-      { name: 'agent', description: 'Export agent prompts/responses to file', args: '[n]' },
+      { name: 'calls', args: '[n]', description: 'Show recent tool calls' },
+      { name: 'errors', args: '[n]', description: 'Show failed tool calls' },
+      { name: 'dump', destructive: true, args: '[n]', description: 'Generate debug dump file' },
+      { name: 'request', destructive: true, description: 'Export the last provider-ready model request' },
+      { name: 'agent', destructive: true, description: 'Export agent prompts/responses to file', args: '[n]' },
     ],
   };
 
@@ -59,8 +59,13 @@ export class DebugCommand extends Command {
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'debug' });
+    }
+
     const argString = args.join(' ').trim();
 
     // No args → show usage
@@ -196,6 +201,7 @@ export class DebugCommand extends Command {
     logger.setLevel(LogLevel.DEBUG);
     return {
       handled: true,
+      confirmation: 'Debug logging enabled',
       response: 'Debug logging enabled. Use /debug disable to turn it off.',
     };
   }
@@ -207,6 +213,7 @@ export class DebugCommand extends Command {
     logger.setLevel(LogLevel.INFO);
     return {
       handled: true,
+      confirmation: 'Debug logging disabled',
       response: 'Debug logging disabled.',
     };
   }
@@ -608,7 +615,7 @@ export class DebugCommand extends Command {
     // Header
     const timeAgo = this.formatTimeAgo(call.endTime || call.startTime);
     const agentType = call.toolName;
-    const statusIcon = call.status === 'success' ? '✓' : '✗';
+    const statusIcon = getStatusIcon(call.status);
 
     output += '━'.repeat(80) + '\n';
     output += `AGENT #${callNumber} - ${agentType} (${timeAgo}) ${statusIcon}\n`;
@@ -637,7 +644,7 @@ export class DebugCommand extends Command {
       }
     }
 
-    output += `Status: ${call.status}\n`;
+    output += `Status: ${getOutcomeLabel(call) ?? call.status}\n`;
 
     // Context files (if provided)
     if (call.arguments?.context_files && Array.isArray(call.arguments.context_files) && call.arguments.context_files.length > 0) {
@@ -858,7 +865,7 @@ export class DebugCommand extends Command {
     // ISO timestamp is always 24 chars, plus "[" and "] " = 27 chars total
     const indent = ' '.repeat(27);
 
-    const statusIcon = call.status === 'success' ? '✓' : call.status === 'error' ? '✗' : '○';
+    const statusIcon = getStatusIcon(call.status);
     const timing = getToolCallTiming(call);
     const duration = call.endTime
       ? `${timing.executionMs}ms execution${timing.preExecutionMs > 0 ? `; ${timing.preExecutionMs}ms pre-execution wait` : ''}`
@@ -881,11 +888,12 @@ export class DebugCommand extends Command {
 
     // Show error if present (full content for debug dump)
     if (call.error) {
+      const detailLabel = getOutcomeLabel(call) ?? 'Error';
       const errorLines = call.error.split('\n');
       if (errorLines.length === 1) {
-        output += `${indent}│ Error: ${call.error}\n`;
+        output += `${indent}│ ${detailLabel}: ${call.error}\n`;
       } else {
-        output += `${indent}│ Error:\n`;
+        output += `${indent}│ ${detailLabel}:\n`;
         for (const line of errorLines) {
           output += `${indent}│   ${line}\n`;
         }
@@ -935,7 +943,7 @@ export class DebugCommand extends Command {
 
     // Status
     const statusDisplay =
-      call.status === 'error' ? `error${call.error_type ? ` (${call.error_type})` : ''}` : call.status;
+      call.status === 'error' ? `error${call.error_type ? ` (${call.error_type})` : ''}` : getOutcomeLabel(call) ?? call.status;
     output += `Status: ${statusDisplay}\n`;
 
     // Duration

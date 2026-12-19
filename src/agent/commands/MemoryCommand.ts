@@ -7,12 +7,12 @@
  */
 
 import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
+import { ActivityEventType, type Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import type { MemoryService } from '@services/MemoryService.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
 export class MemoryCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -22,7 +22,7 @@ export class MemoryCommand extends Command {
     subcommands: [
       { name: 'list', description: 'List all remembered facts' },
       { name: 'show', description: 'Show one memory in full', args: '<name>' },
-      { name: 'forget', description: 'Delete a memory', args: '<name>' },
+      { name: 'forget', destructive: true, aliases: ['delete'], description: 'Delete a memory', args: '<name>' },
     ],
   };
 
@@ -37,7 +37,11 @@ export class MemoryCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'memory' });
+    }
     const memoryService = this.getRequiredService(serviceRegistry, 'memory_service', 'Memory');
     if ('handled' in memoryService) {
       return memoryService;
@@ -98,7 +102,7 @@ export class MemoryCommand extends Command {
     }
     const removed = await memoryService.delete(name);
     return removed
-      ? this.createResponse(`Forgot: ${name}`)
+      ? this.createConfirmation(`Forgot: ${name}`)
       : this.createError(`No memory named "${name}".`);
   }
 }

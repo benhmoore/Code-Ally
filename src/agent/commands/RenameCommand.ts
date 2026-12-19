@@ -72,7 +72,7 @@ export class RenameCommand extends Command {
 
       logger.debug('[RENAME_CMD]', `Renamed session to: "${newTitle}"`);
 
-      return this.createResponse(`Renamed to: ${newTitle}`);
+      return this.createConfirmation(`Renamed to: ${newTitle}`);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.error('[RENAME_CMD]', 'Failed to rename session:', errorMessage);

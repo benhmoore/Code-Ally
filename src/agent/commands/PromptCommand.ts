@@ -18,6 +18,7 @@
  *   - Shows match indicator (content match, tag match) when relevant
  */
 
+import { isSubmittedPrompt, withSubmittedContent } from '@services/conversationBounds.js';
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import { ActivityEventType } from '@shared/index.js';
@@ -35,9 +36,9 @@ export class PromptCommand extends Command {
     subcommands: [
       { name: 'add', description: 'Create a new prompt' },
       { name: 'edit', description: 'Edit an existing prompt', args: '<id>' },
-      { name: 'delete', description: 'Delete a prompt', args: '<id>' },
+      { name: 'delete', destructive: true, description: 'Delete a prompt', args: '<id>' },
       { name: 'list', description: 'List all saved prompts' },
-      { name: 'clear', description: 'Clear all saved prompts' },
+      { name: 'clear', completion: { enterBehavior: 'insert' }, description: 'Clear all saved prompts' },
     ],
   };
 
@@ -158,7 +159,7 @@ export class PromptCommand extends Command {
     }
 
     // Get user messages from conversation
-    const userMessages = agent.getMessages().filter(m => m.role === 'user');
+    const userMessages = agent.getMessages().filter(isSubmittedPrompt).map(withSubmittedContent);
 
     if (userMessages.length === 0) {
       // No messages - skip selector, go straight to wizard
@@ -254,7 +255,7 @@ export class PromptCommand extends Command {
 
       await promptLibraryManager.deletePrompt(promptId);
 
-      return this.createResponse(`Deleted prompt: ${prompt.title}`);
+      return this.createConfirmation(`Deleted prompt: ${prompt.title}`);
     } catch (error) {
       return this.createError(`Failed to delete prompt: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
@@ -308,7 +309,7 @@ export class PromptCommand extends Command {
       const prompts = await promptLibraryManager.getPrompts();
 
       if (prompts.length === 0) {
-        return this.createResponse('No prompts to clear.');
+        return this.createConfirmation('No prompts to clear.');
       }
 
       // Show confirmation dialog

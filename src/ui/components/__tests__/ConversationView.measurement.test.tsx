@@ -38,7 +38,7 @@ describe('live tools use actual rendered heights', () => {
           <ToolCallDisplay toolCall={call} width={columns - 4} compactionNotices={notices}/>
         </Box>
         <Box ref={node => { actual = node; }}>
-          <ActiveContent completedToolCalls={[]} runningToolCalls={[call]} width={columns - 2} compactionNotices={notices}/>
+          <ActiveContent runningToolCalls={[call]} width={columns - 2} compactionNotices={notices}/>
         </Box>
       </Box>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
       await vi.waitFor(() => {
@@ -67,7 +67,7 @@ describe('live tools use actual rendered heights', () => {
         <ToolCallDisplay toolCall={call} width={36}/>
       </Box>
       <Box ref={node => { actual = node; }}>
-        <ActiveContent completedToolCalls={[call]} runningToolCalls={[]} width={38}/>
+        <ActiveContent runningToolCalls={[call]} width={38}/>
       </Box>
     </Box>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
     await vi.waitFor(() => expect(measureElement(actual!).height).toBe(measureElement(expected!).height));
@@ -81,7 +81,7 @@ describe('live tools use actual rendered heights', () => {
       output: Array.from({ length: 30 }, (_, n) => `output ${n}: ${'wide text '.repeat(10)}`).join('\n') };
     let actual: DOMElement | null = null;
     mounted.push(render(<Box ref={node => { actual = node; }}>
-      <ActiveContent completedToolCalls={[]} runningToolCalls={[call]} width={columns - 2}
+      <ActiveContent runningToolCalls={[call]} width={columns - 2}
         streamingContent="LATEST STREAM TOKEN" config={{ show_full_tool_output: true }}/>
     </Box>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
     await vi.waitFor(() => expect(plain(stdout.frames.at(-1) ?? '')).toContain('LATEST STREAM TOKEN'));

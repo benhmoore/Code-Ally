@@ -1,7 +1,7 @@
 import React from 'react';
 import { EventEmitter } from 'events';
 import { Box, render } from 'ink';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Message, ToolCallState } from '@shared/index.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
@@ -28,6 +28,84 @@ afterEach(() => {
 });
 
 describe('ConversationView terminal stability', () => {
+  test('groups only consecutive same-tool MCP lookups and retains expandable output', async () => {
+    const stdout = new FakeStdout();
+    stdout.rows = 40;
+    const calls: ToolCallState[] = [];
+    const add = (label: string, summary: string, groupable = true, warning?: string) => {
+      calls.push({ id: String(calls.length), startTime: calls.length + 1, toolName: label, arguments: {},
+        status: 'success', mcp: { label, summary, groupable, warning },
+        output: JSON.stringify({ payload: 'x'.repeat(240), tail: 'raw-detail' }) });
+    };
+    add('Example / Search', '1 result');
+    add('Example / Search', '0 results');
+    add('Other / Search', '3 results');
+    add('Other / Search', '2 results', false, 'Partial response');
+    add('Other / Search', '4 results');
+    add('Example / Update', '2 modified', false);
+    add('Example / Render', '1 image', false);
+    const view = (expandTools: boolean) => <ConversationView messages={[]} activeToolCalls={calls}
+      staticRemountKey={0} isThinking expandTools={expandTools}/>;
+    const instance = render(view(false), { stdout: stdout as unknown as NodeJS.WriteStream,
+      debug: true, exitOnCtrlC: false, patchConsole: false });
+    mounted.push(instance);
+    const frame = () => stdout.frames.at(-1) ?? '';
+    await vi.waitFor(() => expect(frame()).toContain('Example / Search · 2 lookups'));
+    for (const text of ['3 results', 'Partial response', '4 results', '2 modified', '1 image']) {
+      expect(frame()).toContain(text);
+    }
+    expect(frame()).not.toContain('payload');
+    instance.rerender(view(true));
+    await vi.waitFor(() => expect(frame()).toContain('raw-detail'));
+    expect(frame()).not.toContain('lookups');
+  });
+
+  test('keeps completed work compact during the turn and opens details without exposing model messages', async () => {
+    const stdout = new FakeStdout();
+    stdout.rows = 44;
+    const messages: Message[] = [
+      { role: 'assistant', content: '', thinking: 'first', timestamp: 1, thinkingStartTime: 1, thinkingEndTime: 2001 },
+      { role: 'assistant', content: '', thinking: 'repeat', timestamp: 2, thinkingStartTime: 1, thinkingEndTime: 2001 },
+      { role: 'assistant', content: '', thinking: 'untimed', timestamp: 3 },
+      { role: 'assistant', content: 'Checking files.', thinking: 'next', timestamp: 4, thinkingStartTime: 8001, thinkingEndTime: 9001 },
+      { role: 'user', content: 'Deferred tool result for write\n<system-reminder>internal</system-reminder>',
+        metadata: { backgroundTaskResult: true }, timestamp: 5 },
+    ];
+    const calls: ToolCallState[] = [
+      { id: 'edit', toolName: 'apply-patch', status: 'success', startTime: 6, arguments: {},
+        diffPreview: { oldContent: 'before\n', newContent: 'after\n', filePath: 'app.ts', operationType: 'apply-patch' },
+        result: { success: true, file_check: { passed: false, errors: [{ message: 'Missing import' }] } } },
+      { id: 'history', toolName: 'read-history', status: 'success', startTime: 5, arguments: {}, output: 'internal receipt' },
+      { id: 'checkpoint', toolName: 'read-checkpoint', status: 'success', startTime: 5, arguments: {}, output: 'internal snapshot' },
+      { id: 'search', toolName: 'tool-search', status: 'success', startTime: 7, arguments: {},
+        output: 'Loaded 2 tool(s): custom-first, custom-second. They are callable now.' },
+    ];
+    const view = (expandTools: boolean) => <ConversationView messages={messages} activeToolCalls={calls}
+      staticRemountKey={0} isThinking expandTools={expandTools}/>;
+    const instance = render(view(false), { stdout: stdout as unknown as NodeJS.WriteStream,
+      debug: true, exitOnCtrlC: false, patchConsole: false });
+    mounted.push(instance);
+    const frame = () => stdout.frames.at(-1) ?? '';
+    await vi.waitFor(() => expect(frame()).toContain('Loaded 2 tools'));
+    expect(frame().match(/Thought for 3s/g)).toHaveLength(1);
+    expect(frame()).toContain('Checking files.');
+    expect(frame()).toContain('Read 1 history page, read 1 checkpoint page');
+    expect(frame()).toContain('app.ts');
+    expect(frame()).toContain('+1');
+    expect(frame()).toContain('−1');
+    expect(frame()).toContain('Missing import');
+    expect(frame()).not.toMatch(/custom-first|before|after|internal|Deferred tool/);
+    instance.rerender(view(true));
+    await vi.waitFor(() => expect(frame()).toContain('custom-first'));
+    expect(frame()).toContain('before');
+    expect(frame()).not.toMatch(/internal|Deferred tool/);
+    instance.rerender(view(false));
+    await vi.waitFor(() => expect(frame()).toContain('Loaded 2 tools'));
+    expect(frame()).not.toMatch(/custom-first|before/);
+    expect(calls[0]?.expanded).toBeUndefined();
+    expect(messages[3]?.thinkingStartTime).toBe(8001);
+  });
+
   test.each(['pending', 'executing'] as const)('three %s parallel agents retain headers before and after the first completion', async status => {
     const stdout = new FakeStdout();
     stdout.rows = 30;
@@ -139,7 +217,7 @@ describe('ConversationView terminal stability', () => {
     expect(updateOutput).not.toContain('completed line 0');
   });
 
-  test('completed tool output retains the conversation width inside Static', async () => {
+  test('completed tool output retains the conversation width in the viewport', async () => {
     const stdout = new FakeStdout();
     stdout.columns = 120;
     stdout.rows = 24;

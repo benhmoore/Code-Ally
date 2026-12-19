@@ -24,6 +24,22 @@ describe('WaitTool', () => {
     await ServiceRegistry.getInstance().shutdown();
   });
 
+  it('keeps the agent report in model context and preserves unrelated shell output', async () => {
+    const task = { status: 'done', startTime: 100, endTime: 200 };
+    ServiceRegistry.getInstance().registerInstance('background_task_registry', {
+      waitFor: async () => [
+        { ...task, id: 'agent-1', label: 'Reviewer', kind: 'agent', result: 'Detailed report' },
+        { ...task, id: 'shell-1', label: 'Tests', kind: 'shell', result: 'Tests passed' },
+      ],
+      acknowledgeResults: vi.fn(),
+    } as any);
+    const result = await new WaitTool(new ActivityStream()).execute({ all: true });
+    expect(result.content).toContain('Detailed report');
+    expect(result.display_content).not.toContain('Detailed report');
+    expect(result.display_content).toContain('[done] Reviewer');
+    expect(result.display_content).toContain('Tests passed');
+  });
+
   it('yields to a turn interjection without cancelling the background task', async () => {
     const task = {
       id: 'agent-1',

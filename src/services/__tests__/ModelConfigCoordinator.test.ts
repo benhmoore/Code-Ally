@@ -139,8 +139,18 @@ describe('ModelConfigCoordinator', () => {
       expect(outcome).toEqual({
         status: 'switched',
         configUpdate: { model: 'llama3' },
+        confirmation: 'Model set to llama3',
         messages: ['Model changed to: llama3\nSaved to profile and applied to subsequent requests.'],
       });
+    });
+
+    it('keeps unverified tool support visible after switching', async () => {
+      const { coordinator } = makeCoordinator(makeConfigManager(), async () =>
+        makeCapabilities({ toolsVerified: false })
+      );
+      const outcome = await coordinator.switchModel('llama3', 'ally');
+      expect(outcome.confirmation).toBeUndefined();
+      expect(outcome.messages.join(' ')).toContain('Tool support is unverified');
     });
 
     it('writes the service slot to its own config key', async () => {

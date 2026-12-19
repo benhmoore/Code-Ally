@@ -17,6 +17,8 @@ export interface InteractiveSurfaceProps {
   meta?: React.ReactNode;
   /** Keep wizard editors and choices visible within the terminal height. */
   scrollable?: boolean;
+  /** Omit the decorative divider on very short surfaces. */
+  hideDivider?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   tone = UI_COLORS.TEXT_DEFAULT,
   meta,
   scrollable = false,
+  hideDivider = false,
 }) => {
   const width = useContentWidth();
   const rows = Math.max(4, useTerminalRows() - 2);
@@ -90,7 +93,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
 
   if (!scrollable) return (
     <Box flexDirection="column" paddingX={1}>
-      <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>
+      {!hideDivider && <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>}
       {title && <Text wrap="truncate-end"><Text color={tone} bold>{title}</Text>{meta && <Text dimColor> · {meta}</Text>}</Text>}
       {description && <Text dimColor>{description}</Text>}
       <Box flexDirection="column" marginTop={description ? 1 : 0}>{children}</Box>
@@ -100,7 +103,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   return (
     <Box flexDirection="column" paddingX={1} flexShrink={0}>
       <Box ref={heading} flexDirection="column" flexShrink={0}>
-      <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>
+      {!hideDivider && <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>}
       {title && (
         <Text wrap="truncate-end">
           <Text color={tone} bold>{title}</Text>

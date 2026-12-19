@@ -34,7 +34,7 @@ export function commandSummary(explanation: PermissionDecision['explanation']): 
 /** Successful approvals stay in the audit record without adding a row to chat. */
 export function permissionDecisionText(decision: PermissionDecision | undefined): string | undefined {
   if (!decision || (decision.source !== 'shadow' && decision.verdict === 'allow')) return undefined;
-  const verdict = { allow: 'approved', ask: 'needs approval', deny: 'denied' }[decision.verdict];
+  const verdict = { allow: 'approved', ask: 'requested approval', deny: 'denied' }[decision.verdict];
   const label = decision.source === 'shadow' ? `Shadow review: ${verdict}` : `Auto ${verdict}`;
   const model = decision.reviewerModel ? ` · ${decision.reviewerModel}` : '';
   const reason = decision.verdict !== 'allow' || decision.source === 'shadow' ? ` · ${decision.reason}` : '';

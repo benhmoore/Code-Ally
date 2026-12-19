@@ -24,7 +24,7 @@ import { formatElapsed } from '../utils/timeUtils.js';
 import { TEXT_LIMITS } from '@config/constants.js';
 import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
+import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 
 export interface AgentFleetViewProps {
   /** Background agents (excludes the implicit 'main' row) */
@@ -50,13 +50,13 @@ export function agentFleetDot(isCurrentAgent: boolean): string {
 }
 
 function conciseTaskText(value: string): string {
-  const text = value.trim().replace(/\s+/g, ' ');
-  if (text.length <= TEXT_LIMITS.DESCRIPTION_MAX) return text;
-  return `${text.slice(0, TEXT_LIMITS.DESCRIPTION_MAX - 1).trimEnd()}…`;
+  const text = stripAnsi(value).trim().replace(/\s+/g, ' ');
+  return truncateAnsiToWidth(text, TEXT_LIMITS.DESCRIPTION_MAX, '…');
 }
 
 /** Semantic fleet label, derived from explicit metadata before task content. */
 export function agentFleetLabel(agent: BackgroundAgentInfo): string {
+  if (agent.agentType === 'message') return 'Agent message';
   const detail = conciseTaskText(agent.description?.trim() || agent.taskPrompt);
   return detail ? `${agent.agentType} · ${detail}` : agent.agentType;
 }
@@ -105,10 +105,17 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
 
   if (compact && !focused) {
     const running = agents.filter(agent => agent.status === 'running').length;
+    const failed = agents.filter(agent => agent.status === 'error').length;
+    const canceled = agents.filter(agent => agent.status === 'cancelled').length;
+    const summary = [
+      running && running + ' running',
+      failed && failed + ' failed',
+      canceled && canceled + ' canceled',
+    ].filter(Boolean).join(' · ') || 'done';
     return (
       <Box paddingLeft={1}>
         <Text dimColor wrap="truncate-end">
-          {agents.length} {agents.length === 1 ? 'agent' : 'agents'} · {running} running · ↓ manage
+          {agents.length} {agents.length === 1 ? 'agent' : 'agents'} · {summary} · ↓ manage
         </Text>
       </Box>
     );
@@ -157,7 +164,11 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
         const dot = agentFleetDot(isViewed);
         const color = statusColor(agent.status);
         const label = labels[startIdx + idx];
-        const suffix = `  ${formatElapsed(elapsedSeconds)} · ${formatTokens(agent.tokens)}${agent.status !== 'running' ? ` (${agent.status})` : ''}`;
+        const status = agent.status === 'cancelled' ? 'canceled' : agent.status;
+        const duration = '  ' + formatElapsed(elapsedSeconds);
+        const outcome = status === 'running' ? '' : ' (' + status + ')';
+        const full = duration + ' · ' + formatTokens(agent.tokens) + outcome;
+        const suffix = visibleLength(full) <= rowWidth - 10 ? full : duration + outcome;
         // Selection caret and viewed-state dot take four cells. Reserve the
         // complete metadata suffix so the semantic label alone is shortened.
         const visibleLabel = truncateAnsiToWidth(label ?? '', Math.max(1, rowWidth - 4 - visibleLength(suffix)), '…');

@@ -6,6 +6,7 @@
  * and executeImpl() that delegates to MCPServerManager.
  */
 
+import { presentMCPResult } from './presentation.js';
 import { BaseTool } from '@tools/BaseTool.js';
 import type { ToolResult, FunctionDefinition, ParameterSchema } from '@shared/index.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
@@ -23,6 +24,7 @@ export class MCPTool extends BaseTool {
   readonly pluginName: string;
 
   readonly serverName: string;
+  readonly readOnlyHint: boolean;
   private readonly originalToolName: string;
   private readonly inputSchema: Record<string, any>;
   private readonly serverManager: MCPServerManager;
@@ -39,6 +41,7 @@ export class MCPTool extends BaseTool {
     super(activityStream);
 
     this.serverName = serverName;
+    this.readOnlyHint = definition.readOnlyHint === true;
     this.originalToolName = definition.name;
     this.inputSchema = definition.inputSchema;
     this.serverManager = serverManager;
@@ -145,7 +148,10 @@ export class MCPTool extends BaseTool {
         .join('\n');
 
       const structuredText = JSON.stringify(result.structuredContent);
+      const presentation = presentMCPResult(this.displayName, this.readOnlyHint, contentText, result.structuredContent, images.length);
       return this.formatSuccessResponse({
+        _mcp: presentation,
+        display_content: presentation.warning ?? presentation.summary,
         content: contentText || structuredText || (images.length > 0 ? `Returned ${images.length} image attachment(s).` : 'Success'),
         ...(images.length > 0 && { images }),
       });

@@ -17,6 +17,8 @@ export class ClearCommand extends Command {
   override readonly scope = 'foreground-conversation' as const;
   static readonly metadata: CommandMetadata = {
     name: '/clear',
+    destructive: true,
+    confirmation: () => 'Permanently clear the saved history of this conversation?',
     description: 'Clear conversation history',
     helpCategory: 'Core',
     useYellowOutput: true,

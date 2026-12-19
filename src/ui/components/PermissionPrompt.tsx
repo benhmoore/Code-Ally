@@ -1,5 +1,5 @@
 /** Inspect the complete proposed operation and its reason before answering. */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
 import type { PermissionDecision, PermissionPhase } from '../../types/index.js';
@@ -18,7 +18,7 @@ import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useCommandExplanation } from '../hooks/useCommandExplanation.js';
 import { isInstructOption } from '../hooks/useModalActivation.js';
 import { commandSummary, visiblePermissionText } from '../utils/permissionPresentation.js';
-import { stripAnsi, truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
+import { stripAnsi, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 
 export interface PermissionRequest {
   requestId?: string;
@@ -51,7 +51,6 @@ export interface PermissionPromptProps {
 
 const PHASE_NOTES: Partial<Record<PermissionPhase, string>> = {
   reconsidering: 'Ally is looking for another way.',
-  waiting: 'Ally is waiting on your answer.',
 };
 const CHANGE_WARNING = 'May make changes';
 
@@ -62,7 +61,6 @@ function operationDetails(request: PermissionRequest, hasCommand: boolean): { se
   if (typeof args.working_dir === 'string') {
     (hasCommand ? settings : details).push(`In: ${visiblePermissionText(args.working_dir)}`);
   }
-  if (request.path) details.push(`Target: ${visiblePermissionText(request.path)}`);
   for (const [key, value] of Object.entries(args)) {
     if ((key === 'command' && hasCommand) || (key === 'working_dir' && typeof value === 'string')) continue;
     if (key === 'file_path' && value === request.path) continue;
@@ -119,24 +117,49 @@ export function PermissionPrompt({
     () => command ? wrapAnsiText(visiblePermissionText(command), commandWidth, { preserveWhitespace: true }) : [],
     [command, commandWidth]
   );
+  const target = request.path && visiblePermissionText(request.path).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
+  // The pinned suffix identifies long paths at a glance. Keep the full path
+  // inspectable before the arguments when it doesn't fit on a single line.
+  const inspectTarget = Boolean(target && visibleLength(target) > width);
+  const targetLabel = inspectTarget ? target?.split(/[\\/]/).filter(Boolean).at(-1) || target : target;
   const { settingLines, detailLines } = useMemo(() => {
     const { settings, details } = operationDetails(request, Boolean(command));
     return {
       settingLines: settings ? wrapAnsiText(settings, commandWidth, { preserveWhitespace: true }) : [],
-      detailLines: details || !command
-        ? wrapAnsiText(details || request.toolName, width, { preserveWhitespace: true })
-        : [],
+      detailLines: [
+        ...(target && inspectTarget ? wrapAnsiText(target, width, { preserveWhitespace: true }) : []),
+        ...(details || (!command && !target)
+          ? wrapAnsiText(details || visiblePermissionText(request.toolName), width, { preserveWhitespace: true })
+          : []),
+      ],
     };
-  }, [request, command, width, commandWidth]);
+  }, [request, command, width, commandWidth, target, inspectTarget]);
 
-  // Leave room for the status, prompt headings, choices, and keyboard hints.
+  // Reserve the status and Ink newline first. Keep the decision and target
+  // visible before spending additional rows on context or decoration.
+  const compact = rows < 18 || width < 60;
+  const hideDivider = rows < 11;
   const phaseNote = request.phase && PHASE_NOTES[request.phase];
-  const contentRows = rows - request.options.length - 9 - Number(Boolean(phaseNote)) - Number(modeChanged);
-  const sectionGap = command && contentRows >= 8 ? 1 : 0;
-  const availableRows = Math.max(1, contentRows - 2 * sectionGap);
+  const modeNote = 'Approve or deny this request. The new mode applies next.';
+  const showHints = rows >= 8;
+  const showHeading = rows >= 9 && (Boolean(command) || detailLines.length > 1 || canExplain);
+  const chrome = 2 + Number(!hideDivider) + 1 + (showHints ? (compact ? 1 : 2) : 0)
+    + Number(showHeading) + Number(Boolean(target));
+  const selectedOnly = rows - chrome <= request.options.length;
+  const choices = selectedOnly ? 1 : request.options.length;
+  let contentRows = rows - chrome - choices;
+  const modeRows = modeChanged ? wrapAnsiText(modeNote, width).length : 0;
+  const showMode = modeChanged && contentRows > modeRows;
+  if (showMode) contentRows -= modeRows;
+  const showReason = Boolean(request.decisionReason) && contentRows > 1;
+  if (showReason) contentRows--;
+  const showPhase = phaseNote && contentRows > 1;
+  if (showPhase) contentRows--;
+  const sectionGap = contentRows >= 8 ? 1 : 0;
+  const availableRows = Math.max(1, contentRows - 3 * sectionGap);
   const explanationWidth = Math.min(88, width);
   const explanationBodyRows = explanationWidth >= 80 ? 2 : 3;
-  const explanationRows = 1 + explanationBodyRows + sectionGap;
+  const explanationRows = 1 + explanationBodyRows;
   const pinExplanation = canExplain && explanationRows <= availableRows - 2;
   const explanationReady = typeof explanation === 'object';
   const mayMakeChanges = explanationReady && explanation.mayMakeChanges;
@@ -148,42 +171,63 @@ export function PermissionPrompt({
     explanationBody[last] = truncateAnsiToWidth(`${explanationBody[last]}…`, explanationWidth, '…');
   }
   const pagedExplanation = canExplain && !pinExplanation
-    ? wrapAnsiText(`${mayMakeChanges ? CHANGE_WARNING : 'Likely effect'} · ${explanationText}`, width)
+    ? wrapAnsiText(`${mayMakeChanges ? CHANGE_WARNING : 'Likely effect'} · ${explanationText}`, width, { preserveWhitespace: true })
     : [];
   const explanationStart = commandLines.length + settingLines.length + detailLines.length;
   const lines = [...commandLines, ...settingLines, ...detailLines, ...pagedExplanation];
-  const [offset, setOffset] = useState(0);
+  // Anchor inspection to the source character, independent of soft wraps.
+  // Preserve blank hard lines as a single position. A resize never mutates
+  // the anchor, so a round trip also restores the original page.
+  const requestIdentity = request.requestId ?? request;
+  const [anchor, setAnchor] = useState({ requestIdentity, position: 0 });
+  let position = 0;
+  const positions = lines.map((line, index) => {
+    // Account for the unwrapped path even when it fits in the pinned row.
+    if (target && !inspectTarget && index === commandLines.length + settingLines.length) {
+      position += target.length;
+    }
+    const start = position;
+    position += Math.max(1, line.length);
+    return start;
+  });
   const previewRows = Math.min(7, availableRows - (pinExplanation ? explanationRows : 0));
   const maximum = Math.max(0, lines.length - previewRows);
-  const start = Math.min(offset, maximum);
-  const requestIdentity = request.requestId ?? request;
-  useEffect(() => {
-    setOffset(0);
-  }, [requestIdentity]);
+  const pageStart = (current: typeof anchor) => current.requestIdentity === requestIdentity
+    ? Math.min(maximum, Math.max(0, positions.findLastIndex(value => value <= current.position)))
+    : 0;
+  const start = pageStart(anchor);
   useInput((_input, key) => {
     if (!visible || key.eventType === 'release') return;
-    if (key.pageUp) setOffset(current => Math.max(0, Math.min(current, maximum) - previewRows));
-    if (key.pageDown) setOffset(current => Math.min(maximum, current + previewRows));
+    if (!key.pageUp && !key.pageDown) return;
+    setAnchor(current => {
+      const next = Math.max(0, Math.min(maximum, pageStart(current) + (key.pageUp ? -previewRows : previewRows)));
+      return { requestIdentity, position: positions[next] ?? 0 };
+    });
   });
   if (!visible) return null;
   const selected = Math.max(0, Math.min(request.options.length - 1, selectedIndex));
   return (
     <InteractiveSurface
-      title={`Permission · ${request.toolName}`}
+      hideDivider={hideDivider}
+      title={`Permission · ${visiblePermissionText(request.toolName)}`}
       tone={UI_COLORS.PRIMARY}
       meta={queueLength && queueLength > 1 ? `${queueLength} pending · Tab next` : undefined}
-      footer={<KeyboardHintFooter action="confirm" cancelText="deny" permissionMode={permissionMode} />}
+      footer={showHints && (compact
+        ? <Text dimColor wrap="truncate-end">↑↓ · enter confirm · esc deny</Text>
+        : <KeyboardHintFooter action="confirm" cancelText="deny" permissionMode={permissionMode} />)}
     >
-      <Text dimColor={Boolean(command)} wrap="truncate-end">
-        {visiblePermissionText(request.decisionReason || 'This operation needs your approval.').replace(/\s+/g, ' ')}
-      </Text>
-      {phaseNote && <Text color={UI_COLORS.WARNING}>{phaseNote}</Text>}
-      {modeChanged && <Text dimColor>Approve or deny this request; the new mode applies next.</Text>}
+      {target && <Text bold wrap="truncate-start">{targetLabel}</Text>}
+      {showReason && <Text dimColor={Boolean(command)} wrap="truncate-end">
+        {visiblePermissionText(request.decisionReason ?? '').replace(/\s+/g, ' ')}
+      </Text>}
+      {showPhase && <Text color={UI_COLORS.WARNING} wrap="truncate-end">{phaseNote}</Text>}
+      {showMode && <Text dimColor>{modeNote}</Text>}
       <Box flexDirection="column" marginTop={sectionGap}>
-        {(command || maximum > 0) && (
+        {showHeading && (command || maximum > 0) && (
           <Text wrap="truncate-end">
-            <Text bold>{command ? 'Command' : 'Details'}</Text>
-            {maximum > 0 && <Text dimColor> · {start + 1}–{Math.min(lines.length, start + previewRows)}/{lines.length} · PgUp/PgDn</Text>}
+            {maximum > 0 && <Text dimColor>PgUp/PgDn · </Text>}
+            <Text bold>{command && start > 0 ? commandLines[0] : command ? 'Command' : 'Details'}</Text>
+            {maximum > 0 && <Text dimColor> · {start + 1}–{Math.min(lines.length, start + previewRows)}/{lines.length}</Text>}
           </Text>
         )}
         <Box flexDirection="column" height={canExplain && !pinExplanation ? previewRows : undefined}>
@@ -224,7 +268,7 @@ export function PermissionPrompt({
       )}
       <Box flexDirection="column" marginTop={sectionGap}>
         {request.options.map((option, index) => (
-          <Clickable key={option} flexDirection="row" onPress={onOptionPress && (() => onOptionPress(index))}>
+          (!selectedOnly || index === selected) && <Clickable key={option} flexDirection="row" onPress={onOptionPress && (() => onOptionPress(index))}>
             {isInstructOption(option) && index === selected ? (
               <>
                 <Text color={UI_COLORS.PRIMARY}>{UI_SYMBOLS.NAVIGATION.CHEVRON_RIGHT} </Text>
@@ -237,12 +281,13 @@ export function PermissionPrompt({
                   isActive
                   bordered={false}
                   maxVisibleRows={1}
+                  availableWidth={width - 2}
                   placeholder={option}
                 />
               </>
             ) : (
               <SelectionIndicator isSelected={index === selected}>
-                {option}
+                {truncateAnsiToWidth(option, width - 2, '…')}
               </SelectionIndicator>
             )}
           </Clickable>

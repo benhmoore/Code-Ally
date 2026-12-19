@@ -93,11 +93,9 @@ export const useServiceInitialization = (
         await history.load();
         commandHistory.current = history;
 
-        const provider = new CompletionProvider(configManager || undefined);
-
         // Create command handler with service registry
         if (configManager) {
-          const handler = new CommandHandler(agent, serviceRegistry);
+          const handler = new CommandHandler(agent, serviceRegistry, true);
           commandHandler.current = handler;
         }
 
@@ -111,7 +109,7 @@ export const useServiceInitialization = (
         // Publish readiness only after every input dependency exists. Ink can
         // render a state update synchronously; assigning the handler ref after
         // this update leaves input waiting for an unrelated future render.
-        setCompletionProvider(provider);
+        setCompletionProvider(new CompletionProvider(configManager || undefined, commandHandler.current?.registry));
       } catch (error) {
         // Continue without services - initialization is optional
       }

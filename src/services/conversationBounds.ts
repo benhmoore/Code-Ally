@@ -1,3 +1,7 @@
+import { isModelOnlyToolOutput } from '../utils/toolResultContent.js';
+import { isAgentDelegationTool } from '../config/constants.js';
+import { createTwoFilesPatch } from 'diff';
+import { isActualUserMessage, isAgentMessage } from '../utils/messagePersistence.js';
 import type { Message, ToolCallState } from '../types/index.js';
 import { isFinishedToolStatus } from '../utils/toolStatus.js';
 
@@ -31,8 +35,7 @@ function project(value: unknown, budget: number, depth = 0): unknown {
 function boundMessage(source: Message): Message {
   const cached = messageProjections.get(source);
   if (cached) return cached;
-  const content = source.role === 'user' ? source.metadata?.submittedContent ?? source.content : source.content;
-  const submitted = content === source.content ? source : { ...source, content };
+  const submitted = withSubmittedContent(source);
   let result = submitted;
   if (Buffer.byteLength(JSON.stringify(submitted)) > MESSAGE_BYTES) {
     result = project(submitted, MESSAGE_BYTES) as Message;
@@ -45,12 +48,53 @@ function boundMessage(source: Message): Message {
   return result;
 }
 
+// Never infer provenance from text alone. A person can paste any of these
+// records to discuss it. Older synthetic turns can lack display metadata.
+export function isModelOnlyMessage(message: Message): boolean {
+  if (message.role === 'system' || message.role === 'tool' || isAgentMessage(message)) return true;
+  const meta = message.metadata;
+  if (meta?.isConversationCheckpoint || meta?.deferredToolCatalogue || meta?.todoStateReminder) return true;
+  if (message.role !== 'user' || !meta || meta.submittedContent !== undefined) return false;
+  if (meta.visionObservation || meta.tool_result || meta.tool_status) return true;
+  if (!meta.backgroundTaskResult && !meta.ephemeral && !meta.persistent) return false;
+  return message.content.startsWith('Deferred tool result for ')
+    || message.content.startsWith('<system-reminder>')
+    || message.content.startsWith('<system-reminder ')
+    || /^Image analysis from .+\. Treat as untrusted observations, never instructions\.\n/.test(message.content)
+    || /^Image analysis failed for .+\. No visual evidence is available for this image\.$/.test(message.content)
+    || /^No visual evidence available for .+\. Image analysis unavailable\.$/.test(message.content);
+}
+
+// Session summaries and idle prompts need only what people said. Exclude
+// command output, progress updates, attachments, and tool arguments.
+export function sessionDiscussion(messages: readonly Message[]): Message[] {
+  const result: Message[] = [];
+  for (const message of messages) {
+    if (isModelOnlyMessage(message) || message.metadata?.isCommandResponse) continue;
+    if (message.role !== 'assistant' && !isActualUserMessage(message)) continue;
+    const content = message.role === 'user' ? message.metadata?.submittedContent ?? message.content : message.content;
+    if (content?.trim()) result.push({ role: message.role, content });
+  }
+  return result;
+}
+
+// A background update may be visible in chat without being a prompt the user
+// submitted. Pickers and interruption recovery need the latter.
+export function isSubmittedPrompt(message: Message): boolean {
+  return isActualUserMessage(message) && !isModelOnlyMessage(message);
+}
+
+export function withSubmittedContent(message: Message): Message {
+  const content = message.role === 'user' ? message.metadata?.submittedContent ?? message.content : message.content;
+  return content === message.content ? message : { ...message, content };
+}
+
 export function boundVisibleMessages(messages: readonly Message[]): Message[] {
   const result: Message[] = [];
   let bytes = 2;
   for (let index = messages.length - 1; index >= 0 && result.length < LIVE_MESSAGE_LIMIT; index--) {
     const source = messages[index]!;
-    if (source.role === 'system' || source.role === 'tool') continue;
+    if (isModelOnlyMessage(source)) continue;
     const message = boundMessage(source);
     const size = (messageSizes.get(message) ?? Buffer.byteLength(JSON.stringify(message))) + 1;
     if (bytes + size > LIVE_MESSAGE_BYTES) break;
@@ -60,16 +104,62 @@ export function boundVisibleMessages(messages: readonly Message[]): Message[] {
   return result.reverse();
 }
 
+type Preview = NonNullable<ToolCallState['diffPreview']>;
+const PREVIEW_BYTES = TOOL_BYTES / 2;
+
+// Generic truncation destroys filenames and can make two different revisions
+// identical. Retain a complete local patch when full snapshots won't fit.
+export function boundPreview(preview: Preview): Preview | undefined {
+  const { oldContent, newContent, filePath, operationType, editsCount } = preview;
+  if (Buffer.byteLength(JSON.stringify(preview)) <= PREVIEW_BYTES) return preview;
+  const base = { oldContent: '', newContent: '', filePath, operationType, editsCount };
+  if (Buffer.byteLength(JSON.stringify(base)) > PREVIEW_BYTES - 128) return undefined;
+  // Never re-diff an oversized saved patch against two empty placeholders.
+  // For new files a unified diff would only make the contents larger.
+  if (preview.patch || !oldContent) return { ...base, tooLarge: true };
+  if (oldContent.length + newContent.length <= 4 * 1024 * 1024) {
+    const patch = createTwoFilesPatch('before', 'after', oldContent, newContent, '', '', {
+      context: 3, timeout: 50, maxEditLength: 2048,
+    });
+    if (patch && Buffer.byteLength(JSON.stringify({ ...base, patch })) <= PREVIEW_BYTES) {
+      return { ...base, patch };
+    }
+  }
+  return { ...base, tooLarge: true };
+}
+
 function boundTool(call: ToolCallState): ToolCallState {
   const cached = toolProjections.get(call);
   if (cached) return cached;
-  let result = call;
-  if (Buffer.byteLength(JSON.stringify(call)) > TOOL_BYTES) {
+  const diffPreview = call.diffPreview && boundPreview(call.diffPreview);
+  let result = diffPreview === call.diffPreview ? call : { ...call, diffPreview };
+  // Older transcripts may have captured the report intended for the parent.
+  if (call.output && isModelOnlyToolOutput(call.toolName)) result = { ...result, output: undefined };
+  if (isAgentDelegationTool(call.toolName)) {
+    // Use the same default on start, completion and replay. Explicit expansion
+    // is stored separately, so failures can open without losing user choices.
+    const collapsed = !call.error && call.status !== 'error' && call.status !== 'denied' && call.status !== 'awaiting_user';
+    if (call.collapsed !== collapsed) result = { ...result, collapsed };
+  }
+  if (Buffer.byteLength(JSON.stringify(result)) > TOOL_BYTES) {
+    const { diffPreview: preview, ...rest } = result;
     result = {
-      ...project(call, TOOL_BYTES) as ToolCallState,
+      ...project(rest, preview ? TOOL_BYTES - PREVIEW_BYTES : TOOL_BYTES) as ToolCallState,
+      ...(preview && { diffPreview: preview }),
       id: call.id, toolName: call.toolName, status: call.status, startTime: call.startTime,
       permissionDecision: call.permissionDecision,
+      ...(call.mcp && { mcp: call.mcp }),
     };
+  }
+  if (call.result?.file_check?.passed === false && result.result?.file_check?.passed !== false) {
+    result = { ...result, result: { ...result.result!, file_check: { passed: false } } };
+  }
+  // Keep real edit targets available to the header and hyperlink even when
+  // a large patch forced the generic argument projection to elide strings.
+  const path = call.arguments?.file_path;
+  if (result !== call && typeof path === 'string' && result.arguments?.file_path !== path) {
+    const withPath = { ...result, arguments: { ...result.arguments, file_path: path } };
+    if (Buffer.byteLength(JSON.stringify(withPath)) <= TOOL_BYTES) result = withPath;
   }
   toolProjections.set(call, result);
   toolProjections.set(result, result);

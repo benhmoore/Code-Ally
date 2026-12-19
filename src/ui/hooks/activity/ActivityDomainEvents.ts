@@ -4,6 +4,7 @@ import {
   type ActivityEvent,
   type ActivityEventData,
   type Config,
+  type CommandMenuName,
   type FormRequest,
   type Message,
   type PermissionPhase,
@@ -20,6 +21,7 @@ import type {
 import type { PlanApprovalRequest } from '../../components/PlanApprovalPrompt.js';
 
 interface ActivityDomainPayloads {
+  [E.COMMAND_MENU_REQUEST]: { menu: CommandMenuName };
   [E.CONNECTIONS_REQUEST]: { add?: boolean; slot?: 'ally' | 'service' | 'vision' };
   [E.MCP_MANAGE_REQUEST]: { add?: boolean };
   [E.SYSTEM_PROMPT_DISPLAY]: { agentType?: string; systemPrompt?: string };

@@ -156,7 +156,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   enable_idle_messages: 'Enable generated idle status messages',
   enable_session_title_generation: 'Enable generated session titles',
   enable_terminal_hyperlinks: 'Make file names and links clickable in supporting terminals',
-  mouse_support: 'Mouse: off (default, native scrolling), dialogs or always (may capture scroll wheel)',
+  mouse_support: 'Mouse: off (default, native selection), dialogs or always (includes transcript scrolling)',
 
   // Tool Call Retry
   tool_call_retry_enabled: 'Enable automatic tool-call retry',

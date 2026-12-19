@@ -24,6 +24,7 @@ import type {
   UndoPreview,
   UndoResult,
 } from './PatchManager.js';
+import { isSubmittedPrompt, withSubmittedContent } from './conversationBounds.js';
 import { logger } from './Logger.js';
 
 /** Subset of PatchManager the undo/rewind flows depend on */
@@ -137,7 +138,7 @@ const UNDO_SINGLE_REQUEST_PREFIX = 'undo_single_';
 
 const STALE_REWIND_TARGET_MESSAGE =
   'The message selected for rewind is no longer in the conversation history ' +
-  '(it may have been compacted or cleared). Rewind cancelled.';
+  '(it may have been compacted or cleared). Rewind canceled.';
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : 'Unknown error';
@@ -319,14 +320,14 @@ export class UndoCoordinator {
    * Returns null when there is nothing to rewind to.
    */
   resolveRewindSelection(): RewindSelection | null {
-    const userMessages = this.deps.getAgent().getMessages().filter((m) => m.role === 'user');
+    const userMessages = this.deps.getAgent().getMessages().filter(isSubmittedPrompt);
     if (userMessages.length === 0) {
       this.pendingRewindTargets = null;
       return null;
     }
     this.pendingRewindTargets = identifyTargets(userMessages);
     return {
-      targets: [...userMessages],
+      targets: userMessages.map(withSubmittedContent),
       selectedIndex: Math.max(0, userMessages.length - 1),
     };
   }
@@ -355,10 +356,11 @@ export class UndoCoordinator {
     // resolved against the same array the selector was built from, via the
     // target's stable identity, so a history that shifted in between is
     // rejected instead of silently truncating at the wrong point.
-    const userMessages = agent.getMessages().filter((m) => m.role === 'user');
+    const userMessages = agent.getMessages().filter(isSubmittedPrompt);
     const targetIndex = this.resolveTargetIndex(selectedIndex, userMessages);
     this.pendingRewindTargets = null;
 
+    const identity = identifyTargets(userMessages)[targetIndex];
     const targetMessage = userMessages[targetIndex];
     const targetTimestamp = targetMessage?.timestamp;
 
@@ -409,7 +411,14 @@ export class UndoCoordinator {
       logger.debug('Target message has no timestamp, skipping file restoration');
     }
 
-    const targetMessageContent = await agent.rewindToMessage(targetIndex);
+    // Filesystem work can yield. Resolve again immediately before truncation.
+    // Agent.rewindToMessage counts every user-role turn, including model input.
+    const allUsers = agent.getMessages().filter(message => message.role === 'user');
+    const submitted = allUsers.filter(isSubmittedPrompt);
+    const current = submitted[identifyTargets(submitted).findIndex(id => id === identity)];
+    if (!current) throw new Error(STALE_REWIND_TARGET_MESSAGE);
+    const original = await agent.rewindToMessage(allUsers.indexOf(current));
+    const targetMessageContent = current.metadata?.submittedContent ?? original;
     const rewindedMessages = agent.getMessages().filter((m) => m.role !== 'system');
 
     return {

@@ -74,6 +74,8 @@ export interface ModelConfigCoordinatorDeps {
  */
 export interface ModelSwitchOutcome {
   status: 'unavailable' | 'unsupported' | 'switched' | 'superseded' | 'error';
+  /** Safe to present briefly when there are no warnings requiring action. */
+  confirmation?: string;
   /** Assistant messages to surface, in order. */
   messages: string[];
   /** Config patch for React state; only present on success. */
@@ -218,6 +220,7 @@ export class ModelConfigCoordinator {
 
       return {
         status: 'switched',
+        confirmation: verificationNote ? undefined : `${typeName} set to ${modelName}${choice ? ' on ' + choice.target.connection : ''}${imageNote}`,
         configUpdate: updates,
         messages: [
           `${typeName} changed to: ${modelName}${choice ? ' on ' + choice.target.connection : ''}${capInfo}${imageNote}\nSaved to profile and applied to subsequent requests.${verificationNote}`,

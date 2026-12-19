@@ -49,6 +49,7 @@ export interface Completion {
   type: CompletionType;
   insertText?: string; // Text to insert (if different from value)
   currentValue?: string; // Current value for config options (displayed dimly)
+  destructive?: boolean;
   enterBehavior?: CompletionEnterBehavior; // Slash-command behavior when accepted with Enter
   /** Exact input span replaced when this completion is accepted. */
   replaceStart?: number;
@@ -65,31 +66,6 @@ export interface CompletionContext {
   currentWord: string;
   lineStart: string;
 }
-
-/**
- * Help topics for /help filtering
- */
-const HELP_TOPICS = [
-  { name: 'input', description: 'Input modes (!, #, @, +, -)' },
-  { name: 'core', description: 'Core commands' },
-  { name: 'prompts', description: 'Prompt library commands' },
-  { name: 'project', description: 'Project & focus commands' },
-  { name: 'todos', description: 'Todo commands' },
-  { name: 'tasks', description: 'Background task commands' },
-  { name: 'plugins', description: 'Plugin commands' },
-];
-
-const METADATA_SUBCOMMAND_COMMANDS = new Set([
-  '/debug',
-  '/todo',
-  '/task',
-  '/schedule',
-  '/config',
-  '/project',
-  '/plugin',
-  '/mcp',
-  '/connections',
-]);
 
 function formatMentionPath(relativePath: string, isDirectory: boolean): string {
   const pathWithSuffix = isDirectory && !relativePath.endsWith('/')
@@ -109,7 +85,7 @@ export class CompletionProvider {
   private readonly cacheTTL = CACHE_TIMEOUTS.COMPLETION_CACHE_TTL;
   private fuzzyMatcher: FuzzyFilePathMatcher;
 
-  constructor(configManager?: IConfigManagerForCompletions) {
+  constructor(configManager?: IConfigManagerForCompletions, private readonly registry = CommandRegistry) {
     this.configManager = configManager || null;
     this.fuzzyMatcher = new FuzzyFilePathMatcher(process.cwd());
   }
@@ -135,13 +111,13 @@ export class CompletionProvider {
    * @param cursorPosition - Cursor position in the input
    * @returns Array of completions
    */
-  async getCompletions(input: string, cursorPosition: number): Promise<Completion[]> {
+  async getCompletions(input: string, cursorPosition: number, child = false): Promise<Completion[]> {
     const context = this.parseContext(input, cursorPosition);
     let completions: Completion[];
 
     // Determine what kind of completion to provide
     if (context.lineStart.startsWith('/')) {
-      completions = await this.getCommandCompletions(context);
+      completions = await this.getCommandCompletions(context, child);
     } else if (context.lineStart.startsWith('!')) {
       completions = await this.getBashCompletions(context);
     } else if (context.currentWord.startsWith('@')) {
@@ -167,8 +143,8 @@ export class CompletionProvider {
     let wordStart = cursorPosition;
     let wordEnd = cursorPosition;
 
-    // Prefix characters that start new completion contexts (+plugin, -plugin, @file, /command)
-    const prefixChars = ['+', '-', '@', '/'];
+    // Prefix characters that start new completion contexts (@file, /command)
+    const prefixChars = ['@', '/'];
 
     // Scan backwards to find word start
     // Special handling: prefix characters at word boundaries are completion triggers
@@ -185,7 +161,7 @@ export class CompletionProvider {
       const currentChar = input[wordStart];
       if (currentChar && prefixChars.includes(currentChar)) {
         // Only treat it as a prefix if there's whitespace before it
-        // This distinguishes "+plugin" from "my-plugin-name"
+        // This distinguishes a command prefix from a slash within a path
         const charBeforePrefix = wordStart > 0 ? input[wordStart - 1] : '';
         if (!charBeforePrefix || this.isWordBoundary(charBeforePrefix)) {
           // It's a prefix character, stop here
@@ -228,21 +204,21 @@ export class CompletionProvider {
   /**
    * Get command completions
    */
-  private async getCommandCompletions(context: CompletionContext): Promise<Completion[]> {
+  private async getCommandCompletions(context: CompletionContext, child: boolean): Promise<Completion[]> {
     // Split and filter out empty strings
     const parts = context.lineStart.trim().split(/\s+/).filter(p => p.length > 0);
-    const command = parts[0];
-    const subcommand = parts[1];
+    const command = parts[0]?.toLowerCase();
+    const subcommand = parts[1]?.toLowerCase();
 
     // Count words in lineStart (including partial word at end)
-    const hasTrailingSpace = context.lineStart.endsWith(' ');
+    const hasTrailingSpace = /\s$/.test(context.lineStart);
     const wordCount = hasTrailingSpace ? parts.length + 1 : parts.length;
 
     // Complete main command (only word is command itself, possibly partial)
     if (wordCount === 1) {
-      const allCommands = CommandRegistry.getAll();
+      const allCommands = this.registry.getAll(child);
       return allCommands
-        .filter(meta => meta.name.startsWith(context.currentWord))
+        .filter(meta => meta.name.startsWith(context.currentWord.toLowerCase()))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map(meta => ({
           value: meta.name.slice(1), // Remove leading / for display (icon already shows it)
@@ -250,9 +226,12 @@ export class CompletionProvider {
           type: 'command' as const,
           insertText: meta.name, // But insert the full command with /
           enterBehavior: this.getCommandEnterBehavior(meta),
+          ...(meta.destructive && { destructive: true }),
         }));
     }
 
+    if (!command || (child && !this.registry.getAll(true).some(meta => meta.name === command))) return [];
+    const literals = wordCount === 2 ? this.getSubcommandCompletions(command, subcommand ?? '') : [];
     if (command === '/model' && this.configManager) {
       const get = this.configManager.getValue.bind(this.configManager);
       const config = { provider: get('provider'), endpoint: get('endpoint'), api_key: get('api_key'), model_connections: get('model_connections') };
@@ -260,16 +239,17 @@ export class CompletionProvider {
       if (parts[wordCount - 2] === '--connection') return connections(config)
         .filter(c => !c.disabled && c.name.toLowerCase().startsWith(prefix))
         .map(c => ({ value: c.name, description: c.provider, type: 'option' as const }));
-      if (wordCount === (subcommand === 'service' || subcommand === 'vision' ? 3 : 2))
-        return groupModels(await discover(config, undefined, API_TIMEOUTS.OLLAMA_MODEL_LIST_TIMEOUT))
-          .filter(([model]) => model.toLowerCase().includes(prefix))
+      const role = this.registry.getSubcommands(command).some(item =>
+        item.name === subcommand || (subcommand && item.aliases?.includes(subcommand)));
+      if (wordCount === 2 || (role && wordCount === 3)) {
+        const models = groupModels(await discover(config, undefined, API_TIMEOUTS.OLLAMA_MODEL_LIST_TIMEOUT))
+          .filter(([model]) => model.toLowerCase().includes(prefix) && !literals.some(item => item.value === model))
           .map(([value, names]) => ({ value, description: names.join(', '), type: 'option' as const }));
+        return [...literals, ...models];
+      }
     }
 
-    // Complete metadata-backed subcommands (user typed "/command ")
-    if (command && wordCount === 2 && METADATA_SUBCOMMAND_COMMANDS.has(command)) {
-      return this.getSubcommandCompletions(command, subcommand || '');
-    }
+    if (literals.length && command !== '/prompt') return literals;
 
     // Complete shell IDs for /task kill (user typed "/task kill ")
     if (command === '/task' && subcommand === 'kill' && wordCount === 3) {
@@ -340,19 +320,7 @@ export class CompletionProvider {
 
     // Complete subcommands and prompts for /prompt (user typed "/prompt ")
     if (command === '/prompt' && wordCount === 2) {
-      const prefix = subcommand || '';
-
-      // Get subcommand completions
-      const subcommands = CommandRegistry.getSubcommands('/prompt');
-      const subcommandCompletions = subcommands
-        .filter(sub => sub.name.startsWith(prefix))
-        .map(sub => this.toSubcommandCompletion(sub));
-
-      // Get prompt completions
-      const promptCompletions = await this.getPromptLibraryCompletions(prefix);
-
-      // Return subcommands first, then prompts
-      return [...subcommandCompletions, ...promptCompletions];
+      return [...literals, ...await this.getPromptLibraryCompletions(context.currentWord)];
     }
 
     // Complete prompt IDs for /prompt delete (user typed "/prompt delete ")
@@ -365,45 +333,22 @@ export class CompletionProvider {
       return await this.getPromptLibraryCompletions(context.currentWord);
     }
 
-    // Complete plugin names for /plugin config (user typed "/plugin config ")
-    if (command === '/plugin' && subcommand === 'config' && wordCount === 3) {
-      return await this.getPluginNameCompletions(context.currentWord);
+    if (command === '/marketplace' && wordCount === 3 &&
+        ['uninstall', 'enable', 'disable', 'update'].includes(subcommand ?? '')) {
+      return this.getPluginNameCompletions(context.currentWord);
     }
 
-    // Complete plugin names for /plugin show (user typed "/plugin show ")
-    if (command === '/plugin' && subcommand === 'show' && wordCount === 3) {
-      return await this.getPluginNameCompletions(context.currentWord);
-    }
-
-    // Complete file paths for /plugin install (user typed "/plugin install ")
-    if (command === '/plugin' && subcommand === 'install' && wordCount >= 3) {
-      return await this.getFileCompletions(context);
-    }
-
-    // Complete plugin names for /plugin uninstall (user typed "/plugin uninstall ")
-    if (command === '/plugin' && subcommand === 'uninstall' && wordCount === 3) {
-      return await this.getPluginNameCompletions(context.currentWord);
-    }
-
-    // Complete plugin names for /plugin activate (user typed "/plugin activate ")
-    if (command === '/plugin' && subcommand === 'activate' && wordCount === 3) {
-      return await this.getPluginNameCompletions(context.currentWord);
-    }
-
-    // Complete plugin names for /plugin deactivate (user typed "/plugin deactivate ")
-    if (command === '/plugin' && subcommand === 'deactivate' && wordCount === 3) {
-      return await this.getPluginNameCompletions(context.currentWord);
-    }
-
-    // Complete topics for /help (user typed "/help ")
     if (command === '/help' && wordCount === 2) {
-      const prefix = subcommand || '';
-      return HELP_TOPICS.filter(topic => topic.name.startsWith(prefix))
-        .map(topic => ({
-          value: topic.name,
-          description: topic.description,
-          type: 'command' as const,
-        }));
+      const topics = new Map<string, string>();
+      for (const meta of this.registry.getAll(child)) topics.set(meta.name.slice(1), meta.description);
+      for (const { name } of this.registry.helpSections(child)) {
+        const key = name === 'Input Modes' ? 'input' : name.toLowerCase();
+        if (!topics.has(key)) topics.set(key, name + (key === 'input' ? '' : ' commands'));
+      }
+      const prefix = (subcommand ?? '').replace(/^\//, '');
+      return Array.from(topics, ([value, description]) => ({ value, description, type: 'command' as const }))
+        .filter(topic => topic.value.startsWith(prefix))
+        .sort((a, b) => a.value.localeCompare(b.value));
     }
 
     return [];
@@ -414,6 +359,7 @@ export class CompletionProvider {
    * Commands default to submit so simple commands execute directly on Enter.
    */
   private getCommandEnterBehavior(meta: CommandMetadata): CompletionEnterBehavior {
+    if (meta.destructive) return 'insert';
     return meta.completion?.enterBehavior ?? 'submit';
   }
 
@@ -422,6 +368,7 @@ export class CompletionProvider {
    * Subcommands with required argument hints keep the command in the input.
    */
   private getSubcommandEnterBehavior(subcommand: SubcommandEntry): CompletionEnterBehavior {
+    if (subcommand.destructive) return 'insert';
     if (subcommand.completion?.enterBehavior) {
       return subcommand.completion.enterBehavior;
     }
@@ -436,6 +383,7 @@ export class CompletionProvider {
   private toSubcommandCompletion(subcommand: SubcommandEntry): Completion {
     return {
       value: subcommand.name,
+      ...(subcommand.destructive && { destructive: true }),
       description: subcommand.description,
       type: 'command',
       enterBehavior: this.getSubcommandEnterBehavior(subcommand),
@@ -443,8 +391,8 @@ export class CompletionProvider {
   }
 
   private getSubcommandCompletions(commandName: string, prefix: string): Completion[] {
-    return CommandRegistry.getSubcommands(commandName)
-      .filter(sub => sub.name.startsWith(prefix))
+    return this.registry.getSubcommands(commandName)
+      .filter(sub => /^[a-z]/i.test(sub.name) && sub.name.startsWith(prefix))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(sub => this.toSubcommandCompletion(sub));
   }
@@ -857,7 +805,7 @@ export class CompletionProvider {
     const parts = bashCommand.split(/\s+/).filter(p => p.length > 0);
 
     // Count words (including partial word at cursor)
-    const hasTrailingSpace = context.lineStart.endsWith(' ');
+    const hasTrailingSpace = /\s$/.test(context.lineStart);
     const wordCount = hasTrailingSpace ? parts.length + 1 : parts.length;
 
     // First word - complete command name from PATH
@@ -1109,39 +1057,9 @@ export class CompletionProvider {
    * Get available slash commands
    */
   getSlashCommands(): Array<{ name: string; description: string }> {
-    return CommandRegistry.getAll().map(meta => ({
+    return this.registry.getAll().map(meta => ({
       name: meta.name,
       description: meta.description,
-    }));
-  }
-
-  /**
-   * Get debug subcommands
-   */
-  getDebugSubcommands(): Array<{ name: string; description: string }> {
-    return CommandRegistry.getSubcommands('/debug').map(sub => ({
-      name: sub.name,
-      description: sub.description,
-    }));
-  }
-
-  /**
-   * Get todo subcommands
-   */
-  getTodoSubcommands(): Array<{ name: string; description: string }> {
-    return CommandRegistry.getSubcommands('/todo').map(sub => ({
-      name: sub.name,
-      description: sub.description,
-    }));
-  }
-
-  /**
-   * Get plugin subcommands
-   */
-  getPluginSubcommands(): Array<{ name: string; description: string }> {
-    return CommandRegistry.getSubcommands('/plugin').map(sub => ({
-      name: sub.name,
-      description: sub.description,
     }));
   }
 }

@@ -39,7 +39,7 @@ function mount(request: PermissionRequest, modelClient?: ModelClient, columns = 
   stdout.rows = rows;
   const stdin = new Input();
   const tree = (request: PermissionRequest) => (
-    <TerminalContext.Provider value={deriveWidths(columns, rows)}>
+    <TerminalContext.Provider value={deriveWidths(stdout.columns, stdout.rows)}>
       <PermissionPrompt
         key={request.requestId}
         request={request}
@@ -74,9 +74,14 @@ describe('unanswered prompt status', () => {
     expect(working.frame()).toBe(plain.frame());
   });
 
+  it('leaves waiting feedback to the status row and omits generic approval copy', async () => {
+    const f = mount({ ...base, decisionReason: undefined, phase: 'waiting' });
+    await vi.waitFor(() => expect(f.frame()).toContain('npm test'));
+    expect(f.frame()).not.toMatch(/waiting on your answer|needs your approval/);
+  });
+
   it.each([
     ['reconsidering', 'looking for another way'],
-    ['waiting', 'waiting on your answer'],
   ] as const)('shows the %s phase while the choices stay available', async (phase, note) => {
     const f = mount({ ...base, phase });
     await vi.waitFor(() => expect(f.frame()).toContain(note));
@@ -86,6 +91,35 @@ describe('unanswered prompt status', () => {
 });
 
 describe('permission operation inspection', () => {
+  it.each([[42, 12], [28, 9]])('pins the filename and selected decision at %i×%i', async (columns, rows) => {
+    const path = '/project/very/long/nested/directory/permission-demo.txt';
+    const f = mount({ ...base, toolName: 'write', path, phase: 'waiting', command: undefined,
+      arguments: { file_path: path, content: 'many lines\n'.repeat(20) } }, undefined, columns, rows);
+    await vi.waitFor(() => expect(f.frame()).toContain('permission-demo.txt'));
+    f.stdin.write('\x1b[6~');
+    await vi.waitFor(() => expect(f.frame()).not.toContain('/project/very'));
+    expect(f.frame()).toContain('permission-demo.txt');
+    expect(f.frame()).toContain('> Allow');
+    expect(f.frame().trimEnd().split('\n').length).toBeLessThanOrEqual(rows - 2);
+    expect(f.frame().split('\n').every(line => visibleLength(line) <= columns)).toBe(true);
+  });
+
+  it('anchors a paged command to the inspected text when its preceding lines rewrap', async () => {
+    const request = { ...base, requestId: 'inspect', command: 'x'.repeat(55) + '\ninspect-here\n' + 'tail\n'.repeat(20) };
+    const f = mount(request);
+    await vi.waitFor(() => expect(f.frame()).toContain('PgUp/PgDn'));
+    f.stdin.write('\x1b[6~');
+    await vi.waitFor(() => expect(f.frame()).toContain('inspect-here'));
+    const before = f.frame();
+    f.stdout.columns = 80;
+    f.rerender(request);
+    await vi.waitFor(() => expect(f.frame()).toContain('2–3/'));
+    expect(f.frame()).toContain('inspect-here');
+    f.stdout.columns = 40;
+    f.rerender(request);
+    await vi.waitFor(() => expect(f.frame()).toBe(before));
+  });
+
   it('shows a concrete failure without an empty effect section', async () => {
     const f = mount({ ...base, toolName: 'apply-patch', command: undefined, explanation: 'unavailable',
       decisionReason: 'Automatic review reached its output limit.' }, undefined, 100, 25);
@@ -156,7 +190,7 @@ describe('permission operation inspection', () => {
             <>
               <Text>Working</Text>
               <PermissionPrompt
-                request={{ ...base, requestId: 'compact' }}
+                request={{ ...base, requestId: 'compact', arguments: { working_dir: '/project' } }}
                 modelClient={{ send } as ModelClient}
                 selectedIndex={0}
                 permissionMode="manual"
@@ -214,11 +248,11 @@ describe('permission operation inspection', () => {
     mounted.push(instance);
     const frame = () => stripAnsi(stdout.frames.findLast(value => value.trim()) ?? '').replace(/\s+/g, ' ');
     await vi.waitFor(() => expect(frame()).toContain('npm test'));
-    expect(frame()).not.toContain('new mode applies next');
+    expect(frame()).not.toContain('The new mode applies next');
     instance.rerender(tree(initial, 'auto'));
-    await vi.waitFor(() => expect(frame()).toContain('Approve or deny this request; the new mode applies next.'));
+    await vi.waitFor(() => expect(frame()).toContain('Approve or deny this request. The new mode applies next.'));
     instance.rerender(tree({ ...base, requestId: 'second' }, 'auto'));
-    await vi.waitFor(() => expect(frame()).not.toContain('new mode applies next'));
+    await vi.waitFor(() => expect(frame()).not.toContain('The new mode applies next'));
   });
 
   it('renders terminal control characters visibly rather than letting them hide the command', async () => {

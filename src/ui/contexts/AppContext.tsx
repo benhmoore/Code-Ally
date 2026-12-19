@@ -1,6 +1,5 @@
 /** Application preferences and navigation. Live conversation subscriptions belong to surfaces. */
 import React, { createContext, useContext, useState, useCallback } from 'react';
-import { useStdout } from 'ink';
 import type { Message, Config } from '@shared/index.js';
 import type { ConversationViewStore, ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 
@@ -51,13 +50,8 @@ export interface AppProviderProps {
 }
 
 
-export function clearTerminalPreservingInk(write: (data: string) => void): void {
-  write('\x1B[2J\x1B[3J\x1B[H');
-}
-
 /** Keep UI preferences and navigation local; the session owns conversation state. */
 export const AppProvider: React.FC<AppProviderProps> = ({ initialConfig, conversationStore, children }) => {
-  const { write: writeToStdout } = useStdout();
   const [config, setConfig] = useState(initialConfig);
   const [rewindNotices, setRewindNotices] = useState<RewindNotice[]>([]);
   const [staticRemountKey, setStaticRemountKey] = useState(0);
@@ -72,11 +66,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ initialConfig, convers
   }, []);
   const clearRewindNotices = useCallback(() => setRewindNotices([]), []);
   const forceStaticRemount = useCallback(() => setStaticRemountKey(previous => previous + 1), []);
-  const repaintConversationSurface = useCallback(() => {
-    // Clear before remounting Static so the replacement projection is not erased.
-    clearTerminalPreservingInk(writeToStdout);
-    setStaticRemountKey(previous => previous + 1);
-  }, [writeToStdout]);
+  const repaintConversationSurface = forceStaticRemount;
   const addSubAgent = useCallback((name: string) => {
     setActiveSubAgents(previous => previous.includes(name) ? previous : [...previous, name]);
   }, []);

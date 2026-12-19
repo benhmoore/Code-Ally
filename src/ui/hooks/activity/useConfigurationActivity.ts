@@ -4,9 +4,11 @@ import { ActivityEventType } from '@shared/index.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { createModelConfigCoordinator } from '@services/createModelConfigCoordinator.js';
 import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.js';
+import { confirmActivity } from '@services/confirmActivity.js';
 import { useDomainActivityEvent } from './useDomainActivityEvent.js';
 
-export function useConfigurationActivity({ actions, modal, agent, lifetime }: ActivitySubscriptionContext) {
+export function useConfigurationActivity({ activityStream, actions, modal, agent, lifetime }: ActivitySubscriptionContext) {
+  useDomainActivityEvent(ActivityEventType.COMMAND_MENU_REQUEST, event => modal.setCommandMenu({ menu: event.data.menu }), lifetime);
   useDomainActivityEvent(ActivityEventType.CONNECTIONS_REQUEST, event => modal.setConnectionsOpen(true, event.data.add, event.data.slot), lifetime);
   useDomainActivityEvent(ActivityEventType.MCP_MANAGE_REQUEST, event => modal.setMcpOpen(true, event.data.add), lifetime);
   const currentModal = useRef(modal);
@@ -48,7 +50,7 @@ export function useConfigurationActivity({ actions, modal, agent, lifetime }: Ac
     ActivityEventType.SETUP_WIZARD_COMPLETE,
     () => {
       modal.setSetupWizardOpen(false);
-      actions.addMessage({ role: 'assistant', content: 'Setup complete. Your saved settings are active.' });
+      confirmActivity(activityStream, 'Settings saved');
     },
     lifetime
   );
@@ -57,10 +59,7 @@ export function useConfigurationActivity({ actions, modal, agent, lifetime }: Ac
     ActivityEventType.SETUP_WIZARD_SKIP,
     () => {
       modal.setSetupWizardOpen(false);
-      actions.addMessage({
-        role: 'assistant',
-        content: 'Setup closed. Run /config setup to return.',
-      });
+      confirmActivity(activityStream, 'Setup closed');
     },
     lifetime
   );
@@ -111,6 +110,10 @@ export function useConfigurationActivity({ actions, modal, agent, lifetime }: Ac
       modal.setModelSelectRequest(undefined);
       modal.setModelSelectedIndex(0);
 
+      if (outcome.confirmation) {
+        confirmActivity(activityStream, outcome.confirmation);
+        return;
+      }
       for (const content of outcome.messages) {
         actions.addMessage({ role: 'assistant', content });
       }

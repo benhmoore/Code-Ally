@@ -1,8 +1,8 @@
 import React from 'react';
 import { EventEmitter } from 'events';
-import { render } from 'ink';
+import { render, renderToString } from 'ink';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { ConversationStatus } from '../ConversationStatus.js';
+import { ActiveModel, ConversationStatus, IdleStatus } from '../ConversationStatus.js';
 import { EMPTY_CONVERSATION, frozenConversation } from '../../hooks/useConversationSelector.js';
 import type { ToolCallState } from '@shared/index.js';
 import { StatusIndicator } from '../StatusIndicator.js';
@@ -37,6 +37,18 @@ function renderFrames(isProcessing: boolean): string[] {
 describe('StatusIndicator layout invariant', () => {
   test('idle state consumes no terminal row', () => {
     expect(renderFrames(false)).toHaveLength(0);
+  });
+
+  test('compact idle feedback only reserves a row while a confirmation is visible', () => {
+    const source = frozenConversation({ ...EMPTY_CONVERSATION, confirmation: 'Settings saved' });
+    expect(renderToString(<IdleStatus source={frozenConversation()} compact />)).toBe('');
+    expect(renderToString(<IdleStatus source={source} compact />).trim()).toBe('Settings saved');
+  });
+
+  test('the footer identifies the active connection during failover', () => {
+    const source = frozenConversation({ ...EMPTY_CONVERSATION, fallback: { connection: 'Local', model: 'B' } });
+    expect(renderToString(<ActiveModel source={source} model="A" />)).toBe('Local · B');
+    expect(renderToString(<ActiveModel source={frozenConversation()} model="A" />)).toBe('A');
   });
 
   test('active state is one concise row', () => {

@@ -49,7 +49,7 @@ export class AgentTool extends BaseTool {
   readonly capabilities = [] as const;
   readonly suppressExecutionAnimation = true; // Agent manages its own display
   readonly shouldCollapse = true; // Collapse after completion
-  readonly hideOutput = false; // Agents never hide their own output
+  readonly hideOutput = true; // The fleet shows progress and owns the full transcript.
   readonly usageGuidance = `**When to use agent:**
 Use read_only=true for analysis, web research and planning. Omit it for implementation. Plan mode always limits delegates to local inspection.
 

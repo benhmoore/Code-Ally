@@ -431,6 +431,18 @@ describe('SessionManager', () => {
       expect(infos[0].message_count).toBeGreaterThanOrEqual(0);
     });
 
+    it('uses submitted requests for session names and previews without internal deliveries', async () => {
+      await sessionManager.createSession('discussion');
+      await sessionManager.saveSession('discussion', [
+        { role: 'user', content: 'Agent report', metadata: { source: 'agent' } },
+        { role: 'user', content: 'Hook context', metadata: { submittedContent: 'Review the code' } },
+        { role: 'user', content: 'More context', metadata: { submittedContent: 'Apply the fix' } },
+        { role: 'user', content: 'Image evidence', metadata: { visionObservation: true } },
+      ]);
+      expect((await sessionManager.getSessionsInfo()).find(info => info.session_id === 'discussion'))
+        .toMatchObject({ display_name: 'Review the code', lastUserMessage: 'Apply the fix' });
+    });
+
     it('should use first message as display name when no title', async () => {
       await sessionManager.createSession('no-title-test');
       await sessionManager.saveSession('no-title-test', [

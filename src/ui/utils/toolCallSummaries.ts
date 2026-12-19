@@ -18,6 +18,9 @@ export interface ToolCallSummary {
 }
 
 export interface ToolCallSummaryStats {
+  loadedTools?: number;
+  historyPages?: number;
+  checkpointPages?: number;
   searchPatterns: number;
   fileGlobs: number;
   directoriesListed: number;
@@ -42,14 +45,27 @@ const SUMMARIZABLE_CONTEXT_TOOL_NAMES = new Set([
   'glob',
   'ls',
   'tree',
+  'read-history',
+  'read-checkpoint',
 ]);
 const MAX_DESCRIPTION_LENGTH = 120;
 const MAX_DESCRIPTIONS_IN_SUMMARY = 3;
 
+function loadedToolCount(call: ToolCallTreeNode): number | undefined {
+  if (call.toolName !== 'tool-search') return;
+  if (Array.isArray(call.result?.tools_loaded)) return call.result.tools_loaded.length || undefined;
+  const match = /^Loaded ([1-9]\d*) tool/.exec(call.output ?? '');
+  return match ? Number(match[1]) : undefined;
+}
+
 export function isSummarizableContextToolCall(toolCall: ToolCallTreeNode): boolean {
   return (
     toolCall.status === 'success' &&
-    SUMMARIZABLE_CONTEXT_TOOL_NAMES.has(toolCall.toolName) &&
+    !toolCall.expanded &&
+    !toolCall.interjections?.length &&
+    !toolCall.acknowledgments?.length &&
+    (toolCall.mcp ? toolCall.mcp.groupable && !toolCall.mcp.warning
+      : SUMMARIZABLE_CONTEXT_TOOL_NAMES.has(toolCall.toolName) || loadedToolCount(toolCall) !== undefined) &&
     toolCall.visibleInChat !== false &&
     !toolCall.isTransparent &&
     !toolCall.alwaysShowFullOutput &&
@@ -69,6 +85,15 @@ export function summarizeToolCallGroup(calls: ToolCallTreeNode[]): ToolCallSumma
   const stats = calls.reduce<ToolCallSummaryStats>(
     (acc, call) => {
       switch (call.toolName) {
+        case 'read-history':
+          acc.historyPages = (acc.historyPages ?? 0) + 1;
+          break;
+        case 'read-checkpoint':
+          acc.checkpointPages = (acc.checkpointPages ?? 0) + 1;
+          break;
+        case 'tool-search':
+          acc.loadedTools = (acc.loadedTools ?? 0) + (loadedToolCount(call) ?? 0);
+          break;
         case 'read': {
           acc.filesRead += countReadFiles(call);
           acc.linesRead += numberFrom(call.result?.total_lines);
@@ -112,7 +137,7 @@ export function summarizeToolCallGroup(calls: ToolCallTreeNode[]): ToolCallSumma
   return {
     id: `tool-summary-${first.id}-${last.id}-${calls.length}`,
     calls,
-    text: buildSummaryText(stats, descriptions, calls.length),
+    text: first.mcp ? first.mcp.label + ' · ' + pluralize(calls.length, 'lookup') : buildSummaryText(stats, descriptions, calls.length),
     descriptions,
     startTime,
     endTime,
@@ -147,6 +172,11 @@ export function groupToolCallTimeline<TOther extends { type: string; timestamp: 
       return;
     }
 
+    if (buffer.length === 1 && buffer[0]?.mcp) {
+      grouped.push({ type: 'toolCall', toolCall: buffer[0], timestamp: buffer[0].startTime });
+      buffer = [];
+      return;
+    }
     const summary = summarizeToolCallGroup(buffer);
     buffer = [];
 
@@ -164,6 +194,11 @@ export function groupToolCallTimeline<TOther extends { type: string; timestamp: 
 
   for (const item of items) {
     if (isToolCallTimelineItem(item) && isSummarizableContextToolCall(item.toolCall)) {
+      const first = buffer[0];
+      if (first && (first.mcp || item.toolCall.mcp) &&
+          (first.toolName !== item.toolCall.toolName || first.mcp?.label !== item.toolCall.mcp?.label)) {
+        flushBuffer(false);
+      }
       buffer.push(item.toolCall);
       continue;
     }
@@ -217,6 +252,7 @@ function extractGroupDescriptions(calls: ToolCallTreeNode[]): string[] {
   const seen = new Set<string>();
 
   for (const call of calls) {
+    if (call.toolName === 'tool-search') continue;
     const description = extractDescription(call);
     if (!description) {
       continue;
@@ -286,6 +322,10 @@ function formatDescriptionList(descriptions: string[]): string {
 
 function buildCountPhrase(stats: ToolCallSummaryStats): string {
   const phrases: string[] = [];
+
+  if (stats.historyPages) phrases.push('read ' + pluralize(stats.historyPages, 'history page'));
+  if (stats.checkpointPages) phrases.push('read ' + pluralize(stats.checkpointPages, 'checkpoint page'));
+  if (stats.loadedTools) phrases.push(`loaded ${pluralize(stats.loadedTools, 'tool')}`);
 
   if (stats.searchPatterns > 0) {
     phrases.push(`searched for ${pluralize(stats.searchPatterns, 'pattern')}`);

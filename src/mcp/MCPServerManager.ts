@@ -214,6 +214,7 @@ export class MCPServerManager implements IService {
         name: t.name,
         description: t.description ?? '',
         inputSchema: t.inputSchema,
+        ...(t.annotations?.readOnlyHint === true && { readOnlyHint: true }),
       }));
 
       this.discoveredTools.set(name, definitions);

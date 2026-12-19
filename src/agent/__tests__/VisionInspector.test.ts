@@ -112,7 +112,7 @@ it('never accepts text-only fallback as a successful inspection', async () => {
     append = vi.fn();
   await inspector.inspect(config, 'Inspect', new AbortController().signal, status, append);
   expect(fetch).toHaveBeenCalledOnce();
-  expect(status).toHaveBeenLastCalledWith(expect.stringContaining('/model vision'));
+  expect(status).toHaveBeenLastCalledWith(expect.stringContaining('/model vision'), 'warning');
   expect(append.mock.calls[0]?.[0].content).toContain('No visual evidence');
 });
 

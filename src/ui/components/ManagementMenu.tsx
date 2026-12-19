@@ -21,6 +21,7 @@ export interface MenuRow {
   danger?: boolean;
   open?: () => MenuPage;
   run?: () => Promise<string>;
+  report?: () => Promise<string>;
   after?: { root: true; select?: string };
   back?: boolean;
 }
@@ -29,6 +30,7 @@ export interface MenuPage {
   title: string;
   meta?: string;
   description?: string;
+  body?: string;
   rows: MenuRow[];
   input?: { initial?: string; secret?: boolean; placeholder: string; next: (value: string) => MenuPage };
 }
@@ -89,12 +91,18 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
     patch({ selected: row.id });
     if (row.back) return back();
     if (row.open) return push({ page: row.open });
-    if (!row.run) return;
+    const action = row.report ?? row.run;
+    if (!action) return;
     running.current = true;
     setBusy(true);
     setNotice({ text: `${row.label}…` });
     try {
-      const text = await row.run();
+      const text = await action();
+      if (row.report) {
+        if (row.danger) patch({ selected: rows[0]?.id });
+        push({ page: () => ({ title: row.label, body: text || 'No results.', rows: [] }) });
+        return;
+      }
       if (row.after?.root) setStack([{ page: root, selected: row.after.select }]);
       setNotice({ text });
     } catch (error) {
@@ -107,19 +115,22 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
   const selected = rows[index];
   const hints = [];
   if (!input && rows.length > 1) hints.push({ key: '↑↓', label: 'move' });
-  if (input || selected?.open || selected?.run || selected?.back)
+  if (input || selected?.open || selected?.run || selected?.report || selected?.back)
     hints.push({
       key: 'enter',
-      label: input ? 'continue' : selected?.run ? 'apply' : selected?.back ? 'back' : 'open',
+      label: input ? 'continue' : selected?.back ? 'back' : selected?.run ? 'apply' : 'open',
     });
   hints.push({ key: 'esc', label: stack.length > 1 ? 'back' : 'close' });
   return (
     <InteractiveSurface
+      key={stack.length}
+      scrollable={page.body !== undefined}
       title={clean(page.title)}
       meta={page.meta && clean(page.meta)}
       description={page.description && clean(page.description)}
       footer={busy ? undefined : <KeyboardHintFooter hints={hints} />}
     >
+      {page.body && <Text>{stripVTControlCharacters(page.body)}</Text>}
       {visible.above > 0 && <Text dimColor> ↑ {visible.above} more</Text>}
       {visible.items.map((row, offset) => (
         <Clickable key={row.id} onPress={busy ? undefined : () => void activate(visible.start + offset)}>
@@ -161,7 +172,7 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
             : {
                 count: rows.length,
                 selectedIndex: index,
-                pageSize: size,
+                pageSize: page.body === undefined ? size : undefined,
                 cancel: back,
                 navigate: i => patch({ selected: rows[i]?.id }),
                 activate,

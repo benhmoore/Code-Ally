@@ -11,8 +11,9 @@ import { ActivityEventType } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import { getProjectInstructionsFile } from '../../config/paths.js';
+import { OpenCommand } from './OpenCommand.js';
 import { readFile, rm } from 'node:fs/promises';
 
 export class ProjectCommand extends Command {
@@ -20,12 +21,11 @@ export class ProjectCommand extends Command {
     name: '/project',
     description: 'Manage project configuration',
     helpCategory: 'Project',
-    completion: { enterBehavior: 'insert' },
     subcommands: [
       { name: 'init', description: 'Initialize ALLY.md' },
-      { name: 'edit', description: 'Edit ALLY.md' },
+      { name: 'edit', description: 'Open ALLY.md in the default application' },
       { name: 'view', description: 'View ALLY.md' },
-      { name: 'clear', description: 'Clear project context' },
+      { name: 'clear', destructive: true, description: 'Delete ALLY.md' },
     ],
   };
 
@@ -40,8 +40,13 @@ export class ProjectCommand extends Command {
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'project' });
+    }
+
     const argString = args.join(' ').trim();
 
     // No args → show help/usage
@@ -52,7 +57,7 @@ export class ProjectCommand extends Command {
   /project init    - Initialize project context
   /project edit    - Edit project file
   /project view    - View project file
-  /project clear   - Clear project context
+  /project clear   - Delete ALLY.md
 `,
       };
     }
@@ -71,7 +76,7 @@ export class ProjectCommand extends Command {
       case 'clear':
         return this.handleClear();
       case 'edit':
-        return this.handleEdit();
+        return new OpenCommand().execute([getProjectInstructionsFile()], [], serviceRegistry);
       default:
         return {
           handled: true,
@@ -102,7 +107,8 @@ export class ProjectCommand extends Command {
     let content: string;
     try {
       content = await readFile(allyPath, 'utf-8');
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       return {
         handled: true,
         response: 'No ALLY.md found. Use /project init to create one.',
@@ -119,19 +125,10 @@ export class ProjectCommand extends Command {
     const allyPath = getProjectInstructionsFile();
     try {
       await rm(allyPath);
-    } catch {
-      return this.createResponse('No ALLY.md to clear.');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return this.createConfirmation('No ALLY.md to clear.');
+      throw error;
     }
-    return this.createResponse(`Removed ${allyPath}.`);
-  }
-
-  /**
-   * Edit project - not yet implemented
-   */
-  private async handleEdit(): Promise<CommandResult> {
-    return {
-      handled: true,
-      response: 'Project editing not yet implemented',
-    };
+    return this.createConfirmation(`Removed ${allyPath}.`);
   }
 }

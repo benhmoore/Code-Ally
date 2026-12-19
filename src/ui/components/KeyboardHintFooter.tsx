@@ -52,17 +52,17 @@ const KeyboardHintFooterComponent: React.FC<KeyboardHintFooterProps> = ({
 
   return (
     <Box marginTop={1}>
-      <Text dimColor>
+      <Text>
         {resolvedHints.map((hint, index) => (
           <React.Fragment key={`${hint.key}-${hint.label}`}>
-            {index > 0 && ` ${UI_SYMBOLS.SEPARATOR.MIDDLE_DOT} `}
+            {index > 0 && <Text dimColor> {UI_SYMBOLS.SEPARATOR.MIDDLE_DOT} </Text>}
             {hint.key}
-            {hint.label ? ` ${hint.label}` : ''}
+            {hint.label && <Text dimColor> {hint.label}</Text>}
           </React.Fragment>
         ))}
-        {permissionMode !== undefined
-          ? ` ${UI_SYMBOLS.SEPARATOR.MIDDLE_DOT} shift+tab ${permissionModeLabel(permissionMode)}`
-          : ''}
+        {permissionMode !== undefined && (
+          <Text dimColor> {UI_SYMBOLS.SEPARATOR.MIDDLE_DOT} shift+tab {permissionModeLabel(permissionMode)}</Text>
+        )}
       </Text>
     </Box>
   );

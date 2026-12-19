@@ -12,6 +12,7 @@ import type { ConversationRoute } from '../../services/ConversationRoute.js';
 export type HelpCategory =
   | 'Input Modes'
   | 'Core'
+  | 'Plugins'
   | 'Marketplace'
   | 'MCP'
   | 'Project'
@@ -21,6 +22,9 @@ export type HelpCategory =
   | 'Prompts';
 
 export interface SubcommandEntry {
+  aliases?: string[];
+  destructive?: boolean;
+  confirmation?: (target: string) => string;
   /** Subcommand name (e.g., "list", "show", "create") */
   name: string;
   /** Brief description for help and completion */
@@ -43,6 +47,9 @@ export interface CommandCompletionOptions {
 }
 
 export interface CommandMetadata {
+  scope?: CommandScope;
+  destructive?: boolean;
+  confirmation?: (target: string) => string;
   /** Full command name including slash (e.g., "/task") */
   name: string;
   /** Brief one-line description */
@@ -60,5 +67,7 @@ export interface CommandMetadata {
 export type CommandScope = 'application' | 'primary-conversation' | 'foreground-conversation';
 
 export interface CommandExecutionContext {
+  readonly confirmed?: boolean;
+  readonly interactive?: boolean;
   readonly route: ConversationRoute;
 }

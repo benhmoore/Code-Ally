@@ -62,9 +62,10 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
     }
     return (
       <Box flexDirection="column">
-        <Text bold color={UI_COLORS.PRIMARY}>
-          {`> ${content}`}
-        </Text>
+        <Box>
+          <Text color={UI_COLORS.PRIMARY} bold>&gt; </Text>
+          <Box flexShrink={1}><Text bold>{content}</Text></Box>
+        </Box>
       </Box>
     );
   }
@@ -93,20 +94,17 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
 
     return (
       <Box flexDirection="column">
-        {thinking && (
+        {thinking && (showThinking || (message.thinkingStartTime && message.thinkingEndTime)) ? (
           <Box width={contentWidth}>
             <Text dimColor italic wrap="wrap">
               {showThinking ? (
                 `∴ ${thinking}`
               ) : (
-                // Hide generated reasoning while retaining a compact activity indicator.
-                message.thinkingStartTime && message.thinkingEndTime
-                  ? `∴ Thought for ${formatDuration(message.thinkingEndTime - message.thinkingStartTime)}`
-                  : '∴ Thought'
+                `∴ Thought for ${formatDuration(message.thinkingEndTime! - message.thinkingStartTime!)}`
               )}
             </Text>
           </Box>
-        )}
+        ) : null}
         {safeContent && (
           isError ? (
             <Text color={UI_COLORS.ERROR}>
@@ -184,6 +182,7 @@ export const MessageDisplay = React.memo(
     // Also check if currentAgent changed (affects prefix display)
     return (
       prevProps.message === nextProps.message &&
+      prevProps.config === nextProps.config &&
       prevProps.currentAgent === nextProps.currentAgent &&
       prevProps.width === nextProps.width
     );

@@ -309,7 +309,7 @@ describe('HeadlessSession', () => {
     await (await session({ once: 'continue', outputFormat: 'json', sessionId: 'resume' },
       { stdout: out.stream, sessionManager: manager })).run();
     expect(agent.getMessages()).toContainEqual(expect.objectContaining({ id: 'history' }));
-    expect(agent.getSession().getSnapshot().activeToolCalls).toContainEqual(expect.objectContaining({ id: 'lost', status: 'error' }));
+    expect(agent.getSession().getSnapshot().activeToolCalls).toContainEqual(expect.objectContaining({ id: 'lost', status: 'cancelled', error_type: 'interrupted' }));
     expect(JSON.stringify(vi.mocked(modelClient.send).mock.calls[0]![0])).toContain('lost');
   });
 

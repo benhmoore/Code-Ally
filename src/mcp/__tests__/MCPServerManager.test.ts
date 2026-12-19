@@ -47,6 +47,7 @@ describe('MCP protocol', () => {
             resultType: 'complete',
             tools: [{
               name,
+              ...(name === 'echo' && { annotations: { readOnlyHint: true } }),
               inputSchema: {
                 type: 'object',
                 properties: { message: { type: 'string', 'x-mcp-header': 'Message' } },
@@ -77,6 +78,7 @@ describe('MCP protocol', () => {
     try {
       const tools = await manager.startServer('remote');
       expect(tools.map(tool => tool.name)).toEqual(['mcp-remote-echo', 'mcp-remote-second']);
+      expect(tools.map(tool => tool.readOnlyHint)).toEqual([true, false]);
       expect(fetch.mock.calls.every(([input]) => String(input) === endpoint)).toBe(true);
       await expect(tools[0]!.execute({ message: 'hello' })).resolves.toMatchObject({
         success: true,

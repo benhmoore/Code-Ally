@@ -12,7 +12,7 @@
  */
 
 import type { PermissionMode } from '../../security/PermissionMode.js';
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useBottomLayout } from './BottomAlignedLayout.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useForceQuit } from '../hooks/useForceQuit.js';
@@ -73,7 +73,7 @@ interface InputPromptProps {
   onExitAgent?: () => void;
   /** Background running foreground shell commands (Ctrl+B) */
   onBackgroundCommand?: () => void;
-  /** Open or close every tool call in the live region (Ctrl+O) */
+  /** Toggle tool details in the conversation (Ctrl+O) */
   onToggleToolOutput?: () => void;
   /** Kill the selected fleet agent (index over [main, ...agents]; excludes main) */
   onKillAgent?: (selectedIndex: number) => void;
@@ -147,9 +147,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
 }) => {
   const bottomLayout = useBottomLayout();
   const terminalRows = useTerminalRows();
-  useLayoutEffect(() => {
-    bottomLayout?.measure();
-  });
   const { exit } = useApp();
   useForceQuit(isActive);
   const { buffer, cursorPosition, bufferRef, cursorPositionRef, updateBuffer, setCursorPosition } = usePromptDraft(
@@ -266,7 +263,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
 
       let results: Completion[];
       try {
-        results = await completionProvider.getCompletions(input, cursor);
+        results = await completionProvider.getCompletions(input, cursor, isViewingAgent);
       } catch (error) {
         if (requestId === completionRequestIdRef.current) {
           completionSourceRef.current = null;
@@ -280,7 +277,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
       setShowCompletions(results.length > 0);
       return results;
     },
-    [completionProvider, replaceCompletions]
+    [completionProvider, replaceCompletions, isViewingAgent]
   );
 
   const updateCompletions = React.useCallback(
@@ -634,6 +631,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
    * TextInput will not also move its cursor or mutate its buffer for this key.
    */
   const handleEditorKeyCapture = (_input: string, key: Key): boolean => {
+    if (!showCompletions && bottomLayout?.handleHistoryKey(_input, key)) return true;
     if (key.ctrl && _input === 'b' && onBackgroundCommand) {
       onBackgroundCommand();
       return true;
@@ -760,7 +758,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
         return; // block other keys while the fleet has focus
       }
 
-      // ===== Ctrl+O: open or close the tool calls in the live region =====
+      // ===== Ctrl+O: toggle tool details in the conversation =====
       if (key.ctrl && input === 'o' && onToggleToolOutput) {
         onToggleToolOutput();
         return;
@@ -777,17 +775,12 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   const isBashMode = buffer.startsWith('!');
   const isMemoryMode = buffer.startsWith('#');
 
-  let promptText = '> ';
+  const promptText = '> ';
   let borderColor: string = prominent ? UI_COLORS.PRIMARY : UI_COLORS.TEXT_DIM;
 
-  if (isCommandMode) {
-    promptText = '/ ';
-    borderColor = UI_COLORS.TEXT_DIM;
-  } else if (isBashMode) {
-    promptText = '! ';
+  if (isCommandMode || isBashMode) {
     borderColor = UI_COLORS.TEXT_DIM;
   } else if (isMemoryMode) {
-    promptText = '# ';
     borderColor = UI_COLORS.MEMORY;
   }
 
@@ -816,8 +809,9 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
         suppressVerticalNavigation={showCompletions || historyIndex !== -1}
         multiline={true}
         placeholder={placeholder}
-        bordered={prominent}
-        borderColor={borderColor}
+        bordered={prominent && terminalRows >= 14}
+        borderColor={permissionMode === 'allow-all' || promptPrefilled || isMemoryMode
+          ? borderColor : UI_COLORS.TEXT_DIM}
         maxVisibleRows={prominent ? Math.max(1, Math.min(5, Math.floor(terminalRows / 6))) : undefined}
         showPrompt={true}
         promptText={promptText}

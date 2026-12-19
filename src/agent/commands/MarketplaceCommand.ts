@@ -5,12 +5,12 @@
  */
 
 import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
+import { ActivityEventType, type Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import type { MCPServerConfig } from '@mcp/MCPConfig.js';
 import { toKebabCase } from '@utils/namingValidation.js';
 
@@ -19,15 +19,14 @@ export class MarketplaceCommand extends Command {
     name: '/marketplace',
     description: 'Manage plugin marketplaces',
     helpCategory: 'Marketplace',
-    completion: { enterBehavior: 'insert' },
     subcommands: [
       { name: 'list', description: 'List known marketplaces and their plugins' },
       { name: 'add', description: 'Register a marketplace source', args: '<path-or-repo>' },
-      { name: 'remove', description: 'Unregister a marketplace', args: '<name>' },
+      { name: 'remove', destructive: true, description: 'Unregister a marketplace', args: '<name>' },
       { name: 'sync', description: 'Refresh marketplace(s) from source', args: '[name]' },
-      { name: 'install', description: 'Install a plugin', args: '<name> or <marketplace/name>' },
-      { name: 'uninstall', description: 'Uninstall a plugin', args: '<name>' },
-      { name: 'update', description: 'Update one or all plugins', args: '[name]' },
+      { name: 'install', destructive: true, description: 'Install a plugin', args: '<name> or <marketplace/name>' },
+      { name: 'uninstall', destructive: true, description: 'Uninstall a plugin', args: '<name>' },
+      { name: 'update', destructive: true, description: 'Update one or all plugins', args: '[name]' },
       { name: 'status', description: 'Show installed plugins with status' },
       { name: 'enable', description: 'Enable a plugin', args: '<name>' },
       { name: 'disable', description: 'Disable a plugin', args: '<name>' },
@@ -46,8 +45,13 @@ export class MarketplaceCommand extends Command {
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'marketplace' });
+    }
+
     const argString = args.join(' ').trim();
     const parts = argString.split(/\s+/);
     const subcommand = parts[0];
@@ -160,7 +164,7 @@ export class MarketplaceCommand extends Command {
       }
 
       const name = await mm.addMarketplace(source);
-      return this.createResponse(`Marketplace '${name}' added successfully.`);
+      return this.createConfirmation(`Marketplace '${name}' added successfully.`);
     } catch (error) {
       return this.createError(formatError(error));
     }
@@ -177,7 +181,7 @@ export class MarketplaceCommand extends Command {
 
     try {
       await mm.removeMarketplace(name);
-      return this.createResponse(`Marketplace '${name}' removed.`);
+      return this.createConfirmation(`Marketplace '${name}' removed.`);
     } catch (error) {
       return this.createError(formatError(error));
     }
@@ -193,10 +197,10 @@ export class MarketplaceCommand extends Command {
     try {
       if (name) {
         await mm.syncMarketplace(name);
-        return this.createResponse(`Marketplace '${name}' synced.`);
+        return this.createConfirmation(`Marketplace '${name}' synced.`);
       } else {
         await mm.syncAll();
-        return this.createResponse('All marketplaces synced.');
+        return this.createConfirmation('All marketplaces synced.');
       }
     } catch (error) {
       return this.createError(formatError(error));
@@ -308,11 +312,16 @@ export class MarketplaceCommand extends Command {
     const pm = serviceRegistry.get('plugin_manager');
     if (!pm) return this.createError('Plugin manager not available');
 
+    // Installed keys include the marketplace. Runtime services use the bare name.
+    const installed = pm.getInstalledPlugins();
+    const plugin = installed.find(p => p.pluginKey === input || p.pluginName === input);
+    if (!plugin) return this.createError("Plugin '" + input + "' is not installed");
+    const { pluginName } = plugin;
     // Stop MCP servers first
     const mcpManager = serviceRegistry.get('mcp_server_manager');
     const toolManager = serviceRegistry.get('tool_manager');
     if (mcpManager) {
-      const removed = await mcpManager.removePluginServers(input);
+      const removed = await mcpManager.removePluginServers(pluginName);
       if (toolManager) {
         for (const entry of removed) {
           // Unregister all tools from this server
@@ -327,7 +336,7 @@ export class MarketplaceCommand extends Command {
     // Remove skills
     const skillManager = serviceRegistry.get('skill_manager');
     if (skillManager) {
-      await skillManager.removePluginSkills(input);
+      await skillManager.removePluginSkills(pluginName);
     }
 
     const result = await pm.uninstall(input);
@@ -335,7 +344,7 @@ export class MarketplaceCommand extends Command {
       return this.createError(result.error || 'Uninstall failed');
     }
 
-    return this.createResponse(`Plugin '${result.pluginName}' uninstalled.`);
+    return this.createConfirmation(`Plugin '${result.pluginName}' uninstalled.`);
   }
 
   private async updatePlugin(
@@ -350,7 +359,7 @@ export class MarketplaceCommand extends Command {
       if (!result.success) {
         return this.createError(result.error || 'Update failed');
       }
-      return this.createResponse(`Plugin '${result.pluginName}' updated to v${result.version}.`);
+      return this.createConfirmation(`Plugin '${result.pluginName}' updated to v${result.version}.`);
     }
 
     // Update all

@@ -2,6 +2,8 @@ import React, { useEffect } from 'react';
 import { EventEmitter } from 'node:events';
 import { render } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION_MESSAGES } from '@config/constants.js';
+import { ActivityEventType } from '@shared/index.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { AppActions } from '../../contexts/AppContext.js';
@@ -188,4 +190,85 @@ it('executes credential assignments unchanged while redacting the submitted comm
   expect(handleCommand).toHaveBeenCalledWith(input, [], expect.anything());
   expect(addMessage).toHaveBeenCalledWith({ role: 'user', content: '/config set api_key=[REDACTED]' });
   expect(JSON.stringify(addMessage.mock.calls)).not.toContain('UX-FAKE-CANARY');
+});
+
+it('keeps selector commands and routine confirmations out of chat while updating agent context', async () => {
+  const agent = { getInstanceId: () => 'main', getMessages: () => [], addMessage: vi.fn() } as any;
+  const stream = new ActivityStream();
+  const statuses: unknown[] = [];
+  stream.subscribe(ActivityEventType.STATUS_MESSAGE, event => statuses.push(event.data));
+  const addMessage = vi.fn();
+  const reminder = { role: 'system', content: 'Directory added' };
+  const handleCommand = vi.fn()
+    .mockResolvedValueOnce({ handled: true })
+    .mockResolvedValueOnce({ handled: true, response: 'Full response', confirmation: 'Directory added', updatedMessages: [reminder] });
+  let handlers!: ReturnType<typeof useInputHandlers>;
+  function Harness() {
+    handlers = useInputHandlers({ handleCommand } as any,
+      { id: 'main', kind: 'primary', agent, activityStream: stream, isAvailable: () => true },
+      { addMessage } as unknown as AppActions);
+    return null;
+  }
+  mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
+    debug: true, exitOnCtrlC: false, patchConsole: false }));
+  await vi.waitFor(() => expect(handlers).toBeDefined());
+  await handlers.handleInput('/model');
+  await handlers.handleInput('/add-dir example');
+  expect(agent.addMessage).toHaveBeenCalledWith(reminder);
+  expect(statuses).toEqual([{ message: 'Directory added', transient: true }]);
+  expect(addMessage).not.toHaveBeenCalled();
+});
+
+it('checks for interrupted edits since the last submission, ignoring synthetic turns', async () => {
+  const getPatchesSinceTimestamp = vi.fn(async () => []);
+  ServiceRegistry.getInstance().registerInstance('patch_manager', { getPatchesSinceTimestamp } as any);
+  const agent = {
+    getInstanceId: () => 'main',
+    getSession: () => ({ submit: (text: string, options: { execute: (text: string) => Promise<void> }) => options.execute(text) }),
+    getMessages: () => [
+      { role: 'user', content: 'Edit', timestamp: 10 },
+      { role: 'user', content: 'Evidence', timestamp: 20, metadata: { visionObservation: true } },
+    ],
+    getTurnSnapshot: () => ({ terminationReason: 'interrupted' }),
+    sendMessage: async () => PERMISSION_MESSAGES.USER_FACING_INTERRUPTION,
+    getTokenManager: () => ({ updateTokenCount: vi.fn(), getContextUsagePercentage: () => 0 }),
+    getContextMessages: () => [],
+  } as any;
+  let handlers!: ReturnType<typeof useInputHandlers>;
+  function Harness() {
+    handlers = useInputHandlers(null,
+      { id: 'main', kind: 'primary', agent, activityStream: new ActivityStream(), isAvailable: () => true },
+      { addMessage: vi.fn(), setContextUsage: vi.fn() } as unknown as AppActions);
+    return null;
+  }
+  mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
+    debug: true, exitOnCtrlC: false, patchConsole: false }));
+  await vi.waitFor(() => expect(handlers).toBeDefined());
+  await handlers.handleInput('Edit');
+  expect(getPatchesSinceTimestamp).toHaveBeenCalledWith(10);
+});
+
+it('binds confirmation to the original conversation and accepts only once', async () => {
+  const agent = { getInstanceId: () => 'main', getMessages: () => [] } as any;
+  const handleCommand = vi.fn()
+    .mockResolvedValueOnce({ handled: true, confirm: 'Clear this conversation?' })
+    .mockResolvedValueOnce({ handled: true });
+  const route = { id: 'main', kind: 'primary' as const, agent, activityStream: new ActivityStream(), isAvailable: () => true };
+  const confirm = vi.fn();
+  const addMessage = vi.fn();
+  let handlers!: ReturnType<typeof useInputHandlers>;
+  function Harness() {
+    handlers = useInputHandlers({ handleCommand } as any, route, { addMessage } as unknown as AppActions, confirm);
+    return null;
+  }
+  mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
+    debug: true, exitOnCtrlC: false, patchConsole: false }));
+  await vi.waitFor(() => expect(handlers).toBeDefined());
+  await handlers.handleInput('/clear');
+  expect(handleCommand).toHaveBeenCalledTimes(1);
+  const accept = confirm.mock.calls[0]![1];
+  await Promise.all([accept(), accept()]);
+  expect(handleCommand).toHaveBeenCalledTimes(2);
+  expect(handleCommand).toHaveBeenLastCalledWith('/clear', [], { route, confirmed: true });
+  expect(addMessage).not.toHaveBeenCalled();
 });

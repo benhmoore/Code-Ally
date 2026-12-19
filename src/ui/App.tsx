@@ -23,7 +23,7 @@ import { InputPrompt } from './components/InputPrompt.js';
 import { EMPTY_DRAFT, type PromptDraft } from './hooks/usePromptDraft.js';
 import { AgentFleetView } from './components/AgentFleetView.js';
 import { ConversationPane } from './components/ConversationPane.js';
-import { ConversationStatus } from './components/ConversationStatus.js';
+import { ActiveModel, ConversationStatus, IdleStatus } from './components/ConversationStatus.js';
 import { ConversationMetrics } from './components/ConversationMetrics.js';
 import { Agent } from '../agent/Agent.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
@@ -33,7 +33,6 @@ import { useSessionResume } from './hooks/useSessionResume.js';
 import { useInputHandlers } from './hooks/useInputHandlers.js';
 import { useActivitySubscriptions } from './hooks/useActivitySubscriptions.js';
 import { useTerminalWidth } from './hooks/useTerminalWidth.js';
-import { useReflowOnResize } from './hooks/useReflowOnResize.js';
 import { useBackgroundProcesses } from './hooks/useBackgroundProcesses.js';
 import { useFleetNavigation } from './hooks/useFleetNavigation.js';
 import { useAgentDiagnostics } from './hooks/useAgentDiagnostics.js';
@@ -233,6 +232,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     commandHandler,
     conversationRoute,
     actions,
+    (description, accept) => modal.setCommandMenu({ menu: 'confirm', description, accept }),
   );
 
   // Auto-wake the idle main agent when a watched task completes.
@@ -291,9 +291,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const terminalWidth = useTerminalWidth();
   const terminalRows = useTerminalRows();
 
-  // Reflow the committed transcript when the terminal narrows.
-  useReflowOnResize(conversationSource, !isChildSelected);
-
   // Create debug-enhanced config when debug mode is active
   const effectiveConfig = useMemo(() => {
     if (!isDebugMode) {
@@ -320,37 +317,39 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       ownerId={`${foregroundAgentId}:${foregroundAgent.getInstanceId()}`}
       source={conversationSource}
       isCancelling={isCancelling}
+      dialogOpen={modal.hasOpenModal}
       awaitingHuman={(modal.activeModal?.kind === 'permission' && !['working', 'reconsidering'].includes(modal.activeModal.queue[0]?.phase ?? '')) || modal.activeModal?.kind === 'planApproval' ? 'approval' : modal.activeModal?.kind === 'toolForm' ? 'input' : undefined}
       activityStream={isChildSelected ? foregroundAgent.getActivityStream() : undefined}
       hideTodos={isChildSelected}
     />
   );
 
-  // Expansion belongs to the selected live session; completed views are frozen.
+  // Presentation state works for frozen agent transcripts as well as live sessions.
+  const [detailsFor, setDetailsFor] = useState<typeof conversationSource | null>(null);
   const handleToggleToolOutput = React.useCallback(() => {
-    if (!conversationControls) return;
-    const calls = conversationControls.getSnapshot().activeToolCalls;
-    const expand = calls.some(call => !(call.expanded ?? !call.collapsed));
-    conversationControls.setToolCallsExpanded(expand);
-  }, [conversationControls]);
+    setDetailsFor(previous => previous === conversationSource ? null : conversationSource);
+  }, [conversationSource]);
 
-  // Native scrollback stays available when unsolicited approvals appear.
   // Click tracking is opt-in because the terminal also captures the wheel.
   const pointerTracking = shouldTrackPointer(effectiveConfig.mouse_support, modal.hasOpenModal || fleet.fleetFocused);
 
   return (
     <PointerProvider input={terminalInput} tracking={pointerTracking}>
-    <BottomAlignedLayout historyKey={state.staticRemountKey} footer={
+    <BottomAlignedLayout
+      historyKey={state.activeAgentId}
+      wheelInput={pointerTracking && !modal.hasOpenModal && !fleet.fleetFocused ? terminalInput : undefined}
+      footer={
       <>
 
       <ModalHost requestedPermissionMode={state.config.permission_mode} permissionMode={permission.effectiveMode} onPermissionModeCycle={permission.cycle} modal={modal} activityStream={activityStream} status={statusIndicator}
+        commandHandler={commandHandler} isChildSelected={isChildSelected} runCommand={handleInput}
         modelClient={foregroundAgent.getModelClient()}
         onPermissionInstruct={handleInterjection}
         reportError={content => actions.addMessage({ role: 'assistant', content, metadata: { isError: true } })}>
         {/* Bottom interaction region */}
         <Box flexDirection="column">
       {completedChild && <Text dimColor wrap="truncate-end">Completed conversation · Esc returns to main · queued text can be recalled with Alt+↑</Text>}
-      {pendingInput.length > 0 && (
+      {terminalRows >= 16 && pendingInput.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           <Text dimColor wrap="truncate-end">Queued follow-ups ({pendingInput.length}) · Alt+↑ recalls the last message to edit or discard</Text>
           {pendingInput.slice(terminalRows >= 30 ? -2 : -1).map(input => <Text key={input.id} dimColor wrap="truncate">{input.status === 'not_sent' ? 'Not sent (conversation closed): ' : ''}{input.text}</Text>)}
@@ -359,20 +358,19 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
           {statusIndicator}
           {!displayedIsThinking && !displayedIsCompacting && !isCancelling && (
-            <Box paddingLeft={3}>
-              <Text dimColor wrap="truncate-end">{completedChild ? 'Completed' : 'Ready'} · {displayedAgentName}</Text>
-            </Box>
+            <IdleStatus source={conversationSource} completed={!!completedChild}
+              agentName={isChildSelected ? displayedAgentName : undefined} compact={terminalRows < 14}/>
           )}
 
-          {displayedIsThinking && (
+          {terminalRows >= 16 && displayedIsThinking && (
             <Box paddingLeft={1}>
               <Text dimColor wrap="truncate-end">
-                {isChildSelected ? 'Enter steers this agent · Esc stops' : 'Enter steers · Alt+Enter queues a follow-up · Esc stops'}
+                {isChildSelected ? 'Enter steers this agent' : 'Enter steers · Alt+Enter queues a follow-up'}
               </Text>
             </Box>
           )}
 
-          {fleet.backgroundStatus && <Box paddingLeft={1}><Text dimColor wrap="truncate-end">{fleet.backgroundStatus}</Text></Box>}
+          {terminalRows >= 16 && fleet.backgroundStatus && <Box paddingLeft={1}><Text dimColor wrap="truncate-end">{fleet.backgroundStatus}</Text></Box>}
 
           {/* Input Prompt */}
           <InputPrompt
@@ -423,32 +421,34 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             maxVisible={Math.max(1, Math.min(4, Math.floor(terminalRows / 8)))}
           />
 
-          <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={permission.cycle}/>
-          {/* Persistent metadata belongs to the normal input state only. */}
-          <Box width={Math.max(1, terminalWidth - 2)} paddingLeft={1}>
-            {modal.isWaitingForExitConfirmation ? (
-              <Text color={UI_COLORS.PRIMARY}>ctrl+c again to exit</Text>
-            ) : (
-              <Text dimColor wrap="truncate-end">
-                {isDebugMode && <Text color={UI_COLORS.PRIMARY}>debug · </Text>}
-                {displayedModel || 'no model'}
-                <ConversationMetrics source={conversationSource} kind="rate"/>
-                {isDebugMode && ` · ${debugStats.heapMB} MB · ${debugStats.tokensUsed.toLocaleString()}${debugStats.tokensTotal ? `/${debugStats.tokensTotal.toLocaleString()}` : ''} tokens`}
-                {currentFocus && <> · focus <Text color="magenta">{currentFocus}</Text></>}
-                <ConversationMetrics source={conversationSource} kind="context"/>
-                {getActiveProfile() !== 'default' && <> · <Text color={UI_COLORS.PRIMARY}>{getActiveProfile()}</Text></>}
-                {backgroundProcessCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{backgroundProcessCount} running</Text></>}
-                {scheduledTaskCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{scheduledTaskCount} scheduled</Text></>}
-                {displayedAgentName !== 'ally' && <> · <Text color={UI_COLORS.PRIMARY}>{displayedAgentName}</Text></>}
-              </Text>
+          <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={permission.cycle}>
+            {terminalRows >= 9 && !modal.isWaitingForExitConfirmation && (
+              <Box flexShrink={1} paddingRight={1}>
+                <Text dimColor wrap="truncate-end">
+                  {isDebugMode && <Text color={UI_COLORS.PRIMARY}>debug · </Text>}
+                  <ActiveModel source={conversationSource} model={displayedModel}/>
+                  {terminalWidth >= 60 && <ConversationMetrics source={conversationSource} kind="rate"/>}
+                  {isDebugMode && ` · ${debugStats.heapMB} MB · ${debugStats.tokensUsed.toLocaleString()}${debugStats.tokensTotal ? `/${debugStats.tokensTotal.toLocaleString()}` : ''} tokens`}
+                  {currentFocus && <> · focus <Text color="magenta">{currentFocus}</Text></>}
+                  <ConversationMetrics source={conversationSource} kind="context"/>
+                  {getActiveProfile() !== 'default' && <> · <Text color={UI_COLORS.PRIMARY}>{getActiveProfile()}</Text></>}
+                  {backgroundProcessCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{backgroundProcessCount} running</Text></>}
+                  {scheduledTaskCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{scheduledTaskCount} scheduled</Text></>}
+                  {displayedAgentName !== 'ally' && <> · <Text color={UI_COLORS.PRIMARY}>{displayedAgentName}</Text></>}
+                </Text>
+              </Box>
             )}
-          </Box>
+          </PermissionModeStatus>
+          {modal.isWaitingForExitConfirmation && <Box paddingLeft={1}>
+            <Text color={UI_COLORS.PRIMARY}>ctrl+c again to exit</Text>
+          </Box>}
         </Box>
       </ModalHost>
       </>
     }>
       <ConversationPane
         source={conversationSource}
+        expandTools={detailsFor === conversationSource}
         onToggleToolCall={conversationControls?.toggleToolCallExpanded}
         rewindNotices={isChildSelected ? [] : state.rewindNotices}
         staticRemountKey={state.staticRemountKey}

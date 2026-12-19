@@ -38,6 +38,7 @@ describe('advisory provider diagnostics', () => {
     await settle();
     expect(emit).toHaveBeenCalledOnce();
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'status_message', data: {
+      severity: 'error',
       message: expect.stringContaining('Use /model'),
     } }));
   });
@@ -71,6 +72,7 @@ describe('advisory provider diagnostics', () => {
     const { emit } = setup();
     await settle();
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'status_message', data: {
+      severity: 'error',
       message: expect.stringContaining('Cannot connect'),
     } }));
   });

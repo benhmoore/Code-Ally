@@ -101,6 +101,7 @@ function setup(options: { preview?: (id: number) => Promise<void>; confirm?: () 
   mounted.push(instance);
   return {
     stream,
+    publications,
     getModal: () => modal!,
     instance,
     configUpdates,
@@ -116,6 +117,16 @@ function setup(options: { preview?: (id: number) => Promise<void>; confirm?: () 
 }
 
 describe('asynchronous activity domains', () => {
+  it('confirms setup without adding a chat message', async () => {
+    const { stream, getModal, publications } = setup();
+    await vi.waitFor(() => expect(getModal()).toBeDefined());
+    const statuses: unknown[] = [];
+    stream.subscribe(E.STATUS_MESSAGE, event => statuses.push(event.data));
+    stream.emit({ id: 'saved', type: E.SETUP_WIZARD_COMPLETE, timestamp: 1, data: {} });
+    expect(statuses).toEqual([{ message: 'Settings saved', transient: true }]);
+    expect(publications).not.toHaveBeenCalled();
+  });
+
   it('opens the connection manager and adopts the new endpoint with its own key', async () => {
     const { stream, getModal, configUpdates } = setup();
     await vi.waitFor(() => expect(getModal()).toBeDefined());

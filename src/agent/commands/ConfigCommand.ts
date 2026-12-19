@@ -13,7 +13,7 @@ import type { CommandResult } from '../CommandHandler.js';
 import type { IntegrationStore } from '@services/IntegrationStore.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import { formatConfigValue } from '@config/metadata.js';
 import { DEFAULT_CONFIG, validateConfigValue } from '@config/defaults.js';
 import { presentConfiguration } from '@config/configPresentation.js';
@@ -38,7 +38,12 @@ export class ConfigCommand extends Command {
       },
       { name: 'setup', description: 'Configure provider, endpoint, credentials, and model' },
       { name: 'set', description: 'Set a config value', args: '<key>=<value>' },
-      { name: 'reset', description: 'Reset app settings or one named setting to defaults', args: '[key]' },
+      {
+        name: 'reset', destructive: true, description: 'Reset app settings or one named setting to defaults', args: '[key]',
+        confirmation: key => key
+          ? 'Reset ' + key + ' to its default value?'
+          : 'Reset app settings to defaults, including saved model connections and credentials? Search settings are retained.',
+      },
     ],
   };
 
@@ -50,7 +55,10 @@ export class ConfigCommand extends Command {
   readonly description = ConfigCommand.metadata.description;
   protected readonly useYellowOutput = ConfigCommand.metadata.useYellowOutput ?? false;
 
-  async execute(args: string[], _messages: Message[], serviceRegistry: ServiceRegistry): Promise<CommandResult> {
+  async execute(args: string[], _messages: Message[], serviceRegistry: ServiceRegistry, context?: CommandExecutionContext): Promise<CommandResult> {
+    if (!args.length && context?.interactive && serviceRegistry.get('activity_stream')) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'config' });
+    }
     const argString = args.join(' ').trim();
 
     // Parse subcommands
@@ -160,6 +168,7 @@ export class ConfigCommand extends Command {
         timestamp: Date.now(),
         data: publicConfigPatch(updates),
       });
+      const smallWindow = key === 'context_size' && Number(newValue) < 32768;
       const phase =
         key === 'setup_completed'
           ? 'Saved to profile. Takes effect at the next launch.'
@@ -169,9 +178,10 @@ export class ConfigCommand extends Command {
           (updates.provider !== undefined
             ? `\nEndpoint: ${after.endpoint}\nChoose a model with /model. Configure credentials with /config setup.`
             : '') +
-          (key === 'context_size' && Number(newValue) < 32768
+          (smallWindow
             ? '\nFor everyday coding, use context_size=32768 or larger. This smaller window is useful for stress testing.'
-            : '')
+            : ''),
+        updates.provider !== undefined || smallWindow || key === 'setup_completed' ? undefined : `Saved ${key}`
       );
     } catch (error) {
       if (committed) {
@@ -326,7 +336,8 @@ export class ConfigCommand extends Command {
         }
 
         return this.createResponse(
-          `Configuration updated: search_provider\nSaved securely and applied to subsequent searches.\n  Old value: "${oldValue}"\n  New value: "${validation.coercedValue}"${note}`
+          `Configuration updated: search_provider\nSaved securely and applied to subsequent searches.\n  Old value: "${oldValue}"\n  New value: "${validation.coercedValue}"${note}`,
+          note ? undefined : `Search provider set to ${validation.coercedValue}`
         );
       } else if (key === 'search_api_key') {
         // Handle API key - validate it's a string
@@ -342,7 +353,8 @@ export class ConfigCommand extends Command {
         await updateSearchConfiguration(integrationStore, 'search_api_key', validation.coercedValue);
 
         return this.createResponse(
-          `Configuration updated: search_api_key\nSaved securely and applied to subsequent searches.\n  Old value: "${oldDisplay}"\n  New value: "${newDisplay}"`
+          `Configuration updated: search_api_key\nSaved securely and applied to subsequent searches.\n  Old value: "${oldDisplay}"\n  New value: "${newDisplay}"`,
+          validation.coercedValue ? 'Search API key saved' : 'Search API key cleared'
         );
       }
 

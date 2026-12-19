@@ -18,6 +18,7 @@ import { getProjectSessionsDir } from '../config/paths.js';
 import { Session, SessionInfo, Message, IService, type TranscriptPage } from '../types/index.js';
 import { generateShortId } from '../utils/id.js';
 import type { TodoItem } from './TodoManager.js';
+import { sessionDiscussion } from './conversationBounds.js';
 import { logger } from './Logger.js';
 import { TEXT_LIMITS, BUFFER_SIZES } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
@@ -975,10 +976,11 @@ export class SessionManager implements IService {
       // Session lists describe what the user sees, not the compacted wire window.
       const messages = recent?.messages ?? session.transcript_tail ?? session.messages ?? [];
 
+      const discussion = sessionDiscussion(messages);
       // Find the last user message for preview
       let lastUserMessage: string | undefined;
-      for (let i = messages.length - 1; i >= 0; i--) {
-        const message = messages[i];
+      for (let i = discussion.length - 1; i >= 0; i--) {
+        const message = discussion[i];
         if (message && message.role === 'user' && message.content) {
           const content = message.content.trim();
           const cleanContent = content.replace(/\s+/g, ' ');
@@ -993,7 +995,7 @@ export class SessionManager implements IService {
       // Determine display name - prefer title, fallback to first message snippet
       let displayName = session.metadata?.title;
       if (!displayName) {
-        const firstUserMessage = messages.find(msg => msg.role === 'user');
+        const firstUserMessage = discussion.find(msg => msg.role === 'user');
         if (firstUserMessage) {
           const content = firstUserMessage.content.trim();
           const cleanContent = content.replace(/\s+/g, ' ');

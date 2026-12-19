@@ -51,18 +51,50 @@ ally --init                 # Initial setup
 ally --profile work         # Use profile
 ```
 
-Mouse reporting is off by default so new approvals do not interrupt native terminal scrollback. `/config set mouse_support=dialogs` enables clicks in dialogs and focused fleet lists; `mouse_support=always` enables clicks throughout the UI. These opt-in modes may capture the scroll wheel; `mouse_support=off` restores native scrolling.
+### Reading a conversation
+
+Ally uses the terminal's alternate screen. Exiting restores your shell and its scrollback.
+Resize the window at any point, including while editing a draft or reviewing an approval.
+
+| Key | Action |
+| --- | --- |
+| PgUp / PgDn | Browse the current conversation. An open dialog or completion menu uses these keys for its own contents. |
+| Ctrl+O | Toggle tool details, including grouped reads, MCP results, loaded tools, and file diffs. |
+| Ctrl+F | Find messages and tool results in the loaded conversation, newest first. |
+| Enter / Shift+Enter | Move to the next or previous matching entry while searching. |
+| Esc | Leave history or search and return to the latest output with your draft intact. |
+
+Successful edits show the filename and line counts when a preview is available.
+Open tool details to inspect the diff. Large changes may exceed the preview limit.
+Ally groups routine lookups, shows retries and confirmations in the status area,
+and keeps failures and approval requests visible. Open an agent in the fleet to
+read its conversation. Internal tool receipts and image observations stay out of chat.
+
+The live view holds up to 500 messages (4 MiB) and 500 completed calls. These limits apply to browsing and search.
+Use normal terminal selection to copy visible text. Mouse reporting is off by default.
+Use \`/config set mouse_support=dialogs\` for clicks in dialogs and focused fleet lists, or
+\`/config set mouse_support=always\` for clicks and mouse-wheel scrolling in the conversation.
+With reporting enabled, your terminal may require a modifier key for selection.
 
 ## Commands
+
+Type `/` to browse commands for the active conversation. Use the arrow keys to
+select a suggestion. Tab completes it without running it. Enter runs a complete
+command or fills in a command that needs more input. Destructive commands
+require confirmation in the interactive terminal. Enter on Cancel or press Esc
+to leave the action unchanged.
+
+Open a manager with the bare command, or enter a subcommand directly. In a
+manager, Esc goes back one level. PgUp and PgDn scroll longer reports.
 
 ### Core
 
 | Command | Description |
 |---------|-------------|
-| `/help [topic]` | Show help, optionally filtered by topic |
-| `/config` | View configuration; `/config set key=value` to modify |
+| `/help [topic]` | Search commands or show help for a topic |
+| `/config` | Browse settings or use `/config set key=value` to modify a value |
 | `/connections [add]` | Manage model endpoints and fallback order |
-| `/model [service] [name] [--connection <name>]` | Choose the primary or background model |
+| `/model [service\|vision] [name] [--connection <name>]` | Choose the primary, background, or vision model |
 | `/compact [instructions]` | Create a durable semantic checkpoint and free model context |
 | `/undo` | Revert file changes (interactive selector) |
 | `/rewind` | Go back to earlier message |
@@ -75,6 +107,7 @@ Mouse reporting is off by default so new approvals do not interrupt native termi
 
 | Command | Description |
 |---------|-------------|
+| `/skill` | Browse skills |
 | `/skill list` | List available skills |
 | `/skill show <name>` | View skill details |
 | `/skill reload` | Reload skills from disk |
@@ -83,6 +116,7 @@ Mouse reporting is off by default so new approvals do not interrupt native termi
 
 | Command | Description |
 |---------|-------------|
+| `/project` | Manage project instructions |
 | `/project init` | Initialize ALLY.md |
 | `/project view` | View project context |
 | `/project edit` | Edit ALLY.md |
@@ -100,10 +134,18 @@ Mouse reporting is off by default so new approvals do not interrupt native termi
 | `/todo add <task>` | Add task |
 | `/prompt` | Browse saved prompts |
 | `/prompt add` | Save new prompt |
+| `/instructions` | View or edit profile instructions |
+| `/run` | Review and resume interrupted objectives |
+| `/history [older\|latest]` | Read older messages |
+| `/rename <title>` | Rename this conversation |
+| `/open [path]` | Open a file or URL in the default app |
 | `/task list` | List background tasks |
 | `/task kill <id>` | Kill background task |
-| `/plugin list` | List plugins |
-| `/plugin info <name>` | Plugin details |
+| `/marketplace` | Browse sources and manage installed plugins |
+| `/marketplace status` | List installed plugins |
+| `/task` | Inspect background commands |
+| `/schedule` | Manage scheduled tasks |
+| `/memory` | Inspect project memory |
 | `/mcp` | Manage servers and browse discovered tools |
 | `/mcp list` | List MCP servers with status |
 | `/mcp add [name]` | Add an MCP server (preset, `key=value`, or pasted JSON) |
@@ -120,8 +162,6 @@ Special characters at the start of input:
 | `!command` | Run bash command directly |
 | `#note` | Save note to ALLY.md |
 | `@path` | Mention file or directory |
-| `+plugin` | Enable plugin for session |
-| `-plugin` | Disable plugin for session |
 
 ## Tools
 

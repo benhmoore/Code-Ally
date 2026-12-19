@@ -329,6 +329,31 @@ describe('UndoCoordinator', () => {
   });
 
   describe('resolveRewindSelection', () => {
+    it('preserves submitted labels and resolves the raw agent index after file work', async () => {
+      const synthetic = { ...userMessage('Observation', 2), metadata: { visionObservation: true } };
+      const target = { ...userMessage('Exact input + hook', 3), metadata: { submittedContent: 'Exact input' } };
+      const history = [userMessage('First', 1), synthetic, target];
+      const agent = makeAgent(history);
+      const patchManager = makePatchManager({
+        getPatchesSinceTimestamp: vi.fn(async () => {
+          history.unshift({ ...userMessage('Agent report', 0), metadata: { source: 'agent' } });
+          return [];
+        }),
+      });
+      const coordinator = makeCoordinator(patchManager, agent);
+      expect(coordinator.resolveRewindSelection()?.targets.map(m => m.content)).toEqual(['First', 'Exact input']);
+      const outcome = await coordinator.performRewind(1);
+      expect(patchManager.getPatchesSinceTimestamp).toHaveBeenCalledWith(3);
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(3);
+      expect(outcome.targetMessageContent).toBe('Exact input');
+      expect(target.content).toBe('Exact input + hook');
+    });
+
+    it('does not offer background-only history for rewind', () => {
+      const history = [{ ...userMessage('Background update', 1), metadata: { backgroundTaskResult: true } }];
+      expect(makeCoordinator(null, makeAgent(history)).resolveRewindSelection()).toBeNull();
+    });
+
     it('selects the most recent user message from the agent history', () => {
       const history = [
         userMessage('one', 1),

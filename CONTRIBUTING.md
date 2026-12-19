@@ -22,6 +22,16 @@ npm run lint       # ESLint, including React hook safety
 npm run check      # Full local validation suite
 ```
 
+### Terminal regression checks
+
+After `npm run build`, run `python3 scripts/ux-fuzz-resize.py` with a recent
+tmux and a UTF-8 locale. This separate integration check starts its own tmux
+server, temporary profile, workspace and loopback model fixture. It exercises
+streaming, resizing, scrollback, history navigation, search, a Unicode draft
+and a pending permission before denying the operation and exiting Ally.
+Pass `--output /tmp/ally-resize` to save each visible frame (`.screen`) and
+the pane including available scrollback (`.all`) for comparison.
+
 ## Code Style
 
 - Use TypeScript for all new code

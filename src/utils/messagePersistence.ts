@@ -1,10 +1,15 @@
 import type { Message } from '../types/index.js';
 
+// Provenance survives resume and compaction. Text that looks like a report
+// is still ordinary chat when it came from a person.
+export function isAgentMessage(message: Message): boolean {
+  return message.role === 'user' && (!!message.metadata?.agentMessage || message.metadata?.source === 'agent');
+}
+
 /** Distinguish submitted user directions from harness messages using the user role. */
 export function isActualUserMessage(message: Message): boolean {
   return message.role === 'user'
-    && !message.metadata?.agentMessage
-    && message.metadata?.source !== 'agent'
+    && !isAgentMessage(message)
     && !message.metadata?.ephemeral
     && !message.metadata?.isConversationCheckpoint
     && !message.metadata?.isCommandResponse

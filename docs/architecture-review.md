@@ -127,13 +127,16 @@ Detachment preserves process identity, buffered output, cancellation ownership, 
 It does not reconstruct or fork the conversation.
 Supervision-capacity failures report the error without abandoning a running foreground command.
 
-Ink remains the renderer because replacing it also transfers input, Unicode, resize, scrollback, and teardown ownership.
-The CLI enables incremental rendering; the conversation store coalesces streaming notifications.
-Terminal measurements have one lifecycle per output, and bounded tool rendering measures the actual presentation.
-Pi’s separate agent and terminal interfaces provide a useful design reference.
-A replacement still needs measurements; using an alternate screen would also change scrollback and selection behavior.
-A renderer migration needs representative replay traces and measured user-visible gains while preserving committed history,
-input handling, accessibility, cancellation, and terminal restoration.
+The interactive CLI runs Ink on the alternate screen. Ink owns screen entry and restoration,
+input and incremental paints. TerminalContext shares one resize subscription per output.
+After a resize burst, Ink's stdout writer repaints the latest frame from the viewport origin.
+No session action or automatic redraw clears shell scrollback.
+
+BottomAlignedLayout reserves the measured footer and gives the transcript the remaining rows.
+TranscriptViewport renders a bounded window of entries and follows the newest output until the
+user pages away. While browsing, it anchors to an entry key and relative row within that entry.
+Search operates on the conversation store's bounded display projection. Active tools and streaming
+share the remaining live budget. See the [terminal regression harness](../scripts/ux-fuzz-resize.py).
 
 The [terminal UX audit](ux-fuzz-results.json) and [captures](ux-fuzz-evidence) retain representative interaction evidence.
 They document the tested interaction states and terminal sizes, rather than every possible combination.

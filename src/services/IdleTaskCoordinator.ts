@@ -14,6 +14,7 @@ import { IdleMessageGenerator, IdleContext } from './IdleMessageGenerator.js';
 import { AutoToolCleanupService } from './AutoToolCleanupService.js';
 import { SessionManager } from './SessionManager.js';
 import { Message, IService } from '../types/index.js';
+import { sessionDiscussion } from './conversationBounds.js';
 import { logger } from './Logger.js';
 import { setTerminalTitle } from '../utils/terminal.js';
 import { POLLING_INTERVALS } from '../config/constants.js';
@@ -207,7 +208,7 @@ export class IdleTaskCoordinator implements IService {
     if (await this.needsTitleWork()) {
       if (!admitted()) return;
       logger.debug('[IDLE_COORD] Title work needed, running regeneration');
-      await this.runTitleRegeneration(messages, admitted);
+      await this.runTitleRegeneration(sessionDiscussion(messages), admitted);
       return; // Only run one task at a time
     }
 
@@ -390,7 +391,7 @@ export class IdleTaskCoordinator implements IService {
     logger.debug('[IDLE_COORD] Starting idle message generation');
 
     // Get recent messages for context (last 5 exchanges)
-    const recentMessages = messages.slice(-10);
+    const recentMessages = sessionDiscussion(messages).slice(-10);
 
     // Trigger background idle message generation
     // Pass force=false to respect time interval

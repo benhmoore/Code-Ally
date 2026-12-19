@@ -54,12 +54,11 @@ export class AddDirCommand extends Command {
     if (result.success && result.path) {
       const systemReminder = createDirectoryAddedReminder(result.path);
       return {
-        handled: true,
-        response: result.message,
+        ...this.createConfirmation(result.message),
         updatedMessages: [systemReminder],
       };
     }
 
-    return this.createResponse(result.message);
+    return result.success ? this.createConfirmation(result.message) : this.createResponse(result.message);
   }
 }

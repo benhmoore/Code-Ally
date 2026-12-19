@@ -3,6 +3,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { toModelToolResult } from '../../utils/toolResultContent.js';
+import { presentMCPResult } from '../presentation.js';
 import { MCPTool } from '@mcp/MCPTool.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import type { MCPServerManager } from '@mcp/MCPServerManager.js';
@@ -173,6 +175,36 @@ describe('MCPTool', () => {
   });
 
   describe('executeImpl', () => {
+    it('keeps server data intact for the model and carries presentation separately', async () => {
+      const structuredContent = { items: [{ id: 'private-detail' }], total: 9 };
+      const content = JSON.stringify(structuredContent);
+      vi.mocked(mockManager.callTool).mockResolvedValueOnce({
+        content: [{ type: 'text', text: content }], structuredContent, isError: false,
+      });
+      const tool = createTool('example', { name: 'search', description: 'Search', inputSchema: {}, readOnlyHint: true });
+      const result = await tool.execute({});
+      expect(result._mcp).toEqual({ label: 'Example / Search', summary: '1 of 9 results', groupable: true });
+      expect(result.display_content).toBe('1 of 9 results');
+      const model = toModelToolResult(result);
+      expect(model.content).toBe(content);
+      expect(model).not.toHaveProperty('_mcp');
+      expect(model).not.toHaveProperty('display_content');
+    });
+
+    it('summarizes text JSON conservatively and preserves warnings', () => {
+      const present = (content: string) => presentMCPResult('Example', true, content);
+      expect(present('{"items":[]}')).toMatchObject({ summary: '0 results', groupable: true });
+      expect(presentMCPResult('Example', false, '[]').groupable).toBe(false);
+      expect(present('{"items":[],"warnings":[{"message":"Only some results"}]}')).toMatchObject({
+        warning: 'Warning · Only some results', groupable: false,
+      });
+      expect(present('{"outcome":"done","refusals":[],"changed":{"added":[{}],"modified":[{},{}]}}'))
+        .toMatchObject({ summary: 'done · 1 added · 2 modified', groupable: false });
+      expect(present('{"header":{}}').summary).toBe('');
+      expect(present('{"broken":').summary).toBe('');
+      expect(present('\x1b[31mPlain\ntext\x1b[0m').summary).toBe('Plain text');
+    });
+
     it('calls server manager with correct tool name and args', async () => {
       const tool = createTool('fs', { name: 'readFile', description: 'Read', inputSchema: {} });
 
@@ -216,6 +248,7 @@ describe('MCPTool', () => {
       const tool = createTool('browser', { name: 'screenshot', description: 'Capture', inputSchema: {} });
       const result = await tool.execute({});
 
+      expect(result._mcp).toMatchObject({ summary: '1 image', groupable: false });
       expect(result.content).toBe('Screenshot attached');
       expect(result.images).toEqual(['data:image/png;base64,aW1hZ2U=']);
       expect(result.content).not.toContain('aW1hZ2U=');

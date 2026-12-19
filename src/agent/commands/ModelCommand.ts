@@ -1,4 +1,4 @@
-import { choose, discover, groupModels, setVision } from '@services/ModelConnections.js';
+import { chooseWithDetails, discover, groupModels, setVision } from '@services/ModelConnections.js';
 /**
  * ModelCommand - Change AI model
  *
@@ -23,10 +23,11 @@ import { createModelConfigCoordinator } from '@services/createModelConfigCoordin
 export class ModelCommand extends Command {
   static readonly metadata: CommandMetadata = {
     name: '/model',
-    description: 'Switch LLM model',
+    description: 'Choose a primary, background, or vision model',
     helpCategory: 'Core',
     subcommands: [
-      { name: '<model>', description: 'Select the main coding model' },
+      { name: '<model>', description: 'Select the primary model', args: '[--connection <name>]' },
+      { name: 'ally', aliases: ['main'], description: 'Choose the primary model', args: '[model]' },
       { name: 'vision', description: 'Choose an image analysis model', args: '[model | --reset]' },
       { name: 'service', description: 'Choose the background model', args: '[model]' },
     ],
@@ -80,7 +81,7 @@ export class ModelCommand extends Command {
     if (modelType === 'vision' || connection || saved.model_connections) {
       try {
         if (modelType === 'vision' && modelName === '--reset' && !connection)
-          return this.createResponse(await setVision(serviceRegistry));
+          return this.createConfirmation(await setVision(serviceRegistry));
         if (!modelName && serviceRegistry.get('activity_stream'))
           return this.emitActivityEvent(serviceRegistry, ActivityEventType.CONNECTIONS_REQUEST, { slot: modelType });
         const catalog = connection ? [] : groupModels(await discover(saved));
@@ -94,9 +95,11 @@ export class ModelCommand extends Command {
             (matches.length ? 'Available on ' + matches.join(', ') : 'Model not discovered') +
               '. Specify --connection <name> or use /model.'
           );
-        return this.createResponse(
-          await choose(serviceRegistry, modelType, { connection: connection ?? matches[0]!, model: modelName })
-        );
+        const result = await chooseWithDetails(serviceRegistry, modelType, {
+          connection: connection ?? matches[0]!,
+          model: modelName,
+        });
+        return this.createResponse(result.message, result.confirmation);
       } catch (error) {
         return this.createError(formatError(error));
       }
@@ -113,8 +116,8 @@ export class ModelCommand extends Command {
           data: outcome.configUpdate,
         });
       const content = outcome.messages.join('\n');
-      if (outcome.status === 'switched') return this.createResponse(content);
-      if (outcome.status === 'superseded') return this.createResponse('A newer model selection replaced this request.');
+      if (outcome.status === 'switched') return this.createResponse(content, outcome.confirmation);
+      if (outcome.status === 'superseded') return this.createConfirmation('A newer model selection replaced this request.');
       return this.createError(content || 'Model selection unavailable. Run /config setup.');
     }
 

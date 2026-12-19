@@ -77,18 +77,21 @@ describe('CompletionProvider', () => {
       expect(values).not.toContain('agent'); // Doesn't match
     });
 
-    it('should mark multi-component slash commands for Enter insertion', async () => {
-      const completions = await provider.getCompletions('/ta', 3);
+    it('keeps commands requiring a path open for editing', async () => {
+      const completions = await provider.getCompletions('/fo', 3);
 
-      const taskCommand = completions.find(c => c.value === 'task');
-      expect(taskCommand?.enterBehavior).toBe('insert');
+      const focusCommand = completions.find(c => c.value === 'focus');
+      expect(focusCommand?.enterBehavior).toBe('insert');
     });
 
-    it('should mark leaf slash commands for Enter submission', async () => {
+    it('keeps destructive completions open for explicit submission', async () => {
       const completions = await provider.getCompletions('/cl', 3);
 
       const clearCommand = completions.find(c => c.value === 'clear');
-      expect(clearCommand?.enterBehavior).toBe('submit');
+      expect(clearCommand).toMatchObject({ destructive: true, enterBehavior: 'insert' });
+      expect(await provider.getCompletions('/config r', 9)).toContainEqual(expect.objectContaining({
+        value: 'reset', destructive: true, enterBehavior: 'insert',
+      }));
     });
 
     it('should include descriptions', async () => {

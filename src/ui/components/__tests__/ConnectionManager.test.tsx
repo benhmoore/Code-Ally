@@ -117,6 +117,7 @@ it('shows the image destination before pinning and can switch back to native ima
     expect(press.frame()).toContain(manager.getConfig().endpoint);
     await press(enter);
     await vi.waitFor(() => expect(manager.getConfig().model_connections?.vision?.model).toBe('observer'));
+    await vi.waitFor(() => expect(press.frame()).toContain('Use primary model for images'));
     await press(end);
     await press('\x1b[A');
     await press(enter);

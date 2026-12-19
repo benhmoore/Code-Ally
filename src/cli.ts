@@ -95,8 +95,7 @@ function writeTerminal(value: string): void {
  */
 function resetTerminalState(): void {
   writeTerminal(
-    '\x1b[2J\x1b[H'       // Clear screen and move cursor to home
-    + '\x1b]8;;\x1b\\'    // Close any open hyperlinks (OSC 8)
+    '\x1b]8;;\x1b\\'    // Close any open hyperlinks (OSC 8)
     + '\x1b]9;4;0;\x07'    // Clear terminal tab progress bar (OSC 9;4)
     + '\x1b[0m'            // Reset all text formatting (SGR 0)
     + '\x1b[?25h'          // Show cursor
@@ -110,7 +109,7 @@ function resetTerminalState(): void {
 
 /**
  * Lightweight terminal state re-assertion after process resume (SIGCONT).
- * Unlike resetTerminalState(), this does NOT clear the screen — the user's
+ * Leave the contents intact so the user's
  * conversation history should remain visible after Ctrl+Z / fg.
  */
 function reassertTerminalState(): void {
@@ -1670,6 +1669,8 @@ async function main() {
         stdin: terminalInput as unknown as NodeJS.ReadStream,
         exitOnCtrlC: false,
         patchConsole: true, // Intercept console to prevent interference with Ink rendering
+        // Keep shell history untouched. The transcript owns paging and search.
+        alternateScreen: true,
         // Rewrite only the lines that changed between frames. The default
         // writer erases and repaints the whole live region on every frame,
         // which is the flicker seen while a response streams.

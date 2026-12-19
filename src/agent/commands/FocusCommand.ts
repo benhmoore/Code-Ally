@@ -57,6 +57,6 @@ export class FocusCommand extends Command {
     }
 
     const result = await focusManager.setFocus(path);
-    return this.createResponse(result.message);
+    return result.success ? this.createConfirmation(result.message) : this.createResponse(result.message);
   }
 }

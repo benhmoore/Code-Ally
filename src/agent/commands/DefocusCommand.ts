@@ -38,6 +38,6 @@ export class DefocusCommand extends Command {
     }
 
     const result = focusManager.clearFocus();
-    return this.createResponse(result.message);
+    return result.success ? this.createConfirmation(result.message) : this.createResponse(result.message);
   }
 }

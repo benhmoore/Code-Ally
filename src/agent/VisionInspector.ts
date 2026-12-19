@@ -41,7 +41,7 @@ export class VisionInspector {
     config: Config,
     question: string,
     signal: AbortSignal,
-    status: (text: string) => void,
+    status: (text: string, severity?: 'warning') => void,
     append: (message: Message) => void
   ) {
     for (const { target, source, images } of this.pending.splice(0)) {
@@ -109,18 +109,18 @@ export class VisionInspector {
             status(
               rejected
                 ? label + ' cannot accept this image. Check /model vision.'
-                : 'Could not inspect image with ' + label + '. Check /model vision.'
+                : 'Could not inspect image with ' + label + '. Check /model vision.', 'warning'
             );
           }
-          append({ role: 'user', content: evidence, metadata: { backgroundTaskResult: true, persistent: true } });
+          append({ role: 'user', content: evidence, metadata: { backgroundTaskResult: true, persistent: true, visionObservation: true } });
         }
       } catch {
         if (signal.aborted) return;
-        status('Vision model unavailable · ' + label + '. Check /model vision.');
+        status('Vision model unavailable · ' + label + '. Check /model vision.', 'warning');
         append({
           role: 'user',
           content: 'No visual evidence available for ' + source + '. Image analysis unavailable.',
-          metadata: { backgroundTaskResult: true, persistent: true },
+          metadata: { backgroundTaskResult: true, persistent: true, visionObservation: true },
         });
       } finally {
         await client?.close?.();

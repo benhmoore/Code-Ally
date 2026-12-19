@@ -8,6 +8,7 @@
 import { ModelClient } from '../llm/ModelClient.js';
 import { Message, BackgroundTask } from '../types/index.js';
 import { CancellableService } from '../types/CancellableService.js';
+import { sessionDiscussion } from './conversationBounds.js';
 import { logger } from './Logger.js';
 import { TEXT_LIMITS } from '../config/constants.js';
 import type { SessionManager } from './SessionManager.js';
@@ -100,7 +101,8 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
    * @param messages - Conversation messages (typically first 1-2 messages)
    * @returns Generated title
    */
-  async generateTitle(messages: Message[]): Promise<string> {
+  async generateTitle(input: Message[]): Promise<string> {
+    const messages = sessionDiscussion(input);
     // If generation is disabled, use fallback immediately
     if (!this.enableGeneration) {
       return this.createFallbackTitle(messages);
@@ -267,12 +269,9 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
       logger.debug(`[TITLE_GEN] 🔄 Regenerating title from ${messagesOrFirstMessage.length} messages`);
       title = await this.regenerateTitle(messagesOrFirstMessage);
     } else {
-      const firstMessage = typeof messagesOrFirstMessage === 'string'
-        ? messagesOrFirstMessage
-        : messagesOrFirstMessage[0]?.content || '';
-      title = await this.generateTitle([
-        { role: 'user', content: firstMessage },
-      ]);
+      title = await this.generateTitle(typeof messagesOrFirstMessage === 'string'
+        ? [{ role: 'user', content: messagesOrFirstMessage }]
+        : messagesOrFirstMessage);
     }
     if (this.closed || generation !== this.generation) return;
     logger.debug(`[TITLE_GEN] 📝 Generated title: "${title}"`);
@@ -312,7 +311,8 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
    * @param messages - Full conversation messages
    * @returns Regenerated title
    */
-  private async regenerateTitle(messages: Message[]): Promise<string> {
+  private async regenerateTitle(input: Message[]): Promise<string> {
+    const messages = sessionDiscussion(input);
     // If generation is disabled, use fallback immediately
     if (!this.enableGeneration) {
       return this.createFallbackTitle(messages);
@@ -322,10 +322,7 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
       return 'New Session';
     }
 
-    // Get last 5-10 user/assistant messages (filter out system/tool messages)
-    const relevantMessages = messages
-      .filter(msg => msg.role === 'user' || msg.role === 'assistant')
-      .slice(-10);
+    const relevantMessages = messages.slice(-10);
 
     if (relevantMessages.length === 0) {
       return 'New Session';

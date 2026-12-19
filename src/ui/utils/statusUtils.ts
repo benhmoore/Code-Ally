@@ -4,9 +4,29 @@
 
 import { UI_SYMBOLS } from '@config/uiSymbols.js';
 import { UI_COLORS } from '../constants/colors.js';
-import type { ToolStatus } from '../../types/index.js';
+import type { NoticeSeverity, ToolCallState, ToolStatus } from '../../types/index.js';
 
 export type { ToolStatus };
+
+/** Explain outcomes even when a collapsed call hides its details. */
+export function getOutcomeLabel({ status, error_type }: ToolCallState): string | undefined {
+  switch (status) {
+    case 'awaiting_user': return 'Awaiting approval';
+    case 'scheduled': return 'Queued';
+    case 'denied': return error_type === 'policy_denied' ? 'Policy denied' : 'Denied';
+    case 'cancelled':
+      if (error_type === 'approval_cancelled') return 'Withdrawn';
+      if (error_type === 'approval_conflict') return 'Skipped';
+      return 'Canceled';
+    default: return undefined;
+  }
+}
+
+export function getNoticeColor(severity: NoticeSeverity = 'info'): string {
+  if (severity === 'error') return UI_COLORS.ERROR;
+  if (severity === 'warning') return UI_COLORS.WARNING;
+  return UI_COLORS.TEXT_DIM;
+}
 
 /**
  * Get the color for a tool status
@@ -25,8 +45,11 @@ export function getStatusColor(status: ToolStatus): string {
       return UI_COLORS.WARNING;
     case 'success':
       return UI_COLORS.TEXT_DEFAULT;
-    case 'error':
     case 'cancelled':
+      return UI_COLORS.TEXT_DIM;
+    case 'denied':
+      return UI_COLORS.WARNING;
+    case 'error':
       return UI_COLORS.ERROR;
     default:
       return UI_COLORS.TEXT_DEFAULT;
@@ -57,6 +80,8 @@ export function getStatusIcon(status: ToolStatus): string {
       return UI_SYMBOLS.STATUS.ERROR;
     case 'cancelled':
       return UI_SYMBOLS.STATUS.CANCELLED;
+    case 'denied':
+      return UI_SYMBOLS.STATUS.DENIED;
     case 'awaiting_user':
       return UI_SYMBOLS.STATUS.AWAITING_USER;
     default:

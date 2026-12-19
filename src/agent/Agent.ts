@@ -1769,9 +1769,9 @@ export class Agent {
       this.pauseActivityMonitoring();
       try {
         await this.vision.inspect(this.appConfig, user?.metadata?.submittedContent ?? user?.content ?? '',
-          this.interruptionManager.beginRequest(), message => this.emitEvent({
+          this.interruptionManager.beginRequest(), (message, severity) => this.emitEvent({
             id: this.generateId(), type: ActivityEventType.STATUS_MESSAGE, timestamp: Date.now(),
-            parentId: executionContext.parentCallId, data: { message },
+            parentId: executionContext.parentCallId, data: { message, severity, transient: severity ? undefined : 'vision' },
           }), evidence => this.conversationManager.addMessage(evidence));
       } finally {
         this.resumeActivityMonitoring(!this.interruptionManager.isInterrupted());
@@ -2764,7 +2764,7 @@ export class Agent {
       throw new Error(`Target message at index ${userMessageIndex} not found`);
     }
 
-    const cutoffIndex = transcript.findIndex(m => m.id === targetMessage.id);
+    const cutoffIndex = transcript.indexOf(targetMessage);
 
     if (cutoffIndex === -1) {
       throw new Error('Target message not found in conversation history');
@@ -2797,8 +2797,8 @@ export class Agent {
 
     logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Rewound to message', userMessageIndex, '- Total messages now:', this.conversationManager.getMessageCount());
 
-    // Return the target message content for pre-filling the input
-    return targetMessage.content;
+    // Keep hook-added context out of the editable input.
+    return targetMessage.metadata?.submittedContent ?? targetMessage.content;
   }
 
   /**

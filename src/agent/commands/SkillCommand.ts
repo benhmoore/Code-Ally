@@ -8,20 +8,19 @@
  */
 
 import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
+import { ActivityEventType, type Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
 export class SkillCommand extends Command {
   static readonly metadata: CommandMetadata = {
     name: '/skill',
     description: 'Manage skills',
     helpCategory: 'Core',
-    completion: { enterBehavior: 'insert' },
     subcommands: [
-      { name: 'list', description: 'List available skills' },
+      { name: 'list', aliases: ['ls'], description: 'List available skills' },
       { name: 'show', description: 'Show skill details', args: '<name>' },
       { name: 'reload', description: 'Reload skills from disk' },
     ],
@@ -40,8 +39,13 @@ export class SkillCommand extends Command {
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'skill' });
+    }
+
     // No args - show help
     if (args.length === 0) {
       return this.showHelp();
@@ -61,7 +65,7 @@ export class SkillCommand extends Command {
       default:
         return {
           handled: true,
-          response: `Unknown skill subcommand: ${subcommand}. Use /skill for help.`,
+          response: `Unknown skill subcommand: ${subcommand}. Use /help skill for available commands.`,
         };
     }
   }
@@ -149,6 +153,6 @@ export class SkillCommand extends Command {
     await skillManager.reload();
     const count = skillManager.getSkillCount();
 
-    return this.createResponse(`Reloaded ${count} skill(s) from disk.`);
+    return this.createConfirmation(`Reloaded ${count} skill(s) from disk.`);
   }
 }

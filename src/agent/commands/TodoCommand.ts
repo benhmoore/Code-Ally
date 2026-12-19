@@ -2,16 +2,16 @@
  * TodoCommand - Manage session todo list
  *
  * Provides subcommands for adding, completing, and clearing todos.
- * Shows multi-line todo list display when invoked without arguments.
+ * Interactive sessions open the manager. /todo list prints the numbered list.
  */
 
 import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
+import { ActivityEventType, type Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import type { TodoManager } from '@services/TodoManager.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
 export class TodoCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -19,10 +19,11 @@ export class TodoCommand extends Command {
     description: 'Manage todo list',
     helpCategory: 'Todos',
     subcommands: [
+      { name: 'list', description: 'List todos with their completion numbers' },
       { name: 'add', description: 'Add a todo', args: '<task>' },
       { name: 'complete', description: 'Complete a todo', args: '<n>' },
-      { name: 'clear', description: 'Clear completed todos' },
-      { name: 'clear all', description: 'Clear all todos' },
+      { name: 'clear', destructive: true, description: 'Clear completed todos' },
+      { name: 'clear all', destructive: true, description: 'Clear all todos' },
     ],
     useYellowOutput: true,
   };
@@ -38,12 +39,15 @@ export class TodoCommand extends Command {
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    if (!args.length && context?.interactive) {
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'todo' });
+    }
     const argString = args.join(' ').trim();
 
-    // No args → show todos (multi-line display, not yellow)
-    if (!argString) {
+    if (!argString || argString.toLowerCase() === 'list') {
       return await this.handleTodoShow(serviceRegistry);
     }
 
@@ -68,10 +72,11 @@ export class TodoCommand extends Command {
         return this.handleTodoAdd(todoManager, parts.slice(1).join(' '));
 
       case 'complete':
+        if (parts.length !== 2) return this.createError('Usage: /todo complete <index>');
         return this.handleTodoComplete(todoManager, parts.length > 1 ? parts[1] : undefined);
 
       case 'clear': {
-        // Check for "clear all" vs "clear"
+        if (parts.length > 2 || (parts[1] && parts[1].toLowerCase() !== 'all')) return this.createError('Usage: /todo clear [all]');
         const clearAll = parts.length > 1 && parts[1]?.toLowerCase() === 'all';
         return this.handleTodoClear(todoManager, clearAll);
       }
@@ -101,25 +106,13 @@ export class TodoCommand extends Command {
       };
     }
 
-    const inProgress = todoManager.getInProgressTodo();
-    const pending = todos.filter(t => t.status === 'pending');
+    // Use the same ordering as completeTodoByIndex, including in-progress items.
+    const unfinished = todos.filter(todo => todo.status !== 'completed');
     const completed = todoManager.getCompletedTodos();
-
     let output = '**Todo List**\n\n';
-
-    // Show in-progress task (highlighted)
-    if (inProgress) {
-      output += `**In Progress**\n→ ☐ ${inProgress.task}\n\n`;
-    }
-
-    // Show pending tasks with indices (used by /todo complete <n>)
-    if (pending.length > 0) {
-      output += '**Pending**\n';
-      pending.forEach((todo, index) => {
-        output += `\`${index}\` ☐ ${todo.task}\n`;
-      });
-      output += '\n';
-    }
+    unfinished.forEach((todo, index) => {
+      output += "`" + index + "` " + (todo.status === 'in_progress' ? '→ ' : '☐ ') + todo.task + '\n';
+    });
 
     // Show completed tasks
     if (completed.length > 0) {
@@ -149,7 +142,7 @@ export class TodoCommand extends Command {
     todos.push(newTodo);
     todoManager.setTodos(todos);
 
-    return this.createResponse(`Todo added: ${task.trim()}`);
+    return this.createConfirmation(`Todo added: ${task.trim()}`);
   }
 
   /**
@@ -163,19 +156,19 @@ export class TodoCommand extends Command {
       return this.createError('Index required. Usage: /todo complete <index>');
     }
 
-    const index = parseInt(indexStr, 10);
+    const index = Number(indexStr);
 
-    if (isNaN(index) || index < 0) {
-      return this.createError('Invalid index. Use /todo to see indices.');
+    if (!/^\d+$/.test(indexStr) || !Number.isSafeInteger(index)) {
+      return this.createError('Invalid index. Use /todo list to see indices.');
     }
 
     const completedTodo = todoManager.completeTodoByIndex(index);
 
     if (!completedTodo) {
-      return this.createError(`No pending todo at index ${index}. Use /todo to see current list.`);
+      return this.createError(`No unfinished todo at index ${index}. Use /todo to see current list.`);
     }
 
-    return this.createResponse(`Completed: ${completedTodo.task}`);
+    return this.createConfirmation(`Completed: ${completedTodo.task}`);
   }
 
   /**
@@ -188,9 +181,9 @@ export class TodoCommand extends Command {
     const cleared = todoManager.clearTodos(clearAll);
 
     if (cleared === 0) {
-      return this.createResponse(clearAll ? 'No todos to clear.' : 'No completed todos to clear.');
+      return this.createConfirmation(clearAll ? 'No todos to clear.' : 'No completed todos to clear.');
     }
 
-    return this.createResponse(`Cleared ${cleared} todo(s).`);
+    return this.createConfirmation(`Cleared ${cleared} todo(s).`);
   }
 }

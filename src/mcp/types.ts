@@ -6,6 +6,8 @@ export interface MCPToolDefinition {
   name: string;
   description: string;
   inputSchema: Record<string, any>;
+  /** Presentation hint only. Never authorizes an operation. */
+  readOnlyHint?: boolean;
 }
 
 export interface MCPToolResult {

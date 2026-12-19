@@ -15,6 +15,33 @@ const mounted: Array<{ unmount: () => void }> = [];
 afterEach(() => mounted.splice(0).forEach(item => item.unmount()));
 
 describe('nested tool direction rendering', () => {
+  it.each(['agent', 'sessions'])('summarizes %s without rendering its report', async toolName => {
+    const stdout = new Stdout();
+    const call: ToolCallState = {
+      id: 'task', toolName, arguments: { description: 'Review persistence', task_prompt: 'Long instructions' },
+      status: 'success', startTime: 1, endTime: 15, output: 'Private report', toolUseCount: 4,
+    };
+    mounted.push(render(<ToolCallDisplay toolCall={call}/>, {
+      stdout: stdout as unknown as NodeJS.WriteStream,
+      debug: true, exitOnCtrlC: false, patchConsole: false,
+    }));
+    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain('Review persistence'));
+    expect(stdout.frames.at(-1)).not.toMatch(/Private report|Long instructions|4 tool uses/);
+  });
+
+  it('keeps decisions and failures visible while a task is compact', async () => {
+    const stdout = new Stdout();
+    const call: ToolCallState = { id: 'task', toolName: 'agent', arguments: {}, status: 'executing', startTime: 1, collapsed: true };
+    mounted.push(render(<ToolCallDisplay toolCall={{ ...call, children: [
+      { id: 'decision', toolName: 'write', arguments: {}, status: 'awaiting_user', startTime: 2 },
+      { id: 'failure', toolName: 'read', arguments: {}, status: 'error', error: 'Missing file', startTime: 3 },
+      { id: 'success', toolName: 'glob', arguments: {}, status: 'success', startTime: 4 },
+    ] }}/>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false }));
+    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain('Write'));
+    expect(stdout.frames.at(-1)).toContain('Missing file');
+    expect(stdout.frames.at(-1)).not.toContain('Glob');
+  });
+
   it('shows denied review reasons without executing embedded terminal controls', async () => {
     const stdout = new Stdout();
     const call: ToolCallState = {

@@ -18,7 +18,7 @@ import { marked } from 'marked';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
 import { FORMATTING } from '@config/constants.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { expandTabsAnsiAware, padAnsiToWidth, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
+import { padAnsiToWidth, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 import { hyperlink } from '@utils/terminal.js';
 import { UI_SYMBOLS } from '@config/uiSymbols.js';
 import { UI_COLORS } from '../constants/colors.js';
@@ -439,48 +439,27 @@ const CodeBlockRenderer: React.FC<{ content: string; language?: string; highligh
   highlighter,
   width,
 }) => {
-  // Chrome around code content: left padding (2) + border + space (2) + space + border (2).
-  const CODE_BLOCK_OVERHEAD = 6;
-  const availableWidth = Math.max(20, width - CODE_BLOCK_OVERHEAD);
-
-  // Highlight the code
+  // Keep the language in the top rule. A continuation gutter distinguishes
+  // soft wraps from actual newlines without dropping the end of a command.
+  const framed = width >= 12;
+  const availableWidth = Math.max(1, width - (framed ? 4 : 0));
   const highlighted = highlighter.highlight(content, { language });
-  const lines = highlighted.split('\n');
-
-  // Create border lines
-  const topBorder = UI_SYMBOLS.BORDER.TOP_LEFT + UI_SYMBOLS.BORDER.HORIZONTAL.repeat(availableWidth + 2) + UI_SYMBOLS.BORDER.TOP_RIGHT;
-  const bottomBorder = UI_SYMBOLS.BORDER.BOTTOM_LEFT + UI_SYMBOLS.BORDER.HORIZONTAL.repeat(availableWidth + 2) + UI_SYMBOLS.BORDER.BOTTOM_RIGHT;
-
+  const label = truncateAnsiToWidth(language || 'code', Math.max(1, width - 6));
+  const rule = UI_SYMBOLS.BORDER.HORIZONTAL;
   return (
-    <Box flexDirection="column" paddingLeft={2}>
-      <Text dimColor color={UI_COLORS.TEXT_DIM}>
-        {language ? `[${language}]` : '[code]'}
-      </Text>
-      <Box flexDirection="column">
-        {/* Top border */}
-        <Text dimColor>{topBorder}</Text>
-
-        {/* Content lines */}
-        {lines.map((line, idx) => {
-          // Truncate over-long lines, otherwise pad to a fixed width so the
-          // right border stays aligned regardless of content.
-          const expanded = expandTabsAnsiAware(line);
-          const displayLine = visibleLength(expanded) > availableWidth
-            ? truncateAnsiToWidth(expanded, availableWidth)
-            : padAnsiToWidth(expanded, availableWidth);
-
-          return (
-            <Box key={idx}>
-              <Text dimColor>│ </Text>
-              <Text>{displayLine}</Text>
-              <Text dimColor> │</Text>
-            </Box>
-          );
-        })}
-
-        {/* Bottom border */}
-        <Text dimColor>{bottomBorder}</Text>
-      </Box>
+    <Box flexDirection="column" width={width}>
+      {framed && (
+        <Text dimColor>┌─ {label} {rule.repeat(width - 5 - visibleLength(label))}┐</Text>
+      )}
+      {highlighted.split('\n').map((line, index) =>
+        wrapAnsiText(line, availableWidth, { preserveWhitespace: true }).map((part, row) => (
+          <Box key={index + '-' + row}>
+            {framed && <Text dimColor>{row ? '┊ ' : '│ '}</Text>}
+            <Text>{padAnsiToWidth(part, availableWidth)}</Text>
+            {framed && <Text dimColor> │</Text>}
+          </Box>
+        )))}
+      {framed && <Text dimColor>└{rule.repeat(width - 2)}┘</Text>}
     </Box>
   );
 };

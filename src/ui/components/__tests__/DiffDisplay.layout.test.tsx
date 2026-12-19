@@ -1,8 +1,9 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
-import { Box, render } from 'ink';
+import { Box, render, renderToString } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stripAnsi } from '@utils/terminalText.js';
+import { boundToolCalls } from '../../../services/conversationBounds.js';
 import { DiffDisplay } from '../DiffDisplay.js';
 
 class FakeStdout extends EventEmitter {
@@ -54,4 +55,24 @@ describe('DiffDisplay layout', () => {
     expect(removed).toBeDefined();
     expect(removed).not.toContain('const answer = 42;');
   });
+});
+
+it('renders a change after the old preview cutoff with the original line number', () => {
+  const prefix = 'unchanged\n'.repeat(8000);
+  const [call] = boundToolCalls([{
+    id: 'edit', toolName: 'apply-patch', status: 'success', startTime: 1, arguments: {},
+    diffPreview: { filePath: 'registry.ts', operationType: 'apply-patch',
+      oldContent: prefix + 'old\n', newContent: prefix + 'replacement\n' },
+  }]);
+  const text = stripAnsi(renderToString(<DiffDisplay {...call!.diffPreview!}/>));
+  expect(text).toContain('registry.ts');
+  expect(text).toContain('1 addition');
+  expect(text).toMatch(/8001.*replacement/);
+  expect(text).not.toMatch(/content omitted|no changes/);
+});
+
+it('reports oversized previews honestly and suppresses empty diffs', () => {
+  const props = { oldContent: '', newContent: '', filePath: 'file.ts' };
+  expect(renderToString(<DiffDisplay {...props}/>)).toBe('');
+  expect(renderToString(<DiffDisplay {...props} tooLarge/>)).toContain('Diff too large to preview');
 });

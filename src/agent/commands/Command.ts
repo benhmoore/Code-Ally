@@ -54,16 +54,21 @@ export abstract class Command {
    * @param content - Response content
    * @returns CommandResult with yellow styling if useYellowOutput is true
    */
-  protected createResponse(content: string): CommandResult {
+  protected createResponse(content: string, confirmation?: string): CommandResult {
     return {
       handled: true,
       response: content,
+      ...(confirmation && { confirmation }),
       metadata: this.useYellowOutput ? { isCommandResponse: true } : undefined,
     };
   }
 
+  protected createConfirmation(content: string, confirmation = content): CommandResult {
+    return this.createResponse(content, confirmation);
+  }
+
   /**
-   * Helper to create an error response (not styled in yellow)
+   * Identify failures independently of the wording in the response.
    *
    * @param error - Error message
    * @returns CommandResult with error message
@@ -72,6 +77,7 @@ export abstract class Command {
     return {
       handled: true,
       response: `Error: ${error}`,
+      metadata: { isError: true },
     };
   }
 

@@ -66,12 +66,11 @@ export class RemoveDirCommand extends Command {
     if (result.success && result.path) {
       const systemReminder = createDirectoryRemovedReminder(result.path);
       return {
-        handled: true,
-        response: result.message,
+        ...this.createConfirmation(result.message),
         updatedMessages: [systemReminder],
       };
     }
 
-    return this.createResponse(result.message);
+    return result.success ? this.createConfirmation(result.message) : this.createResponse(result.message);
   }
 }

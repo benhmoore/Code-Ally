@@ -1,78 +1,52 @@
-import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Box, Static, measureElement, type DOMElement } from 'ink';
-import { useTerminalRows } from '../hooks/useTerminalRows.js';
-import { useTerminalWidth } from '../hooks/useTerminalWidth.js';
+import React, { createContext, useCallback, useContext, useMemo, useRef } from 'react';
+import { Box, useBoxMetrics, type DOMElement, type Key } from 'ink';
+import { useTerminalDimensions } from '../contexts/TerminalContext.js';
+import type { TerminalInputStream } from '@utils/terminalInput.js';
+import { LAYOUT } from '@config/constants.js';
 
+type HistoryHandler = (input: string, key: Partial<Key>, lines?: number) => boolean;
 interface BottomLayoutContext {
-  commitRows: (rows: number) => void;
-  measure: () => void;
   liveRows: number;
+  historyHandler: React.MutableRefObject<HistoryHandler | null>;
+  handleHistoryKey: HistoryHandler;
 }
 const LayoutContext = createContext<BottomLayoutContext | null>(null);
 export const useBottomLayout = () => useContext(LayoutContext);
 
-/** Keep the interaction region at the bottom while preserving native scrollback. */
-export function BottomAlignedLayout({ children, footer, historyKey }: {
+/** Reserve the measured interaction region first. Yoga clips the oldest
+ * transcript rows when the remaining space fills, including on local updates. */
+export function BottomAlignedLayout({ children, footer, historyKey, wheelInput }: {
   children: React.ReactNode;
   footer: React.ReactNode;
-  historyKey: number;
+  historyKey: string | number;
+  wheelInput?: TerminalInputStream;
 }) {
-  const rows = Math.max(1, useTerminalRows() - 1); // Ink needs a row for its trailing newline.
-  const width = useTerminalWidth();
-  const bodyRef = useRef<DOMElement>(null);
+  const { rows: rawRows, width } = useTerminalDimensions();
+  const rows = Math.max(1, rawRows - 1); // Ink's trailing newline
   const footerRef = useRef<DOMElement>(null);
-  const [sizes, setSizes] = useState({ body: 0, footer: 0 });
-  // Physical row counts belong to one geometry. Terminal reflow invalidates
-  // them; begin a fresh live viewport while leaving prior output in scrollback.
-  const geometry = `${historyKey}:${width}:${rows}`;
-  const [history, setHistory] = useState({ key: geometry, rows: 0 });
-  if (history.key !== geometry) setHistory({ key: geometry, rows: 0 });
-  const committedRows = history.key === geometry ? history.rows : 0;
-  const commitRows = useCallback((count: number) => {
-    setHistory(previous => ({ key: geometry,
-      rows: (previous.key === geometry ? previous.rows : 0) + count }));
-  }, [geometry]);
-  const measure = useCallback(() => {
-    const body = bodyRef.current ? measureElement(bodyRef.current).height : 0;
-    const footerHeight = footerRef.current ? measureElement(footerRef.current).height : 0;
-    setSizes(previous => previous.body === body && previous.footer === footerHeight
-      ? previous : { body, footer: footerHeight });
-  }, []);
-  useLayoutEffect(measure);
-  const liveRows = Math.max(0, rows - sizes.footer);
-  const context = useMemo(() => ({ commitRows, measure, liveRows }), [commitRows, measure, liveRows]);
-  const height = Math.min(rows, Math.max(rows - committedRows, sizes.body + sizes.footer));
+  const { height: footerHeight } = useBoxMetrics(footerRef);
+  const liveRows = Math.max(0, rows - footerHeight);
+  const historyHandler = useRef<HistoryHandler | null>(null);
+  const handleHistoryKey = useCallback<HistoryHandler>((input, key, lines) =>
+    historyHandler.current?.(input, key, lines) ?? false, []);
+  React.useEffect(() => wheelInput?.onMouse(event => {
+    if (event.kind === 'wheel') handleHistoryKey('', { pageUp: event.wheel === 'up', pageDown: event.wheel === 'down' }, 3);
+  }), [wheelInput, handleHistoryKey]);
+  const context = useMemo(() => ({ liveRows, historyHandler, handleHistoryKey }),
+    [liveRows, handleHistoryKey]);
 
   return (
     <LayoutContext.Provider value={context}>
-      <Box width={width} height={height} flexDirection="column" paddingX={1} overflowY="hidden">
-        <Box flexDirection="column" flexShrink={1} height={Math.min(liveRows, sizes.body)} overflowY="hidden">
-          <Box ref={bodyRef} position="absolute" width="100%" flexDirection="column">{children}</Box>
+      <Box width={width} height={rows} flexDirection="column" paddingX={LAYOUT.ROOT_PADDING_X} overflow="hidden">
+        <Box flexDirection="column" flexShrink={1} justifyContent="flex-end" overflow="hidden">
+          <Box key={historyKey} flexDirection="column" flexShrink={0}>{children}</Box>
         </Box>
         <Box flexGrow={1} />
-        <Box flexDirection="column" flexShrink={0} height={sizes.footer ? Math.min(rows, sizes.footer) : undefined}
-          justifyContent="flex-end" overflowY="hidden">
+        <Box flexDirection="column" flexShrink={0} maxHeight={rows}
+          justifyContent="flex-end" overflow="hidden">
           <Box ref={footerRef} flexDirection="column" flexShrink={0}>{footer}</Box>
         </Box>
       </Box>
     </LayoutContext.Provider>
   );
-}
-
-/** Measure a finalized batch before printing it, so padding cannot scroll it away. */
-export function CommittedTranscript({ children, width }: { children: React.ReactNode; width: number }) {
-  const layout = useBottomLayout();
-  const ref = useRef<DOMElement>(null);
-  const [ready, setReady] = useState(!layout);
-  useLayoutEffect(() => {
-    if (ready || !ref.current || !layout) return;
-    layout.commitRows(measureElement(ref.current).height);
-    setReady(true);
-  }, [ready, layout]);
-  if (!ready) {
-    return <Box position="absolute" flexDirection="column" width={width} height={0} overflow="hidden">
-      <Box ref={ref} position="absolute" flexDirection="column" width={width}>{children}</Box>
-    </Box>;
-  }
-  return <Static items={[children]} style={{ width }}>{item => <React.Fragment key="batch">{item}</React.Fragment>}</Static>;
 }

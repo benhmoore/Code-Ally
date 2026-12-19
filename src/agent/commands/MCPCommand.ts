@@ -33,7 +33,7 @@ export class MCPCommand extends Command {
       { name: 'restart', description: 'Restart server and refresh tools', args: '<name>' },
       { name: 'add', description: 'Add a server (preset, key=value, or pasted JSON)', args: '[name]' },
       { name: 'import', description: 'Import server(s) from pasted MCP JSON', args: '<json>' },
-      { name: 'remove', description: 'Remove server and config', args: '<name>' },
+      { name: 'remove', destructive: true, description: 'Remove server and config', args: '<name>' },
       { name: 'tools', description: 'List discovered tools', args: '[name]' },
     ],
     useYellowOutput: true,
@@ -74,7 +74,7 @@ export class MCPCommand extends Command {
         const name = parts.slice(1).join(' ').trim();
         if (!name) return this.createError(`Server name required. Use \`/mcp ${action} <name>\``);
         try {
-          return this.createResponse(await runServerAction(serviceRegistry, action, name));
+          return this.createConfirmation(await runServerAction(serviceRegistry, action, name));
         } catch (error) {
           return this.createError(`Failed to ${action} '${name}': ${formatError(error)}`);
         }

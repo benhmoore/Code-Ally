@@ -20,6 +20,7 @@
 
 import nodeFs from 'fs';
 import path from 'path';
+import { confirmActivity } from './confirmActivity.js';
 import { ActivityStream } from './ActivityStream.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import { logger } from './Logger.js';
@@ -204,7 +205,7 @@ export class UserShortcutService {
    * instructions file that is actually ingested (ALLY.md > CLAUDE.md > AGENTS.md),
    * defaulting to the native ALLY.md when none exist yet.
    */
-  saveMemoryShortcut(content: string, rawInput: string, addUiMessage: ShortcutMessageSink): void {
+  saveMemoryShortcut(content: string, addUiMessage: ShortcutMessageSink): void {
     try {
       const instructionsPath =
         resolveProjectInstructionFiles(this.cwd()).at(-1) ?? getProjectInstructionsFile(this.cwd());
@@ -219,10 +220,8 @@ export class UserShortcutService {
 
       this.fs.writeFileSync(instructionsPath, newContent, 'utf-8');
 
-      logger.debug(`[USER_SHORTCUT] Memory saved to ${fileName}:`, content);
-
-      addUiMessage({ role: 'user', content: rawInput });
-      addUiMessage({ role: 'assistant', content: `Memory saved to ${fileName}` });
+      logger.debug(`[USER_SHORTCUT] Memory saved to ${fileName}`);
+      confirmActivity(this.activityStream, `Memory saved to ${fileName}`);
     } catch (error) {
       addUiMessage({
         role: 'assistant',

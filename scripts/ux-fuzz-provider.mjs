@@ -15,7 +15,7 @@ const option = (name, fallback) => {
 };
 const port = Number(option('port', '11435'));
 const workdir = resolve(option('workdir', join(tmpdir(), 'ally-ux-fixture')));
-if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Port must be 1024..65535');
+if (!Number.isInteger(port) || (port !== 0 && port < 1024) || port > 65535) throw Error('Port must be 0 (auto) or 1024..65535');
 if (workdir === parse(workdir).root || workdir === process.cwd())
   throw Error('Use an isolated fixture working directory');
 mkdirSync(workdir, { recursive: true });
@@ -388,7 +388,7 @@ server.requestTimeout = 15000;
 server.headersTimeout = 10000;
 server.listen(port, '127.0.0.1', () => {
   console.log(
-    JSON.stringify({ ready: true, endpoint: `http://127.0.0.1:${port}`, model: model.name, workdir, trace: tracePath })
+    JSON.stringify({ ready: true, endpoint: `http://127.0.0.1:${server.address().port}`, model: model.name, workdir, trace: tracePath })
   );
 });
 for (const signal of ['SIGTERM', 'SIGINT'])

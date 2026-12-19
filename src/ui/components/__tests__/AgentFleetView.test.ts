@@ -16,6 +16,10 @@ function agent(overrides: Partial<BackgroundAgentInfo> = {}): BackgroundAgentInf
 }
 
 describe('AgentFleetView', () => {
+  it('keeps inter-agent messages out of the fleet label', () => {
+    expect(agentFleetLabel(agent({ agentType: 'message', taskPrompt: 'Private report' }))).toBe('Agent message');
+  });
+
   it('uses a filled dot only for the current agent', () => {
     expect(agentFleetDot(true)).toBe('●');
     expect(agentFleetDot(false)).toBe('○');

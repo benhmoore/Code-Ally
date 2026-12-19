@@ -1,3 +1,5 @@
+import type { CommandHandler } from '@agent/CommandHandler.js';
+import { CommandMenu } from './CommandMenu.js';
 import { ConnectionManager } from './ConnectionManager.js';
 /** Render the top modal with one status boundary and one keyboard owner. */
 import type { PermissionMode } from '../../security/PermissionMode.js';
@@ -29,6 +31,9 @@ import { PlanApprovalPrompt } from './PlanApprovalPrompt.js';
 import { PermissionPrompt } from './PermissionPrompt.js';
 
 interface ModalHostProps {
+  commandHandler?: CommandHandler | null;
+  runCommand?: (input: string) => Promise<void>;
+  isChildSelected?: boolean;
   permissionMode?: PermissionMode;
   requestedPermissionMode?: PermissionMode;
   onPermissionModeCycle?: () => void;
@@ -67,6 +72,7 @@ function select(
 
 /** Wizards own their editors; choice dialogs share selection input without an editor. */
 export function ModalHost({
+  commandHandler, runCommand, isChildSelected,
   modal,
   activityStream,
   modelClient,
@@ -87,6 +93,14 @@ export function ModalHost({
   const activation = useModalActivation({ activityStream, modal, onRewindSelect: rewind.select, onPermissionInstruct });
   const entry = modal.activeModal;
   if (!entry) return children;
+  if (entry.kind === 'commandMenu') {
+    return <Box marginTop={1} flexDirection="column">
+      {status}
+      <CommandMenu key={entry.request.menu} request={entry.request} registry={ServiceRegistry.getInstance()}
+        handler={commandHandler} child={isChildSelected} runCommand={runCommand}
+        onClose={() => modal.setCommandMenu()} />
+    </Box>;
+  }
   if (entry.kind === 'connections') {
     return <Box marginTop={1} flexDirection="column">
       {status}

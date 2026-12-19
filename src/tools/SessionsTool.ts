@@ -82,7 +82,7 @@ export class SessionsTool extends BaseTool {
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly suppressExecutionAnimation = true; // Agent manages its own display
   readonly shouldCollapse = true; // Collapse after completion
-  readonly hideOutput = false; // Agents never hide their own output
+  readonly hideOutput = true;
   readonly persistAgent = true; // Keep agent alive in pool for follow-up questions
   // visibleInChat defaults to true from BaseTool
 
@@ -320,6 +320,7 @@ export class SessionsTool extends BaseTool {
         // Build response with agent_id (always returned since agents always persist)
         const successResponse: Record<string, any> = {
           content: result,
+          display_content: '',
           duration_seconds: Math.round(duration * Math.pow(10, FORMATTING.DURATION_DECIMAL_PLACES)) / Math.pow(10, FORMATTING.DURATION_DECIMAL_PLACES),
         };
 

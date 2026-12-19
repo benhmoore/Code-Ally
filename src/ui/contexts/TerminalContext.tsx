@@ -77,9 +77,17 @@ export interface TerminalProviderProps {
  * ```
  */
 export const TerminalProvider: React.FC<TerminalProviderProps> = ({ children }) => {
-  const { stdout } = useStdout();
+  const { stdout, write } = useStdout();
   const store = measurementStore(stdout);
   const value = useSyncExternalStore(store.subscribe, store.getSnapshot);
+
+  // A host can rewrap cells behind Ink's back, even during a drag back to
+  // the original width. Invalidate the diff once the burst settles. Ink's
+  // writer synchronizes the cursor and restores its latest frame atomically.
+  React.useEffect(() => {
+    if (!(stdout as Partial<NodeJS.WriteStream>).isTTY) return;
+    return subscribeViewportRedraw(store.subscribe, write);
+  }, [store, stdout, write]);
 
   return <TerminalContext.Provider value={value}>{children}</TerminalContext.Provider>;
 };
@@ -153,4 +161,17 @@ export function useTerminalDimensions(): TerminalContextValue {
   const store = measurementStore(stdout);
   const fallback = useSyncExternalStore(context ? subscribeToNothing : store.subscribe, store.getSnapshot);
   return context ?? fallback;
+}
+
+export function subscribeViewportRedraw(subscribe: TerminalMeasurementStore['subscribe'], write: (data: string) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const redraw = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => write('\x1b[H\x1b[J'), 50);
+  };
+  const unsubscribe = subscribe(redraw);
+  return () => {
+    clearTimeout(timer);
+    unsubscribe();
+  };
 }

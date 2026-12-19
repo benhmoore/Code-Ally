@@ -1,3 +1,5 @@
+import { boundPreview, isModelOnlyMessage } from './conversationBounds.js';
+import { toolEndStatus } from '../utils/toolStatus.js';
 import type { Message, ToolCallAnnotation, ToolCallState } from '../types/index.js';
 import type { ToolManager } from '../tools/ToolManager.js';
 import { resolveDisplayContent } from '../utils/toolResultContent.js';
@@ -48,7 +50,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
   // never from msg.content — that field holds the LLM wire format
   // ([Tool Call ID]\n<JSON> / <error> wrappers) and must not reach the UI.
   messages.forEach(msg => {
-    if (msg.role === 'user' && msg.metadata?.isInterjection && msg.metadata.parentId) {
+    if (msg.role === 'user' && !isModelOnlyMessage(msg) && msg.metadata?.isInterjection && msg.metadata.parentId) {
       const parent = msg.metadata.parentId;
       interjections.set(parent, mergeToolAnnotations(interjections.get(parent), [{
         id: msg.id, message: msg.metadata.submittedContent ?? msg.content, timestamp: msg.timestamp ?? 0,
@@ -128,8 +130,11 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
 
         // Try to get status from stored metadata (prefer tool result message metadata over assistant message)
         // Tool result message metadata is more accurate as it's set at execution time
-        if (result?.metadata?.tool_result?.[tc.id]?.error_type === 'approval_conflict') {
-          status = 'cancelled';
+        const errorType = result?.metadata?.tool_result?.[tc.id]?.error_type;
+        // A permission receipt contains display text in the error field. Its
+        // structured reason takes precedence over legacy binary failure flags.
+        if (errorType) {
+          status = toolEndStatus(false, errorType);
         } else if (result?.isError === true) {
           status = 'error';
         } else if (result?.metadata?.tool_status?.[tc.id]) {
@@ -168,19 +173,40 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           }
         }
 
+        const operationType = tc.function.name;
+        const display = result?.metadata?.tool_result?.[tc.id];
+        const edited = status === 'success' && (operationType === 'write' || operationType === 'apply-patch');
+        const filePath = parsedArgs?.file_path;
+        let diffPreview: ToolCallState['diffPreview'];
+        if (edited && typeof filePath === 'string' && filePath) {
+          const base = { filePath, operationType, oldContent: '', newContent: '' };
+          if (typeof display?.diff === 'string' && display.diff) {
+            diffPreview = boundPreview({ ...base, patch: display.diff });
+          } else if (display?.diffTooLarge) {
+            diffPreview = boundPreview({ ...base, tooLarge: true });
+          } else if (operationType === 'write' && !msg.metadata?.toolArgumentsEvicted && typeof parsedArgs.content === 'string') {
+            diffPreview = boundPreview({ ...base, newContent: parsedArgs.content });
+          }
+        }
+
         const toolCallState: ToolCallState = {
+          ...(diffPreview && { diffPreview }),
+          ...(edited && display?.file_check?.passed === false && {
+            result: { success: true, error: '', file_check: { passed: false } },
+          }),
           id: tc.id,
           status,
           toolName: tc.function.name,
           arguments: parsedArgs,
           ...(result?.metadata?.tool_permission?.[tc.id] ? { permissionDecision: result.metadata.tool_permission[tc.id] } : {}),
-          output: result?.output,
-          error: result?.error,
+          ...(display?.mcp ? { mcp: display.mcp, output: display.content } : { output: result?.output }),
+          error: status === 'awaiting_user' ? undefined : result?.error,
+          error_type: errorType,
           startTime: baseTimestamp + index, // Slightly offset multiple calls in same message
           // Legacy recovery results had no timestamp. A terminal call with an
           // unknown end time should render zero/unknown duration, not keep
           // aging every time the session is opened.
-          endTime: result ? (result.timestamp ?? baseTimestamp + index) : undefined,
+          endTime: result && status !== 'awaiting_user' ? (result.timestamp ?? baseTimestamp + index) : undefined,
           visibleInChat: visibleInChat,
           hideOutput,
           alwaysShowFullOutput,

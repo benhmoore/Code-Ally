@@ -21,6 +21,12 @@
  * is invariant rather than re-implemented per call site.
  */
 import { ToolResult } from '../types/index.js';
+import { isAgentDelegationTool } from '../config/constants.js';
+
+/** These bodies are model context, even in older sessions with a display payload. */
+export function isModelOnlyToolOutput(name: string): boolean {
+  return isAgentDelegationTool(name) || name === 'read-history' || name === 'read-checkpoint';
+}
 
 /**
  * The single registry of {@link ToolResult} fields that exist purely for terminal

@@ -3,9 +3,10 @@ import { ActivityEventType } from '@shared/index.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { logger } from '@services/Logger.js';
 import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.js';
+import { confirmActivity } from '@services/confirmActivity.js';
 import { useDomainActivityEvent } from './useDomainActivityEvent.js';
 
-export function useLibraryActivity({ actions, modal, lifetime }: ActivitySubscriptionContext) {
+export function useLibraryActivity({ activityStream, actions, modal, lifetime }: ActivitySubscriptionContext) {
   useDomainActivityEvent(
     ActivityEventType.LIBRARY_SELECT_REQUEST,
     async event => {
@@ -157,10 +158,7 @@ export function useLibraryActivity({ actions, modal, lifetime }: ActivitySubscri
         const count = await promptLibraryManager.clearAllPrompts();
         if (!isCurrent()) return;
 
-        actions.addMessage({
-          role: 'assistant',
-          content: `Cleared ${count} saved prompt(s).`,
-        });
+        confirmActivity(activityStream, `Cleared ${count} saved prompt${count === 1 ? '' : 's'}`);
       } catch (error) {
         if (!isCurrent()) return;
         logger.error('Failed to clear prompts:', error);
@@ -204,19 +202,13 @@ export function useLibraryActivity({ actions, modal, lifetime }: ActivitySubscri
             });
             if (!isCurrent()) return;
 
-            actions.addMessage({
-              role: 'assistant',
-              content: `Prompt updated: ${title}`,
-            });
+            confirmActivity(activityStream, `Updated ${title}`);
           } else {
             // Create new prompt
             const newPrompt = await promptLibraryManager.addPrompt(title, content, tagArray);
             if (!isCurrent()) return;
 
-            actions.addMessage({
-              role: 'assistant',
-              content: `Prompt saved: ${newPrompt.title} (ID: ${newPrompt.id})`,
-            });
+            confirmActivity(activityStream, `Saved ${newPrompt.title}`);
           }
         } catch (error) {
           if (!isCurrent()) return;
