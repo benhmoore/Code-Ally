@@ -22,7 +22,7 @@ export class MCPTool extends BaseTool {
   readonly displayName: string;
   readonly pluginName: string;
 
-  private readonly serverName: string;
+  readonly serverName: string;
   private readonly originalToolName: string;
   private readonly inputSchema: Record<string, any>;
   private readonly serverManager: MCPServerManager;

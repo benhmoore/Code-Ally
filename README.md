@@ -103,6 +103,7 @@ Mouse reporting is off by default so new approvals do not interrupt native termi
 | `/task kill <id>` | Kill background task |
 | `/plugin list` | List plugins |
 | `/plugin info <name>` | Plugin details |
+| `/mcp` | Manage servers and browse discovered tools |
 | `/mcp list` | List MCP servers with status |
 | `/mcp add [name]` | Add an MCP server (preset, `key=value`, or pasted JSON) |
 | `/mcp start <name>` | Connect a server and discover its tools |
@@ -449,7 +450,7 @@ Ally connects to servers that implement [MCP revision `2026-07-28`](https://mode
 **Install a preset:**
 
 ```
-/mcp add                              # list presets
+/mcp add                              # open guided setup
 /mcp add memory                       # store and retrieve a knowledge graph
 /mcp add filesystem /path/to/dir      # needs a directory to expose
 /mcp start memory                     # connect and discover tools
@@ -464,6 +465,10 @@ Add another compatible server by pasting the `mcpServers` block from its docs or
 /mcp add my-server command=npx args=-y,@scope/server
 /mcp add my-server {"command": "npx", "args": ["-y", "@scope/server"]}
 ```
+
+Use `/mcp` to see connection status and tool counts. Move with ↑/↓, press Enter to open or apply, and press Esc to go back. Select **+ Add server** to choose a preset, configure a custom server, or import JSON. Review the settings and choose **Save**. Select the saved server to connect now or enable auto-start for the next launch.
+
+Choose **Restart and refresh tools** to reconnect and discover changed tools. Browsing reads the tools discovered on connection. Profile servers support removal with confirmation in the panel. Manage project and plugin definitions at their source.
 
 Other commands: `/mcp list`, `/mcp status`, `/mcp stop|restart <name>`, `/mcp remove <name>`.
 

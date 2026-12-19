@@ -10,6 +10,7 @@ import type { Agent } from '@agent/Agent.js';
 import type { AppActions, AppState } from '../../contexts/AppContext.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { useModalState, type ModalState } from '../useModalState.js';
+import { MCPCommand } from '@agent/commands/MCPCommand.js';
 import { ConfigCommand } from '@agent/commands/ConfigCommand.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { ModelConfigCoordinator } from '@services/ModelConfigCoordinator.js';
@@ -114,6 +115,19 @@ function setup(options: { preview?: (id: number) => Promise<void>; confirm?: () 
 }
 
 describe('asynchronous activity domains', () => {
+  it('routes /mcp and /mcp add to the same manager with distinct entry points', async () => {
+    const { stream, getModal } = setup();
+    await vi.waitFor(() => expect(getModal()).toBeDefined());
+    const registry = { get: () => stream } as unknown as ServiceRegistry;
+    const command = new MCPCommand();
+    await command.execute([], [], registry);
+    await vi.waitFor(() => expect(getModal().activeModal).toEqual({ kind: 'mcp' }));
+    getModal().setMcpOpen(false);
+    await vi.waitFor(() => expect(getModal().hasOpenModal).toBe(false));
+    await command.execute(['add'], [], registry);
+    await vi.waitFor(() => expect(getModal().activeModal).toEqual({ kind: 'mcp', add: true }));
+  });
+
   it('does not reopen a late library picker after another modal takes the route', async () => {
     let finish!: (prompts: PromptInfo[]) => void;
     const getPrompts = vi.fn(

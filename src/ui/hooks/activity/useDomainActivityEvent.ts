@@ -21,6 +21,7 @@ const admissionEvents: ReadonlySet<ActivityEventType> = new Set([
   ActivityEventType.SETUP_WIZARD_REQUEST,
   ActivityEventType.SETUP_WIZARD_COMPLETE,
   ActivityEventType.SETUP_WIZARD_SKIP,
+  ActivityEventType.MCP_MANAGE_REQUEST,
   ActivityEventType.PROJECT_WIZARD_REQUEST,
   ActivityEventType.PROJECT_WIZARD_COMPLETE,
   ActivityEventType.PROJECT_WIZARD_SKIP,

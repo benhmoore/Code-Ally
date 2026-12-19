@@ -163,6 +163,7 @@ export type ModalEntry =
     }
   | { kind: 'model'; request: ModelSelectRequest; selectedIndex: number; loading: boolean }
   | { kind: 'setupWizard' }
+  | { kind: 'mcp'; add?: boolean }
   | { kind: 'projectWizard' }
   | { kind: 'session'; request: SessionSelectRequest }
   | { kind: 'library'; request: LibrarySelectRequest }
@@ -383,6 +384,7 @@ export interface ModalState {
   setSetupWizardOpen: (open: boolean) => void;
 
   // Project wizard
+  setMcpOpen: (open: boolean, add?: boolean) => void;
   projectWizardOpen: boolean;
   setProjectWizardOpen: (open: boolean) => void;
 
@@ -676,6 +678,8 @@ export const useModalState = (): ModalState => {
 
   return {
     activeModal: stack.at(-1),
+    setMcpOpen: (open, add) =>
+      dispatch(open ? { type: 'openExclusive', entry: { kind: 'mcp', add } } : { type: 'close', kind: 'mcp' }),
     // Permission prompt
     permissionRequest: permission?.queue[0],
     permissionRequestQueueLength: permission?.queue.length ?? 0,

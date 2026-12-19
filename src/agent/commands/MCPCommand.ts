@@ -17,20 +17,20 @@ import { applyConfigDefaults } from '@mcp/MCPConfig.js';
 import { MCP_PRESETS, MCP_PRESET_ORDER, buildConfigFromPreset } from '@mcp/MCPPresets.js';
 import { parseKeyValuePairs, parseImportPayload } from '@mcp/MCPServerSpec.js';
 import type { ImportResult } from '@mcp/MCPServerSpec.js';
-import { toKebabCase } from '@utils/namingValidation.js';
+import { ActivityEventType } from '@shared/index.js';
+import { runServerAction } from '@mcp/serverActions.js';
 
 export class MCPCommand extends Command {
   static readonly metadata: CommandMetadata = {
     name: '/mcp',
-    description: 'Manage MCP servers',
+    description: 'View MCP status, browse tools and manage servers',
     helpCategory: 'MCP',
-    completion: { enterBehavior: 'insert' },
     subcommands: [
       { name: 'list', description: 'List configured servers with status' },
       { name: 'status', description: 'Detailed connection status' },
       { name: 'start', description: 'Connect and discover tools', args: '<name>' },
       { name: 'stop', description: 'Disconnect server', args: '<name>' },
-      { name: 'restart', description: 'Restart server', args: '<name>' },
+      { name: 'restart', description: 'Restart server and refresh tools', args: '<name>' },
       { name: 'add', description: 'Add a server (preset, key=value, or pasted JSON)', args: '[name]' },
       { name: 'import', description: 'Import server(s) from pasted MCP JSON', args: '<json>' },
       { name: 'remove', description: 'Remove server and config', args: '<name>' },
@@ -57,26 +57,32 @@ export class MCPCommand extends Command {
     const subcommand = parts[0];
 
     if (!subcommand) {
-      return this.showHelp();
+      if (!serviceRegistry.get('activity_stream')) return this.listServers(serviceRegistry);
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.MCP_MANAGE_REQUEST, {});
     }
 
-    switch (subcommand.toLowerCase()) {
+    const action = subcommand.toLowerCase();
+    switch (action) {
       case 'list':
         return this.listServers(serviceRegistry);
       case 'status':
         return this.showStatus(serviceRegistry);
       case 'start':
-        return this.startServer(parts.slice(1).join(' ').trim(), serviceRegistry);
       case 'stop':
-        return this.stopServer(parts.slice(1).join(' ').trim(), serviceRegistry);
       case 'restart':
-        return this.restartServer(parts.slice(1).join(' ').trim(), serviceRegistry);
+      case 'remove': {
+        const name = parts.slice(1).join(' ').trim();
+        if (!name) return this.createError(`Server name required. Use \`/mcp ${action} <name>\``);
+        try {
+          return this.createResponse(await runServerAction(serviceRegistry, action, name));
+        } catch (error) {
+          return this.createError(`Failed to ${action} '${name}': ${formatError(error)}`);
+        }
+      }
       case 'add':
         return this.addServer(parts.slice(1), serviceRegistry);
       case 'import':
         return this.importServers(parts.slice(1).join(' ').trim(), serviceRegistry);
-      case 'remove':
-        return this.removeServer(parts.slice(1).join(' ').trim(), serviceRegistry);
       case 'tools':
         return this.listTools(parts.slice(1).join(' ').trim(), serviceRegistry);
       default:
@@ -109,9 +115,9 @@ export class MCPCommand extends Command {
       const statusIcon = this.statusIcon(status.status);
       const transport = config?.transport ?? '?';
       const toolCount = status.toolCount !== undefined ? String(status.toolCount) : '-';
-      const autoStart = defaults?.autoStart ? 'yes' : 'no';
+      const autoStart = !defaults?.enabled ? 'disabled' : defaults.autoStart ? 'yes' : 'no';
 
-      output += `| ${statusIcon} | ${name} | ${transport} | ${toolCount} | ${autoStart} |\n`;
+      output += `| ${statusIcon} ${status.status} | ${name} | ${transport} | ${toolCount} | ${autoStart} |\n`;
     }
 
     return { handled: true, response: output };
@@ -154,104 +160,13 @@ export class MCPCommand extends Command {
     return { handled: true, response: output };
   }
 
-  private async startServer(
-    name: string,
-    serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    if (!name) {
-      return this.createError('Server name required. Use `/mcp start <name>`');
-    }
-
-    const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
-
-    try {
-      const tools = await manager.startServer(name);
-
-      // Register discovered tools with ToolManager
-      const toolManager = serviceRegistry.get('tool_manager');
-      if (toolManager && tools.length > 0) {
-        for (const tool of tools) {
-          toolManager.registerTool(tool);
-        }
-      }
-
-
-      return this.createResponse(
-        `Connected to '${name}' — ${tools.length} tool(s) discovered and registered`
-      );
-    } catch (error) {
-      return this.createError(`Failed to start '${name}': ${formatError(error)}`);
-    }
-  }
-
-  private async stopServer(
-    name: string,
-    serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    if (!name) {
-      return this.createError('Server name required. Use `/mcp stop <name>`');
-    }
-
-    const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
-
-    try {
-      this.unregisterServerTools(manager, name, serviceRegistry);
-
-      await manager.stopServer(name);
-      return this.createResponse(`Disconnected from '${name}'`);
-    } catch (error) {
-      return this.createError(`Failed to stop '${name}': ${formatError(error)}`);
-    }
-  }
-
-  private async restartServer(
-    name: string,
-    serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    if (!name) {
-      return this.createError('Server name required. Use `/mcp restart <name>`');
-    }
-
-    const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
-
-    try {
-      // Stop if connected
-      const status = manager.getServerStatus(name);
-      if (status.status === MCPServerStatus.CONNECTED || status.status === MCPServerStatus.ERROR) {
-        this.unregisterServerTools(manager, name, serviceRegistry);
-  
-        await manager.stopServer(name);
-      }
-
-      // Start fresh
-      const tools = await manager.startServer(name);
-
-      // Register new tools
-      const toolManager = serviceRegistry.get('tool_manager');
-      if (toolManager && tools.length > 0) {
-        for (const tool of tools) {
-          toolManager.registerTool(tool);
-        }
-      }
-
-      return this.createResponse(
-        `Restarted '${name}' — ${tools.length} tool(s) discovered`
-      );
-    } catch (error) {
-      return this.createError(`Failed to restart '${name}': ${formatError(error)}`);
-    }
-  }
-
   private async addServer(
     args: string[],
     serviceRegistry: ServiceRegistry
   ): Promise<CommandResult> {
-    // No args: show available presets
     if (args.length === 0) {
-      return this.showPresets();
+      if (!serviceRegistry.get('activity_stream')) return this.showPresets();
+      return this.emitActivityEvent(serviceRegistry, ActivityEventType.MCP_MANAGE_REQUEST, { add: true });
     }
 
     const manager = this.getManager(serviceRegistry);
@@ -432,27 +347,6 @@ export class MCPCommand extends Command {
     return { handled: true, response: output };
   }
 
-  private async removeServer(
-    name: string,
-    serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    if (!name) {
-      return this.createError('Server name required. Use `/mcp remove <name>`');
-    }
-
-    const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
-
-    try {
-      this.unregisterServerTools(manager, name, serviceRegistry);
-
-      await manager.removeServerConfig(name);
-      return this.createResponse(`Removed MCP server '${name}'`);
-    } catch (error) {
-      return this.createError(`Failed to remove server: ${formatError(error)}`);
-    }
-  }
-
   private async listTools(
     name: string,
     serviceRegistry: ServiceRegistry
@@ -493,24 +387,6 @@ export class MCPCommand extends Command {
     }
 
     return { handled: true, response: output };
-  }
-
-  /**
-   * Helper to unregister all tools for a given MCP server
-   */
-  private unregisterServerTools(
-    manager: MCPServerManager,
-    serverName: string,
-    serviceRegistry: ServiceRegistry
-  ): void {
-    const tools = manager.getDiscoveredTools(serverName);
-    const toolManager = serviceRegistry.get('tool_manager');
-    if (toolManager && tools.length > 0) {
-      for (const tool of tools) {
-        const toolName = `mcp-${toKebabCase(serverName)}-${toKebabCase(tool.name)}`;
-        toolManager.unregisterTool(toolName);
-      }
-    }
   }
 
   private statusIcon(status: MCPServerStatus): string {

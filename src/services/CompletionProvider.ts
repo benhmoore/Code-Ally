@@ -85,6 +85,7 @@ const METADATA_SUBCOMMAND_COMMANDS = new Set([
   '/config',
   '/project',
   '/plugin',
+  '/mcp',
 ]);
 
 function formatMentionPath(relativePath: string, isDirectory: boolean): string {

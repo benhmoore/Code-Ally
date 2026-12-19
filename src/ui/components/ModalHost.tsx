@@ -16,6 +16,7 @@ import { SessionSelector } from './SessionSelector.js';
 import { PromptLibrarySelector } from './PromptLibrarySelector.js';
 import { MessageSelector } from './MessageSelector.js';
 import { PromptAddWizard } from './PromptAddWizard.js';
+import { McpManager } from './McpManager.js';
 import { ModelSelector } from './ModelSelector.js';
 import { RewindSelector } from './RewindSelector.js';
 import { RewindOptionsSelector } from './RewindOptionsSelector.js';
@@ -85,6 +86,14 @@ export function ModalHost({
   const activation = useModalActivation({ activityStream, modal, onRewindSelect: rewind.select, onPermissionInstruct });
   const entry = modal.activeModal;
   if (!entry) return children;
+  if (entry.kind === 'mcp') {
+    return (
+      <Box marginTop={1} flexDirection="column">
+        {status}
+        <McpManager add={entry.add} registry={ServiceRegistry.getInstance()} onClose={() => modal.setMcpOpen(false)} />
+      </Box>
+    );
+  }
   const emit = (type: ActivityEventType, data: Record<string, unknown> = {}, id = `${type}_${Date.now()}`) => {
     try {
       activityStream.emit({ id, type, timestamp: Date.now(), data });

@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ServiceRegistry } from '@services/ServiceRegistry.js';
+import { ToolManager } from '@tools/ToolManager.js';
+import { runServerAction } from '@mcp/serverActions.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { MCPServerManager } from '@mcp/MCPServerManager.js';
 import { MCPServerStatus } from '@mcp/types.js';
@@ -82,6 +85,37 @@ describe('MCP protocol', () => {
       expect(methods).toEqual(['server/discover', 'tools/list', 'tools/list', 'tools/call']);
     } finally {
       await manager.stopServer('remote');
+    }
+  });
+
+  it('replaces registered tools on restart and publishes status changes', async () => {
+    const tools = new ToolManager([]);
+    const registry = {
+      get: (key: string) => key === 'mcp_server_manager' ? manager : tools,
+    } as unknown as ServiceRegistry;
+    const changes: string[] = [];
+    const unsubscribe = manager.subscribeStatus(() => changes.push(manager.getServerStatus('changing').status));
+    manager.addPluginServers('test-plugin', { changing: { transport: 'http', url: endpoint } });
+    let name = 'before';
+    vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const { id, method } = JSON.parse(String(init?.body));
+      const result = method === 'server/discover' ? discoverResult : {
+        resultType: 'complete', tools: [{ name, inputSchema: { type: 'object' } }], ttlMs: 0, cacheScope: 'private',
+      };
+      return Response.json({ jsonrpc: '2.0', id, result });
+    });
+    try {
+      await runServerAction(registry, 'start', 'changing');
+      expect(tools.getTool('mcp-changing-before')).toBeDefined();
+      name = 'after';
+      await runServerAction(registry, 'restart', 'changing');
+      expect(tools.getAllTools().map(tool => tool.name)).toEqual(['mcp-changing-after']);
+      await runServerAction(registry, 'stop', 'changing');
+      expect(tools.getAllTools()).toEqual([]);
+      expect(changes).toEqual(['connecting', 'connected', 'disconnected', 'connecting', 'connected', 'disconnected']);
+    } finally {
+      unsubscribe();
+      await manager.stopServer('changing');
     }
   });
 

@@ -289,6 +289,7 @@ export enum ActivityEventType {
   SETUP_WIZARD_REQUEST = 'setup_wizard_request',
   SETUP_WIZARD_COMPLETE = 'setup_wizard_complete',
   SETUP_WIZARD_SKIP = 'setup_wizard_skip',
+  MCP_MANAGE_REQUEST = 'mcp_manage_request',
   PROJECT_WIZARD_REQUEST = 'project_wizard_request',
   PROJECT_WIZARD_COMPLETE = 'project_wizard_complete',
   PROJECT_WIZARD_SKIP = 'project_wizard_skip',

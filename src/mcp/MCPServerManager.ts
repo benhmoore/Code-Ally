@@ -35,6 +35,18 @@ const MCP_PROTOCOL_VERSION = '2026-07-28';
 export class MCPServerManager implements IService {
   private clients: Map<string, Client> = new Map();
   private transports: Map<string, Transport> = new Map();
+  private readonly statusListeners = new Set<() => void>();
+
+  subscribeStatus(listener: () => void): () => void {
+    this.statusListeners.add(listener);
+    return () => this.statusListeners.delete(listener);
+  }
+
+  private setStatus(name: string, info: MCPServerStatusInfo): void {
+    this.statuses.set(name, info);
+    for (const listener of this.statusListeners) listener();
+  }
+
   private statuses: Map<string, MCPServerStatusInfo> = new Map();
   private discoveredTools: Map<string, MCPToolDefinition[]> = new Map();
   private serverConfigs: Map<string, MCPServerConfig> = new Map();
@@ -42,6 +54,7 @@ export class MCPServerManager implements IService {
   private connecting: Map<string, Promise<BaseTool[]>> = new Map();
   private shuttingDown = false;
   private projectRoot?: string;
+  private projectServers = new Set<string>();
 
   /** Tracks which servers belong to which marketplace plugin (serverKey -> pluginName) */
   private pluginServerOwnership: Map<string, string> = new Map();
@@ -78,6 +91,7 @@ export class MCPServerManager implements IService {
       ...(projectConfig?.servers ?? {}),
     };
 
+    this.projectServers = new Set(Object.keys(projectConfig?.servers ?? {}));
     this.serverConfigs.clear();
     for (const [name, config] of Object.entries(merged)) {
       this.serverConfigs.set(name, config);
@@ -138,7 +152,7 @@ export class MCPServerManager implements IService {
       throw new MCPError('ALREADY_CONNECTED', `Server '${name}' is already connected`, name);
     }
 
-    this.statuses.set(name, { status: MCPServerStatus.CONNECTING });
+    this.setStatus(name, { status: MCPServerStatus.CONNECTING });
 
     try {
       const transport = this.createTransport(name, config);
@@ -203,7 +217,7 @@ export class MCPServerManager implements IService {
       }));
 
       this.discoveredTools.set(name, definitions);
-      this.statuses.set(name, {
+      this.setStatus(name, {
         status: MCPServerStatus.CONNECTED,
         toolCount: definitions.length,
       });
@@ -230,7 +244,7 @@ export class MCPServerManager implements IService {
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.statuses.set(name, { status: MCPServerStatus.ERROR, error: message });
+      this.setStatus(name, { status: MCPServerStatus.ERROR, error: message });
 
       // Clean up partial connection
       await this.cleanupServer(name);
@@ -249,7 +263,7 @@ export class MCPServerManager implements IService {
     }
 
     await this.cleanupServer(name);
-    this.statuses.set(name, { status: MCPServerStatus.DISCONNECTED });
+    this.setStatus(name, { status: MCPServerStatus.DISCONNECTED });
     logger.debug(`[MCP] Server '${name}' stopped`);
   }
 
@@ -292,7 +306,7 @@ export class MCPServerManager implements IService {
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.statuses.set(serverName, { status: MCPServerStatus.ERROR, error: message });
+      this.setStatus(serverName, { status: MCPServerStatus.ERROR, error: message });
       await this.cleanupServer(serverName);
       throw new MCPError('TOOL_CALL_FAILED', `Tool '${toolName}' on '${serverName}' failed: ${message}`, serverName);
     }
@@ -338,25 +352,49 @@ export class MCPServerManager implements IService {
    * that cannot connect (e.g. a launcher command with no arguments).
    */
   async addServerConfig(name: string, config: MCPServerConfig): Promise<void> {
-    const { errors } = validateConfig(config);
-    if (errors.length > 0) {
-      throw new MCPError('TRANSPORT_ERROR', `Invalid configuration for '${name}': ${errors.join('; ')}`, name);
-    }
-    this.serverConfigs.set(name, config);
-    await this.saveProfileConfig();
+    await this.saveServers({ [name]: config });
   }
 
-  /**
-   * Remove a server configuration and save to profile config
-   */
-  async removeServerConfig(name: string): Promise<void> {
-    if (this.clients.has(name)) {
-      await this.stopServer(name);
+  getServerSource(name: string): 'plugin' | 'project' | 'profile' {
+    if (this.pluginServerOwnership.has(name)) return 'plugin';
+    return this.projectServers.has(name) ? 'project' : 'profile';
+  }
+
+  private assertProfileServer(name: string): void {
+    const source = this.getServerSource(name);
+    if (source !== 'profile') throw new Error(`'${name}' is managed by its ${source}.`);
+  }
+
+  /** Validate an entire import before publishing a single profile change. */
+  async saveServers(servers: Record<string, MCPServerConfig>, options: { createOnly?: boolean } = {}): Promise<void> {
+    for (const [name, config] of Object.entries(servers)) {
+      this.assertProfileServer(name);
+      const { errors } = validateConfig(config);
+      if (errors.length > 0) {
+        throw new MCPError('TRANSPORT_ERROR', `Invalid configuration for '${name}': ${errors.join('; ')}`, name);
+      }
     }
+    const profile = await this.readProfileForEdit();
+    if (options.createOnly) {
+      for (const name of Object.keys(servers)) {
+        if (Object.hasOwn(profile.servers, name)) throw new Error(`Server “${name}” already exists.`);
+      }
+    }
+    profile.servers = { ...profile.servers, ...servers };
+    await atomicWriteFile(getMCPConfigFile(), JSON.stringify(profile, null, 2));
+    for (const [name, config] of Object.entries(servers)) this.serverConfigs.set(name, config);
+  }
+
+  async removeServerConfig(name: string): Promise<void> {
+    this.assertProfileServer(name);
+    const profile = await this.readProfileForEdit();
+    if (!Object.hasOwn(profile.servers, name)) throw new Error(`No profile server named '${name}'`);
+    delete profile.servers[name];
+    await atomicWriteFile(getMCPConfigFile(), JSON.stringify(profile, null, 2));
+    if (this.clients.has(name)) await this.stopServer(name);
     this.serverConfigs.delete(name);
     this.statuses.delete(name);
     this.discoveredTools.delete(name);
-    await this.saveProfileConfig();
   }
 
   // ===========================
@@ -466,6 +504,8 @@ export class MCPServerManager implements IService {
   private static readonly SERVER_CLOSE_TIMEOUT_MS = 5000;
 
   private async cleanupServer(name: string): Promise<void> {
+    // A deliberate close must not publish a transient transport error via onclose.
+    this.clients.delete(name);
     const transport = this.transports.get(name);
     if (transport) {
       try {
@@ -482,7 +522,6 @@ export class MCPServerManager implements IService {
       this.transports.delete(name);
     }
 
-    this.clients.delete(name);
     this.discoveredTools.delete(name);
   }
 
@@ -500,7 +539,7 @@ export class MCPServerManager implements IService {
     if (this.clients.get(name) !== client) return;
     this.clients.delete(name);
     this.discoveredTools.delete(name);
-    this.statuses.set(name, { status: MCPServerStatus.ERROR, error: reason });
+    this.setStatus(name, { status: MCPServerStatus.ERROR, error: reason });
   }
 
   private createHeadlessEnvironment(configEnv?: Record<string, string>): Record<string, string> {
@@ -533,15 +572,17 @@ export class MCPServerManager implements IService {
     }
   }
 
-  private async saveProfileConfig(): Promise<void> {
-    const configPath = getMCPConfigFile();
-    const config: MCPConfig = {
-      servers: Object.fromEntries(this.serverConfigs),
-    };
+  // Never serialize the merged project/plugin view or overwrite an unreadable profile.
+  private async readProfileForEdit(): Promise<MCPConfig> {
     try {
-      await atomicWriteFile(configPath, JSON.stringify(config, null, 2));
+      const profile = JSON.parse(await fs.readFile(getMCPConfigFile(), 'utf-8'));
+      if (!profile?.servers || typeof profile.servers !== 'object' || Array.isArray(profile.servers)) {
+        throw new Error('Invalid MCP profile. Expected a servers object.');
+      }
+      return profile;
     } catch (error) {
-      logger.error(`[MCP] Failed to save config to ${configPath}:`, error);
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { servers: {} };
+      throw error;
     }
   }
 }

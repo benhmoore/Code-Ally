@@ -7,6 +7,7 @@ import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.
 import { useDomainActivityEvent } from './useDomainActivityEvent.js';
 
 export function useConfigurationActivity({ actions, modal, agent, lifetime }: ActivitySubscriptionContext) {
+  useDomainActivityEvent(ActivityEventType.MCP_MANAGE_REQUEST, event => modal.setMcpOpen(true, event.data.add), lifetime);
   const currentModal = useRef(modal);
   currentModal.current = modal;
   const mounted = useRef(true);
