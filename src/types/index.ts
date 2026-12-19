@@ -115,7 +115,7 @@ export interface MessageMetadata {
   /** Tool visibility state for each tool call (keyed by tool call ID) */
   tool_visibility?: Record<string, boolean>;
   /** Tool status for each tool call (keyed by tool call ID) */
-  tool_status?: Record<string, 'success' | 'error'>;
+  tool_status?: Record<string, 'success' | 'error' | 'cancelled'>;
   /** Per-tool-call context data for session resume/rewind (keyed by tool call ID) */
   tool_context?: Record<string, ToolCallContext>;
   tool_permission?: Record<string, PermissionDecision>;
@@ -189,6 +189,7 @@ export type ErrorType =
   | 'policy_denied'
   | 'permission_pending'
   | 'approval_conflict'
+  | 'approval_cancelled'
   | 'security_error'
   | 'timeout_error'
   | 'command_failed'

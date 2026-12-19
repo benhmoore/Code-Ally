@@ -9,7 +9,7 @@ export function isApprovalDelay(errorType?: ErrorType): boolean {
 /** Status of a call that has just ended, from its result. */
 export function toolEndStatus(success: boolean, errorType?: ErrorType): ToolStatus {
   if (success) return 'success';
-  if (errorType === 'approval_conflict') return 'cancelled';
+  if (errorType === 'approval_conflict' || errorType === 'approval_cancelled') return 'cancelled';
   return errorType === 'permission_pending' ? 'awaiting_user' : 'error';
 }
 

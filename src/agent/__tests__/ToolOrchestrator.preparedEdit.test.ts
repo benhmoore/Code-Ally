@@ -96,6 +96,29 @@ describe('prepared editor through real orchestration and permission', () => {
   });
   const previews = () => events.filter(event => event.type === ActivityEventType.DIFF_PREVIEW);
 
+  it('withdraws a prepared edit and releases it before any late approval can apply it', async () => {
+    approve = async () => 'ask';
+    const release = vi.spyOn(tool, 'releasePreparedInvocation');
+    const [pending] = await orchestrator.executeToolCalls([call(file)]);
+    const requestId = pending!.approvalRequest;
+    const [withdrawn] = await orchestrator.executeToolCalls([{
+      id: 'cancel-edit', type: 'function',
+      function: { name: 'cancel-approval', arguments: { request_id: requestId, reason: 'The file is already correct.' } },
+    }]);
+    expect(withdrawn?.success).toBe(true);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(events.filter(event => event.type === ActivityEventType.PERMISSION_REQUEST)).toHaveLength(1);
+    stream.emit({
+      id: 'late-answer', type: ActivityEventType.PERMISSION_RESPONSE, timestamp: Date.now(),
+      data: { requestId, choice: PermissionChoice.ALLOW },
+    });
+    const record = vi.fn();
+    await orchestrator.resumeApprovals(true, undefined, record);
+    expect(record.mock.calls[0]?.[1].error_type).toBe('approval_cancelled');
+    expect(await readFile(file, 'utf8')).toBe(original);
+    expect(orchestrator.hasPendingApprovals).toBe(false);
+  });
+
   it('rechecks the pinned source after an asynchronous approval', async () => {
     approve = async () => 'ask';
     const release = vi.spyOn(tool, 'releasePreparedInvocation');

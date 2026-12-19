@@ -1,8 +1,31 @@
 import { API_TIMEOUTS } from '../config/constants.js';
 import path from 'node:path';
-import type { ToolCall, ToolResult } from '../types/index.js';
+import type { FunctionDefinition, ToolCall, ToolResult } from '../types/index.js';
 import { createStructuredError } from '../utils/errorUtils.js';
 import { permissionSignature } from './TrustManager.js';
+
+export const CANCEL_APPROVAL = 'cancel-approval';
+
+// A turn-local control, never registered on a shared ToolManager.
+export const cancelApprovalDefinition: FunctionDefinition = {
+  type: 'function',
+  function: {
+    name: CANCEL_APPROVAL,
+    description:
+      'Withdraw your own queued operation when it is no longer needed. Cannot stop a running tool. Reassess dependent work afterward.',
+    parameters: {
+      type: 'object',
+      properties: {
+        request_id: { type: 'string', description: 'Exact approval request ID from the pending operations list.' },
+        reason: { type: 'string', description: 'Explain why this operation is no longer needed in 1–500 characters.' },
+      },
+      required: ['request_id', 'reason'],
+      additionalProperties: false,
+    },
+  },
+};
+
+export class ApprovalWithdrawn extends Error {}
 
 function latch<T>() {
   let resolve!: (value: T) => void;
@@ -40,7 +63,7 @@ function fileTarget(name: string, args: Record<string, unknown>) {
 }
 
 const guidance =
-  'The original request is still open. It has NOT run. Continue only independent work. Do not repeat it, assume success, or work around approval. If nothing independent remains, return a brief progress update without tool calls. Ally will wait and deliver the outcome automatically.';
+  'The original request is still open. It has NOT run. Continue only independent work. Do not repeat it, assume success, or work around approval. If it is no longer needed, call cancel-approval with its request_id and reason. If nothing independent remains, return a brief progress update without tool calls. Ally will wait and deliver the outcome automatically.';
 
 /** One per orchestrator. A prompt suspends the original invocation, including
  * its prepared preview and journal lease. Only the owning turn can resume it. */
@@ -61,8 +84,14 @@ export class ApprovalQueue {
   takeReminder() {
     if (!this.size) return '';
     const ids = [...this.pending].map(
-      ({ call, approved }) =>
-        call.function.name + ' (' + call.id + ')' + (approved ? ' approved, waiting for earlier calls' : '')
+      ({ call, approved, requestId }) =>
+        call.function.name +
+        ' (call ' +
+        call.id +
+        ', request_id ' +
+        requestId +
+        ')' +
+        (approved ? ' approved, waiting for earlier calls' : '')
     );
     const overdue = [...this.pending].filter(item => item.reminderDue && !item.ready);
     for (const item of overdue) {
@@ -72,7 +101,7 @@ export class ApprovalQueue {
     const notice = overdue.length
       ? 'The user has not responded for two minutes to: ' +
         overdue.map(item => item.call.id).join(', ') +
-        '. Reconsider safe alternatives that leave the requested action untouched. '
+        '. Reconsider whether each outstanding request is still necessary. Withdraw obsolete requests with cancel-approval and consider safe alternatives. '
       : '';
     return notice + 'Pending operations: ' + ids.join(', ') + '. ' + guidance;
   }
@@ -82,27 +111,90 @@ export class ApprovalQueue {
     this.changed = latch<void>();
   }
 
+  async withdraw(args: Record<string, unknown>): Promise<ToolResult> {
+    const id = args?.request_id;
+    const reason = typeof args?.reason === 'string' ? args.reason.trim() : '';
+    if (
+      typeof id !== 'string' ||
+      !id ||
+      !reason ||
+      reason.length > 500 ||
+      Object.keys(args).some(key => key !== 'request_id' && key !== 'reason')
+    ) {
+      return createStructuredError(
+        'Provide a request_id and a reason of 1–500 characters.',
+        'validation_error',
+        CANCEL_APPROVAL
+      );
+    }
+    const entries = [...this.pending];
+    const target = entries.find(item => item.requestId === id);
+    if (!target || target.controller.signal.aborted || (target.ready && !target.approved)) {
+      return createStructuredError('No matching queued approval in this turn.', 'validation_error', CANCEL_APPROVAL);
+    }
+
+    // The drain removes a call before permitting execution. Abort all affected
+    // gates synchronously before awaiting any cleanup, including late answers.
+    const affected = [
+      target,
+      ...entries
+        .slice(entries.indexOf(target) + 1)
+        .filter(item => item.approved && !this.canOvertake(item.call, item.args, item.readOnly, target)),
+    ];
+    for (const item of affected) {
+      clearTimeout(item.timer);
+      item.approved = false;
+      const message =
+        item === target
+          ? 'Withdrawn by agent before execution. ' + reason
+          : 'Earlier request ' + id + ' was withdrawn. Reassess this operation before requesting it again.';
+      item.controller.abort(new ApprovalWithdrawn(message));
+      item.resume();
+    }
+    await Promise.all(affected.map(item => item.outcome));
+    const reassess = affected.slice(1).map(item => item.call.id);
+    return {
+      success: true,
+      error: '',
+      content:
+        'Withdrew ' +
+        target.call.function.name +
+        ' (' +
+        target.call.id +
+        '). ' +
+        reason +
+        (reassess.length ? ' Reassess unexecuted calls: ' + reassess.join(', ') + '.' : ''),
+    };
+  }
+
   // A second preview of the same file would be based on stale state.
   hasPendingEdit(call: ToolCall, args: Record<string, unknown>) {
     const target = fileTarget(call.function.name, args)?.toLowerCase();
     return (
       !!target &&
-      [...this.pending].some(item => fileTarget(item.call.function.name, item.args)?.toLowerCase() === target)
+      [...this.pending].some(
+        item =>
+          !item.controller.signal.aborted && fileTarget(item.call.function.name, item.args)?.toLowerCase() === target
+      )
     );
   }
 
   // Asking for a decision is safe even when execution needs to wait.
   // Only reads and edits to separate files can overtake older calls.
   independent(call: ToolCall, args: Record<string, unknown>, readOnly: boolean, before?: Pending) {
-    if (call.function.name === 'agent') readOnly = args.read_only === true;
-    if (readOnly) return true;
-    const target = fileTarget(call.function.name, args);
     for (const item of this.pending) {
       if (item === before) break;
-      const other = fileTarget(item.call.function.name, item.args);
-      if (!target || !other || target.toLowerCase() === other.toLowerCase()) return false;
+      if (!item.controller.signal.aborted && !this.canOvertake(call, args, readOnly, item)) return false;
     }
     return true;
+  }
+
+  private canOvertake(call: ToolCall, args: Record<string, unknown>, readOnly: boolean, item: Pending) {
+    if (call.function.name === 'agent') return args.read_only === true;
+    if (readOnly) return true;
+    const target = fileTarget(call.function.name, args);
+    const other = fileTarget(item.call.function.name, item.args);
+    return !!target && !!other && target.toLowerCase() !== other.toLowerCase();
   }
 
   blocked(call: ToolCall) {
@@ -177,6 +269,7 @@ export class ApprovalQueue {
       },
       beforeExecution: async () => {
         if (!entry) return;
+        controller.signal.throwIfAborted();
         entry.approved = true;
         ready();
         await resume.promise;

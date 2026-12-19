@@ -1,4 +1,4 @@
-import { ApprovalQueue, type ApprovalGate } from './ApprovalQueue.js';
+import { ApprovalQueue, ApprovalWithdrawn, CANCEL_APPROVAL, type ApprovalGate } from './ApprovalQueue.js';
 /**
  * ToolOrchestrator - Handles concurrent and sequential tool execution
  *
@@ -750,7 +750,8 @@ export class ToolOrchestrator {
     let args = func.arguments;
 
     // Get the tool to check properties
-    const tool = this.toolManager.getTool(toolName);
+    const queueControl = toolName === CANCEL_APPROVAL;
+    const tool = queueControl ? undefined : this.toolManager.getTool(toolName);
 
     // A tool whose schema was withheld still executes — deferral only governs
     // what is transmitted. Record the use so its schema rides along next turn,
@@ -766,7 +767,7 @@ export class ToolOrchestrator {
 
     // Validate tool is allowed for this agent (prevents execution if restricted)
     const allowedTools = this.config.allowedTools;
-    if (allowedTools !== undefined && !allowedTools.includes(toolName)) {
+    if (!queueControl && allowedTools !== undefined && !allowedTools.includes(toolName)) {
       logger.debug(`[TOOL_ORCHESTRATOR] Agent '${this.agent.getAgentName()}' attempted unauthorized tool: ${toolName}`);
       const allowedList = allowedTools.length > 0 ? allowedTools.join(', ') : 'no tools';
       return createStructuredError(
@@ -790,7 +791,7 @@ export class ToolOrchestrator {
     }
 
     // Plan mode enforcement: only allow read-only + plan-specific tools
-    if (!this.config.isDelegatedAgent) {
+    if (!queueControl && !this.config.isDelegatedAgent) {
       // `get` returns null when the manager is not registered, so absence needs
       // no exception handling — and plan mode cannot be active if it is absent.
       const planModeManager = ServiceRegistry.getInstance().get('plan_mode_manager');
@@ -1007,6 +1008,13 @@ export class ToolOrchestrator {
             'Use a tool that the run policy does not deny',
           ]);
         }
+      }
+
+      // Queue management can only revoke work owned by this orchestrator.
+      // It never invokes a machine tool, permission prompt or plugin hook.
+      if (queueControl) {
+        result = await this.approvals.withdraw(args);
+        return result;
       }
 
       // PreToolUse hooks are deterministic policy, decided before the form and
@@ -1285,6 +1293,10 @@ export class ToolOrchestrator {
         if (!toolResultObserved) result = createStructuredError(error.message, 'system_error', toolName, args);
         throw error;
       }
+      if (gate.signal.reason instanceof ApprovalWithdrawn) {
+        result = createStructuredError(gate.signal.reason.message, 'approval_cancelled', toolName);
+        return result;
+      }
       // Automatic policy denials are ordinary model-visible tool results. They
       // do not interrupt the turn: the next model response can choose a safe
       // alternative without waiting for a user.
@@ -1509,7 +1521,11 @@ export class ToolOrchestrator {
       metadata.ephemeral = true;
     }
     // Store tool status for session persistence
-    if (!result.approvalRequest) metadata.tool_status = { [toolCall.id]: result.success ? 'success' : 'error' };
+    if (!result.approvalRequest) {
+      metadata.tool_status = {
+        [toolCall.id]: result.error_type === 'approval_cancelled' ? 'cancelled' : result.success ? 'success' : 'error',
+      };
+    }
     const permissionDecision = this.permissionDecisions.get(toolCall.id);
     if (permissionDecision) metadata.tool_permission = { [toolCall.id]: permissionDecision };
 

@@ -472,9 +472,15 @@ without a prompt are skipped for reassessment. Approved calls resume
 between batches using the original arguments. If a
 previewed file changed, Ally must prepare a fresh edit. When independent
 work runs out, Ally waits without polling. After two unanswered minutes
-per prompt, Ally gets one reminder to consider safe alternatives. The
-prompt stays open until answered or the turn ends. Interrupting the turn
-withdraws outstanding requests.
+per prompt, Ally gets one reminder to consider alternatives and withdraw
+requests it no longer needs.
+
+Each agent can use `cancel-approval` with a request ID and a reason to
+withdraw its own queued operation. The prompt closes immediately and the
+transcript records why. Late answers have no effect. If an already approved
+call was waiting on the withdrawn operation, Ally must reassess and request
+it again. Other open prompts stay available. Withdrawal cannot stop a
+running tool. Interrupting the turn withdraws all outstanding requests.
 
 ### Management
 

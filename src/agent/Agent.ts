@@ -1,3 +1,4 @@
+import { CANCEL_APPROVAL, cancelApprovalDefinition } from './ApprovalQueue.js';
 import { VisionInspector } from './VisionInspector.js';
 import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
@@ -1569,7 +1570,8 @@ export class Agent {
     // plus whatever the agent has loaded on demand, and advertise the rest.
     return selectRuntimeToolSurface({
       context: toolSelectionContext,
-      definitions: availableFunctions,
+      definitions: this.toolOrchestrator.hasPendingApprovals
+        ? [...availableFunctions, cancelApprovalDefinition] : availableFunctions,
       schemaBudget: toolSchemaBudget(this.tokenManager.getContextSize(), this.appConfig.max_tokens),
       activated: runtimeRegistry.get('tool_activation_registry')?.get(this.instanceId),
       requested: runtimeRegistry.get('tool_activation_registry')?.getRequested(this.instanceId),
@@ -1577,6 +1579,7 @@ export class Agent {
       // Completion requirements must remain directly callable, including
       // legacy requirements and every alternative in a one-of requirement.
       pinned: [
+        ...(this.toolOrchestrator.hasPendingApprovals ? [CANCEL_APPROVAL] : []),
         ...this.requiredToolTracker.getRequiredTools(),
         ...(this.config.requirements?.required_tools_all ?? []),
         ...(this.config.requirements?.required_tools_one_of ?? []),
@@ -1591,6 +1594,10 @@ export class Agent {
     this.pauseActivityMonitoring();
     try {
       return await this.toolOrchestrator.resumeApprovals(wait, this.getTurnInterruptionSignal(), (call, result) => {
+        if (result.error_type === 'approval_cancelled') {
+          this.autoSaveSession();
+          return;
+        }
         const name = call.function.name;
         if (this.requiredToolTracker.hasRequiredTools()) this.requiredToolTracker.markCalled(name);
         if (this.requirementValidator.hasRequirements()) this.requirementValidator.recordToolCall(name, result.success);

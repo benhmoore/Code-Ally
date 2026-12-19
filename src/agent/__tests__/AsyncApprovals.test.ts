@@ -39,7 +39,8 @@ const remoteCalls = remoteNames.map((id): ToolCall => ({
   function: { name: 'mcp-roughform-' + id, arguments: {} },
 }));
 
-function fixture(batches: ToolCall[][], mode: 'auto' | 'manual' = 'manual') {
+type Batch = ToolCall[] | ((requests: string[], approve: (index: number) => void) => ToolCall[]);
+function fixture(batches: Batch[], mode: 'auto' | 'manual' = 'manual') {
   const stream = new ActivityStream();
   const prompts: string[] = [];
   const dismissed: string[] = [];
@@ -71,12 +72,15 @@ function fixture(batches: ToolCall[][], mode: 'auto' | 'manual' = 'manual') {
     executed.push(id!);
     return { success: true, content: 'evidence-' + id, error: '' };
   });
+  const schemas: string[][] = [];
   const requests: Message[][] = [];
   const model = {
     modelName: 'fixture',
-    send: vi.fn(async (messages: Message[]) => {
+    send: vi.fn(async (messages: Message[], options: import('../../llm/ModelClient.js').SendOptions) => {
+      schemas.push(options.functions?.map(definition => definition.function.name) ?? []);
       requests.push(structuredClone(messages));
-      const calls = batches.shift();
+      const next = batches.shift();
+      const calls = typeof next === 'function' ? next(prompts, answer) : next;
       return calls
         ? { role: 'assistant', content: '', tool_calls: calls }
         : { role: 'assistant', content: 'finished-' + requests.length };
@@ -97,7 +101,7 @@ function fixture(batches: ToolCall[][], mode: 'auto' | 'manual' = 'manual') {
     trust.cleanup();
     await agent.cleanup();
   });
-  return { requests, agent, answer, turn, prompts, dismissed, executed, ended };
+  return { requests, schemas, agent, answer, turn, prompts, dismissed, executed, ended };
 }
 
 it('continues with reads, sleeps on idle, and resumes the frozen request exactly once', async () => {
@@ -212,7 +216,14 @@ it('wakes once after two unanswered minutes and still honors the original approv
     await vi.waitFor(() => expect(f.requests).toHaveLength(2));
     await vi.advanceTimersByTimeAsync(120000);
     await vi.waitFor(() => expect(f.requests).toHaveLength(4));
-    expect(f.requests[2]?.some(m => m.content.includes('has not responded'))).toBe(true);
+    expect(
+      f.requests[2]?.some(
+        m =>
+          m.content.includes('has not responded') &&
+          m.content.includes('still necessary') &&
+          m.content.includes('cancel-approval')
+      )
+    ).toBe(true);
     expect(f.executed).toEqual(['inspect']);
     await vi.advanceTimersByTimeAsync(240000);
     expect(f.requests).toHaveLength(4);
@@ -223,4 +234,109 @@ it('wakes once after two unanswered minutes and still honors the original approv
   } finally {
     vi.useRealTimers();
   }
+});
+
+function withdraw(request_id: string, id = 'withdraw', reason = 'Found a simpler approach.'): ToolCall {
+  return { id, type: 'function', function: { name: 'cancel-approval', arguments: { request_id, reason } } };
+}
+
+it('withdraws a single prompt, preserves the other and rejects late approval without a second prompt', async () => {
+  const f = fixture([[write('a'), write('b')], ids => [withdraw(ids[0]!)]]);
+  await vi.waitFor(() => expect(f.requests).toHaveLength(3));
+  expect(f.prompts).toHaveLength(2);
+  expect(f.dismissed).toEqual([f.prompts[0]]);
+  expect(f.schemas[0]).not.toContain('cancel-approval');
+  expect(f.schemas[1]).toContain('cancel-approval');
+  expect(f.requests[1]?.some(m => m.content.includes(f.prompts[0]!))).toBe(true);
+  f.answer(0);
+  f.answer(1);
+  await f.turn;
+  expect(f.executed).toEqual(['b']);
+  expect(f.schemas.at(-1)).not.toContain('cancel-approval');
+  expect(f.ended.filter(id => id === 'a')).toHaveLength(1);
+  const history = f.agent.getMessages();
+  expect(history.filter(m => m.tool_call_id === 'a')).toHaveLength(1);
+  expect(history.some(m => m.metadata?.backgroundTaskResult && m.content.includes('Found a simpler approach.'))).toBe(
+    true
+  );
+  const tools = reconstructToolCallsFromMessages([...history], { get: () => null });
+  expect(tools.find(t => t.id === 'a')?.status).toBe('cancelled');
+  expect(tools.find(t => t.id === 'withdraw')?.status).toBe('success');
+});
+
+it('reassesses a previously approved remote operation after its predecessor is withdrawn', async () => {
+  const f = fixture(
+    [
+      remoteCalls.slice(0, 2),
+      (ids, approve) => {
+        approve(1);
+        return [withdraw(ids[0]!)];
+      },
+    ],
+    'auto'
+  );
+  await f.turn;
+  expect(f.executed).toEqual([]);
+  expect(f.prompts).toHaveLength(2);
+  expect(f.dismissed).toEqual([f.prompts[0]]);
+  expect(f.requests.at(-1)?.some(m => m.content.includes('Reassess') && m.content.includes('get-scene-outline'))).toBe(
+    true
+  );
+});
+
+it('rejects invalid, repeated and other agents’ request IDs without disturbing their queues', async () => {
+  const owner = fixture([[write('a')]]);
+  await vi.waitFor(() => expect(owner.prompts).toHaveLength(1));
+  const f = fixture([
+    [write('b')],
+    ids => [
+      withdraw(owner.prompts[0]!, 'foreign'),
+      withdraw(ids[0]!, 'empty', ' '),
+      withdraw(ids[0]!),
+      withdraw(ids[0]!, 'repeat'),
+    ],
+  ]);
+  await f.turn;
+  const history = f.requests.at(-1)!;
+  for (const id of ['foreign', 'empty', 'repeat'])
+    expect(history.find(m => m.tool_call_id === id)?.is_error).toBe(true);
+  expect(f.dismissed).toEqual(f.prompts);
+  expect(owner.dismissed).toEqual([]);
+  owner.answer(0);
+  await owner.turn;
+  expect(owner.executed).toEqual(['a']);
+  expect(f.executed).toEqual([]);
+});
+
+it('can withdraw an obsolete shell prompt on the two-minute reminder and finish without polling', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const shell: ToolCall = {
+      id: 'test',
+      type: 'function',
+      function: { name: 'bash', arguments: { command: 'npm test' } },
+    };
+    const f = fixture([[shell], [], ids => [withdraw(ids[0]!)]]);
+    await vi.waitFor(() => expect(f.requests).toHaveLength(2));
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(await f.turn).toBe('finished-4');
+    expect(f.executed).toEqual([]);
+    expect(f.dismissed).toEqual(f.prompts);
+    expect(f.agent.getToolOrchestrator().hasPendingApprovals).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('withdraws even when an approval arrives while the model is deciding', async () => {
+  const f = fixture([
+    [write('a')],
+    (ids, approve) => {
+      approve(0);
+      return [withdraw(ids[0]!)];
+    },
+  ]);
+  await f.turn;
+  expect(f.executed).toEqual([]);
+  expect(f.requests.at(-1)?.some(m => m.metadata?.tool_status?.a === 'cancelled')).toBe(true);
 });
