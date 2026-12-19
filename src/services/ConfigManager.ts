@@ -1,3 +1,4 @@
+import { reconcileRoutes } from '../config/modelConnections.js';
 /**
  * ConfigManager - Configuration management service
  *
@@ -296,7 +297,7 @@ export class ConfigManager implements IService {
   private encryptSecrets(config: Partial<Config>): Partial<Config> {
     const result = { ...config };
     for (const key of SECRET_CONFIG_KEYS) {
-      const value = result[key];
+      const value = key === 'model_connections' && result[key] ? JSON.stringify(result[key]) : result[key];
       if (typeof value === 'string' && value && !this.crypto.isEncrypted(value)) {
         (result as any)[key] = this.crypto.wrapEncrypted(this.crypto.encrypt(value));
       }
@@ -310,7 +311,8 @@ export class ConfigManager implements IService {
       const value = result[key];
       if (typeof value === 'string' && this.crypto.isEncrypted(value)) {
         try {
-          result[key] = this.crypto.decrypt(this.crypto.unwrapEncrypted(value));
+          const plain = this.crypto.decrypt(this.crypto.unwrapEncrypted(value));
+          result[key] = key === 'model_connections' ? JSON.parse(plain) : plain;
         } catch {
           logger.warn(`[CONFIG] Could not decrypt ${key}; ignoring the stored value`);
           result[key] = null;
@@ -383,7 +385,7 @@ export class ConfigManager implements IService {
       }
     }
 
-    const updates = providerConfigUpdates(this.getConfig(), Object.fromEntries(validations) as Partial<Config>);
+    const updates = reconcileRoutes(this.getConfig(), providerConfigUpdates(this.getConfig(), Object.fromEntries(validations) as Partial<Config>));
     const previous = { ...this._config };
     const previousOverrides = { ...this._runtimeOverrides };
     // Apply all validated values, including dependent provider defaults.
@@ -417,7 +419,11 @@ export class ConfigManager implements IService {
       }
       (validated as any)[key] = result.coercedValue;
     }
-    this._runtimeOverrides = { ...this._runtimeOverrides, ...providerConfigUpdates(this.getConfig(), validated) };
+    this._runtimeOverrides = { ...this._runtimeOverrides, ...reconcileRoutes(this.getConfig(), providerConfigUpdates(this.getConfig(), validated)) };
+  }
+
+  hasConnectionOverrides(): boolean {
+    return ['provider', 'endpoint', 'api_key', 'model_connections'].some(key => key in this._runtimeOverrides);
   }
 
   private normalizePermissionUpdates(values: Partial<Config> & { auto_confirm?: unknown }): Record<string, unknown> {
@@ -617,6 +623,7 @@ export class ConfigManager implements IService {
     }
 
     const { key, valueString } = parsed;
+    if (key === 'model_connections') throw new Error('Manage endpoints with /connections.');
     if (key === 'auto_confirm') {
       let value: unknown = valueString;
       try { value = JSON.parse(valueString); } catch { /* Legacy boolean strings remain accepted. */ }
@@ -668,6 +675,7 @@ export class ConfigManager implements IService {
    * @throws Error if key doesn't exist
    */
   async resetField(key: keyof Config): Promise<{ key: string; oldValue: any; newValue: any }> {
+    if (key === 'model_connections') throw new Error('Manage endpoints with /connections.');
     if (!this.hasKey(key as string)) {
       throw new Error(`Unknown configuration key: ${key}`);
     }

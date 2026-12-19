@@ -1,3 +1,5 @@
+import { discover, groupModels } from './ModelConnections.js';
+import { connections } from '../config/modelConnections.js';
 /**
  * CompletionProvider - Provides context-aware completions
  *
@@ -86,6 +88,7 @@ const METADATA_SUBCOMMAND_COMMANDS = new Set([
   '/project',
   '/plugin',
   '/mcp',
+  '/connections',
 ]);
 
 function formatMentionPath(relativePath: string, isDirectory: boolean): string {
@@ -248,6 +251,19 @@ export class CompletionProvider {
           insertText: meta.name, // But insert the full command with /
           enterBehavior: this.getCommandEnterBehavior(meta),
         }));
+    }
+
+    if (command === '/model' && this.configManager) {
+      const get = this.configManager.getValue.bind(this.configManager);
+      const config = { provider: get('provider'), endpoint: get('endpoint'), api_key: get('api_key'), model_connections: get('model_connections') };
+      const prefix = context.currentWord.toLowerCase();
+      if (parts[wordCount - 2] === '--connection') return connections(config)
+        .filter(c => !c.disabled && c.name.toLowerCase().startsWith(prefix))
+        .map(c => ({ value: c.name, description: c.provider, type: 'option' as const }));
+      if (wordCount === (subcommand === 'service' ? 3 : 2))
+        return groupModels(await discover(config, undefined, API_TIMEOUTS.OLLAMA_MODEL_LIST_TIMEOUT))
+          .filter(([model]) => model.toLowerCase().includes(prefix))
+          .map(([value, names]) => ({ value, description: names.join(', '), type: 'option' as const }));
     }
 
     // Complete metadata-backed subcommands (user typed "/command ")
@@ -806,7 +822,7 @@ export class CompletionProvider {
 
 
     return configKeys
-      .filter(key => key.startsWith(prefix) && key !== 'setup_completed') // Hide internal keys
+      .filter(key => key.startsWith(prefix) && key !== 'setup_completed' && key !== 'model_connections') // Hide internal keys
       .map(key => {
         const baseDescription = CONFIG_DESCRIPTIONS[key] || `${CONFIG_TYPES[key]} setting`;
 

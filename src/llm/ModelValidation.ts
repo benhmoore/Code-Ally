@@ -31,7 +31,8 @@ export interface ImageSupportResult {
  */
 export async function testModelToolCalling(
   endpoint: string,
-  modelName: string
+  modelName: string,
+  apiKey?: string | null
 ): Promise<ToolCallingSupportResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), API_TIMEOUTS.OLLAMA_VALIDATION_CHAT_TIMEOUT);
@@ -63,7 +64,7 @@ export async function testModelToolCalling(
 
     const response = await fetch(`${endpoint}/api/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}) },
       body: JSON.stringify(testPayload),
       signal: controller.signal,
     });
@@ -113,7 +114,8 @@ export async function testModelToolCalling(
  */
 export async function testModelImageSupport(
   endpoint: string,
-  modelName: string
+  modelName: string,
+  apiKey?: string | null
 ): Promise<ImageSupportResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), API_TIMEOUTS.OLLAMA_VALIDATION_CHAT_TIMEOUT);
@@ -137,7 +139,7 @@ export async function testModelImageSupport(
 
     const response = await fetch(`${endpoint}/api/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}) },
       body: JSON.stringify(testPayload),
       signal: controller.signal,
     });
@@ -208,7 +210,8 @@ export interface ModelCapabilitiesResult {
  */
 export async function testModelCapabilities(
   endpoint: string,
-  modelName: string
+  modelName: string,
+  apiKey?: string | null
 ): Promise<ModelCapabilitiesResult> {
   const capabilitiesIndex = ModelCapabilitiesIndex.getInstance();
 
@@ -230,8 +233,8 @@ export async function testModelCapabilities(
 
   // Run both tests in parallel
   const [toolResult, imageResult] = await Promise.all([
-    testModelToolCalling(endpoint, modelName),
-    testModelImageSupport(endpoint, modelName),
+    testModelToolCalling(endpoint, modelName, apiKey),
+    testModelImageSupport(endpoint, modelName, apiKey),
   ]);
 
   // Cache persistence is optional; a read-only home must not invalidate a

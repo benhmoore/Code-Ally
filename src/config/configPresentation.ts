@@ -32,6 +32,7 @@ export function configurationCategories(): Record<string, (keyof Config)[]> {
 
 /** Return an actionable setting description without exposing secret values. */
 export function describeConfigSetting(config: Readonly<Config>, key: keyof Config): string {
+  if (key === 'model_connections') return 'Use /connections to manage model endpoints and backups.';
   const value = settingValue(config, key);
   const lines = [
     `**${key}**`,
@@ -92,7 +93,7 @@ export function presentConfiguration(config: Readonly<Config>, query?: string): 
     'Inspect a setting: /config show context_size',
     'All settings: /config show all · Changes: /config show changed',
     'Choose a model: /model · Background model: /model service',
-    'Connection setup: /config setup · Reset app settings: /config reset [key]'
+    'Model connections: /connections · Connection setup: /config setup · Reset app settings: /config reset [key]'
   );
   return lines.join('\n');
 }

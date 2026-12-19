@@ -1,3 +1,4 @@
+import { route, type Slot } from '../config/modelConnections.js';
 /**
  * Factory for ModelClient instances. This is the single place that maps a
  * provider setting to a transport behind a stable client reference. Call sites
@@ -29,6 +30,7 @@ export function samplingFromConfig(
 /** Per-request overrides applied on top of the global Config. */
 export interface CreateModelClientOptions {
   config: Config;
+  slot?: Slot;
   /** Model name override (defaults to config.model). Pass null/'' for unset. */
   modelName?: string | null;
   reasoningEffort?: string;
@@ -66,8 +68,10 @@ export function toModelClientConfig(opts: CreateModelClientOptions): ModelClient
  * then available for synchronous live configuration changes.
  */
 export async function createModelClient(opts: CreateModelClientOptions): Promise<ModelClient> {
-  const clientConfig = toModelClientConfig(opts);
-  const provider = opts.config.provider ?? 'ollama';
+  const resolved = route(opts.config, opts.slot ?? 'ally');
+  const clientConfig = toModelClientConfig({ ...opts, config: { ...opts.config, ...resolved.preferred },
+    modelName: opts.modelName === undefined ? resolved.model : opts.modelName });
+  const provider = resolved.preferred.provider;
 
   // Ollama capability probes are cached by model and endpoint. Carry that
   // model-specific fact into the request boundary; provider type alone cannot
@@ -89,8 +93,10 @@ export async function createModelClient(opts: CreateModelClientOptions): Promise
     'openai-compat': OpenAICompatClient,
     'openai-responses': OpenAIResponsesClient,
   };
-  return new ConfigurableModelClient(provider, clientConfig, (selected, settings) => {
+  const client = new ConfigurableModelClient(provider, clientConfig, (selected, settings) => {
     const Transport = transports[getModelProvider(selected).transport];
     return new Transport(settings);
   });
+  if (clientConfig.modelName === resolved.model) client.setRoute(resolved);
+  return client;
 }

@@ -7,6 +7,7 @@ import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.
 import { useDomainActivityEvent } from './useDomainActivityEvent.js';
 
 export function useConfigurationActivity({ actions, modal, agent, lifetime }: ActivitySubscriptionContext) {
+  useDomainActivityEvent(ActivityEventType.CONNECTIONS_REQUEST, event => modal.setConnectionsOpen(true, event.data.add, event.data.slot), lifetime);
   useDomainActivityEvent(ActivityEventType.MCP_MANAGE_REQUEST, event => modal.setMcpOpen(true, event.data.add), lifetime);
   const currentModal = useRef(modal);
   currentModal.current = modal;
@@ -121,7 +122,12 @@ export function useConfigurationActivity({ actions, modal, agent, lifetime }: Ac
     ActivityEventType.CONFIG_UPDATED,
     event => {
       // Commands publish saved configuration, including saved changes awaiting runtime recovery.
-      actions.updateConfig(event.data);
+      // Credentials stay out of connection activity. Read them from the same
+      // committed config as the endpoint before diagnostics can run.
+      const patch = event.data;
+      const connectionChanged = 'endpoint' in patch || 'provider' in patch || !Object.keys(patch).length;
+      const current = connectionChanged && ServiceRegistry.getInstance().get('config_manager')?.getConfig();
+      actions.updateConfig(current ? { ...patch, api_key: current.api_key } : patch);
     },
     lifetime
   );

@@ -3,7 +3,13 @@ import { MODEL_PROVIDERS } from './providers.js';
 import { REASONING_EFFORT_API_VALUES } from './constants.js';
 import { PERMISSION_MODES } from '../security/PermissionMode.js';
 
-export const SECRET_CONFIG_KEYS = new Set<keyof Config>(['api_key', 'search_api_key']);
+export function publicConfigPatch(config: Partial<Config>) {
+  const patch = { ...config };
+  for (const key of SECRET_CONFIG_KEYS) delete patch[key];
+  return patch;
+}
+
+export const SECRET_CONFIG_KEYS = new Set<keyof Config>(['api_key', 'search_api_key', 'model_connections']);
 
 export const CONFIG_SUGGESTIONS: Partial<Record<keyof Config, readonly unknown[]>> = {
   temperature: [null, 0, 0.3, 0.5, 0.7, 1],
@@ -116,6 +122,7 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
 export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // LLM Model Settings
   model: 'LLM model name',
+  model_connections: 'Manage saved endpoints with /connections',
   service_model: 'Model for background services (titles, idle messages)',
   provider: 'Model provider',
   endpoint: 'Provider base URL',

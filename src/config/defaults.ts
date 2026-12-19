@@ -1,3 +1,4 @@
+import { validConnections } from './modelConnections.js';
 /**
  * Default configuration values for Code Ally
  *
@@ -23,6 +24,7 @@ export const DEFAULT_CONFIG: Config = {
   // LLM MODEL SETTINGS
   // ==========================================
   model: '', // Auto-selected from available models
+  model_connections: null,
   service_model: null, // Model for background services (defaults to main model)
   provider: 'ollama', // LLM backend: Ollama, OpenAI-compatible chat, or OpenAI Responses
   endpoint: 'http://localhost:11434', // Ollama API endpoint
@@ -138,6 +140,7 @@ export const DEFAULT_CONFIG: Config = {
 export const CONFIG_TYPES: Record<keyof Config, string> = {
   // LLM Settings
   model: 'string',
+  model_connections: 'object',
   service_model: 'string',
   provider: 'string',
   endpoint: 'string',
@@ -229,6 +232,11 @@ export function validateConfigValue(
 ): { valid: boolean; coercedValue?: any; error?: string } {
   const expectedType = getConfigType(key);
 
+  if (key === 'model_connections') {
+    return value === null || validConnections(value)
+      ? { valid: true, coercedValue: value }
+      : { valid: false, error: 'Invalid model connections. Use /connections.' };
+  }
   if (key === 'endpoint') {
     try {
       if (typeof value !== 'string') throw new Error('Invalid URL');

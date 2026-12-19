@@ -3,7 +3,7 @@
  *
  * This service handles caching of model capabilities (tool support, image support)
  * to avoid redundant capability checks. The cache is stored at ~/.ally/model-capabilities.json
- * and is invalidated when the endpoint changes.
+ * and is keyed by endpoint and model ID.
  */
 
 import { promises as fs } from 'fs';
@@ -123,7 +123,7 @@ export class ModelCapabilitiesIndex {
       return null;
     }
 
-    const cached = this.data.models[modelName];
+    const cached = this.data.models[JSON.stringify([endpoint, modelName])] ?? this.data.models[modelName];
 
     if (!cached) {
       logger.debug(`[ModelCapabilities] No cache entry for model: ${modelName}`);
@@ -168,7 +168,7 @@ export class ModelCapabilitiesIndex {
       endpoint,
     };
 
-    this.data.models[modelName] = fullCapability;
+    this.data.models[JSON.stringify([endpoint, modelName])] = fullCapability;
 
     logger.debug(`[ModelCapabilities] Cached capabilities for ${modelName}: tools=${capabilities.supportsTools}, images=${capabilities.supportsImages}`);
 
@@ -186,8 +186,10 @@ export class ModelCapabilitiesIndex {
       return;
     }
 
-    if (this.data.models[modelName]) {
-      delete this.data.models[modelName];
+    const keys = Object.keys(this.data.models).filter(key => key === modelName ||
+      key === JSON.stringify([this.data!.models[key]!.endpoint, modelName]));
+    if (keys.length) {
+      for (const key of keys) delete this.data.models[key];
       logger.debug(`[ModelCapabilities] Invalidated cache for ${modelName}`);
       await this.save();
     }

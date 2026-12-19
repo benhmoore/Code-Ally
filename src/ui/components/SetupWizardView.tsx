@@ -1,3 +1,4 @@
+import { publicConfigPatch } from '@config/metadata.js';
 /** Essential setup with cancellable discovery and an explicit review before saving. */
 import { PERMISSION_MODES, type PermissionMode } from '../../security/PermissionMode.js';
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
@@ -214,7 +215,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
         id: `setup_config_${Date.now()}`,
         type: ActivityEventType.CONFIG_UPDATED,
         timestamp: Date.now(),
-        data: committed,
+        data: publicConfigPatch(committed),
       });
       activated.current = true;
       if (mounted.current) setStep('complete');
@@ -391,7 +392,10 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
           <TextInput
             key={step}
             value={textValue}
-            onValueChange={step === 'endpoint' ? setEndpoint : step === 'credentials' ? setApiKey : setModel}
+            onValueChange={step === 'endpoint' ? value => {
+              if (value !== endpoint) setApiKey('');
+              setEndpoint(value);
+            } : step === 'credentials' ? setApiKey : setModel}
             cursorPosition={cursor}
             onCursorChange={setCursor}
             onSubmit={submitText}
@@ -477,7 +481,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
           <Text>Context: {draft.context_size.toLocaleString()} tokens</Text>
           <Text>API key: {apiKey ? 'configured (hidden)' : 'not required'}</Text>
           <Text wrap="truncate-end">Permissions: {permissionModeLabel(permissionMode)}</Text>
-          {provider.value !== initial.provider && initial.service_model && (
+          {provider.value !== initial.provider && initial.service_model && !initial.model_connections?.service && (
             <Text dimColor>The auxiliary model will follow this model after changing providers.</Text>
           )}
           {notice && (

@@ -60,7 +60,7 @@ describe('provider configuration across user entry points', () => {
     expect(Object.keys(DEFAULT_CONFIG).sort()).toEqual(Object.keys(CONFIG_TYPES).sort());
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     for (const key of Object.keys(DEFAULT_CONFIG) as (keyof typeof DEFAULT_CONFIG)[]) {
-      if (key === 'setup_completed') continue;
+      if (key === 'setup_completed' || key === 'model_connections') continue;
       expect((await complete(`/config set ${key}`)).some(c => c.value === key)).toBe(true);
       for (const suggestion of await complete(`/config set ${key}=`)) {
         let value: unknown = suggestion.value;

@@ -61,7 +61,8 @@ Mouse reporting is off by default so new approvals do not interrupt native termi
 |---------|-------------|
 | `/help [topic]` | Show help, optionally filtered by topic |
 | `/config` | View configuration; `/config set key=value` to modify |
-| `/model <name>` | Switch LLM model |
+| `/connections [add]` | Manage model endpoints and fallback order |
+| `/model [service] [name] [--connection <name>]` | Choose the primary or background model |
 | `/compact [instructions]` | Create a durable semantic checkpoint and free model context |
 | `/undo` | Revert file changes (interactive selector) |
 | `/rewind` | Go back to earlier message |
@@ -248,6 +249,41 @@ common settings; `/config show all` shows the full catalogue, and
 names, then offers valid choices, provider endpoints, and available models.
 Use `/config reset <key>` to reset one setting, or `null` to clear optional sampling overrides or make a secondary model inherit
 the primary model. Secrets are hidden in configuration output and completion.
+
+### Multiple model connections
+
+Open `/connections` to test, browse, edit, disable or remove an endpoint.
+Your existing provider appears as `default`. Choose **Add connection** or run
+`/connections add` and enter a unique name, provider, base URL and optional key.
+Test the connection and save it. Switch any models using a connection before
+disabling or removing it. Saved connections belong to the current profile.
+Launch without temporary endpoint or provider overrides when editing them.
+
+`/model` lists models across enabled connections as each server responds.
+Select a model and pin it to a connection, or choose **Automatic** to set
+the preferred connection and add backups in order. For a server without
+discovery, browse that connection and enter an exact model ID. Use
+`/model service` for background work such as titles, or choose **Follow
+primary model and backups** to restore inheritance.
+
+```text
+/model unique-model
+/model shared-model --connection workstation
+/model service small-model --connection laptop
+```
+
+Direct selection pins the model. If several connections report the same ID,
+specify the connection explicitly. An endpoint can use a different ID for an
+equivalent backup model. Check the context window, tool and image support,
+privacy and cost before approving. Any approved backup can receive the full
+request, including conversation history and tool results.
+
+On an initial connection failure or a transient HTTP 429, 502, 503 or 504,
+Ally tries approved backups in order and reports the switch. It deprioritizes
+failed connections for 30 seconds. Cancellation, authentication failures,
+ambiguous socket resets and interrupted streams never trigger a switch.
+OpenAI Responses stays pinned because its replay state belongs to the original
+connection. Changing a destination clears its fallback approvals.
 
 ### Model Settings
 

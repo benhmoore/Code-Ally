@@ -289,6 +289,7 @@ export enum ActivityEventType {
   SETUP_WIZARD_REQUEST = 'setup_wizard_request',
   SETUP_WIZARD_COMPLETE = 'setup_wizard_complete',
   SETUP_WIZARD_SKIP = 'setup_wizard_skip',
+  CONNECTIONS_REQUEST = 'connections_request',
   MCP_MANAGE_REQUEST = 'mcp_manage_request',
   PROJECT_WIZARD_REQUEST = 'project_wizard_request',
   PROJECT_WIZARD_COMPLETE = 'project_wizard_complete',
@@ -482,6 +483,7 @@ export type MouseSupport = (typeof MOUSE_SUPPORT_VALUES)[number];
 
 export interface Config {
   // LLM Settings
+  model_connections?: import("../config/modelConnections.js").Connections | null;
   model: string | null;
   service_model?: string | null; // Model for background services (titles, idle messages). Defaults to main model.
   provider?: ModelProvider;

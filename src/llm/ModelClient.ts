@@ -38,6 +38,8 @@ export interface SamplingParams {
  * Options for sending messages to the LLM
  */
 export interface SendOptions {
+  /** Return a definite first-attempt connection failure to the route owner. */
+  allowFailover?: boolean;
   /** Function definitions for tool calling */
   functions?: FunctionDefinition[];
   /** Enable streaming responses */

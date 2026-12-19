@@ -1218,8 +1218,7 @@ async function main() {
 
     // Create service model client (for background services like titles, idle messages)
     // Defaults to main model if service_model not specified
-    const serviceModelName = config.service_model ?? config.model;
-    const serviceModelClient = await createModelClient({ config, modelName: serviceModelName, activityStream });
+    const serviceModelClient = await createModelClient({ config, slot: 'service', activityStream });
     registry.registerInstance('service_model_client', serviceModelClient);
 
     // Create session title generator for idle task coordination

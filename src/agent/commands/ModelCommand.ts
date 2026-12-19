@@ -1,3 +1,4 @@
+import { choose, discover, groupModels } from '@services/ModelConnections.js';
 /**
  * ModelCommand - Change AI model
  *
@@ -46,7 +47,11 @@ export class ModelCommand extends Command {
       return this.createError('Configuration manager not available');
     }
 
-    const argString = args.join(' ').trim();
+    const flag = args.indexOf('--connection');
+    if (flag >= 0 && (flag !== args.length - 2 || !args[flag + 1]))
+      return this.createError('Usage: /model [service] <model> --connection <name>');
+    const connection = flag >= 0 ? args[flag + 1] : undefined;
+    const argString = (flag >= 0 ? args.slice(0, flag) : args).join(' ').trim();
 
     // Parse model type (ally/main/service) and model name
     let modelType: 'ally' | 'service' = 'ally'; // default to ally model
@@ -66,6 +71,31 @@ export class ModelCommand extends Command {
       } else {
         // No type specifier, treat entire arg as model name for ally model
         modelName = argString;
+      }
+    }
+
+    const saved = configManager.getConfig();
+    if (connection && !modelName) return this.createError('Specify a model before --connection.');
+    if (connection || saved.model_connections) {
+      try {
+        if (!modelName && serviceRegistry.get('activity_stream'))
+          return this.emitActivityEvent(serviceRegistry, ActivityEventType.CONNECTIONS_REQUEST, { slot: modelType });
+        const catalog = connection ? [] : groupModels(await discover(saved));
+        if (!modelName)
+          return this.createResponse(
+            catalog.map(([name, sources]) => name + ' · ' + sources.join(', ')).join('\n') || 'No available models.'
+          );
+        const matches = catalog.find(([name]) => name === modelName)?.[1] ?? [];
+        if (!connection && matches.length !== 1)
+          return this.createError(
+            (matches.length ? 'Available on ' + matches.join(', ') : 'Model not discovered') +
+              '. Specify --connection <name> or use /model.'
+          );
+        return this.createResponse(
+          await choose(serviceRegistry, modelType, { connection: connection ?? matches[0]!, model: modelName })
+        );
+      } catch (error) {
+        return this.createError(formatError(error));
       }
     }
 

@@ -68,7 +68,7 @@ export async function listProviderModels(
       supported: true,
       models: rawModels
         .map((model: any): ProviderModel => ({
-          name: String(kind === 'ollama' ? model.name : model.id ?? ''),
+          name: String((kind === 'ollama' ? model.name : model.id) ?? ''),
           size: typeof model.size === 'number' ? model.size : undefined,
           modified: typeof model.modified_at === 'string' ? model.modified_at : undefined,
           ...(Array.isArray(model.capabilities) ? { capabilities: {
@@ -77,7 +77,7 @@ export async function listProviderModels(
           } } : {}),
           ...(typeof model.context_window === 'number' ? { contextWindow: model.context_window } : {}),
         }))
-        .filter((model: ProviderModel) => model.name),
+        .filter((model: ProviderModel) => model.name.trim() && ![...model.name].some(char => char.charCodeAt(0) < 32)),
     };
   } catch (error) {
     const message = error instanceof Error && error.name === 'TimeoutError'
@@ -122,7 +122,7 @@ export async function probeModelCapabilities(
     return discovery.models.find(model => model.name === modelName)?.capabilities
       ?? { tools: 'unknown', images: 'unknown' };
   }
-  const capabilities = await testModelCapabilities(config.endpoint, modelName);
+  const capabilities = await testModelCapabilities(config.endpoint, modelName, config.api_key);
   return {
     tools: capabilities.supportsTools ? 'supported' : 'unsupported',
     images: capabilities.supportsImages ? 'supported' : 'unsupported',

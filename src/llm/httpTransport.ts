@@ -9,6 +9,16 @@
 
 import { API_TIMEOUTS, RETRY_CONFIG } from '../config/constants.js';
 
+export class ConnectionUnavailable extends Error {}
+
+/** Only an explicit transient refusal or a failure to establish a connection.
+ * Socket resets, response timeouts and parse failures may follow generation. */
+function unavailable(error: any): boolean {
+  if (error instanceof HttpResponseError) return error.retryable && [429, 502, 503, 504].includes(error.httpStatus);
+  return ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']
+    .includes(error?.cause?.code ?? error?.code);
+}
+
 /** Retry category for a request error. */
 export type ErrorClass = 'network' | 'server' | 'json' | 'stream_timeout' | 'rate_limit' | 'non_retryable';
 
@@ -331,6 +341,7 @@ function abortError(): Error {
  * an AbortError on cancellation.
  */
 export async function runWithRetries<T>(params: {
+  allowFailover?: boolean;
   /** Execute one attempt. `attemptNum` starts at 0. */
   attempt: (attemptNum: number) => Promise<T>;
   /** Build the response returned when the caller aborts (AbortError). */
@@ -369,6 +380,8 @@ export async function runWithRetries<T>(params: {
         return onInterrupted();
       }
 
+      if (params.allowFailover && !signal?.aborted && attemptNum === 0 && unavailable(error))
+        throw new ConnectionUnavailable('Connection unavailable', { cause: error });
       const errorClass = classifyHttpError(error);
       if (errorClass !== 'non_retryable') {
         failures++;

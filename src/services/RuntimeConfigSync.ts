@@ -1,3 +1,4 @@
+import { route, credentials } from '../config/modelConnections.js';
 import type { Config } from '../types/index.js';
 import { ServiceRegistry } from './ServiceRegistry.js';
 import { IdleMessageGenerator } from './IdleMessageGenerator.js';
@@ -68,7 +69,15 @@ export function applyRuntimeConfigUpdates(
   const serviceModelClient = serviceRegistry.get('service_model_client');
 
   syncCommonModelClientSettings(modelClient, updates);
-  syncCommonModelClientSettings(serviceModelClient, updates);
+  const routingChanged = ['provider', 'endpoint', 'api_key', 'model', 'service_model', 'model_connections']
+    .some(key => hasUpdate(updates, key as keyof Config));
+  const background = route(fullConfig, 'service');
+  const serviceConfig = { ...fullConfig, ...credentials(background.preferred) };
+  syncCommonModelClientSettings(serviceModelClient, routingChanged ? { ...updates, ...credentials(background.preferred) } : updates);
+  if (routingChanged) {
+    setIfAvailable(modelClient, 'setRoute', route(fullConfig, 'ally'));
+    setIfAvailable(serviceModelClient, 'setRoute', background);
+  }
   if (['top_p', 'top_k', 'min_p', 'repeat_penalty', 'stop'].some(key => hasUpdate(updates, key as keyof Config))) {
     setIfAvailable(modelClient, 'setSampling', samplingFromConfig(fullConfig));
     setIfAvailable(serviceModelClient, 'setSampling', samplingFromConfig(fullConfig));
@@ -87,13 +96,14 @@ export function applyRuntimeConfigUpdates(
   }
   if (
     hasUpdate(updates, 'service_model')
+    || hasUpdate(updates, 'model_connections')
     || hasUpdate(updates, 'endpoint')
     || (hasUpdate(updates, 'model') && !fullConfig.service_model)
   ) {
     setIfAvailable(
       serviceModelClient,
       'setSupportsImages',
-      cachedImageSupport(fullConfig, fullConfig.service_model ?? fullConfig.model),
+      cachedImageSupport(serviceConfig, fullConfig.service_model ?? fullConfig.model),
     );
   }
 

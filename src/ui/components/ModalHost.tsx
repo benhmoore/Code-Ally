@@ -1,3 +1,4 @@
+import { ConnectionManager } from './ConnectionManager.js';
 /** Render the top modal with one status boundary and one keyboard owner. */
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
@@ -86,6 +87,12 @@ export function ModalHost({
   const activation = useModalActivation({ activityStream, modal, onRewindSelect: rewind.select, onPermissionInstruct });
   const entry = modal.activeModal;
   if (!entry) return children;
+  if (entry.kind === 'connections') {
+    return <Box marginTop={1} flexDirection="column">
+      {status}
+      <ConnectionManager add={entry.add} slot={entry.slot} registry={ServiceRegistry.getInstance()} onClose={() => modal.setConnectionsOpen(false)} />
+    </Box>;
+  }
   if (entry.kind === 'mcp') {
     return (
       <Box marginTop={1} flexDirection="column">

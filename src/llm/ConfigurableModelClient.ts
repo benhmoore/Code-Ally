@@ -1,3 +1,6 @@
+import { ActivityEventType } from '../types/index.js';
+import { ConnectionUnavailable } from './httpTransport.js';
+import type { Connection } from '../config/modelConnections.js';
 import { ModelClient, type ModelClientConfig, type SendOptions } from './ModelClient.js';
 import type { Message } from '../types/index.js';
 import type { ModelProvider } from '../config/providers.js';
@@ -9,6 +12,16 @@ export type TransportFactory = (provider: ModelProvider, config: ModelClientConf
  * already running retain their transport until they finish.
  */
 export class ConfigurableModelClient extends ModelClient {
+  private preferred = '';
+  private backups: (Connection & { model: string })[] = [];
+  private cooldown = new Map<string, number>();
+
+  setRoute(route: { preferred: Connection; fallbacks: (Connection & { model: string })[] }) {
+    this.preferred = route.preferred.name;
+    this.backups = route.fallbacks;
+    this.cooldown = new Map();
+  }
+
   private client: ModelClient;
   private readonly retired = new Set<ModelClient>();
   private readonly active = new Map<ModelClient, number>();
@@ -56,10 +69,13 @@ export class ConfigurableModelClient extends ModelClient {
     const operation = Promise.resolve().then(() => client.close?.());
     this.closingTransports.set(client, operation);
     this.pendingClosures.add(operation);
-    void operation.then(() => this.pendingClosures.delete(operation), error => {
-      this.pendingClosures.delete(operation);
-      this.closeFailures.push(error);
-    });
+    void operation.then(
+      () => this.pendingClosures.delete(operation),
+      error => {
+        this.pendingClosures.delete(operation);
+        this.closeFailures.push(error);
+      }
+    );
     return operation;
   }
 
@@ -118,7 +134,55 @@ export class ConfigurableModelClient extends ModelClient {
   }
 
   send(messages: readonly Message[], options: SendOptions) {
-    return this.withClient(client => client.send(messages, options));
+    if (
+      !this.backups.length ||
+      this.provider === 'openai-responses' ||
+      (options.providerState && options.providerState.kind !== 'chat')
+    )
+      return this.withClient(client => client.send(messages, options));
+
+    // Snapshot the complete route before awaiting. A live edit affects only later requests.
+    const { config, preferred, cooldown } = this;
+    const candidates = [
+      { name: preferred, backup: undefined },
+      ...this.backups.filter(c => c.provider !== 'openai-responses').map(backup => ({ name: backup.name, backup })),
+    ];
+    const ready = candidates.filter(c => (cooldown.get(c.name) ?? 0) <= Date.now());
+    const order = ready.length ? [...ready, ...candidates.filter(c => !ready.includes(c))] : candidates;
+    return this.withClient(async primary => {
+      for (const [index, { name, backup }] of order.entries()) {
+        if (options.signal.aborted) return { role: 'assistant' as const, content: '', interrupted: true };
+        const client = !backup
+          ? primary
+          : this.factory(backup.provider, {
+              ...config,
+              endpoint: backup.endpoint,
+              modelName: backup.model,
+              apiKey: backup.api_key ?? undefined,
+              headers: undefined,
+              supportsImages: undefined,
+            });
+        try {
+          if (backup || index)
+            (options.activityStream ?? config.activityStream)?.emit({
+              id: 'model-route-' + Date.now(),
+              type: ActivityEventType.STATUS_MESSAGE,
+              timestamp: Date.now(),
+              parentId: options.parentId,
+              data: { message: 'Using ' + name + ' · ' + client.modelName },
+            });
+          const result = await client.send(messages, { ...options, allowFailover: index < order.length - 1 });
+          if (!result.interrupted && !result.error) cooldown.delete(name);
+          return result;
+        } catch (error) {
+          if (!(error instanceof ConnectionUnavailable)) throw error;
+          cooldown.set(name, Date.now() + 30000);
+        } finally {
+          if (backup) await client.close?.();
+        }
+      }
+      throw new Error('No available model connections.');
+    });
   }
   override previewRequest(messages: readonly Message[], options: SendOptions) {
     return this.client.previewRequest(messages, options);

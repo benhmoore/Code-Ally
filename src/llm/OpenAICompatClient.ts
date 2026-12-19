@@ -158,6 +158,7 @@ export class OpenAICompatClient extends ModelClient {
 
     try {
       return await runWithRetries<LLMResponse>({
+        allowFailover: options.allowFailover,
         signal,
         maxFailures: options.retryPolicy === 'foreground' ? RETRY_CONFIG.MAX_CONSECUTIVE_FAILURES : 3,
         maxTotalMs: RETRY_CONFIG.MAX_TOTAL_REQUEST_TIME,

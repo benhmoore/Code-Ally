@@ -30,7 +30,7 @@ export interface MenuPage {
   meta?: string;
   description?: string;
   rows: MenuRow[];
-  input?: { placeholder: string; next: (value: string) => MenuPage };
+  input?: { initial?: string; secret?: boolean; placeholder: string; next: (value: string) => MenuPage };
 }
 
 interface Level {
@@ -132,9 +132,10 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
       {selected?.detail && <Text dimColor>{detail(selected.detail)}</Text>}
       {input && (
         <TextInput
-          value={level.value ?? ''}
-          cursorPosition={level.cursor ?? 0}
-          multiline
+          value={level.value ?? input.initial ?? ''}
+          cursorPosition={level.cursor ?? input.initial?.length ?? 0}
+          mask={input.secret ? '•' : undefined}
+          multiline={!input.secret}
           maxVisibleRows={4}
           placeholder={input.placeholder}
           onValueChange={value => patch({ value })}

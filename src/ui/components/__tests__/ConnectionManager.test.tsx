@@ -1,0 +1,100 @@
+import React from 'react';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { expect, it, vi } from 'vitest';
+import { ConfigManager } from '@services/ConfigManager.js';
+import { ServiceRegistry } from '@services/ServiceRegistry.js';
+import { route } from '@config/modelConnections.js';
+import { ConnectionManager } from '../ConnectionManager.js';
+import { mount } from './mountMenu.js';
+
+const enter = '\r',
+  down = '\x1b[B',
+  end = '\x1b[F',
+  esc = '\x1b';
+
+it('adds an authenticated endpoint, masks the key, browses and pins a background model', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ally-menu-'));
+  const manager = new ConfigManager(join(dir, 'config.json'));
+  const registry = ServiceRegistry.getInstance();
+  registry.registerInstance('config_manager', manager);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.includes('localhost') ? Response.json({ models: [] }) : Response.json({ data: [{ id: 'remote-model' }] })
+    )
+  );
+  try {
+    const press = mount(<ConnectionManager registry={registry} add onClose={vi.fn()} />);
+    await press('remote');
+    await press(enter);
+    await press(down);
+    await press(enter);
+    await press('https://remote.test');
+    await press(enter);
+    await press(down);
+    await press(enter);
+    await press('hidden-key');
+    expect(press.frame()).not.toContain('hidden-key');
+    await press(enter);
+    expect(press.frame()).toContain('Review remote');
+    await press(end);
+    await press(enter);
+    await vi.waitFor(() => expect(press.frame()).toContain('Saved remote'));
+    await press(enter);
+    await press(down);
+    await press(enter);
+    expect(press.frame()).toContain('remote-model');
+    await press(enter);
+    await press(enter);
+    await vi.waitFor(() => expect(route(manager.getConfig(), 'service').model).toBe('remote-model'));
+    expect(route(manager.getConfig(), 'service').preferred.api_key).toBe('hidden-key');
+    expect(manager.getConfig().endpoint).toContain('localhost');
+    await press(esc);
+  } finally {
+    vi.unstubAllGlobals();
+    await registry.shutdown();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('requires explicit approval before saving a shared model fallback', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ally-menu-'));
+  const manager = new ConfigManager(join(dir, 'config.json'));
+  const registry = ServiceRegistry.getInstance();
+  registry.registerInstance('config_manager', manager);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ data: [{ id: 'shared', capabilities: ['tools'] }] }))
+  );
+  try {
+    await manager.setValues({
+      provider: 'openai-compat',
+      model: 'shared',
+      model_connections: {
+        primary: 'local',
+        others: [{ name: 'second', endpoint: 'https://second.test', provider: 'openai-compat', api_key: null }],
+        allyFallbacks: [],
+        serviceFallbacks: [],
+      },
+    });
+    const press = mount(<ConnectionManager registry={registry} slot="ally" onClose={vi.fn()} />);
+    await vi.waitFor(() => expect(press.frame()).toContain('shared · local, second'));
+    await press(down);
+    await press(enter);
+    await press(down);
+    await press(enter);
+    await press(enter);
+    await press(enter);
+    expect(press.frame()).toContain('Approve and save fallback order');
+    expect(route(manager.getConfig(), 'ally').fallbacks).toHaveLength(0);
+    await press(end);
+    await press(enter);
+    await vi.waitFor(() => expect(route(manager.getConfig(), 'ally').fallbacks[0]?.name).toBe('second'));
+  } finally {
+    vi.unstubAllGlobals();
+    await registry.shutdown();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

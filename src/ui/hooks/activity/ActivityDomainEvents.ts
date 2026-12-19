@@ -20,6 +20,7 @@ import type {
 import type { PlanApprovalRequest } from '../../components/PlanApprovalPrompt.js';
 
 interface ActivityDomainPayloads {
+  [E.CONNECTIONS_REQUEST]: { add?: boolean; slot?: 'ally' | 'service' };
   [E.MCP_MANAGE_REQUEST]: { add?: boolean };
   [E.SYSTEM_PROMPT_DISPLAY]: { agentType?: string; systemPrompt?: string };
   [E.AGENT_START]: { isDelegatedAgent?: boolean; agentName?: string };

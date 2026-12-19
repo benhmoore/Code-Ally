@@ -1,3 +1,4 @@
+import { ConnectionsCommand } from '@agent/commands/ConnectionsCommand.js';
 import React, { useEffect, useLayoutEffect } from 'react';
 import { EventEmitter } from 'node:events';
 import { render } from 'ink';
@@ -115,6 +116,19 @@ function setup(options: { preview?: (id: number) => Promise<void>; confirm?: () 
 }
 
 describe('asynchronous activity domains', () => {
+  it('opens the connection manager and adopts the new endpoint with its own key', async () => {
+    const { stream, getModal, configUpdates } = setup();
+    await vi.waitFor(() => expect(getModal()).toBeDefined());
+    const registry = { get: () => stream } as unknown as ServiceRegistry;
+    await new ConnectionsCommand().execute(['add'], [], registry);
+    await vi.waitFor(() => expect(getModal().activeModal).toMatchObject({ kind: 'connections', add: true }));
+    ServiceRegistry.getInstance().registerInstance('config_manager', {
+      getConfig: () => ({ ...DEFAULT_CONFIG, endpoint: 'http://new', api_key: 'new-key' }),
+    } as never);
+    stream.emit({ id: 'changed', type: E.CONFIG_UPDATED, timestamp: 1, data: { endpoint: 'http://new' } });
+    expect(configUpdates).toHaveBeenCalledWith({ endpoint: 'http://new', api_key: 'new-key' });
+  });
+
   it('routes /mcp and /mcp add to the same manager with distinct entry points', async () => {
     const { stream, getModal } = setup();
     await vi.waitFor(() => expect(getModal()).toBeDefined());

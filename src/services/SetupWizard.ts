@@ -67,9 +67,10 @@ export class SetupWizard {
   }
 
   async applySetupConfig(config: SetupConfig): Promise<void> {
+    const previous = this.configManager.getConfig();
     await this.configManager.setValues({
       ...config,
-      ...(config.provider !== this.configManager.getConfig().provider ? { service_model: null } : {}),
+      ...(config.provider !== previous.provider && !previous.model_connections?.service ? { service_model: null } : {}),
       setup_completed: true,
     });
   }

@@ -229,6 +229,18 @@ describe('ModelCapabilitiesIndex', () => {
       expect(capability!.supportsImages).toBe(true);
     });
 
+    it('keeps independent capabilities for the same ID across endpoints', async () => {
+      const index = ModelCapabilitiesIndex.getInstance();
+      await index.load();
+      await index.setCapabilities('shared', 'http://a', { supportsTools: true, supportsImages: true });
+      await index.setCapabilities('shared', 'http://b', { supportsTools: false, supportsImages: false });
+      expect(index.getCapabilities('shared', 'http://a')?.supportsTools).toBe(true);
+      expect(index.getCapabilities('shared', 'http://b')?.supportsTools).toBe(false);
+      await index.invalidate('shared');
+      expect(index.getCapabilities('shared', 'http://a')).toBeNull();
+      expect(index.getCapabilities('shared', 'http://b')).toBeNull();
+    });
+
     it('should persist to disk after setting', async () => {
       const index = ModelCapabilitiesIndex.getInstance();
       await index.load();
@@ -246,8 +258,8 @@ describe('ModelCapabilitiesIndex', () => {
       const data = JSON.parse(content);
 
       expect(data.version).toBe(1);
-      expect(data.models['persisted-model']).toBeDefined();
-      expect(data.models['persisted-model'].supportsTools).toBe(true);
+      expect(data.models[JSON.stringify(['http://localhost:11434', 'persisted-model'])]).toBeDefined();
+      expect(data.models[JSON.stringify(['http://localhost:11434', 'persisted-model'])].supportsTools).toBe(true);
     });
 
     it('should initialize data if not loaded when setting', async () => {

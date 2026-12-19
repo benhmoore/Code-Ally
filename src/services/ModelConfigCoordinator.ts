@@ -1,3 +1,10 @@
+import {
+  requireConnection,
+  selection,
+  type Target,
+  type Slot,
+  type ConnectionConfig,
+} from '../config/modelConnections.js';
 /**
  * ModelConfigCoordinator - Business logic behind model switching and runtime
  * config propagation
@@ -19,13 +26,13 @@
 import type { Config } from '../types/index.js';
 
 /** The two model slots the picker can target. */
-export type ModelSlot = 'ally' | 'service';
+export type ModelSlot = Slot;
 
 /** Subset of ConfigManager the model switch depends on */
 export interface ModelConfigManager {
-  getConfig(): Readonly<Pick<Config, 'endpoint'>> &
-    Partial<Pick<Config, 'provider' | 'api_key'>> &
-    Record<string, unknown>;
+  getConfig(): Readonly<ConnectionConfig & Pick<Config, 'service_model'>>;
+  hasConnectionOverrides?(): boolean;
+  setValues?(updates: Partial<Config>): Promise<void>;
   setValue(key: 'model' | 'service_model', value: string): Promise<void>;
 }
 
@@ -50,7 +57,7 @@ export interface ModelConfigCoordinatorDeps {
    */
   testModelCapabilities?: ModelCapabilityProbe;
   /** Returns a user-facing reason when the active conversation cannot switch safely. */
-  validatePrimaryModelSwitch?: (modelName: string) => string | null;
+  validatePrimaryModelSwitch?: (modelName: string, updates?: Partial<Config>) => string | null;
 }
 
 /**
@@ -114,7 +121,8 @@ export class ModelConfigCoordinator {
   async switchModel(
     modelName: string,
     slot: ModelSlot,
-    ownsRequest: () => boolean = () => true
+    ownsRequest: () => boolean = () => true,
+    choice?: { target: Target; backups: Target[] }
   ): Promise<ModelSwitchOutcome> {
     const configManager = this.deps.getConfigManager();
     if (!configManager) return { status: 'unavailable', messages: ['Configuration unavailable. Run /config setup.'] };
@@ -131,15 +139,25 @@ export class ModelConfigCoordinator {
     let phase: 'probe' | 'save' | 'apply' = 'probe';
     let savedUpdate: Partial<Config> | undefined;
     try {
+      const current = configManager.getConfig();
+      if (choice && configManager.hasConnectionOverrides?.())
+        throw new Error('Restart without connection overrides to select saved endpoints.');
+      const proposed = choice && selection(current, slot, choice.target, choice.backups);
       if (slot === 'ally') {
-        const block = this.deps.validatePrimaryModelSwitch?.(modelName);
+        const block = this.deps.validatePrimaryModelSwitch?.(modelName, proposed);
         if (block) return { status: 'error', messages: [block] };
       }
-      const config = configManager.getConfig();
-      const endpoint = config.endpoint || DEFAULT_ENDPOINT;
-
-      const probe = this.deps.testModelCapabilities ?? (await loadDefaultProbe(config));
-      const capabilities = await probe(endpoint, modelName);
+      const selected = choice ? requireConnection(current, choice.target.connection) : current;
+      const probe = (!choice && this.deps.testModelCapabilities) || (await loadDefaultProbe(selected));
+      const capabilities = await probe(selected.endpoint || DEFAULT_ENDPOINT, modelName);
+      for (const backup of choice?.backups ?? []) {
+        if (!isCurrent()) return superseded;
+        const entry = requireConnection(current, backup.connection);
+        const backupProbe = await loadDefaultProbe(entry);
+        const check = await backupProbe(entry.endpoint, backup.model);
+        if (slot === 'ally' && !check.supportsTools)
+          throw new Error(backup.model + ' on ' + entry.name + ' does not support tools.');
+      }
       if (!isCurrent()) return superseded;
 
       if (slot === 'ally' && !capabilities.supportsTools) {
@@ -159,18 +177,29 @@ export class ModelConfigCoordinator {
         release = resolve;
       });
       modelCommitQueues.set(configManager, tail);
-      const updates = { [configKey]: modelName } as Partial<Config>;
+      let updates = { [configKey]: modelName } as Partial<Config>;
       try {
         await previous;
         if (!isCurrent()) return superseded;
         // Once admitted, persistence and runtime adoption finish together. A
         // newer selection waits, so an older write cannot finish after it.
         if (slot === 'ally') {
-          const block = this.deps.validatePrimaryModelSwitch?.(modelName);
+          const block = this.deps.validatePrimaryModelSwitch?.(modelName, proposed);
           if (block) return { status: 'error', messages: [block] };
         }
         phase = 'save';
-        await configManager.setValue(configKey, modelName);
+        if (choice) {
+          const latest = configManager.getConfig();
+          for (const t of [choice.target, ...choice.backups]) {
+            const a = requireConnection(current, t.connection);
+            const b = requireConnection(latest, t.connection);
+            if (a.provider !== b.provider || a.endpoint !== b.endpoint || a.api_key !== b.api_key)
+              throw new Error('Connection changed during validation. Select again.');
+          }
+          updates = selection(latest, slot, choice.target, choice.backups);
+          if (!configManager.setValues) throw new Error('Connection settings unavailable.');
+          await configManager.setValues(updates);
+        } else await configManager.setValue(configKey, modelName);
         savedUpdate = updates;
         phase = 'apply';
         this.deps.applyRuntimeConfig(updates);
@@ -191,7 +220,7 @@ export class ModelConfigCoordinator {
         status: 'switched',
         configUpdate: updates,
         messages: [
-          `${typeName} changed to: ${modelName}${capInfo}${imageNote}\nSaved to profile and applied to subsequent requests.${verificationNote}`,
+          `${typeName} changed to: ${modelName}${choice ? ' on ' + choice.target.connection : ''}${capInfo}${imageNote}\nSaved to profile and applied to subsequent requests.${verificationNote}`,
         ],
       };
     } catch (error) {
@@ -221,6 +250,7 @@ async function loadDefaultProbe(
   return async (_endpoint, model) => {
     const result = await probeModelCapabilities(config, model);
     return {
+      toolsVerified: result.tools !== 'unknown',
       supportsTools: result.tools !== 'unsupported',
       supportsImages: result.images !== 'unsupported',
       fromCache: result.fromCache ?? false,

@@ -1,3 +1,4 @@
+import { ConnectionsCommand } from './commands/ConnectionsCommand.js';
 /**
  * CommandHandler - Comprehensive slash command system
  *
@@ -80,6 +81,7 @@ export class CommandHandler {
     this.registerCommand(new InitCommand());
     this.registerCommand(new ListDirsCommand());
     this.registerCommand(new MCPCommand());
+    this.registerCommand(new ConnectionsCommand());
     this.registerCommand(new MemoryCommand());
     this.registerCommand(new ModelCommand());
     this.registerCommand(new OpenCommand());

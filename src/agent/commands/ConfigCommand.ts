@@ -1,3 +1,4 @@
+import { publicConfigPatch } from '@config/metadata.js';
 /**
  * ConfigCommand - Manage configuration
  *
@@ -78,6 +79,7 @@ export class ConfigCommand extends Command {
     if (subcommand.toLowerCase() === 'reset') {
       if (parts.length > 2) return this.createError('Use /config reset [key]');
       const key = parts[1];
+      if (key === 'model_connections') return this.createError('Manage endpoints with /connections.');
       if (key) {
         if (!Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG, key))
           return this.createError(`Unknown config key '${key}'`);
@@ -156,7 +158,7 @@ export class ConfigCommand extends Command {
         id: `config_updated_${Date.now()}`,
         type: ActivityEventType.CONFIG_UPDATED,
         timestamp: Date.now(),
-        data: updates,
+        data: publicConfigPatch(updates),
       });
       const phase =
         key === 'setup_completed'
@@ -177,7 +179,7 @@ export class ConfigCommand extends Command {
           id: `config_updated_${Date.now()}`,
           type: ActivityEventType.CONFIG_UPDATED,
           timestamp: Date.now(),
-          data: committed,
+          data: publicConfigPatch(committed),
         });
         return this.createError(
           `Settings saved, but could not be applied: ${formatError(error)}\nRestart Ally to use the saved settings, or retry the change.`
@@ -381,7 +383,7 @@ export class ConfigCommand extends Command {
         id: `config_updated_${Date.now()}`,
         type: ActivityEventType.CONFIG_UPDATED,
         timestamp: Date.now(),
-        data: updates,
+        data: publicConfigPatch(updates),
       });
 
       return this.createResponse(
@@ -393,7 +395,7 @@ export class ConfigCommand extends Command {
           id: `config_updated_${Date.now()}`,
           type: ActivityEventType.CONFIG_UPDATED,
           timestamp: Date.now(),
-          data: committed,
+          data: publicConfigPatch(committed),
         });
         return this.createError(
           `Defaults saved, but could not be applied: ${formatError(error)}\nRestart Ally to use the saved defaults.`

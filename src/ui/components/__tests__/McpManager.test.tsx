@@ -1,8 +1,6 @@
+import { mount } from './mountMenu.js';
 import React from 'react';
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
-import { render } from 'ink';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { McpManager, mcpMenu } from '../McpManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -11,44 +9,6 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as paths from '@config/paths.js';
-import { stripAnsi } from '@utils/terminalText.js';
-
-class Stdout extends EventEmitter {
-  columns = 100;
-  rows = 36;
-  frames: string[] = [];
-  write = (frame: string) => {
-    this.frames.push(frame);
-    return true;
-  };
-}
-class Stdin extends PassThrough {
-  isTTY = true;
-  setRawMode = () => this;
-  ref = () => this;
-  unref = () => this;
-}
-const mounts: Array<{ unmount: () => void }> = [];
-afterEach(() => mounts.splice(0).forEach(instance => instance.unmount()));
-const settle = () => new Promise(resolve => setTimeout(resolve, 30));
-function mount(element: React.ReactElement, geometry = { columns: 100, rows: 36 }) {
-  const stdout = Object.assign(new Stdout(), geometry);
-  const stdin = new Stdin();
-  const instance = render(element, {
-    stdout: stdout as unknown as NodeJS.WriteStream,
-    stdin: stdin as unknown as NodeJS.ReadStream,
-    debug: true,
-    exitOnCtrlC: false,
-    patchConsole: false,
-  });
-  mounts.push(instance);
-  const press = async (key: string) => {
-    await settle();
-    stdin.write(key);
-    await settle();
-  };
-  return Object.assign(press, { frame: () => stripAnsi(stdout.frames.at(-1) ?? '') });
-}
 
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), 'ally-mcp-'));

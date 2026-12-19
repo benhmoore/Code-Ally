@@ -1,3 +1,4 @@
+import { route } from '../config/modelConnections.js';
 import { SessionRuntime } from '../services/SessionRuntime.js';
 import { createHash } from 'node:crypto';
 import { decideContinuation } from './ContinuationPolicy.js';
@@ -606,6 +607,8 @@ export class Agent {
 
     const modelClient = this.modelClient as any;
 
+    if ('model_connections' in updates) modelClient.setRoute?.(route(this.appConfig, 'ally'));
+    if ('model' in updates) modelClient.setModelName?.(updates.model ?? '');
     if (updates.provider !== undefined) modelClient.setProvider?.(updates.provider);
     if (Object.prototype.hasOwnProperty.call(updates, 'api_key')) modelClient.setApiKey?.(updates.api_key);
 
