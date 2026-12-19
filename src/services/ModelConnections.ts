@@ -5,7 +5,8 @@ import {
   validName,
   type Connection,
   type ConnectionConfig,
-  type Slot,
+  type ModelRole,
+  requireConnection,
   type Target,
 } from '../config/modelConnections.js';
 import { listProviderModels, type ProviderModel } from '../llm/ProviderAdapter.js';
@@ -53,7 +54,23 @@ export function notifySelection(registry: ServiceRegistry, patch: Partial<Config
   });
 }
 
-export async function choose(registry: ServiceRegistry, slot: Slot, target: Target, backups: Target[] = []) {
+export async function setVision(registry: ServiceRegistry, target?: Target) {
+  const manager = registry.getRequired('config_manager');
+  if (manager.hasConnectionOverrides()) throw new Error('Restart without temporary connection overrides first.');
+  const config = manager.getConfig();
+  if (target) requireConnection(config, target.connection);
+  const updates = { model_connections: { ...settings(config), vision: target } };
+  await manager.setValues(updates);
+  applyRuntimeConfigUpdates(registry, updates);
+  notifySelection(registry, updates);
+  return target ? 'Vision model · ' + target.model + ' on ' + target.connection : 'Images now use the primary model.';
+}
+
+export async function choose(registry: ServiceRegistry, slot: ModelRole, target: Target, backups: Target[] = []) {
+  if (slot === 'vision') {
+    if (backups.length) throw new Error('Choose one connection for images.');
+    return setVision(registry, target);
+  }
   const outcome = await createModelConfigCoordinator(registry).switchModel(target.model, slot, undefined, {
     target,
     backups,
@@ -84,16 +101,23 @@ export async function saveConnection(registry: ServiceRegistry, original: string
     throw new Error('Choose a unique name using letters, digits, dots, underscores or hyphens.');
   if (original && !all.some(c => c.name === original)) throw new Error('Connection no longer exists.');
   const primary = original === state.primary;
-  if (original && (!next || next.disabled) && (primary || state.service === original))
+  if (
+    original &&
+    (!next || next.disabled) &&
+    (primary || state.service === original || state.vision?.connection === original)
+  )
     throw new Error('Switch the model using this connection first.');
   const before = all.find(c => c.name === original);
   const moved = before && (before.endpoint !== next?.endpoint || before.provider !== next?.provider || next?.disabled);
+  if (moved && state.vision?.connection === original)
+    throw new Error('Switch the vision model before changing its endpoint.');
   const rename = (name: string) => (name === original && next ? next.name : name);
   const revise = (list: Target[]) =>
     list.filter(t => !moved || t.connection !== original).map(t => ({ ...t, connection: rename(t.connection) }));
   const updates: Partial<Config> = {
     model_connections: {
       primary: rename(state.primary),
+      vision: state.vision && { ...state.vision, connection: rename(state.vision.connection) },
       others: [...state.others.filter(c => c.name !== original), ...(!primary && next ? [next] : [])],
       service: state.service && rename(state.service),
       allyFallbacks: primary && moved ? [] : revise(state.allyFallbacks),

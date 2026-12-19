@@ -98,3 +98,32 @@ it('requires explicit approval before saving a shared model fallback', async () 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it('shows the image destination before pinning and can switch back to native images', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ally-vision-menu-'));
+  const manager = new ConfigManager(join(dir, 'config.json'));
+  const registry = ServiceRegistry.getInstance();
+  registry.registerInstance('config_manager', manager);
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [
+    { name: 'text-only', capabilities: ['tools'] },
+    { name: 'observer', capabilities: ['vision'] },
+  ] })));
+  try {
+    const press = mount(<ConnectionManager registry={registry} slot="vision" onClose={vi.fn()} />);
+    await vi.waitFor(() => expect(press.frame()).toContain('observer'));
+    expect(press.frame()).not.toContain('text-only');
+    await press(enter);
+    expect(press.frame()).toContain('2,000 characters');
+    expect(press.frame()).toContain(manager.getConfig().endpoint);
+    await press(enter);
+    await vi.waitFor(() => expect(manager.getConfig().model_connections?.vision?.model).toBe('observer'));
+    await press(end);
+    await press('\x1b[A');
+    await press(enter);
+    await vi.waitFor(() => expect(manager.getConfig().model_connections?.vision).toBeUndefined());
+  } finally {
+    vi.unstubAllGlobals();
+    await registry.shutdown();
+    await rm(dir, { recursive:true, force:true });
+  }
+});

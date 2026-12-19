@@ -1,4 +1,4 @@
-import { choose, discover, groupModels } from '@services/ModelConnections.js';
+import { choose, discover, groupModels, setVision } from '@services/ModelConnections.js';
 /**
  * ModelCommand - Change AI model
  *
@@ -27,6 +27,7 @@ export class ModelCommand extends Command {
     helpCategory: 'Core',
     subcommands: [
       { name: '<model>', description: 'Select the main coding model' },
+      { name: 'vision', description: 'Choose an image analysis model', args: '[model | --reset]' },
       { name: 'service', description: 'Choose the background model', args: '[model]' },
     ],
     useYellowOutput: true,
@@ -49,12 +50,12 @@ export class ModelCommand extends Command {
 
     const flag = args.indexOf('--connection');
     if (flag >= 0 && (flag !== args.length - 2 || !args[flag + 1]))
-      return this.createError('Usage: /model [service] <model> --connection <name>');
+      return this.createError('Usage: /model [service|vision] <model> --connection <name>');
     const connection = flag >= 0 ? args[flag + 1] : undefined;
     const argString = (flag >= 0 ? args.slice(0, flag) : args).join(' ').trim();
 
     // Parse model type (ally/main/service) and model name
-    let modelType: 'ally' | 'service' = 'ally'; // default to ally model
+    let modelType: 'ally' | 'service' | 'vision' = 'ally'; // default to ally model
     let modelName = '';
 
     if (argString) {
@@ -62,8 +63,8 @@ export class ModelCommand extends Command {
       const firstArg = parts[0]?.toLowerCase() || '';
 
       // Check if first arg is a type specifier
-      if (firstArg === 'service') {
-        modelType = 'service';
+      if (firstArg === 'service' || firstArg === 'vision') {
+        modelType = firstArg;
         modelName = parts.slice(1).join(' ').trim();
       } else if (firstArg === 'ally' || firstArg === 'main') {
         modelType = 'ally';
@@ -76,8 +77,10 @@ export class ModelCommand extends Command {
 
     const saved = configManager.getConfig();
     if (connection && !modelName) return this.createError('Specify a model before --connection.');
-    if (connection || saved.model_connections) {
+    if (modelType === 'vision' || connection || saved.model_connections) {
       try {
+        if (modelType === 'vision' && modelName === '--reset' && !connection)
+          return this.createResponse(await setVision(serviceRegistry));
         if (!modelName && serviceRegistry.get('activity_stream'))
           return this.emitActivityEvent(serviceRegistry, ActivityEventType.CONNECTIONS_REQUEST, { slot: modelType });
         const catalog = connection ? [] : groupModels(await discover(saved));

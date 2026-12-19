@@ -28,7 +28,7 @@ import { reasoningRequestFields, resolveModelProfile } from './modelProfile.js';
 import { buildRequestHeaders } from './requestHeaders.js';
 import { createHttpResponseError, httpRecoverySuggestions, isStreamTimeoutError, readResponseJsonWithTimeout, readResponseTextWithTimeout, readWithTimeout, runWithRetries, StreamProgressDeadline } from './httpTransport.js';
 import { normalizeOllamaMessages, type OllamaMessage } from './ollamaMessages.js';
-import { isImageInputRejection } from './messageImages.js';
+import { imageInputUnavailable, isImageInputRejection } from './messageImages.js';
 import { validateToolCalls } from './toolCalls.js';
 import { emitModelRetryActivity } from './retryActivity.js';
 
@@ -302,6 +302,7 @@ export class OllamaClient extends ModelClient {
     // Prepare payload
     let payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, responseSchema?.schema);
     let requestContainsImages = payload.messages.some(message => (message.images?.length ?? 0) > 0);
+    if (this._supportsImages === false) imageInputUnavailable(messages, this.modelName, options, this.activityStream);
     let usedImageFallback = false;
 
     try {
@@ -346,6 +347,7 @@ export class OllamaClient extends ModelClient {
           } catch (error) {
             if (usedImageFallback || !isImageInputRejection(error, requestContainsImages)) throw error;
             logger.debug('[OLLAMA_CLIENT] Model rejected image input; retrying without attachments');
+            imageInputUnavailable(messages, this.modelName, options, this.activityStream, true);
             this._supportsImages = false;
             usedImageFallback = true;
             payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, responseSchema?.schema);

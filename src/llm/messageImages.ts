@@ -1,3 +1,6 @@
+import { ActivityEventType } from '../types/index.js';
+import type { SendOptions } from './ModelClient.js';
+import type { ActivityStream } from '../services/ActivityStream.js';
 import type { Message } from '../types/index.js';
 
 /**
@@ -55,6 +58,44 @@ export function materializeToolImageMessages(messages: readonly Message[]): read
   return normalized;
 }
 
+export function withoutRoutedImages(messages: readonly Message[]): readonly Message[] {
+  if (!messages.some(m => m.metadata?.visionRouted && m.images?.length)) return messages;
+  return messages.map(message => {
+    if (!message.metadata?.visionRouted || !message.images?.length) return message;
+    const { images: _images, ...text } = message;
+    return text;
+  });
+}
+
+export function imageInputUnavailable(
+  messages: readonly Message[],
+  model: string,
+  options: SendOptions,
+  stream?: ActivityStream,
+  rejected = false
+) {
+  if (options.requireImages) {
+    options.onImageUnavailable?.();
+    throw new Error('Image input unavailable');
+  }
+  // Avoid repeating the warning on every generation that replays the same attachment.
+  const latest = messages.findLastIndex(m => !m.metadata?.visionRouted && !!m.images?.length);
+  if (latest === -1 || (!rejected && messages.slice(latest + 1).some(m => m.role === 'assistant'))) return;
+  const timestamp = Date.now();
+  (options.activityStream ?? stream)?.emit({
+    id: 'image-unavailable-' + (messages[latest]?.id ?? timestamp),
+    type: ActivityEventType.STATUS_MESSAGE,
+    timestamp,
+    parentId: options.parentId,
+    data: {
+      message:
+        model +
+        (rejected ? ' rejected image input.' : ' does not accept images.') +
+        ' Continuing with text only. Choose a vision model with /model vision.',
+    },
+  });
+}
+
 const UNSUPPORTED_IMAGE_NOTICE =
   'The active model does not support image input, so the image attachment was not included in this request. Do not claim to have visually inspected it; use non-visual evidence or switch to a vision-capable model.';
 
@@ -70,9 +111,9 @@ const UNSUPPORTED_IMAGE_NOTICE =
  */
 export function prepareMessageImages(
   messages: readonly Message[],
-  supportsImages: boolean | undefined = undefined,
+  supportsImages: boolean | undefined = undefined
 ): readonly Message[] {
-  const materialized = materializeToolImageMessages(messages);
+  const materialized = materializeToolImageMessages(withoutRoutedImages(messages));
   if (supportsImages !== false || !materialized.some(message => message.images?.length)) {
     return materialized;
   }
@@ -82,9 +123,11 @@ export function prepareMessageImages(
     const { images: _images, ...textOnlyMessage } = message;
     return {
       ...textOnlyMessage,
-      content: message.content
-        ? `${message.content}\n\n${UNSUPPORTED_IMAGE_NOTICE}`
-        : UNSUPPORTED_IMAGE_NOTICE,
+      content: message.id?.startsWith('tool-images:')
+        ? UNSUPPORTED_IMAGE_NOTICE
+        : message.content
+          ? `${message.content}\n\n${UNSUPPORTED_IMAGE_NOTICE}`
+          : UNSUPPORTED_IMAGE_NOTICE,
     };
   });
 }
@@ -97,10 +140,10 @@ export function isImageInputRejection(error: unknown, requestContainedImages: bo
   const statusValue = candidate?.httpStatus ?? candidate?.status;
   const status = typeof statusValue === 'number' ? statusValue : undefined;
   const explicitReason =
-    message.includes('cannot decode or download image')
-    || message.includes('does not support images')
-    || message.includes('does not support image input')
-    || message.includes('vision is not supported');
+    message.includes('cannot decode or download image') ||
+    message.includes('does not support images') ||
+    message.includes('does not support image input') ||
+    message.includes('vision is not supported');
 
   return explicitReason || ([400, 415].includes(status ?? 0) && message.includes('image'));
 }

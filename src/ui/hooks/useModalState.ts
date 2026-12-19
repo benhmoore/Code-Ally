@@ -163,7 +163,7 @@ export type ModalEntry =
     }
   | { kind: 'model'; request: ModelSelectRequest; selectedIndex: number; loading: boolean }
   | { kind: 'setupWizard' }
-  | { kind: 'connections'; add?: boolean; slot?: 'ally' | 'service' }
+  | { kind: 'connections'; add?: boolean; slot?: 'ally' | 'service' | 'vision' }
   | { kind: 'mcp'; add?: boolean }
   | { kind: 'projectWizard' }
   | { kind: 'session'; request: SessionSelectRequest }
@@ -393,7 +393,7 @@ export interface ModalState {
   setSetupWizardOpen: (open: boolean) => void;
 
   // Project wizard
-  setConnectionsOpen: (open: boolean, add?: boolean, slot?: 'ally' | 'service') => void;
+  setConnectionsOpen: (open: boolean, add?: boolean, slot?: 'ally' | 'service' | 'vision') => void;
   setMcpOpen: (open: boolean, add?: boolean) => void;
   projectWizardOpen: boolean;
   setProjectWizardOpen: (open: boolean) => void;

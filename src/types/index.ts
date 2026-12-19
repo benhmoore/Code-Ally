@@ -81,6 +81,8 @@ export interface MessageMetadata {
   todoStateReminder?: boolean;
   /** Durable evidence delivered from a completed background agent. */
   backgroundTaskResult?: boolean;
+  /** Retain the original attachment locally, use separate observations for model input. */
+  visionRouted?: boolean;
   /** Whether this is a user interjection mid-response */
   isInterjection?: boolean;
   /** Parent ID for nested interjections (tool call ID or 'root') */

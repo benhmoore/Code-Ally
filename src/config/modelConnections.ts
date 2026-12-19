@@ -20,12 +20,14 @@ export interface Connections {
   primary: string;
   others: Connection[];
   service?: string;
+  vision?: Target;
   allyFallbacks: Target[];
   serviceFallbacks: Target[];
 }
 
 export type ConnectionConfig = Pick<Config, 'provider' | 'endpoint' | 'api_key' | 'model_connections'>;
 export type Slot = 'ally' | 'service';
+export type ModelRole = Slot | 'vision';
 
 export function settings(config: ConnectionConfig): Connections {
   return config.model_connections ?? { primary: 'default', others: [], allyFallbacks: [], serviceFallbacks: [] };
@@ -122,6 +124,14 @@ export function validConnections(state: Connections): boolean {
       if (!c.disabled) enabled.add(c.name);
     }
     if (state.service !== undefined && !enabled.has(state.service)) return false;
+    if (
+      state.vision !== undefined &&
+      (!enabled.has(state.vision.connection) ||
+        typeof state.vision.model !== 'string' ||
+        !state.vision.model.trim() ||
+        [...state.vision.model].some(char => char.charCodeAt(0) < 32))
+    )
+      return false;
     const validList = (list: Target[], preferred: string) => {
       const seen = new Set([preferred]);
       if (!Array.isArray(list)) return false;
@@ -154,6 +164,7 @@ export function reconcileRoutes(current: Config, updates: Partial<Config>): Part
     ...updates,
     model_connections: {
       ...state,
+      vision: destination && state.vision?.connection === state.primary ? undefined : state.vision,
       service: changed('service_model') ? undefined : state.service,
       allyFallbacks: destination || changed('model') ? [] : state.allyFallbacks,
       serviceFallbacks: serviceChanged ? [] : state.serviceFallbacks,

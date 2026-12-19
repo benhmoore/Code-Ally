@@ -1,3 +1,6 @@
+import { VisionInspector } from './VisionInspector.js';
+import { withoutRoutedImages } from '../llm/messageImages.js';
+import { isActualUserMessage } from '../utils/messagePersistence.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
 import { route } from '../config/modelConnections.js';
 import { SessionRuntime } from '../services/SessionRuntime.js';
@@ -190,6 +193,7 @@ export class Agent {
   private inputQueue = new ConversationInputQueue(() => this.isProcessing());
   private toolOrchestrator: ToolOrchestrator;
   private config: AgentConfig;
+  private readonly vision = new VisionInspector();
   private readonly appConfig: Config; // Unwrapped application config for cleaner access
 
   // Agent name from agentType in config
@@ -1166,7 +1170,7 @@ export class Agent {
         images,
         metadata: { ...(submittedContent === message ? {} : { submittedContent }), ...(executionContext?.agentMessage ? { agentMessage: executionContext.agentMessage, source: 'agent' } : {}) },
       };
-      this.conversationManager.addMessage(userMessage);
+      this.addMessage(userMessage);
       executionContext?.onMessageAdmitted?.();
       if (objectiveReminder) this.conversationManager.addMessage(objectiveReminder);
 
@@ -1363,6 +1367,7 @@ export class Agent {
    * Clean up request state after completion or error
    */
   private async cleanupRequestState(): Promise<void> {
+    this.vision.clear();
     await this.toolOrchestrator?.cancelApprovals();
     this.invocationState.requestInProgress = false;
     this.invocationState.agentEndEmitted = false;
@@ -1752,6 +1757,21 @@ export class Agent {
       .filter(part => part && part.length > 0)
       .join('\n\n');
 
+    if (this.vision.hasWork) {
+      const user = this.conversationManager.getMessages().findLast(isActualUserMessage);
+      this.pauseActivityMonitoring();
+      try {
+        await this.vision.inspect(this.appConfig, user?.metadata?.submittedContent ?? user?.content ?? '',
+          this.interruptionManager.beginRequest(), message => this.emitEvent({
+            id: this.generateId(), type: ActivityEventType.STATUS_MESSAGE, timestamp: Date.now(),
+            parentId: executionContext.parentCallId, data: { message },
+          }), evidence => this.conversationManager.addMessage(evidence));
+      } finally {
+        this.resumeActivityMonitoring(!this.interruptionManager.isInterrupted());
+      }
+      if (this.interruptionManager.isInterrupted()) return { role: 'assistant', content: '', interrupted: true };
+    }
+
     // Auto-compaction: the budget planner decides from absolute request budgets.
     await this.checkAutoCompaction(functions, dynamicContext);
 
@@ -1800,7 +1820,7 @@ export class Agent {
       // tool call during entirely ordinary use.
       this.conversationManager.reconcileToolCalls();
 
-      let sentMessages = this.conversationManager.getMessages();
+      let sentMessages = withoutRoutedImages(this.conversationManager.getMessages());
       const estimatedRequestTokens = this.tokenManager.estimateMessagesTokens(sentMessages)
         + this.tokenManager.estimateTokens(JSON.stringify(functions))
         + this.tokenManager.getCalibrationOverhead();
@@ -1820,7 +1840,7 @@ export class Agent {
         );
         budgetWarning.metadata = { ...(budgetWarning.metadata ?? {}), ephemeral: true };
         this.conversationManager.addMessage(budgetWarning);
-        sentMessages = this.conversationManager.getMessages();
+        sentMessages = withoutRoutedImages(this.conversationManager.getMessages());
         dynamicMaxTokens = requestOutputLimit(
           this.tokenManager.getContextSize(),
           this.tokenManager.estimateMessagesTokens(sentMessages)
@@ -2395,7 +2415,7 @@ export class Agent {
     // Thin pass-through: the bookkeeping hangs off ConversationManager itself
     // (see onMessageAdded), so the 26 places that append directly through the
     // manager get it too.
-    this.conversationManager.addMessage(message);
+    this.conversationManager.addMessage(this.vision.enqueue(message, this.appConfig));
   }
 
   /**

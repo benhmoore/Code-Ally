@@ -1,9 +1,25 @@
 import React, { useCallback, useEffect, useReducer, useRef } from 'react';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { connections, route, validName, type Connection, type Slot, type Target } from '@config/modelConnections.js';
+import {
+  connections,
+  route,
+  validName,
+  type Connection,
+  type Slot,
+  type ModelRole,
+  settings,
+  type Target,
+} from '@config/modelConnections.js';
 import { MODEL_PROVIDERS } from '@config/providers.js';
 import { validateConfigValue } from '@config/defaults.js';
-import { choose, followPrimary, groupModels, saveConnection, type Discovery } from '@services/ModelConnections.js';
+import {
+  choose,
+  setVision,
+  followPrimary,
+  groupModels,
+  saveConnection,
+  type Discovery,
+} from '@services/ModelConnections.js';
 import { listProviderModels } from '@llm/ProviderAdapter.js';
 import { ManagementMenu, type MenuPage, type MenuRow } from './ManagementMenu.js';
 
@@ -30,7 +46,7 @@ export function ConnectionManager({
   onClose,
 }: {
   registry: ServiceRegistry;
-  slot?: Slot;
+  slot?: ModelRole;
   add?: boolean;
   onClose: () => void;
 }) {
@@ -141,7 +157,7 @@ export function ConnectionManager({
     run: () => followPrimary(registry),
   };
 
-  const pin = (role: Slot, target: Target): MenuRow => ({
+  const pin = (role: ModelRole, target: Target): MenuRow => ({
     id: 'pin:' + role + target.connection,
     label: 'Pin to ' + target.connection,
     after: { root: true },
@@ -208,8 +224,17 @@ export function ConnectionManager({
     };
   };
 
-  const choices = (role: Slot, model: string, names: string[]): MenuPage => {
+  const choices = (role: ModelRole, model: string, names: string[]): MenuPage => {
     const config = manager.getConfig();
+    if (role === 'vision')
+      return {
+        title: model,
+        description: 'Send new images and up to 2,000 characters of the current request to this connection.',
+        rows: names.map(connection => ({
+          ...pin(role, { connection, model }),
+          detail: connections(config).find(c => c.name === connection)?.endpoint,
+        })),
+      };
     const current = route(config, role);
     const rows: MenuRow[] = [];
     for (const connection of names) {
@@ -233,13 +258,25 @@ export function ConnectionManager({
     return { title: model, description: 'Choose a pinned connection or approve backups in order.', rows };
   };
 
-  const catalog = (role: Slot, host?: string): MenuPage => {
-    const current = route(manager.getConfig(), role);
+  const catalog = (role: ModelRole, host?: string): MenuPage => {
+    const config = manager.getConfig();
+    const vision = settings(config).vision;
+    const current =
+      role === 'vision'
+        ? { model: vision?.model, preferred: { name: vision?.connection ?? '' }, fallbacks: [] }
+        : route(config, role);
     const reports = [...results.values()].filter(r => !host || r.entry.name === host);
     const pending = connections(manager.getConfig()).filter(
       c => !c.disabled && (!host || c.name === host) && !results.has(c.name)
     );
-    const rows: MenuRow[] = groupModels(reports).map(([model, names]) => ({
+    const candidates =
+      role === 'vision'
+        ? reports.map(r => ({
+            ...r,
+            models: r.models.filter(m => m.capabilities?.images !== 'unsupported'),
+          }))
+        : reports;
+    const rows: MenuRow[] = groupModels(candidates).map(([model, names]) => ({
       id: 'model:' + model,
       label:
         model +
@@ -262,17 +299,27 @@ export function ConnectionManager({
           detail: current.fallbacks.map(c => c.name).join(' → ') || 'Pinned',
           open: () => choices(role, current.model!, [current.preferred.name]),
         });
+      if (role === 'vision' && vision)
+        rows.push({
+          id: 'native',
+          label: 'Use primary model for images',
+          after: { root: true },
+          run: () => setVision(registry),
+        });
       if (role === 'service' && manager.getConfig().service_model) rows.push(follow);
       rows.push({ id: 'manage', label: 'Manage connections', open: manage });
     }
     return {
-      title: role === 'ally' ? 'Primary model' : 'Background model',
+      title: role === 'ally' ? 'Primary model' : role === 'vision' ? 'Vision model' : 'Background model',
       meta: pending.length ? 'Checking ' + pending.map(c => c.name).join(', ') + '…' : host,
       description:
         reports
           .filter(r => r.error)
           .map(r => r.entry.name + ' unavailable')
-          .join(', ') || 'Select a model to choose its connection.',
+          .join(', ') ||
+        (role === 'vision'
+          ? 'Choose a model that accepts images. Some servers do not advertise vision support.'
+          : 'Select a model to choose its connection.'),
       rows,
     };
   };
@@ -283,6 +330,7 @@ export function ConnectionManager({
       rows.push(
         { id: 'models', label: 'Browse primary models', open: () => catalog('ally', c.name) },
         { id: 'service', label: 'Browse background models', open: () => catalog('service', c.name) },
+        { id: 'vision', label: 'Browse vision models', open: () => catalog('vision', c.name) },
         { id: 'refresh', label: 'Test and refresh', run: () => check(c) }
       );
     rows.push(
@@ -329,6 +377,12 @@ export function ConnectionManager({
       { id: 'add', label: '+ Add connection', open: () => edit() },
       { id: 'ally', label: 'Primary model and backups', open: () => catalog('ally') },
       { id: 'service', label: 'Background model and backups', open: () => catalog('service') },
+      {
+        id: 'vision',
+        label: 'Vision model',
+        detail: settings(manager.getConfig()).vision?.model ?? 'Use primary model',
+        open: () => catalog('vision'),
+      },
     ],
   });
   return (

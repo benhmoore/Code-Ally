@@ -38,6 +38,9 @@ export interface SamplingParams {
  * Options for sending messages to the LLM
  */
 export interface SendOptions {
+  /** Vision-only requests must never silently retry without the attachment. */
+  requireImages?: boolean;
+  onImageUnavailable?: () => void;
   /** Return a definite first-attempt connection failure to the route owner. */
   allowFailover?: boolean;
   /** Function definitions for tool calling */

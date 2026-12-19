@@ -260,7 +260,7 @@ export class CompletionProvider {
       if (parts[wordCount - 2] === '--connection') return connections(config)
         .filter(c => !c.disabled && c.name.toLowerCase().startsWith(prefix))
         .map(c => ({ value: c.name, description: c.provider, type: 'option' as const }));
-      if (wordCount === (subcommand === 'service' ? 3 : 2))
+      if (wordCount === (subcommand === 'service' || subcommand === 'vision' ? 3 : 2))
         return groupModels(await discover(config, undefined, API_TIMEOUTS.OLLAMA_MODEL_LIST_TIMEOUT))
           .filter(([model]) => model.toLowerCase().includes(prefix))
           .map(([value, names]) => ({ value, description: names.join(', '), type: 'option' as const }));

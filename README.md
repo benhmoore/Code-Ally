@@ -272,6 +272,28 @@ primary model and backups** to restore inheritance.
 /model service small-model --connection laptop
 ```
 
+### Image analysis
+
+By default the primary model receives images. If it rejects an attachment,
+Ally displays a notice and continues with text. Use `/model vision` or
+**Vision model** in `/connections` to pin a separate model for images.
+Use `/model vision --reset` to return to the primary model.
+
+```text
+/model vision observer --connection workstation
+```
+
+The selected connection receives each new image separately, including tool
+renders, and up to 2,000 characters of the current user request. Choose a
+destination you trust with that data. The inspection request contains no
+conversation history or tools and uses no backup connections. The primary
+model receives the observations. Original images stay in session history.
+Selecting a model does not resend earlier images. Request a new render to
+inspect a previous scene. Some servers report no vision capabilities, so
+verify that the installed model variant accepts images.
+
+### Connection failover
+
 Direct selection pins the model. If several connections report the same ID,
 specify the connection explicitly. An endpoint can use a different ID for an
 equivalent backup model. Check the context window, tool and image support,

@@ -142,8 +142,11 @@ describe('OpenAICompatClient', () => {
       images: ['data:image/png;base64,aW1hZ2U='],
     }];
 
-    const result = await client.send(messages, { stream: false, signal: signal() });
-
+    const emit = vi.fn();
+    const result = await client.send(messages, { stream: false, signal: signal(), activityStream: { emit } });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+      data: { message: expect.stringContaining('rejected image input') },
+    }));
     expect(result.content).toBe('recovered');
     expect(mockFetch).toHaveBeenCalledTimes(2);
     const firstPayload = JSON.parse(mockFetch.mock.calls[0]![1].body);

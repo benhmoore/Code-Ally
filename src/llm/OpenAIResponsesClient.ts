@@ -14,7 +14,7 @@ import type { ProviderCheckpointState } from '../agent/compaction/types.js';
 import { parseToolCallArguments } from './FunctionCalling.js';
 import { runWithRetries } from './httpTransport.js';
 import { ID_GENERATION, RETRY_CONFIG } from '../config/constants.js';
-import { isImageInputRejection, prepareMessageImages } from './messageImages.js';
+import { imageInputUnavailable, isImageInputRejection, prepareMessageImages } from './messageImages.js';
 import { emitModelRetryActivity } from './retryActivity.js';
 
 interface PreparedInput {
@@ -114,6 +114,7 @@ export class OpenAIResponsesClient extends ModelClient {
     let payload = this.payload(prepared, options);
     let requestContainsImages = this._supportsImages !== false
       && messages.some(message => (message.images?.length ?? 0) > 0);
+    if (this._supportsImages === false) imageInputUnavailable(messages, this.modelName, options, this.activityStream);
     let usedImageFallback = false;
     return runWithRetries<LLMResponse>({
       signal: options.signal,
@@ -142,6 +143,7 @@ export class OpenAIResponsesClient extends ModelClient {
           return await execute();
         } catch (error) {
           if (usedImageFallback || !isImageInputRejection(error, requestContainsImages)) throw error;
+          imageInputUnavailable(messages, this.modelName, options, this.activityStream, true);
           this._supportsImages = false;
           usedImageFallback = true;
           prepared = this.prepareInput(messages, options.providerState);

@@ -221,3 +221,19 @@ it('keeps live requests on their original route during a configuration change', 
   await client.send([], request());
   expect(requests.mock.calls.at(-1)?.[0]).toBe('http://a/v1/chat/completions');
 });
+
+it('pins vision independently and protects its destination across edits and restarts', async () => {
+  const command = new ModelCommand();
+  await command.execute(['vision', 'observer', '--connection', 'B'], [], registry);
+  expect(manager.getConfig().model_connections?.vision).toEqual({connection:'B',model:'observer'});
+  expect(manager.getConfig().model).toBe('shared');
+  await expect(saveConnection(registry,'B',{ ...b, endpoint:'http://other' })).rejects.toThrow(/vision/);
+  await expect(saveConnection(registry,'B')).rejects.toThrow(/Switch/);
+  await saveConnection(registry,'B',{...b,name:'studio'});
+  const reloaded = new ConfigManager(join(dir, 'config.json'));
+  await reloaded.initialize();
+  expect(reloaded.getConfig().model_connections?.vision?.connection).toBe('studio');
+  await command.execute(['vision','--reset'], [], registry);
+  expect(manager.getConfig().model_connections?.vision).toBeUndefined();
+  await saveConnection(registry,'studio');
+});

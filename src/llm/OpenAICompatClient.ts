@@ -26,7 +26,7 @@ import { reasoningRequestFields, resolveModelProfile } from './modelProfile.js';
 import { buildRequestHeaders } from './requestHeaders.js';
 import { createHttpResponseError, httpRecoverySuggestions, readResponseJsonWithTimeout, readResponseTextWithTimeout, readWithTimeout, runWithRetries, StreamProgressDeadline } from './httpTransport.js';
 import { validateToolCalls } from './toolCalls.js';
-import { isImageInputRejection, prepareMessageImages } from './messageImages.js';
+import { imageInputUnavailable, isImageInputRejection, prepareMessageImages } from './messageImages.js';
 import { emitModelRetryActivity } from './retryActivity.js';
 
 /** OpenAI chat-completions request payload (the subset we send). */
@@ -154,6 +154,7 @@ export class OpenAICompatClient extends ModelClient {
       Array.isArray(message.content)
       && message.content.some((part: any) => part?.type === 'image_url')
     );
+    if (this._supportsImages === false) imageInputUnavailable(messages, this.modelName, options, this.activityStream);
     let usedImageFallback = false;
 
     try {
@@ -186,6 +187,7 @@ export class OpenAICompatClient extends ModelClient {
           } catch (error) {
             if (usedImageFallback || !isImageInputRejection(error, requestContainsImages)) throw error;
             logger.debug('[OPENAI_COMPAT] Model rejected image input; retrying without attachments');
+            imageInputUnavailable(messages, this.modelName, options, this.activityStream, true);
             this._supportsImages = false;
             usedImageFallback = true;
             payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, options.responseSchema);
