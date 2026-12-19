@@ -24,9 +24,6 @@ export const DEFAULT_CONFIG: Config = {
   // ==========================================
   model: '', // Auto-selected from available models
   service_model: null, // Model for background services (defaults to main model)
-  explore_model: null, // Model for Explore agent (defaults to global model)
-  plan_model: null, // Model for Plan agent (defaults to global model)
-  agent_creation_model: null, // Model for ManageAgents agent (defaults to global model)
   provider: 'ollama', // LLM backend: Ollama, OpenAI-compatible chat, or OpenAI Responses
   endpoint: 'http://localhost:11434', // Ollama API endpoint
   api_key: null, // Bearer token for authenticated endpoints (encrypted at rest)
@@ -44,11 +41,6 @@ export const DEFAULT_CONFIG: Config = {
   // Sampling overrides are omitted by default so each model's own tuned defaults
   // (e.g. Ollama Modelfile PARAMETERs) are preserved. Set any of top_p / top_k /
   // min_p / repeat_penalty / stop to override.
-
-  // ==========================================
-  // AGENT SETTINGS
-  // ==========================================
-  default_agent: 'ally', // Default primary agent to use at startup
 
   // ==========================================
   // EXECUTION SETTINGS
@@ -84,7 +76,7 @@ export const DEFAULT_CONFIG: Config = {
   // ==========================================
   // FILESYSTEM SETTINGS
   // ==========================================
-  temp_directory: '/tmp', // Directory for temporary files (used by write-temp tool and explore agents)
+  temp_directory: '/tmp', // Directory for temporary files
 
   // ==========================================
   // DIRECTORY TREE SETTINGS
@@ -147,9 +139,6 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   // LLM Settings
   model: 'string',
   service_model: 'string',
-  explore_model: 'string',
-  plan_model: 'string',
-  agent_creation_model: 'string',
   provider: 'string',
   endpoint: 'string',
   api_key: 'string',
@@ -162,9 +151,6 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   min_p: 'number',
   repeat_penalty: 'number',
   stop: 'string[]',
-
-  // Agent Settings
-  default_agent: 'string',
 
   // Execution Settings
   bash_timeout: 'number',
@@ -269,16 +255,6 @@ export function validateConfigValue(
 
   // Handle null/undefined service_model (defaults to main model)
   if (key === 'service_model' && (value === null || value === undefined)) {
-    return { valid: true, coercedValue: value };
-  }
-
-  // Handle null/undefined explore_model (defaults to global model)
-  if (key === 'explore_model' && (value === null || value === undefined)) {
-    return { valid: true, coercedValue: value };
-  }
-
-  // Handle null/undefined plan_model (defaults to global model)
-  if ((key === 'plan_model' || key === 'agent_creation_model') && (value === null || value === undefined)) {
     return { valid: true, coercedValue: value };
   }
 

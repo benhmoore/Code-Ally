@@ -12,7 +12,6 @@ import { useRewindPreview } from '../hooks/useRewindPreview.js';
 import { ModalKeyboardInput } from './ModalKeyboardInput.js';
 import { SetupWizardView } from './SetupWizardView.js';
 import { ProjectWizardView } from './ProjectWizardView.js';
-import { AgentWizardView } from './AgentWizardView.js';
 import { SessionSelector } from './SessionSelector.js';
 import { PromptLibrarySelector } from './PromptLibrarySelector.js';
 import { MessageSelector } from './MessageSelector.js';
@@ -110,16 +109,6 @@ export function ModalHost({
             <ProjectWizardView
               onComplete={() => emit(ActivityEventType.PROJECT_WIZARD_COMPLETE)}
               onSkip={() => emit(ActivityEventType.PROJECT_WIZARD_SKIP)}
-            />
-          ),
-        };
-      case 'agentWizard':
-        return {
-          content: (
-            <AgentWizardView
-              initialDescription={modal.agentWizardData.initialDescription}
-              onComplete={data => emit(ActivityEventType.AGENT_WIZARD_COMPLETE, data)}
-              onCancel={() => emit(ActivityEventType.AGENT_WIZARD_SKIP)}
             />
           ),
         };

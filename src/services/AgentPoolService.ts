@@ -170,24 +170,24 @@ export class AgentPoolService implements IService {
     // Compute early: agents with initial messages are "fresh" (one-off, not pooled for reuse)
     const shouldCreateFresh = agentConfig.initialMessages && agentConfig.initialMessages.length > 0;
 
-    // RUNTIME ASSERTION: Pooled agents must be specialized.
+    // RUNTIME ASSERTION: Pooled agents must be delegates.
     //
     // Each pooled agent owns a scoped child ActivityStream and tears it down on
-    // finalization. A pooled agent with isSpecializedAgent=false would instead be
+    // finalization. A pooled agent with isDelegatedAgent=false would instead be
     // treated as the root agent and could cleanup the shared root stream, destroying
-    // all UI subscriptions. Requiring specialization keeps that invariant.
+    // all UI subscriptions. Requiring delegated execution keeps that invariant.
     //
     // This assertion fires when:
-    // - Agent has custom ToolManager (filtered tools) - always requires specialization
-    // - Agent will be pooled for reuse (!shouldCreateFresh) - always requires specialization
+    // - Agent has custom ToolManager (filtered tools) - requires delegated execution
+    // - Agent will be pooled for reuse (!shouldCreateFresh) - requires delegated execution
     //
     // Fresh agents (with initialMessages) are exempt because they're one-off and not reused,
-    // though callers should still use isSpecializedAgent=true for consistency.
-    const requiresSpecialization = customToolManager || !shouldCreateFresh;
-    if (requiresSpecialization && agentConfig.isSpecializedAgent !== true) {
+    // though callers should still use isDelegatedAgent=true for consistency.
+    const requiresDelegation = customToolManager || !shouldCreateFresh;
+    if (requiresDelegation && agentConfig.isDelegatedAgent !== true) {
       throw new Error(
-        `[AGENT_POOL] Invalid configuration: Pooled agent must have isSpecializedAgent=true, ` +
-        `but got ${agentConfig.isSpecializedAgent}. Pooled agents share ActivityStream and ` +
+        `[AGENT_POOL] Invalid configuration: Pooled agent must have isDelegatedAgent=true, ` +
+        `but got ${agentConfig.isDelegatedAgent}. Pooled agents share ActivityStream and ` +
         `MUST NOT cleanup shared resources on finalization.`
       );
     }
@@ -364,7 +364,6 @@ export class AgentPoolService implements IService {
 
       // CRITICAL: Prevent cross-type agent reuse
       // If EITHER side has a pool key, BOTH must have matching pool keys
-      // This prevents math-expert from reusing explore agents (and vice versa)
       if (agentConfig._poolKey || metadata.config._poolKey) {
         // If only one side has a pool key, they cannot match
         if (!agentConfig._poolKey || !metadata.config._poolKey) {
@@ -373,9 +372,7 @@ export class AgentPoolService implements IService {
         // Both have pool keys - use strict matching
         matches = metadata.config._poolKey === agentConfig._poolKey;
       } else {
-        // Both lack pool keys - use fallback logic for old ExploreTool/PlanTool
-        // This allows explore and plan agents to share pools
-        matches = metadata.config.isSpecializedAgent === agentConfig.isSpecializedAgent;
+        matches = metadata.config.isDelegatedAgent === agentConfig.isDelegatedAgent;
       }
 
       if (!matches) {
@@ -631,44 +628,4 @@ export class AgentPoolService implements IService {
     return true;
   }
 
-  /**
-   * Evict all agents belonging to a specific plugin
-   *
-   * Used when a plugin is reloaded to ensure pooled agents don't use stale
-   * system prompts. Matches agents where _poolKey starts with "plugin-{pluginName}-".
-   * Agents currently in use are NOT evicted to avoid interrupting active operations.
-   *
-   * @param pluginName - Name of the plugin whose agents should be evicted
-   * @returns Number of agents evicted
-   */
-  evictPluginAgents(pluginName: string): number {
-    const prefix = `plugin-${pluginName}-`;
-    const toEvict: string[] = [];
-
-    for (const [agentId, metadata] of this.pool.entries()) {
-      // Check if this agent belongs to the plugin
-      if (metadata.config._poolKey?.startsWith(prefix)) {
-        // Skip agents currently in use
-        if (metadata.inUse) {
-          logger.debug(
-            `[AGENT_POOL] Skipping eviction of in-use agent ${agentId} for plugin '${pluginName}'`
-          );
-          continue;
-        }
-        toEvict.push(agentId);
-      }
-    }
-
-    for (const agentId of toEvict) {
-      this.evictAgent(agentId);
-    }
-
-    if (toEvict.length > 0) {
-      logger.debug(
-        `[AGENT_POOL] Evicted ${toEvict.length} pooled agent(s) for plugin '${pluginName}'`
-      );
-    }
-
-    return toEvict.length;
-  }
 }

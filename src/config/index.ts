@@ -10,10 +10,8 @@ export {
   ALLY_HOME,
   COMMAND_HISTORY_FILE,
   PROFILES_DIR,
-  BUILTIN_AGENTS_DIR,
 
   // Profile-aware path functions
-  getAgentsDir,
   getMarketplaceDir,
   getPluginCacheDir,
   getCacheDir,

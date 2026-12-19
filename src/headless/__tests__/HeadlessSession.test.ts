@@ -141,7 +141,7 @@ describe('HeadlessSession', () => {
     activityStream = new ActivityStream();
     agent = new Agent(modelClient, new ToolManager([]), activityStream, {
       config: CONFIG,
-      isSpecializedAgent: false,
+      isDelegatedAgent: false,
       isOnceMode: true,
     });
   });
@@ -478,7 +478,7 @@ describe('HeadlessSession', () => {
         new StructuredOutputTool(activityStream, VERDICT_SCHEMA),
       ]), activityStream, {
         config: CONFIG,
-        isSpecializedAgent: false,
+        isDelegatedAgent: false,
         isOnceMode: true,
         requirements: {
           required_tools_all: [STRUCTURED_OUTPUT_TOOL],

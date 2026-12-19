@@ -29,7 +29,7 @@ describe.each(['single', 'concurrent', 'sequential'])('%s tool execution persist
     const stream = new ActivityStream();
     const emit = vi.spyOn(stream, 'emit');
     const agent = { getAgentName: () => 'test', getToolAbortSignal: () => undefined, getTurnStartTime: () => undefined, generateCheckpointReminder: () => null, resetToolCallActivity: () => {} };
-    const orchestrator = new ToolOrchestrator(manager as any, stream, agent as any, { config: {}, isSpecializedAgent: false } as any);
+    const orchestrator = new ToolOrchestrator(manager as any, stream, agent as any, { config: {}, isDelegatedAgent: false } as any);
     const call = { id: 'call', function: { name: 'publish', arguments: {} } };
     const execution = mode === 'single' ? (orchestrator as any).executeSingleTool(call)
       : mode === 'concurrent' ? (orchestrator as any).executeConcurrent([call])
@@ -70,7 +70,7 @@ describe('execution-scoped run ownership', () => {
       executeTool: vi.fn(async () => { if (boundary === 'execution') await pause(); return { success: true, content: 'observed' }; }),
     };
     const agent = { getAgentName: () => 'test', getToolAbortSignal: () => undefined, getTurnStartTime: () => undefined, generateCheckpointReminder: () => null, resetToolCallActivity: () => {} };
-    const orchestrator = new ToolOrchestrator(manager as any, new ActivityStream(), agent as any, { config: {}, isSpecializedAgent: false } as any);
+    const orchestrator = new ToolOrchestrator(manager as any, new ActivityStream(), agent as any, { config: {}, isDelegatedAgent: false } as any);
     try {
       const first = await supervisor.startRun('first', policy);
       const execution = (orchestrator as any).executeSingleTool({ id: 'old-call', function: { name: 'publish', arguments: {} } });

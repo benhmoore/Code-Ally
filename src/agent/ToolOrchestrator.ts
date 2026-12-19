@@ -75,8 +75,6 @@ const SAFE_CONCURRENT_TOOLS = new Set([
   'web-search',
   // Agent delegation tools - use scoped registries for isolation
   'agent',
-  'explore',
-  'plan',
 ]);
 
 /**
@@ -239,8 +237,8 @@ export class ToolOrchestrator {
    * Counts exploration until a successful streak-breaking operation completes.
    */
   private maybeInjectExploratoryReminder(toolCall: ToolCall, result: ToolResult): void {
-    // Skip for specialized agents - they're supposed to explore
-    if (this.config.isSpecializedAgent) {
+    // Skip for delegated agents - they're supposed to explore
+    if (this.config.isDelegatedAgent) {
       return;
     }
 
@@ -770,7 +768,7 @@ export class ToolOrchestrator {
     // Main-agent-only tools (e.g. memory) are hidden from delegated agents in their
     // function definitions; this is the execution-layer backstop for unrestricted
     // agents that share the global ToolManager, so a hallucinated call cannot run.
-    if (this.config.isSpecializedAgent && tool?.mainAgentOnly) {
+    if (this.config.isDelegatedAgent && tool?.mainAgentOnly) {
       return createStructuredError(
         `Tool '${toolName}' is only available to the main assistant, not delegated agents.`,
         'permission_error',
@@ -780,7 +778,7 @@ export class ToolOrchestrator {
     }
 
     // Plan mode enforcement: only allow read-only + plan-specific tools
-    if (!this.config.isSpecializedAgent) {
+    if (!this.config.isDelegatedAgent) {
       // `get` returns null when the manager is not registered, so absence needs
       // no exception handling — and plan mode cannot be active if it is absent.
       const planModeManager = ServiceRegistry.getInstance().get('plan_mode_manager');
@@ -1158,7 +1156,7 @@ export class ToolOrchestrator {
         },
       });
 
-      // Execute tool via tool manager (pass ID for streaming output and agent name for binding validation)
+      // Execute tool via tool manager (pass ID for streaming output and agent name for duplicate detection)
       // Pass scoped registry in execution context to prevent race conditions in parallel execution
       result = await this.toolManager.executeTool(
         toolName,
@@ -1168,7 +1166,7 @@ export class ToolOrchestrator {
         this.agent.getToolAbortSignal(),
         false, // isUserInitiated
         false, // isContextFile
-        this.agent.getAgentName(), // currentAgentName for tool-agent binding validation
+        this.agent.getAgentName(), // scope duplicate detection by agent
         executionContext
       );
       toolResultObserved = true;
@@ -1195,7 +1193,7 @@ export class ToolOrchestrator {
       // Store execution start time for session persistence
       (result as any)._executionStartTime = executionStartTime;
 
-      // For specialized agents: report elapsed turn duration in minutes
+      // For delegated agents: report elapsed turn duration in minutes
       const turnStartTime = this.agent.getTurnStartTime();
       if (turnStartTime !== undefined) {
         const elapsedMinutes = (Date.now() - turnStartTime) / 1000 / 60;
@@ -1322,7 +1320,7 @@ export class ToolOrchestrator {
         (result as any)._executionStartTime = executionStartTime;
       }
 
-      // For specialized agents: report elapsed turn duration in minutes (error case)
+      // For delegated agents: report elapsed turn duration in minutes (error case)
       const turnStartTime = this.agent.getTurnStartTime();
       if (turnStartTime !== undefined) {
         const elapsedMinutes = (Date.now() - turnStartTime) / 1000 / 60;
@@ -1648,7 +1646,7 @@ export class ToolOrchestrator {
     // Queue focus reminder when there's an active todo (main agent only). The
     // queue deduplicates, so the model sees it once per request rather than
     // once per tool result.
-    if (!this.config.isSpecializedAgent) {
+    if (!this.config.isDelegatedAgent) {
       const focusReminder = this.generateFocusReminder();
       if (focusReminder) {
         this.queueBatchReminder(focusReminder);

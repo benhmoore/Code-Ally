@@ -57,7 +57,7 @@ export function createRuntimeAvailableToolDefinitions(
   return manager.getFunctionDefinitions([
     ...DURABLE_ROOT_EXCLUSIONS,
     ...getRuntimeToolEligibilityExclusions(context),
-  ], 'ally');
+  ]);
 }
 
 export interface ToolProfileMetadata {

@@ -24,10 +24,6 @@ const admissionEvents: ReadonlySet<ActivityEventType> = new Set([
   ActivityEventType.PROJECT_WIZARD_REQUEST,
   ActivityEventType.PROJECT_WIZARD_COMPLETE,
   ActivityEventType.PROJECT_WIZARD_SKIP,
-  ActivityEventType.AGENT_WIZARD_REQUEST,
-  ActivityEventType.AGENT_WIZARD_COMPLETE,
-  ActivityEventType.AGENT_WIZARD_SKIP,
-  ActivityEventType.AGENT_USE_REQUEST,
   ActivityEventType.CONFIG_UPDATED,
   ActivityEventType.REWIND_REQUEST,
   ActivityEventType.REWIND_RESPONSE,
@@ -48,7 +44,6 @@ const admissionEvents: ReadonlySet<ActivityEventType> = new Set([
   ActivityEventType.LIBRARY_CLEAR_CONFIRM_RESPONSE,
   ActivityEventType.USER_INTERRUPT_INITIATED,
   ActivityEventType.CONVERSATION_CLEAR,
-  ActivityEventType.AGENT_SWITCHED,
 ]);
 
 export function useDomainActivityEvent<T extends ActivityEventType>(

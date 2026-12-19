@@ -83,7 +83,7 @@ it.each(['allow', 'ask', 'deny'] as const)(
       manager as any,
       stream,
       agent as any,
-      { config: { parallel_tools: true }, isSpecializedAgent: false } as any,
+      { config: { parallel_tools: true }, isDelegatedAgent: false } as any,
       undefined,
       new PermissionManager(trust)
     );
@@ -185,7 +185,7 @@ it('releases real prepared editor source after permission denial without executi
     manager,
     stream,
     agent as any,
-    { config: { parallel_tools: true }, isSpecializedAgent: false } as any,
+    { config: { parallel_tools: true }, isDelegatedAgent: false } as any,
     undefined,
     new PermissionManager(trust)
   );

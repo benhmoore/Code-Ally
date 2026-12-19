@@ -170,7 +170,7 @@ export class ConversationViewStore {
     const data = event.data;
     const own = !event.parentId || event.parentId === this.stream.getParentId();
     const ownLifecycle = this.ownerId ? data.instanceId === this.ownerId
-      : own && (!data.isSpecializedAgent || !!this.stream.getParentId());
+      : own && (!data.isDelegatedAgent || !!this.stream.getParentId());
     switch (event.type) {
       case ActivityEventType.USER_INTERJECTION:
       case ActivityEventType.INTERJECTION_ACKNOWLEDGMENT: {
@@ -322,7 +322,7 @@ export class ConversationViewStore {
           result: data.result, output: resolveDisplayContent(data.result) || data.output || call?.output,
           error: data.error, error_type: data.result?.error_type, agentId: data.result?.agent_id,
           ...(data.success ? {} : { diffPreview: undefined }),
-          ...((data.shouldCollapse || call?.shouldCollapse) && !data.result?._isLinkedPluginAgent && !call?.isLinkedPlugin
+          ...((data.shouldCollapse || call?.shouldCollapse) && !call?.isLinkedPlugin
             ? { collapsed: true } : data.collapsed !== undefined ? { collapsed: data.collapsed } : {}),
         });
         break;

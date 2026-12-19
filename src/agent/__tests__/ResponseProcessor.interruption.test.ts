@@ -4,7 +4,7 @@ import { ResponseProcessor, type ResponseContext } from '../ResponseProcessor.js
 function context(overrides: Partial<ResponseContext> = {}): ResponseContext {
   return {
     instanceId: 'test-agent',
-    isSpecializedAgent: false,
+    isDelegatedAgent: false,
     generateId: () => 'id-1',
     autoSaveSession: vi.fn(),
     getLLMResponse: vi.fn(async () => ({ role: 'assistant', content: 'unexpected retry' })),

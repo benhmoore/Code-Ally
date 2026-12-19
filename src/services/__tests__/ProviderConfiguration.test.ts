@@ -9,7 +9,6 @@ import { ConfigCommand } from '../../agent/commands/ConfigCommand.js';
 import { DEFAULT_CONFIG, CONFIG_TYPES, validateConfigValue } from '../../config/defaults.js';
 import { MODEL_PROVIDERS, getModelProvider } from '../../config/providers.js';
 import { createModelClient } from '../../llm/createModelClient.js';
-import { validateModel, validateModelToolCapability } from '../../utils/agentValidationUtils.js';
 import { SetupWizard } from '../SetupWizard.js';
 import { applyRuntimeConfigUpdates } from '../RuntimeConfigSync.js';
 
@@ -33,7 +32,7 @@ describe('provider configuration across user entry points', () => {
     registry = ServiceRegistry.getInstance();
     await registry.shutdown();
     registry.registerInstance('config_manager', manager);
-    completions = new CompletionProvider(undefined, manager);
+    completions = new CompletionProvider(manager);
   });
 
   afterEach(async () => {
@@ -98,8 +97,6 @@ describe('provider configuration across user entry points', () => {
       );
     vi.stubGlobal('fetch', fetchMock);
     expect((await complete('/config set model=rapid')).map(c => c.value)).toEqual([model]);
-    expect(await validateModel(model)).toMatchObject({ valid: true });
-    expect(await validateModelToolCapability(model, ['read'])).toMatchObject({ valid: true, supportsTools: true });
     expect(fetchMock.mock.calls.every(([url]) => url === 'http://127.0.0.1:8000/v1/models')).toBe(true);
     await command.execute(['set', `model=${model}`], [], registry);
     for (const client of [main, service]) {

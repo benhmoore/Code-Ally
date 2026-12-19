@@ -126,7 +126,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
         tool_result_min_tokens: 200,
         setup_completed: true,
       } as any,
-      isSpecializedAgent: false,
+      isDelegatedAgent: false,
       agentType: 'main',
     };
 
@@ -406,13 +406,13 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
     });
   });
 
-  describe('Specialized agent handling', () => {
-    it('should skip injection for specialized agents', () => {
-      // Create orchestrator with specialized agent config
+  describe('Delegated agent handling', () => {
+    it('should skip injection for delegated agents', () => {
+      // Create orchestrator with delegated agent config
       const specializedConfig: AgentConfig = {
         ...agentConfig,
-        isSpecializedAgent: true,
-        agentType: 'explore',
+        isDelegatedAgent: true,
+        agentType: 'task',
       };
 
       const specializedOrchestrator = new ToolOrchestrator(
@@ -427,7 +427,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
         (specializedOrchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
       }
 
-      // Nothing queued (specialized agents are supposed to explore)
+      // Nothing queued (delegated agents are supposed to explore)
       expect((specializedOrchestrator as any).drainBatchReminders()).toEqual([]);
     });
   });
@@ -446,8 +446,8 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       const tm = new ToolManager([mainOnlyTool as any]);
       const delegated = new ToolOrchestrator(tm, activityStream, mockAgent, {
         ...agentConfig,
-        isSpecializedAgent: true,
-        agentType: 'explore',
+        isDelegatedAgent: true,
+        agentType: 'task',
       });
 
       const result = await (delegated as any).executeSingleTool(createToolCall('memory'));
@@ -462,7 +462,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       const tm = new ToolManager([mainOnlyTool as any]);
       const main = new ToolOrchestrator(tm, activityStream, mockAgent, {
         ...agentConfig,
-        isSpecializedAgent: false,
+        isDelegatedAgent: false,
         agentType: 'main',
       });
 

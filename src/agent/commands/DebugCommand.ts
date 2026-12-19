@@ -11,7 +11,7 @@ import type { CommandResult } from '../CommandHandler.js';
 import type { ToolCallHistory } from '@services/ToolCallHistory.js';
 import type { ToolCallState } from '@shared/index.js';
 import { logger, LogLevel, type LogEntry } from '@services/Logger.js';
-import { BUFFER_SIZES } from '@config/constants.js';
+import { BUFFER_SIZES, isAgentDelegationTool } from '@config/constants.js';
 import { ALLY_HOME } from '@config/paths.js';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -510,7 +510,7 @@ export class DebugCommand extends Command {
   /**
    * Export agent prompts and responses to a file
    *
-   * Filters tool call history for delegation tools (agent, explore, plan)
+   * Filters tool call history for delegation tools (agent, sessions)
    * and exports full prompts and responses without truncation.
    */
   private async handleDebugAgent(
@@ -518,7 +518,6 @@ export class DebugCommand extends Command {
     countStr: string | undefined
   ): Promise<CommandResult> {
     // Agent delegation tool names
-    const AGENT_TOOLS = ['agent', 'explore', 'plan', 'manage-agents'];
     const DEFAULT_AGENT_COUNT = 5;
 
     try {
@@ -543,7 +542,7 @@ export class DebugCommand extends Command {
 
       // Filter to agent-related tool calls only
       const allCalls = toolCallHistory.getAll();
-      const agentCalls = allCalls.filter(call => AGENT_TOOLS.includes(call.toolName));
+      const agentCalls = allCalls.filter(call => isAgentDelegationTool(call.toolName));
 
       if (agentCalls.length === 0) {
         return {
@@ -608,7 +607,7 @@ export class DebugCommand extends Command {
 
     // Header
     const timeAgo = this.formatTimeAgo(call.endTime || call.startTime);
-    const agentType = call.arguments?.agent_type || call.toolName;
+    const agentType = call.toolName;
     const statusIcon = call.status === 'success' ? '✓' : '✗';
 
     output += '━'.repeat(80) + '\n';
@@ -620,9 +619,6 @@ export class DebugCommand extends Command {
     output += `Timestamp: ${isoTime}\n`;
     output += `Tool: ${call.toolName}\n`;
 
-    if (call.arguments?.agent_type && call.arguments.agent_type !== call.toolName) {
-      output += `Agent Type: ${call.arguments.agent_type}\n`;
-    }
 
     if (call.arguments?.thoroughness) {
       output += `Thoroughness: ${call.arguments.thoroughness}\n`;

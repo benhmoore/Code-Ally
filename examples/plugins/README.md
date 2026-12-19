@@ -6,7 +6,7 @@ See [docs/plugins.md](../../docs/plugins.md) for the full development guide.
 
 - **example-py/** - Minimal Python plugin (string reversal)
 - **example-node/** - Minimal Node.js/TypeScript plugin
-- **math-expert-plugin/** - Agent with 16 specialized tools demonstrating tool-agent binding
+- **math-expert-plugin/** - A collection of 16 math tools
 
 ## Quick Test
 

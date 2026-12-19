@@ -45,7 +45,7 @@ export const PLAN_MODE_ALLOWED_TOOLS = new Set([
   'grep',
   'ls',
   'tree',
-  'explore',
+  'agent',
   'ask-user-question',
   'write-plan',
   'exit-plan-mode',

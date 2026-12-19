@@ -28,7 +28,7 @@ describe('conversation source subscription', () => {
     const stream = new ActivityStream('child-call');
     const messages: Message[] = [{ role: 'user', content: 'child task' }];
     const store = new ConversationViewStore(stream, () => messages, () => []);
-    stream.emit({ id: 'start', type: ActivityEventType.AGENT_START, timestamp: Date.now(), data: { isSpecializedAgent: true } });
+    stream.emit({ id: 'start', type: ActivityEventType.AGENT_START, timestamp: Date.now(), data: { isDelegatedAgent: true } });
     const observed: Array<ConversationViewSnapshot> = [];
 
     const Harness = () => {

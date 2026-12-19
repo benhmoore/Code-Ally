@@ -1,27 +1,9 @@
 # Math Expert Plugin
 
-A plugin providing a specialized math agent with calculation, equation solving, calculus, linear algebra, and differential equation tools.
+A plugin providing calculation, equation solving, calculus, linear algebra, and differential equation tools.
 
-## Overview
-
-This plugin demonstrates:
-- Custom agent with specialized system prompt
-- Tool-agent binding using `visible_to`
-- Agent requirements to prevent hallucination
-- Multiple related tools in a single plugin
-
-## Agent: `math-expert`
-
-A mathematician agent configured for precise calculations.
-
-**Configuration:**
-- Temperature: 0.3
-- Reasoning effort: medium
-- 16 specialized tools
 
 ## Tools
-
-All tools use `visible_to: ["math-expert"]` - only the math-expert agent can call them.
 
 ### Basic Arithmetic
 - `add` - Add two numbers
@@ -77,9 +59,7 @@ The derivative of x³ is 3x².
 
 ```
 math-expert-plugin/
-├── plugin.json           # Manifest with 16 tools and agent
-├── agents/
-│   └── math-expert.md    # Agent system prompt
+├── plugin.json           # Manifest with 16 tools
 ├── tools/
 │   ├── add.py
 │   ├── subtract.py

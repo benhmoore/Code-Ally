@@ -15,7 +15,7 @@ export enum ToolCapability {
   /** Creates, modifies, or deletes files in the user's workspace. */
   FsWrite = 'fs_write',
   /**
-   * Writes Code-Ally's own state — todos, plans, memory, agent definitions,
+   * Writes Code-Ally's own state — todos, plans, memory,
    * scratch files under the system temp dir. Distinct from `FsWrite` because
    * the harness's bookkeeping is not the user's source tree; confirming every
    * todo update would train users to click through prompts.

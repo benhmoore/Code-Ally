@@ -36,7 +36,7 @@ export class CancelAgentTool extends BaseTool {
           properties: {
             agent_id: {
               type: 'string',
-              description: 'Task ID returned by agent, explore, or plan, e.g. "agent-1234567890-abc123"',
+              description: 'Task ID returned by agent, e.g. "agent-1234567890-abc123"',
             },
           },
           required: ['agent_id'],

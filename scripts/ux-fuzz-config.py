@@ -119,13 +119,6 @@ def config_pass():
     capture("prompt-shifttab")
     key("Escape")
     capture("prompt-cancel")
-    command("/agent create")
-    capture("agent-empty")
-    key("Enter")
-    capture("agent-empty-enter")
-    text("Unicode 試験 🦊")
-    key("Escape")
-    capture("agent-cancel")
     command("/project init")
     capture("project-open")
     key("Enter")
@@ -170,7 +163,6 @@ def seeded_pass():
         tm("resize-window", "-t", "ux", "-x", str(w), "-y", str(h))
         cmd = [
             "/prompt add",
-            "/agent create",
             "/project init",
             "/model",
             "/model service",
@@ -244,67 +236,7 @@ def pairwise_pass():
             key("Enter")
         capture(f"pair-{width}-setup-complete")
         key("Enter")
-        command("/agent create")
-        capture(f"pair-{width}-agent-empty")
-        key("Enter")
-        capture(f"pair-{width}-agent-validation")
-        key("Escape")
-    print("pairwise project/prompt/setup/agent entry completed")
-
-
-def advanced_pass():
-    def pane():
-        return tm("capture-pane", "-p", "-t", "ux")
-
-    def advance(needle):
-        for i in range(3):
-            key("Enter")
-            time.sleep(0.3)
-            if needle in pane():
-                return
-        raise RuntimeError("Did not reach " + needle + "\n" + pane())
-
-    tm("kill-session", "-t", "ux")
-    start()
-    for width, height in [(40, 12), (80, 24)]:
-        tm("resize-window", "-t", "ux", "-x", str(width), "-y", str(height))
-        command("/agent create")
-        text("A bounded helper for isolated UX fixture tests.")
-        advance("Customize System Prompt")
-        capture(f"advanced-{width}-system-prompt")
-        advance("Customize Description")
-        capture(f"advanced-{width}-description")
-        advance("Customize Name")
-        capture(f"advanced-{width}-name")
-        key("C-u")
-        text("Bad Name")
-        key("Enter")
-        capture(f"advanced-{width}-invalid-name")
-        key("Down")
-        text("RECOVER")
-        capture(f"advanced-{width}-recovered-first-chunk")
-        key("C-u")
-        text("ux-agent-" + str(width))
-        advance("Yes, customize model")
-        capture(f"advanced-{width}-model-choice")
-        advance("ux-fuzz:latest")
-        capture(f"advanced-{width}-models")
-        advance("All tools")
-        capture(f"advanced-{width}-tools")
-        key("Down")
-        key("Down")
-        key("Enter")
-        capture(f"advanced-{width}-custom-tools")
-        key("Down")
-        key(" ")
-        capture(f"advanced-{width}-custom-toggle")
-        key("Enter")
-        capture(f"advanced-{width}-confirm")
-        key("Enter")
-        capture(f"advanced-{width}-created")
-        command("/agent show ux-agent-" + str(width))
-        capture(f"advanced-{width}-persisted")
-    print("advanced wizard pairwise completed")
+    print("pairwise project/prompt/setup entry completed")
 
 
 if __name__ == "__main__":
@@ -318,9 +250,7 @@ if __name__ == "__main__":
         seeded_pass()
     elif action == "pairwise":
         pairwise_pass()
-    elif action == "advanced":
-        advanced_pass()
     else:
         print(
-            "Usage: ux-fuzz-config.py start [fresh] | config | seeded | pairwise | advanced; requires the fixture provider on 127.0.0.1:11436"
+            "Usage: ux-fuzz-config.py start [fresh] | config | seeded | pairwise; requires the fixture provider on 127.0.0.1:11436"
         )

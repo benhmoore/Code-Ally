@@ -92,7 +92,7 @@ it('wires the provider-owned estimator into both root and delegated Agent token 
   });
   const child = new Agent(client, new ToolManager([]), new ActivityStream(), {
     config: { ...DEFAULT_CONFIG, context_size: 32768 },
-    isSpecializedAgent: true,
+    isDelegatedAgent: true,
   });
   const message: Message = { role: 'assistant', content: '', thinking: 'active tool reasoning '.repeat(100) };
   try {

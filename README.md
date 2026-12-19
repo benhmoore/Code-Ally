@@ -6,14 +6,14 @@
 
 Terminal-based AI coding assistant that runs in your CLI. Built with TypeScript, React, and Ink. Heavily inspired by [Claude Code](https://github.com/anthropics/claude-code).
 
-Code Ally gives you an AI that lives where you work—your terminal. It reads your code, runs your commands, and remembers your conversation across sessions. When the built-in tools aren't enough, write your own in Python or Node.js. When one agent isn't enough, create specialists that delegate to each other.
+Code Ally gives you an AI that lives where you work—your terminal. It reads your code, runs your commands, and remembers your conversation across sessions. When the built-in tools aren't enough, write your own in Python or Node.js. Delegate independent tasks in parallel.
 
 ## Feature Spotlight
 
-- **Expert delegation** — Delegate to specialized agents created by you or Ally
+- **Parallel tasks** — Delegate implementation or read-only investigation
 - **Agent skills** — Reusable workflows that load on-demand (open standard)
 - **Todo list** — Ally can keep a todo list as it works to stay on track
-- **Plugins** — Extend with custom tools and agents in Python or Node.js
+- **Plugins** — Extend with custom tools in Python or Node.js
 - **Change tracking** — Full undo support for file modifications
 - **Session persistence** — Resume conversations across restarts
 - **Hooks** — Run your own commands at session and tool boundaries to enforce policy
@@ -69,21 +69,6 @@ Mouse reporting is off by default so new approvals do not interrupt native termi
 | `/clear` | Clear conversation history |
 | `/init` | Run setup wizard |
 | `/exit` | Exit the application |
-
-### Agents
-
-| Command | Description |
-|---------|-------------|
-| `/agent list` | List available agents |
-| `/agent create` | Create new agent (wizard) |
-| `/agent use <name> <task>` | Run task with specific agent |
-| `/agent show <name>` | View agent details |
-| `/agent delete <name>` | Delete an agent |
-| `/agent active` | Show pooled agents |
-| `/agent stats` | Pool statistics |
-| `/agent clear [id]` | Clear agent(s) from pool |
-| `/switch <agent>` | Switch to different agent |
-| `/switch ally` | Return to main agent |
 
 ### Skills
 
@@ -166,45 +151,22 @@ or modifyOtherKeys; otherwise use Ctrl+B followed by Enter.
 
 **Planning**
 - `todo-write` — Manage task list
-- `explore` — Delegate exploration to specialized agent
-- `plan` — Create implementation plans
 
-## Agents
+- `enter-plan-mode`, `write-plan` and `exit-plan-mode` let Ally inspect the project and submit a plan for approval.
 
-Agents are specialized assistants with focused capabilities.
+**Web access**
+- `web-search` uses configured Brave or Serper search. Ally and its task delegates can search directly.
+- `web-fetch` retrieves a URL without a search provider. In Auto mode, routine searches and public HTTPS fetches run without a prompt. Long inputs, suspected credentials, plain HTTP and unusual destinations still need review. Keep private information out of queries and URLs. Credential detection is heuristic.
+
+## Delegation
+
+Use `agent(task_prompt="Trace the request path", read_only=true)` for investigation, web research or planning. Read-only tasks can inspect files, use web tools and exchange internal messages. Plan mode further limits new tasks to local inspection. Omit `read_only` for implementation. Delegates cannot spawn more tasks. The separate `sessions` tool searches past conversations with restricted read access.
 
 Delegated agents always run in the background. Ally receives task IDs immediately
 and can continue working while they run. Use `send-message` to communicate with
 `main`, `parent`, a task ID, or a persistent agent ID. Messages are delivered
 through the recipient's queue; sending does not wait for a reply. Explicit `wait`
 remains available when results are needed before continuing.
-
-**Using agents:**
-```
-"Delegate to explore: find all API endpoints"
-"Have plan create an implementation plan for user auth"
-```
-
-**Creating agents:**
-```
-/agent create
-```
-
-Opens a wizard to define:
-- Name and description
-- System prompt
-- Available tools
-- Model and temperature
-
-**Switching context:**
-```
-/switch explore     # Switch to explore agent
-/switch ally        # Return to main agent
-```
-
-Agents persist in a pool. Use `/agent active` to see running agents, `/agent clear` to free memory.
-
-See [docs/plugins.md](docs/plugins.md) for creating agents via plugins.
 
 ## Skills
 
@@ -299,8 +261,6 @@ the primary model. Secrets are hidden in configuration output and completion.
 | `max_tokens` | `16384` | Max tokens per response |
 | `reasoning_effort` | `low` | Reasoning level (low/medium/high) |
 | `service_model` | (model) | Model for background services |
-| `explore_model` | (model) | Model for explore agent |
-| `plan_model` | (model) | Model for plan agent |
 
 ### Execution
 
@@ -311,7 +271,6 @@ the primary model. Secrets are hidden in configuration output and completion.
 | `reviewer_shadow` | `false` | Record reviewer recommendations while retaining manual approval |
 | `parallel_tools` | `true` | Enable parallel tool execution |
 | `stream_responses` | `true` | Stream model responses independently of tool parallelism |
-| `default_agent` | `ally` | Default agent at startup |
 
 ### UI
 
@@ -464,12 +423,11 @@ ally --profiles               # Show profile commands
 Each profile has separate:
 - Configuration (`~/.ally/profiles/<name>/config.json`)
 - Plugins (`~/.ally/profiles/<name>/plugins/`)
-- Agents (`~/.ally/profiles/<name>/agents/`)
 - Prompts
 
 ## Plugin System
 
-Plugins extend functionality through custom tools and agents.
+Plugins extend functionality through custom tools.
 
 ```
 ~/.ally/profiles/<profile>/plugins/my-plugin/

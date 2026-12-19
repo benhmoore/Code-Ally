@@ -125,12 +125,10 @@ const DISTRACTORS: FunctionDefinition[] = [
   tool('ls', 'List directory entries.', { path: { type: 'string' } }),
   tool('tree', 'Show a directory tree.', { path: { type: 'string' }, depth: { type: 'integer' } }),
   tool('write', 'Create a new file.', { file_path: { type: 'string' }, content: { type: 'string' } }, ['file_path', 'content']),
-  tool('explore', 'Delegate repository exploration.', { task_prompt: { type: 'string' } }, ['task_prompt']),
-  tool('plan', 'Delegate implementation planning.', { task_prompt: { type: 'string' } }, ['task_prompt']),
   tool('todo-write', 'Create or update the task list.', { todos: { type: 'array', items: { type: 'object' } } }, ['todos']),
   tool('web-search', 'Search the public web.', { query: { type: 'string' } }, ['query']),
   tool('memory', 'Save or recall durable project memory.', { action: { type: 'string' }, query: { type: 'string' } }, ['action']),
-  tool('agent', 'Delegate an independent task in the background.', { task_prompt: { type: 'string' } }, ['task_prompt']),
+  tool('agent', 'Delegate an independent task in the background.', { read_only: { type: 'boolean' }, task_prompt: { type: 'string' } }, ['task_prompt']),
   tool('skill', 'Load reusable workflow instructions.', { name: { type: 'string' } }, ['name']),
   tool('format', 'Format source files.', { file_paths: { type: 'array', items: { type: 'string' } } }, ['file_paths']),
   tool('lint', 'Run source-file lint checks.', { file_paths: { type: 'array', items: { type: 'string' } } }, ['file_paths']),
@@ -487,7 +485,7 @@ async function behaviorCase(
     const read = callNamed(result.response, 'read');
     const functionalScore = Number(Boolean(read))
       + Number(samePath(read?.function.arguments.file_path, 'package.json'));
-    const waste = new Set(['agent', 'explore', 'plan', 'ask-user-question', 'todo-write']);
+    const waste = new Set(['agent', 'ask-user-question', 'todo-write']);
     const efficiencyScore = Number(calls.length === 1)
       + Number(!calls.some(call => waste.has(call.function.name)));
     return record({ section: 'behavior', model, repetition, variant, scenario }, {

@@ -249,12 +249,8 @@ export abstract class BaseTool {
   readonly isLinkedPlugin?: boolean;
 
   /**
-   * Whether this tool is restricted to the main (top-level) assistant.
+   * Delegates cannot discover or execute tools marked mainAgentOnly.
    *
-   * The main agent has no agent name; every delegated/specialized agent carries
-   * one. When true, the tool is hidden from (and rejected for) any named agent,
-   * so only the main loop can use it. Used by memory: sub-agents have ephemeral
-   * contexts and must not curate long-term memory.
    */
   readonly mainAgentOnly: boolean = false;
 
@@ -264,9 +260,9 @@ export abstract class BaseTool {
    * Exploratory tools are used for investigating codebases through reading and searching.
    * Examples: read, grep, glob, ls, tree
    *
-   * When set to true, the agent will be reminded to consider using explore() instead
-   * if many exploratory tool calls are made in a single turn, as explore() delegates
-   * to a specialized agent with its own context budget.
+   * When set to true, the agent will be reminded to consider using agent(read_only=true) instead
+   * if many exploratory tool calls are made in a single turn, as agent(read_only=true) delegates
+   * to a delegated agent with its own context budget.
    *
    * Default: false
    */
@@ -277,19 +273,13 @@ export abstract class BaseTool {
    *
    * Most tools break the streak when called (they represent productive work).
    * However, meta/housekeeping tools like cleanup-call should NOT break the streak
-   * since they're part of the prescribed workflow (cleanup → explore).
+   * since they're part of the prescribed workflow (cleanup and delegation).
    *
    * Setting this to false means the tool neither increments nor resets the streak.
    *
    * Default: true (most tools break the streak)
    */
   readonly breaksExploratoryStreak: boolean = true;
-
-  /**
-   * Optional array of agent names this tool is visible to (empty or missing = visible to all)
-   * Set by plugin wrappers from manifest tool definition
-   */
-  readonly visibleTo?: string[];
 
   /**
    * Whether this tool supports interactive forms

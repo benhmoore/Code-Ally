@@ -20,7 +20,7 @@ function fakeAgent(tokens = 0) {
 function makeTask(id: string, overrides: Partial<BackgroundAgentTask> = {}): BackgroundAgentTask {
   return {
     id,
-    agentType: 'explore',
+    agentType: 'task',
     taskPrompt: 'map the repo',
     acceptingMessages: true,
     status: 'running',
@@ -122,7 +122,7 @@ describe('BackgroundAgentManager', () => {
   });
 
   it('creates asynchronous tasks with a message admission barrier', () => {
-    const task = manager.createTask({ agentType: 'explore', taskPrompt: 'x', description: 'Map handlers', subAgent: fakeAgent(), pooledAgent: null, callId: 'c1' });
+    const task = manager.createTask({ agentType: 'task', taskPrompt: 'x', description: 'Map handlers', subAgent: fakeAgent(), pooledAgent: null, callId: 'c1' });
     expect(task.description).toBe('Map handlers');
     expect(task.acceptingMessages).toBe(true);
     expect(task).not.toHaveProperty('mode');

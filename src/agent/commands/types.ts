@@ -12,7 +12,6 @@ import type { ConversationRoute } from '../../services/ConversationRoute.js';
 export type HelpCategory =
   | 'Input Modes'
   | 'Core'
-  | 'Agents'
   | 'Marketplace'
   | 'MCP'
   | 'Project'
@@ -44,7 +43,7 @@ export interface CommandCompletionOptions {
 }
 
 export interface CommandMetadata {
-  /** Full command name including slash (e.g., "/agent") */
+  /** Full command name including slash (e.g., "/task") */
   name: string;
   /** Brief one-line description */
   description: string;

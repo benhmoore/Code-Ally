@@ -32,7 +32,7 @@ export class CleanupCallTool extends BaseTool {
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly visibleInChat = true; // Show as a notice in chat
   readonly hideOutput = true; // Hide detailed output
-  readonly breaksExploratoryStreak = false; // Part of cleanup → explore workflow
+  readonly breaksExploratoryStreak = false; // Part of cleanup and delegation workflow
 
   // Custom display: meta tool notice with sparkle icon
   readonly displayColor = UI_COLORS.META;

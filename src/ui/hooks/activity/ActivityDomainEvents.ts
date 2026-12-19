@@ -21,8 +21,8 @@ import type { PlanApprovalRequest } from '../../components/PlanApprovalPrompt.js
 
 interface ActivityDomainPayloads {
   [E.SYSTEM_PROMPT_DISPLAY]: { agentType?: string; systemPrompt?: string };
-  [E.AGENT_START]: { isSpecializedAgent?: boolean; agentName?: string };
-  [E.AGENT_END]: { isSpecializedAgent?: boolean; agentName?: string };
+  [E.AGENT_START]: { isDelegatedAgent?: boolean; agentName?: string };
+  [E.AGENT_END]: { isDelegatedAgent?: boolean; agentName?: string };
   [E.PERMISSION_REQUEST]: PermissionRequestWithId;
   [E.PERMISSION_RESPONSE]: { requestId?: string };
   [E.PERMISSION_DISMISSED]: { requestId: string };
@@ -34,15 +34,6 @@ interface ActivityDomainPayloads {
   [E.MODEL_SELECT_REQUEST]: ModelSelectRequest;
   [E.MODEL_SELECT_RESPONSE]: { requestId?: string; modelName?: string; modelType?: 'ally' | 'service' };
   [E.CONFIG_UPDATED]: Partial<Config>;
-  [E.AGENT_WIZARD_REQUEST]: { initialDescription?: string };
-  [E.AGENT_WIZARD_COMPLETE]: {
-    name?: string;
-    description?: string;
-    systemPrompt?: string;
-    tools?: string[];
-    model?: string;
-  };
-  [E.AGENT_USE_REQUEST]: { agentName?: string; taskPrompt?: string };
   [E.REWIND_REQUEST]: { requestId: string };
   [E.REWIND_RESPONSE]: { selectedIndex?: number; cancelled?: boolean; options?: RewindOptions };
   [E.UNDO_FILE_LIST_REQUEST]: Pick<UndoFileListRequest, 'requestId' | 'fileList'>;

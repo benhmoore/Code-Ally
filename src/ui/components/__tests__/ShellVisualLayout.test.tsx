@@ -25,7 +25,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
   });
 
   it('keeps the compact fleet summary below input with the footer gutter and singular count', () => {
-    const agents = [{ id: 'agent-one', agentType: 'explore', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
+    const agents = [{ id: 'agent-one', agentType: 'task', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
     const lines = frame(<>
       <Text>prompt input</Text>
       <AgentFleetView agents={agents} compact focused={false} selectedIndex={0} activeAgentId="main" />
@@ -40,7 +40,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
   });
 
   it('keeps focused fleet names and complete metadata together on single rows', () => {
-    const agents = [{ id: 'agent-one', agentType: 'explore',
+    const agents = [{ id: 'agent-one', agentType: 'task',
       taskPrompt: 'Investigate authentication session serialization and recovery across multiple services',
       status: 'done', startTime: Date.now() - 12000, endTime: Date.now(), tokens: 8400,
     }] as BackgroundAgentInfo[];

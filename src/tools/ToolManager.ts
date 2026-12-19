@@ -16,28 +16,6 @@ import { logger } from '../services/Logger.js';
 import { validateToolName } from '../utils/namingValidation.js';
 import { DelegationContextManager } from '../services/DelegationContextManager.js';
 
-/** Why a tool is not available to a given agent, or null if it is. */
-type AgentVisibilityBlock = { kind: 'visible_to'; visibleTo: string[] };
-
-/**
- * Single authority for the visible_to allow-list, shared by the function-definition
- * filter (which hides the tool) and the call validator (which rejects it), so the two
- * never disagree.
- *
- * Note: main-agent-only restriction is NOT handled here. The main agent IS named
- * (typically 'ally'), so it cannot be distinguished from a delegated agent by name.
- * That restriction keys off isSpecializedAgent and is applied at the Agent boundary
- * via excludeTools (see Agent + getMainAgentOnlyToolNames), mirroring todo tools.
- */
-function getAgentVisibilityBlock(tool: BaseTool, currentAgentName?: string): AgentVisibilityBlock | null {
-  if (tool.visibleTo && tool.visibleTo.length > 0) {
-    if (!currentAgentName || !tool.visibleTo.includes(currentAgentName)) {
-      return { kind: 'visible_to', visibleTo: tool.visibleTo };
-    }
-  }
-  return null;
-}
-
 export class ToolManager {
   private tools: Map<string, BaseTool>;
   private validator: ToolValidator;
@@ -87,7 +65,7 @@ export class ToolManager {
 
   /**
    * Names of tools restricted to the main assistant. Delegated agents
-   * (isSpecializedAgent) exclude these from their function definitions.
+   * (isDelegatedAgent) exclude these from their function definitions.
    */
   getMainAgentOnlyToolNames(): string[] {
     return Array.from(this.tools.values())
@@ -182,11 +160,10 @@ export class ToolManager {
    * Generate function definitions for all tools
    *
    * @param excludeTools - Optional list of tool names to exclude
-   * @param currentAgentName - Optional current agent name for visible_to filtering
    * @param allowedTools - Optional list of tool names to ALLOW (if specified, ONLY these tools are included)
    * @returns List of function definitions for LLM function calling
    */
-  getFunctionDefinitions(excludeTools?: string[], currentAgentName?: string, allowedTools?: string[]): FunctionDefinition[] {
+  getFunctionDefinitions(excludeTools?: string[], allowedTools?: string[]): FunctionDefinition[] {
     // Get enabled plugin state from PluginManager
     let enabledPluginNames: Set<string> | null = null;
     try {
@@ -201,8 +178,8 @@ export class ToolManager {
       enabledPluginNames = null;
     }
 
-    // Generate cache key based on plugin state, agent name, and allowed tools
-    const cacheKey = this.generateCacheKey(enabledPluginNames, excludeTools, currentAgentName, allowedTools);
+    // Generate cache key based on plugin state, exclusions and allowed tools
+    const cacheKey = this.generateCacheKey(enabledPluginNames, excludeTools, allowedTools);
 
     // Check cache with activation-aware key
     if (this.functionDefinitionsCache.has(cacheKey)) {
@@ -212,8 +189,6 @@ export class ToolManager {
     const functionDefs: FunctionDefinition[] = [];
     const excludeSet = new Set(excludeTools || []);
     const allowedSet = allowedTools ? new Set(allowedTools) : null;
-    const visibleTools: string[] = [];
-    const filteredByAgent: string[] = [];
 
     for (const tool of this.tools.values()) {
       // Skip excluded tools
@@ -238,12 +213,6 @@ export class ToolManager {
         // Standalone MCP tools (mcp:xxx) are always included
       }
 
-      // Filter tools by agent visibility (visible_to allow-list and main-agent-only)
-      if (getAgentVisibilityBlock(tool, currentAgentName)) {
-        filteredByAgent.push(tool.name);
-        continue;
-      }
-
       // Filter by plan mode (only allow read-only + plan-specific tools)
       try {
         const registry = ServiceRegistry.getInstance();
@@ -257,14 +226,6 @@ export class ToolManager {
 
       const functionDef = this.generateFunctionDefinition(tool);
       functionDefs.push(functionDef);
-      visibleTools.push(tool.name);
-    }
-
-    // Log consolidated tool visibility summary (only if agent filtering occurred)
-    if (filteredByAgent.length > 0) {
-      logger.debug(
-        `[ToolManager] Agent '${currentAgentName || 'none'}' - Visible tools: [${visibleTools.join(', ')}] (${filteredByAgent.length} agent-specific tools filtered)`
-      );
     }
 
     // Cache the result with the activation-aware key
@@ -274,18 +235,16 @@ export class ToolManager {
   }
 
   /**
-   * Generate a cache key based on active plugins, excluded tools, and agent name
+   * Generate a cache key based on active plugins, excluded and allowed tools
    *
    * The cache key includes the sorted list of enabled plugins to ensure that
    * cached function definitions match the current plugin state.
-   * Also includes agent name to ensure tools are filtered based on visible_to.
    *
    * @param enabledPlugins - Set of enabled plugin names (null if no plugin system)
    * @param excludeTools - Optional list of tool names to exclude
-   * @param currentAgentName - Optional current agent name for visible_to filtering
    * @returns Cache key string
    */
-  private generateCacheKey(enabledPlugins: Set<string> | null, excludeTools?: string[], currentAgentName?: string, allowedTools?: string[]): string {
+  private generateCacheKey(enabledPlugins: Set<string> | null, excludeTools?: string[], allowedTools?: string[]): string {
     const planModeManager = ServiceRegistry.getInstance().get('plan_mode_manager');
     // Preserve the difference between an absent allow-list and an empty one.
     // Structured fields also prevent names containing separators from colliding.
@@ -293,7 +252,6 @@ export class ToolManager {
       plugins: enabledPlugins === null ? null : [...enabledPlugins].sort(),
       excluded: [...new Set(excludeTools ?? [])].sort(),
       allowed: allowedTools === undefined ? null : [...new Set(allowedTools)].sort(),
-      agent: currentAgentName ?? null,
       planMode: planModeManager?.isActive() ?? false,
     });
   }
@@ -365,7 +323,7 @@ export class ToolManager {
    * @param abortSignal - Optional AbortSignal for interrupting tool execution
    * @param isUserInitiated - Internal flag for user-initiated execution (not visible to model)
    * @param isContextFile - Internal flag for context file read (not visible to model)
-   * @param currentAgentName - Current agent name for tool-agent binding validation
+   * @param currentAgentName - Current agent name for duplicate detection
    * @param executionContext - Optional execution context with scoped resources
    * @returns Tool result
    */
@@ -374,13 +332,12 @@ export class ToolManager {
    *
    * Performs all standard validation checks:
    * 1. Tool existence
-   * 2. visible_to constraint
-   * 3. Duplicate call detection
-   * 4. Argument validation
+   * 2. Duplicate call detection
+   * 3. Argument validation
    *
    * @param toolName - Name of the tool to validate
    * @param args - Tool arguments
-   * @param currentAgentName - Current agent name for visibility checks
+   * @param currentAgentName - Current agent name for duplicate detection
    * @returns Object with validation result: { valid: true, tool, duplicateCheck } or { valid: false, error }
    */
   private validateToolCall(
@@ -401,20 +358,6 @@ export class ToolManager {
         { requested_tool: toolName, available_tools: Array.from(this.tools.keys()) }
       );
       result.suggestion = `Available tools: ${Array.from(this.tools.keys()).join(', ')}`;
-      return { valid: false, error: result };
-    }
-
-    // Check the visible_to allow-list (shared with getFunctionDefinitions so filtering
-    // and enforcement never diverge). Main-agent-only tools are excluded upstream by
-    // the Agent (keyed on isSpecializedAgent), so they never reach here for a sub-agent.
-    const visibilityBlock = getAgentVisibilityBlock(tool, currentAgentName);
-    if (visibilityBlock) {
-      const result = createStructuredError(
-        `Tool '${toolName}' is only visible to agents: [${visibilityBlock.visibleTo.join(', ')}]. Current agent is '${currentAgentName || 'unknown'}'`,
-        'agent_mismatch',
-        toolName,
-        { visible_to: visibilityBlock.visibleTo, current_agent: currentAgentName || 'unknown' }
-      );
       return { valid: false, error: result };
     }
 
@@ -459,7 +402,7 @@ export class ToolManager {
    *
    * @param toolName - Name of the tool to validate
    * @param args - Tool arguments
-   * @param currentAgentName - Current agent name for visibility checks
+   * @param currentAgentName - Current agent name for duplicate detection
    * @returns ToolResult with success=false if validation fails, or null if validation passes
    */
   async validateBeforePermission(

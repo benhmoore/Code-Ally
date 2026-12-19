@@ -44,7 +44,7 @@ function denyPrompts(stream: ActivityStream) {
 }
 
 describe('one permission authority across modes and tools', () => {
-  it.each(['agent', 'explore', 'plan', 'ask-user-question', 'todo-write', 'read-history', 'read-checkpoint', 'sessions', 'list-agents'])('preserves baseline admission for real %s tool capabilities', async name => {
+  it.each(['agent', 'sessions', 'ask-user-question', 'todo-write', 'read-history', 'read-checkpoint'])('preserves baseline admission for real %s tool capabilities', async name => {
     const { trust, stream, evaluate } = fixture();
     useClassifier(evaluate);
     const prompt = denyPrompts(stream);
@@ -53,6 +53,35 @@ describe('one permission authority across modes and tools', () => {
     await expect(new PermissionManager(trust).checkPermission(name, {}, tool!)).resolves.toBe(true);
     expect(prompt).not.toHaveBeenCalled();
     expect(evaluate.mock.calls[0]?.[0].toolMetadata.capabilities).toEqual(tool!.capabilitiesFor({}));
+  });
+
+  it.each(['web-search', 'web-fetch'])('admits repeated routine %s lookups without prompting', async name => {
+    const { trust, stream, evaluate } = fixture();
+    useClassifier(evaluate);
+    const prompt = denyPrompts(stream);
+    const tool = createBuiltInTools(stream, DEFAULT_CONFIG).find(candidate => candidate.name === name)!;
+    const manager = new PermissionManager(trust);
+    for (const term of ['TypeScript', 'Node']) {
+      const args = name === 'web-search' ? { query: term } : { url: 'https://example.com/docs?q=' + term };
+      await expect(manager.checkPermission(name, args, tool)).resolves.toBe(true);
+    }
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['web-search', { query: 'password=example' }],
+    ['web-fetch', { url: 'https://example.com/docs?token=example' }],
+    ['web-fetch', { url: 'https://example.com/docs?api_key%3Dexample' }],
+    ['web-fetch', { url: 'https://user:pass@example.com/' }],
+    ['web-fetch', { url: 'https://127.0.0.1/' }],
+    ['web-fetch', { url: 'http://example.com/' }],
+  ] as const)('keeps sensitive or unusual %s requests subject to review', async (name, args) => {
+    const { trust, stream, evaluate } = fixture();
+    useClassifier(evaluate);
+    const prompt = denyPrompts(stream);
+    const tool = createBuiltInTools(stream, DEFAULT_CONFIG).find(candidate => candidate.name === name)!;
+    await expect(new PermissionManager(trust).checkPermission(name, args, tool)).rejects.toBeInstanceOf(PermissionDeniedError);
+    expect(prompt).toHaveBeenCalledOnce();
   });
 
   it('admits delegation without transferring authority to a child write and retains explicit agent denials', async () => {

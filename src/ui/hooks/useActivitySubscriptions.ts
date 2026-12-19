@@ -7,7 +7,7 @@ import { useActivityRequestScope } from './activity/useActivityRequestScope.js';
 import { useConversationActivity } from './activity/useConversationActivity.js';
 import { useApprovalActivity } from './activity/useApprovalActivity.js';
 import { useConfigurationActivity } from './activity/useConfigurationActivity.js';
-import { useAgentActivity } from './activity/useAgentActivity.js';
+import { useProjectActivity } from './activity/useProjectActivity.js';
 import { useHistoryActivity } from './activity/useHistoryActivity.js';
 import { useLibraryActivity } from './activity/useLibraryActivity.js';
 
@@ -27,7 +27,7 @@ export function useActivitySubscriptions(
   const conversation = useConversationActivity(context);
   useApprovalActivity(context);
   useConfigurationActivity(context);
-  useAgentActivity(context);
+  useProjectActivity(context);
   useHistoryActivity(context);
   useLibraryActivity(context);
   return conversation;

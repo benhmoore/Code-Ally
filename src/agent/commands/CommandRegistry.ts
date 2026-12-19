@@ -62,7 +62,7 @@ class CommandRegistryClass {
 
   /**
    * Generate formatted help lines for a command
-   * Returns array of formatted strings like "`/agent list`  List agents"
+   * Returns array of formatted strings like "`/skill list`  List skills"
    */
   getHelpLines(commandName: string): string[] {
     const meta = this.get(commandName);
@@ -94,7 +94,6 @@ class CommandRegistryClass {
       'Input Modes',
       'Core',
       'Prompts',
-      'Agents',
       'Project',
       'Memory',
       'Todos',

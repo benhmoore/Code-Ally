@@ -33,8 +33,6 @@ import type { StructuredOutputSink } from '../tools/StructuredOutputTool.js';
 import type { ToolManager } from '../tools/ToolManager.js';
 import type { ActivityStream } from './ActivityStream.js';
 import type { AdditionalDirectoriesManager } from './AdditionalDirectoriesManager.js';
-import type { AgentGenerationService } from './AgentGenerationService.js';
-import type { AgentManager } from './AgentManager.js';
 import type { AgentPoolService } from './AgentPoolService.js';
 import type { AutoToolCleanupService } from './AutoToolCleanupService.js';
 import type { BackgroundAgentManager } from './BackgroundAgentManager.js';
@@ -74,9 +72,7 @@ export interface ServiceMap {
   agent: Agent;
   /** Token accounting for the primary Agent. Child agents own scoped managers. */
   token_manager: TokenManager;
-  agent_manager: AgentManager;
   agent_pool: AgentPoolService;
-  agent_generation_service: AgentGenerationService;
   background_agent_manager: BackgroundAgentManager;
   agent_messaging: AgentMessagingService;
   background_task_registry: BackgroundTaskRegistry;

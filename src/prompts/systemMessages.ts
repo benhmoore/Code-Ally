@@ -18,7 +18,6 @@ import { getGitBranch } from '../utils/gitUtils.js';
 import { TEXT_LIMITS } from '../config/constants.js';
 import { getProfileInstructionsFile, resolveProjectInstructionFiles } from '../config/paths.js';
 import type { TokenManager } from '../agent/TokenManager.js';
-import { getThoroughnessGuidelines } from './thoroughnessAdjustments.js';
 import { getDefaultTimeZone } from '../services/ScheduledTaskManager.js';
 import { getEmptyTodoGuidance } from '../utils/messageUtils.js';
 
@@ -29,8 +28,8 @@ const ALLY_IDENTITY = 'You are Ally, a coding assistant. Complete the request wi
 
 // Cache-stable rules shared by every main-agent request. Tool-specific details
 // belong in tool schemas/guidance so this prefix stays short and unambiguous.
-const DELEGATION_DIRECTIVES = `- Delegate self-contained work or synthesis, not raw context transport. Ask for compact conclusions, exact symbols or locations, or an independently verifiable change.
-- Never ask a delegate to dump whole files or large tool outputs. Create scratch notes only to preserve durable synthesized conclusions across a long investigation.`;
+const DELEGATION_DIRECTIVES = `- Use agent for self-contained work. Set read_only=true for research, analysis and planning. Ask for compact conclusions, exact symbols or locations, or an independently verifiable change.
+- Never ask a delegate to dump whole files or large tool outputs.`;
 
 function behavioralDirectives(allowDelegation: boolean): string {
   return `Tool rules:
@@ -59,18 +58,16 @@ ${behavioralDirectives(true)}`;
  * a trailing ephemeral message. Keeping msg[0] byte-stable across round-trips is
  * what lets the backend reuse the KV cache for the entire system prefix and the
  * conversation that follows it. The only content here that can shift mid-session
- * (memory index, skills/agents rosters, gated by context %) changes rarely, so a
+ * (memory index, skills, gated by context %) changes rarely, so a
  * one-time cache break on those events is an acceptable trade for a much smaller
  * per-round-trip recompute.
  */
 export async function getContextInfo(options: {
-  includeAgents?: boolean;
   includeProjectInstructions?: boolean;
   tokenManager?: TokenManager;
   reasoningEffort?: string;
-  callingAgentName?: string;
 } = {}): Promise<string> {
-  const { includeAgents = true, includeProjectInstructions = true, tokenManager, reasoningEffort, callingAgentName } = options;
+  const { includeProjectInstructions = true, tokenManager, reasoningEffort } = options;
 
   const workingDir = process.cwd();
   const osInfo = `${os.platform()} ${os.release()}`;
@@ -140,28 +137,6 @@ ${memoryContext.text}`;
       }
     } catch (error) {
       logger.warn('Failed to load project memory for system prompt:', formatError(error));
-    }
-  }
-
-  // Get available agents information
-  let agentsInfo = '';
-  if (includeAgents) {
-    try {
-      const serviceRegistry = ServiceRegistry.getInstance();
-
-      if (serviceRegistry && serviceRegistry.hasService('agent_manager')) {
-        const agentManager = serviceRegistry.get('agent_manager');
-        if (agentManager && typeof agentManager.getAgentsForSystemPrompt === 'function') {
-          const agentsSection = await agentManager.getAgentsForSystemPrompt(callingAgentName);
-
-          if (agentsSection && !agentsSection.includes('No specialized agents available')) {
-            agentsInfo = `
-${agentsSection}`;
-          }
-        }
-      }
-    } catch (error) {
-      logger.warn('Failed to load agents for system prompt:', formatError(error));
     }
   }
 
@@ -243,7 +218,7 @@ ${skillsSection}`;
   return `
 - Working Directory: ${workingDir}${gitInfo}${additionalDirsInfo}
 - Operating System: ${osInfo}
-- Node Version: ${nodeVersion}${reasoningInfo}${projectInfo}${profileInstructionsContent}${allyMdContent}${memoryIndexContent}${agentsInfo}${skillsInfo}`;
+- Node Version: ${nodeVersion}${reasoningInfo}${projectInfo}${profileInstructionsContent}${allyMdContent}${memoryIndexContent}${skillsInfo}`;
 }
 
 /**
@@ -317,7 +292,7 @@ export async function getDynamicContextBlock(options: {
           planModeSection = `
 
 **PLAN MODE ACTIVE — read-only.**
-Explore and ask questions as needed. Write the plan with write-plan, then call exit-plan-mode for approval. Do not modify project files.`;
+Inspect locally or delegate local inspection with agent(read_only=true). Ask questions as needed. Write the plan with write-plan, then call exit-plan-mode for approval. Do not modify project files.`;
         }
       }
     } catch (error) {
@@ -356,7 +331,7 @@ export async function getMainSystemPrompt(options: {
 } = {}): Promise<string> {
   const { tokenManager, isOnceMode = false, reasoningEffort, isScheduledRun = false, scheduledTaskId } = options;
   // Tool definitions are provided separately by the LLM client as function definitions
-  const context = await getContextInfo({ includeAgents: true, tokenManager, reasoningEffort });
+  const context = await getContextInfo({ tokenManager, reasoningEffort });
 
   // Scheduled runs are already single-response runs. Emit one unattended block
   // instead of two overlapping copies of the same completion protocol.
@@ -388,48 +363,28 @@ ${context}`;
 }
 
 /**
- * Generate a system prompt for specialized agents
+ * Generate the delegated task prompt
  */
 export async function getAgentSystemPrompt(options: {
   agentSystemPrompt: string;
   taskPrompt: string;
   tokenManager?: TokenManager;
   reasoningEffort?: string;
-  callingAgentName?: string;
   thoroughness?: string;
-  agentType?: string;
-  agentDepth?: number;
 }): Promise<string> {
-  const { agentSystemPrompt, taskPrompt, tokenManager, reasoningEffort, callingAgentName, thoroughness, agentType, agentDepth = 0 } = options;
-  // Get context with agent information filtered by calling agent name.
-  // Single-level delegation: only the root agent (depth 0 — the main agent or a
-  // root-level custom persona) sees the agent roster. A sub-agent (depth >= 1) is a
-  // leaf and is not shown other agents, reinforcing that it cannot delegate.
+  const { agentSystemPrompt, taskPrompt, tokenManager, reasoningEffort, thoroughness } = options;
   const context = await getContextInfo({
-    includeAgents: agentDepth < 1,
     includeProjectInstructions: false,
     tokenManager,
     reasoningEffort,
-    callingAgentName,
   });
 
   // Build the base prompt with behavioral directives and general guidelines
   const promptWithDirectives = `**Primary Identity:**
 ${agentSystemPrompt}
 
-${behavioralDirectives(agentDepth < 1)}`;
-
-  // Apply thoroughness-specific adjustments if available
-  // Thoroughness adjustments are inserted between base prompt and final execution guidelines
-  let thoroughnessSection = '';
-  if (thoroughness && agentType) {
-    const thoroughnessGuidelines = getThoroughnessGuidelines(agentType, thoroughness, agentDepth < 1);
-    if (thoroughnessGuidelines) {
-      thoroughnessSection = `\n\n${thoroughnessGuidelines}`;
-    }
-  }
-
-  return `${promptWithDirectives}${thoroughnessSection}
+${behavioralDirectives(false)}`;
+  return `${promptWithDirectives}${thoroughness ? '\n\nThoroughness: ' + thoroughness : ''}
 
 **Current Task:**
 ${taskPrompt}

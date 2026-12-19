@@ -9,11 +9,9 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { CompletionProvider } from '../CompletionProvider.js';
-import { AgentManager } from '../AgentManager.js';
 
 // Import commands to trigger their static initialization blocks
 // These register metadata with CommandRegistry
-import '../../agent/commands/AgentCommand.js';
 import '../../agent/commands/ClearCommand.js';
 import '../../agent/commands/ConfigCommand.js';
 import '../../agent/commands/DebugCommand.js';
@@ -24,14 +22,12 @@ import '../../agent/commands/MarketplaceCommand.js';
 import '../../agent/commands/ProjectCommand.js';
 import '../../agent/commands/PromptCommand.js';
 import '../../agent/commands/ResumeCommand.js';
-import '../../agent/commands/SwitchCommand.js';
 import '../../agent/commands/TaskCommand.js';
 import '../../agent/commands/TodoCommand.js';
 import '../../agent/commands/UndoCommand.js';
 
 describe('CompletionProvider', () => {
   let tempDir: string;
-  let agentManager: AgentManager;
   let provider: CompletionProvider;
 
   beforeEach(async () => {
@@ -39,15 +35,7 @@ describe('CompletionProvider', () => {
     tempDir = join(tmpdir(), `code-ally-test-${Date.now()}-${Math.random().toString(36).substring(7)}`);
     await fs.mkdir(tempDir, { recursive: true });
 
-    // Mock AgentManager
-    agentManager = {
-      getAgentsDir: () => join(tempDir, 'agents'),
-      loadAgent: vi.fn(),
-      saveAgent: vi.fn(),
-      agentExists: vi.fn(),
-    } as any;
-
-    provider = new CompletionProvider(agentManager);
+    provider = new CompletionProvider();
     // Set working directory to tempDir for fuzzy file path matching tests
     provider.setWorkingDirectory(tempDir);
   });
@@ -63,12 +51,12 @@ describe('CompletionProvider', () => {
 
   describe('slash command completions', () => {
     it('should complete slash commands', async () => {
-      const completions = await provider.getCompletions('/ag', 3);
+      const completions = await provider.getCompletions('/ta', 3);
 
       expect(completions.length).toBeGreaterThan(0);
-      const agentCommand = completions.find(c => c.value === 'agent');
-      expect(agentCommand).toBeDefined();
-      expect(agentCommand?.type).toBe('command');
+      const taskCommand = completions.find(c => c.value === 'task');
+      expect(taskCommand).toBeDefined();
+      expect(taskCommand?.type).toBe('command');
     });
 
     it('should return all commands for single slash', async () => {
@@ -77,7 +65,7 @@ describe('CompletionProvider', () => {
       expect(completions.length).toBeGreaterThan(5);
       const commands = completions.map(c => c.value);
       expect(commands).toContain('config');
-      expect(commands).toContain('agent');
+      expect(commands).not.toContain('agent');
       expect(commands).toContain('model');
     });
 
@@ -112,8 +100,8 @@ describe('CompletionProvider', () => {
     });
 
     it('should not complete when cursor not at end', async () => {
-      // Cursor in middle: "/ag|ent" (| = cursor)
-      const completions = await provider.getCompletions('/agent', 3);
+      // Cursor in middle: "/ta|sk" (| = cursor)
+      const completions = await provider.getCompletions('/task', 3);
       // Should still complete based on word at cursor
       expect(completions.length).toBeGreaterThan(0);
     });
@@ -137,70 +125,6 @@ describe('CompletionProvider', () => {
       const completions = await provider.getCompletions(input, input.length);
 
       expect(completions).toEqual([]);
-    });
-  });
-
-  describe('agent subcommand completions', () => {
-    it('should complete agent subcommands', async () => {
-      const completions = await provider.getCompletions('/agent ', 7);
-
-      expect(completions.length).toBeGreaterThan(0);
-      const values = completions.map(c => c.value);
-      expect(values).toContain('create');
-      expect(values).toContain('list');
-      expect(values).toContain('use');
-      expect(values).toContain('show');
-    });
-
-    it('should filter agent subcommands', async () => {
-      const completions = await provider.getCompletions('/agent l', 8);
-
-      const values = completions.map(c => c.value);
-      expect(values).toContain('list');
-      expect(values).not.toContain('create');
-    });
-
-    it('should mark subcommands with required args for Enter insertion', async () => {
-      const completions = await provider.getCompletions('/agent sh', 9);
-
-      const showSubcommand = completions.find(c => c.value === 'show');
-      expect(showSubcommand?.enterBehavior).toBe('insert');
-    });
-
-    it('should mark leaf subcommands for Enter submission', async () => {
-      const completions = await provider.getCompletions('/agent l', 8);
-
-      const listSubcommand = completions.find(c => c.value === 'list');
-      expect(listSubcommand?.enterBehavior).toBe('submit');
-    });
-
-    it('should complete agent names for "use" subcommand', async () => {
-      // Create test agent files
-      const agentsDir = join(tempDir, 'agents');
-      await fs.mkdir(agentsDir, { recursive: true });
-      await fs.writeFile(join(agentsDir, 'test-agent.md'), 'content', 'utf-8');
-      await fs.writeFile(join(agentsDir, 'security-reviewer.md'), 'content', 'utf-8');
-
-      const completions = await provider.getCompletions('/agent use ', 11);
-
-      const values = completions.map(c => c.value);
-      expect(values).toContain('test-agent');
-      expect(values).toContain('security-reviewer');
-    });
-
-    it('should filter agent names by prefix', async () => {
-      const agentsDir = join(tempDir, 'agents');
-      await fs.mkdir(agentsDir, { recursive: true });
-      await fs.writeFile(join(agentsDir, 'test-agent.md'), 'content', 'utf-8');
-      await fs.writeFile(join(agentsDir, 'test-reviewer.md'), 'content', 'utf-8');
-      await fs.writeFile(join(agentsDir, 'security-agent.md'), 'content', 'utf-8');
-
-      const completions = await provider.getCompletions('/agent use test', 15);
-
-      const values = completions.map(c => c.value);
-      expect(values).toContain('test-agent');
-      expect(values).toContain('test-reviewer');
-      expect(values).not.toContain('security-agent');
     });
   });
 
@@ -422,7 +346,7 @@ describe('CompletionProvider', () => {
 
   describe('context detection', () => {
     it('should detect command context', async () => {
-      const completions = await provider.getCompletions('/a', 2);
+      const completions = await provider.getCompletions('/t', 2);
       expect(completions[0]?.type).toBe('command');
     });
 
@@ -453,14 +377,6 @@ describe('CompletionProvider', () => {
       expect(commands[0]).toHaveProperty('description');
     });
 
-    it('should return agent subcommands', () => {
-      const subcommands = provider.getAgentSubcommands();
-      expect(subcommands.length).toBeGreaterThan(0);
-      const names = subcommands.map(s => s.name);
-      expect(names).toContain('create');
-      expect(names).toContain('use');
-      expect(names).toContain('list');
-    });
   });
 
   describe('edge cases', () => {
@@ -476,7 +392,7 @@ describe('CompletionProvider', () => {
     });
 
     it('should handle multiline input', async () => {
-      const input = 'line 1\nline 2\n/ag';
+      const input = 'line 1\nline 2\n/ta';
       const completions = await provider.getCompletions(input, input.length);
       expect(completions.length).toBeGreaterThan(0);
     });

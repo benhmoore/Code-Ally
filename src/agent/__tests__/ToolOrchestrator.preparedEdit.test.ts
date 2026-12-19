@@ -77,7 +77,7 @@ describe('prepared editor through real orchestration and permission', () => {
       manager,
       stream,
       agent as any,
-      { config: { parallel_tools: true }, isSpecializedAgent: false } as any,
+      { config: { parallel_tools: true }, isDelegatedAgent: false } as any,
       undefined,
       permissions
     );

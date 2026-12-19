@@ -57,7 +57,7 @@ export function useConversationActivity({ state, actions, modal, agent, lifetime
   useDomainActivityEvent(
     ActivityEventType.AGENT_START,
     event => {
-      if (event.data?.isSpecializedAgent && event.data.agentName) actions.addSubAgent(event.data.agentName);
+      if (event.data?.isDelegatedAgent && event.data.agentName) actions.addSubAgent(event.data.agentName);
     },
     lifetime
   );
@@ -65,7 +65,7 @@ export function useConversationActivity({ state, actions, modal, agent, lifetime
   useDomainActivityEvent(
     ActivityEventType.AGENT_END,
     event => {
-      if (event.data?.isSpecializedAgent && event.data.agentName) actions.removeSubAgent(event.data.agentName);
+      if (event.data?.isDelegatedAgent && event.data.agentName) actions.removeSubAgent(event.data.agentName);
     },
     lifetime
   );
@@ -76,17 +76,6 @@ export function useConversationActivity({ state, actions, modal, agent, lifetime
       setIsCancelling(true);
       state.activeSubAgents.forEach(agentName => actions.removeSubAgent(agentName));
       modal.clearTransientModals();
-    },
-    lifetime
-  );
-
-  useDomainActivityEvent(
-    ActivityEventType.AGENT_SWITCHED,
-    event => {
-      const { agentName, agentModel } = event.data || {};
-      if (agentName) {
-        actions.setCurrentAgent(agentName, agentModel);
-      }
     },
     lifetime
   );

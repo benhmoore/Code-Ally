@@ -159,7 +159,7 @@ export class ConfigCommand extends Command {
         data: updates,
       });
       const phase =
-        key === 'default_agent' || key === 'setup_completed'
+        key === 'setup_completed'
           ? 'Saved to profile. Takes effect at the next launch.'
           : 'Saved to profile and applied to subsequent work.';
       return this.createResponse(
@@ -194,7 +194,6 @@ export class ConfigCommand extends Command {
    * parse value, and update configuration.
    *
    * Special handling:
-   * - default_agent: shows available agents if no value provided
    * - search_provider: shows available providers if no value, routes to IntegrationStore
    * - search_api_key: routes to IntegrationStore with encryption
    */
@@ -206,11 +205,6 @@ export class ConfigCommand extends Command {
     }
 
     const trimmed = kvString.trim();
-
-    // Special handling for default_agent - show available agents if no value or just the key
-    if (trimmed === 'default_agent' || trimmed === 'default_agent=') {
-      return this.showAvailableAgents(serviceRegistry);
-    }
 
     // Special handling for search_provider - show available providers if no value
     if (trimmed === 'search_provider' || trimmed === 'search_provider=') {
@@ -239,41 +233,6 @@ export class ConfigCommand extends Command {
 
     if (!parsed && configManager.hasKey(trimmed)) return this.handleConfigView(serviceRegistry, trimmed);
     return this.persistConfigChange(serviceRegistry, () => configManager.setFromString(kvString));
-  }
-
-  /**
-   * Show available agents for default_agent configuration
-   */
-  private async showAvailableAgents(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
-    const agentManager = serviceRegistry.get('agent_manager');
-
-    if (!agentManager) {
-      return this.createError('Agent manager not available');
-    }
-
-    try {
-      const agents = await agentManager.listAgents(undefined, { includeInactivePlugins: true });
-
-      const lines: string[] = [];
-      lines.push('**Available agents for default_agent:**');
-      lines.push('');
-      lines.push('`ally` - Main Ally agent (default)');
-
-      for (const agent of agents) {
-        const inactive = agent.isInactive ? ' (plugin inactive)' : '';
-        lines.push(`\`${agent.name}\` - ${agent.description || 'No description'}${inactive}`);
-      }
-
-      lines.push('');
-      lines.push('Usage: `/config set default_agent=<agent-name>`');
-
-      return {
-        handled: true,
-        response: lines.join('\n'),
-      };
-    } catch (error) {
-      return this.createError(`Failed to list agents: ${formatError(error)}`);
-    }
   }
 
   /**

@@ -69,7 +69,7 @@ describe('root agent requirements across turns', () => {
       activityStream,
       {
         config,
-        isSpecializedAgent: false,
+        isDelegatedAgent: false,
         requirements: {
           required_tools_all: [STRUCTURED_OUTPUT_TOOL],
           reminder_message: `Record your final answer with the ${STRUCTURED_OUTPUT_TOOL} tool before ending your turn.`,

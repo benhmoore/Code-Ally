@@ -20,19 +20,14 @@ export { GrepTool } from './GrepTool.js';
 export { GlobTool } from './GlobTool.js';
 export { LsTool } from './LsTool.js';
 export { WriteTool } from './WriteTool.js';
-export { WriteAgentTool } from './WriteAgentTool.js';
 export { ApplyPatchTool } from './ApplyPatchTool.js';
 
 // Advanced tools
 export { AgentTool } from './AgentTool.js';
-export { ManageAgentsTool } from './ManageAgentsTool.js';
 export { TodoWriteTool } from './TodoWriteTool.js';
 export { SendMessageTool } from './SendMessageTool.js';
-export { ExploreTool } from './ExploreTool.js';
-export { PlanTool } from './PlanTool.js';
 export { WebFetchTool } from './WebFetchTool.js';
 export { WebSearchTool } from './WebSearchTool.js';
-export { ResearchTool } from './ResearchTool.js';
 export { SkillTool } from './SkillTool.js';
 export { MemoryTool } from './MemoryTool.js';
 export { ScheduledTasksTool } from './ScheduledTasksTool.js';

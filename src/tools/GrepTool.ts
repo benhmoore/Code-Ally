@@ -42,8 +42,7 @@ export class GrepTool extends BaseTool {
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly isExploratoryTool = true;
   readonly usageGuidance = `**When to use grep:**
-Locate patterns across files. Modes: files_with_matches (default), content (with context), count.
-For multi-step investigations with unknown scope, prefer explore() to preserve context.`;
+Locate patterns across files. Modes: files_with_matches (default), content (with context), count.`;
 
   private static readonly MAX_RESULTS = TOOL_LIMITS.MAX_SEARCH_RESULTS;
   private static readonly MAX_FILE_SIZE = TOOL_LIMITS.MAX_FILE_SIZE;

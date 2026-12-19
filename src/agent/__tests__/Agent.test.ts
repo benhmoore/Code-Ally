@@ -180,7 +180,7 @@ describe('Agent - Interruption Handling', () => {
     // Create agent (system prompt generated dynamically in sendMessage)
     agent = new Agent(mockModelClient, toolManager, activityStream, {
       config: mockConfig,
-      isSpecializedAgent: false,
+      isDelegatedAgent: false,
     });
   });
 
@@ -265,7 +265,7 @@ describe('Agent - Interruption Handling', () => {
       } as any);
       const completionAgent = new Agent(mockModelClient,
         new ToolManager([new CompleteObjectiveTool(activityStream)]), activityStream,
-        { config: mockConfig, isSpecializedAgent: false });
+        { config: mockConfig, isDelegatedAgent: false });
       const completionResponse = {
         role: 'assistant', content,
         tool_calls: [{ id: 'complete', type: 'function', function: {
@@ -894,7 +894,7 @@ describe('Agent - Interruption Handling', () => {
         mockModelClient,
         new ToolManager([waitTool]),
         waitStream,
-        { config: mockConfig, isSpecializedAgent: false },
+        { config: mockConfig, isDelegatedAgent: false },
       );
       let continuationWatchdogActive = false;
       mockModelClient.send = vi.fn()
@@ -1026,7 +1026,7 @@ describe('Agent - Interruption Handling', () => {
       const specializedStream = new ActivityStream();
       const specializedAgent = new Agent(mockModelClient, toolManager, specializedStream, {
         config: mockConfig,
-        isSpecializedAgent: true,
+        isDelegatedAgent: true,
         baseAgentPrompt: 'Base prompt',
         taskPrompt: 'Task prompt',
       });
@@ -1053,7 +1053,7 @@ describe('Agent - Interruption Handling', () => {
       // Create a second agent
       const agent2 = new Agent(mockModelClient, toolManager, activityStream, {
         config: mockConfig,
-        isSpecializedAgent: false,
+        isDelegatedAgent: false,
       });
 
       const tokenManager1 = agent.getTokenManager();
@@ -1067,12 +1067,12 @@ describe('Agent - Interruption Handling', () => {
       // Create two agents
       const agent1 = new Agent(mockModelClient, toolManager, activityStream, {
         config: mockConfig,
-        isSpecializedAgent: false,
+        isDelegatedAgent: false,
       });
 
       const agent2 = new Agent(mockModelClient, toolManager, activityStream, {
         config: mockConfig,
-        isSpecializedAgent: false,
+        isDelegatedAgent: false,
       });
 
       // Send different messages to both agents to create different context states
@@ -1097,11 +1097,11 @@ describe('Agent - Interruption Handling', () => {
       expect(tm2).toBeDefined();
     });
 
-    it('should maintain separate context when creating specialized agents', () => {
-      // Create a specialized agent (like AgentTool does)
+    it('should maintain separate context when creating delegated agents', () => {
+      // Create a delegated agent (like AgentTool does)
       const specializedAgent = new Agent(mockModelClient, toolManager, activityStream, {
         config: mockConfig,
-        isSpecializedAgent: true,
+        isDelegatedAgent: true,
         baseAgentPrompt: 'Base prompt',
         taskPrompt: 'Task prompt',
       });

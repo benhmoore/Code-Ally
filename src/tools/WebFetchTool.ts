@@ -30,7 +30,7 @@ export class WebFetchTool extends BaseTool {
   readonly name = 'web-fetch';
   readonly displayName = 'Fetch URL';
   readonly description =
-    'Fetch and extract text content from a URL. Supports HTML, plain text, and JSON. HTML is converted to readable text.';
+    'Fetch text from a public URL. Keep private data out of URLs. Supports HTML, plain text, and JSON. HTML is converted to readable text.';
   readonly capabilities = [ToolCapability.Network] as const;
   readonly isExploratoryTool = true;
 

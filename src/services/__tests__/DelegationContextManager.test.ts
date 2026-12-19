@@ -53,7 +53,7 @@ describe('DelegationContextManager', () => {
       const pooledAgent2 = createMockPooledAgent('agent-2');
 
       manager.register('call-1', 'agent', pooledAgent1);
-      manager.register('call-2', 'explore', pooledAgent2);
+      manager.register('call-2', 'sessions', pooledAgent2);
 
       expect(manager.has('call-1')).toBe(true);
       expect(manager.has('call-2')).toBe(true);
@@ -65,11 +65,11 @@ describe('DelegationContextManager', () => {
       const pooledAgent2 = createMockPooledAgent('agent-2');
 
       manager.register('call-1', 'agent', pooledAgent1);
-      manager.register('call-1', 'explore', pooledAgent2); // Duplicate callId
+      manager.register('call-1', 'sessions', pooledAgent2); // Duplicate callId
 
       // Should overwrite with new registration
       const context = manager.getContext('call-1');
-      expect(context?.toolName).toBe('explore');
+      expect(context?.toolName).toBe('sessions');
     });
   });
 
@@ -154,7 +154,7 @@ describe('DelegationContextManager', () => {
       manager.register('call-1', 'agent', pooledAgent1);
       // Add small delay to ensure different timestamp
       await new Promise(resolve => setTimeout(resolve, 2));
-      manager.register('call-2', 'explore', pooledAgent2);
+      manager.register('call-2', 'sessions', pooledAgent2);
 
       const result = manager.getActiveDelegation();
       expect(result?.callId).toBe('call-2'); // Most recent
@@ -231,7 +231,7 @@ describe('DelegationContextManager', () => {
       const pooledAgent2 = createMockPooledAgent('agent-2');
 
       manager.register('call-1', 'agent', pooledAgent1);
-      manager.register('call-2', 'explore', pooledAgent2);
+      manager.register('call-2', 'sessions', pooledAgent2);
 
       const active = manager.getAllActive();
       expect(active).toHaveLength(2);
@@ -244,7 +244,7 @@ describe('DelegationContextManager', () => {
       manager.register('call-1', 'agent', pooledAgent1);
       // Add small delay to ensure different timestamp
       await new Promise(resolve => setTimeout(resolve, 2));
-      manager.register('call-2', 'explore', pooledAgent2);
+      manager.register('call-2', 'sessions', pooledAgent2);
 
       const active = manager.getAllActive();
       expect(active[0].callId).toBe('call-2'); // Most recent
@@ -256,7 +256,7 @@ describe('DelegationContextManager', () => {
       const pooledAgent2 = createMockPooledAgent('agent-2');
 
       manager.register('call-1', 'agent', pooledAgent1);
-      manager.register('call-2', 'explore', pooledAgent2);
+      manager.register('call-2', 'sessions', pooledAgent2);
       manager.transitionToCompleting('call-1');
 
       const active = manager.getAllActive();
@@ -290,7 +290,7 @@ describe('DelegationContextManager', () => {
       const pooledAgent2 = createMockPooledAgent('agent-2');
 
       manager.register('call-1', 'agent', pooledAgent1);
-      manager.register('call-2', 'explore', pooledAgent2);
+      manager.register('call-2', 'sessions', pooledAgent2);
 
       // Complete call-1
       manager.transitionToCompleting('call-1');
@@ -311,7 +311,7 @@ describe('DelegationContextManager', () => {
 
       manager.register('call-1', 'agent', pooledAgent1);
       manager.register('call-2', 'agent', pooledAgent2);
-      manager.register('call-3', 'explore', pooledAgent3);
+      manager.register('call-3', 'sessions', pooledAgent3);
       manager.transitionToCompleting('call-1');
 
       const stats = manager.getStats();
@@ -319,7 +319,7 @@ describe('DelegationContextManager', () => {
       expect(stats.executing).toBe(2);
       expect(stats.completing).toBe(1);
       expect(stats.byTool.agent).toBe(2);
-      expect(stats.byTool.explore).toBe(1);
+      expect(stats.byTool.sessions).toBe(1);
     });
   });
 
@@ -457,9 +457,9 @@ describe('DelegationContextManager', () => {
       // Register three delegations with timing
       manager.register('call-1', 'agent', pooledAgent1);
       await new Promise(resolve => setTimeout(resolve, 2));
-      manager.register('call-2', 'explore', pooledAgent2);
+      manager.register('call-2', 'sessions', pooledAgent2);
       await new Promise(resolve => setTimeout(resolve, 2));
-      manager.register('call-3', 'plan', pooledAgent3);
+      manager.register('call-3', 'agent', pooledAgent3);
 
       // Interleaved transitions: 2 completes, 1 still executing, 3 completes
       manager.transitionToCompleting('call-2');
@@ -495,7 +495,7 @@ describe('DelegationContextManager', () => {
       const pooledAgent2 = createMockPooledAgent('agent-2');
 
       manager.register('call-1', 'agent', pooledAgent1);
-      manager.register('call-2', 'explore', pooledAgent2);
+      manager.register('call-2', 'sessions', pooledAgent2);
 
       manager.clearAll();
 

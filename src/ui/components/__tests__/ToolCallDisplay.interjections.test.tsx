@@ -56,7 +56,7 @@ describe('nested tool direction rendering', () => {
   });
 
   it('renders runtime-owned directions and acknowledgments identically after remount without event replay', async () => {
-    const call: ToolCallState = { id: 'delegation', toolName: 'agent', arguments: { agent_type: 'task' }, status: 'success', startTime: 1, endTime: 5,
+    const call: ToolCallState = { id: 'delegation', toolName: 'agent', arguments: {}, status: 'success', startTime: 1, endTime: 5,
       interjections: [{ id: 'direction', message: 'Keep the exported API stable.', timestamp: 2 }],
       acknowledgments: [{ id: 'ack', message: 'I will preserve the API.', timestamp: 3 }] };
     for (let mount = 0; mount < 2; mount++) {

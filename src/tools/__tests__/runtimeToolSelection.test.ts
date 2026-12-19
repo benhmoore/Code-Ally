@@ -26,7 +26,6 @@ describe('runtime tool selection', () => {
       'wait',
       'scheduled-tasks',
       'watch',
-      'manage-agents',
       'sessions',
     ]);
   });
@@ -43,10 +42,9 @@ describe('runtime tool selection', () => {
   it('activates specialized schemas only for matching requests', () => {
     const exclusions = getRuntimeToolExclusions({
       planModeActive: false,
-      latestUserText: 'Review our previous conversation, configure an explore agent, then replace line 42',
+      latestUserText: 'Review our previous conversation, then replace line 42',
     });
     expect(exclusions).not.toContain('sessions');
-    expect(exclusions).not.toContain('manage-agents');
   });
 
   it('adds volatile clock context only for time-sensitive requests', () => {

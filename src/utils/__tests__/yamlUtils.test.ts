@@ -9,14 +9,14 @@ describe('yamlUtils', () => {
   describe('extractFrontmatter', () => {
     it('should extract frontmatter and body from valid markdown', () => {
       const content = `---
-name: "Test Agent"
-description: "A test agent"
+name: "Test Skill"
+description: "A test skill"
 ---
 This is the body content.`;
 
       const result = extractFrontmatter(content);
       expect(result).not.toBeNull();
-      expect(result?.frontmatter).toBe('name: "Test Agent"\ndescription: "A test agent"');
+      expect(result?.frontmatter).toBe('name: "Test Skill"\ndescription: "A test skill"');
       expect(result?.body).toBe('This is the body content.');
     });
 
@@ -44,7 +44,7 @@ Body content`;
 
     it('should handle multiline body content', () => {
       const content = `---
-name: "Agent"
+name: "Skill"
 ---
 Line 1
 Line 2
@@ -58,12 +58,12 @@ Line 3`;
   describe('parseFrontmatterYAML', () => {
     describe('simple values', () => {
       it('should parse string values', () => {
-        const yaml = `name: "Test Agent"
+        const yaml = `name: "Test Skill"
 description: 'Single quotes'
 unquoted: value`;
 
         const result = parseFrontmatterYAML(yaml);
-        expect(result.name).toBe('Test Agent');
+        expect(result.name).toBe('Test Skill');
         expect(result.description).toBe('Single quotes');
         expect(result.unquoted).toBe('value');
       });
@@ -259,14 +259,14 @@ other: value`;
     });
 
     describe('complex structures', () => {
-      it('should parse agent metadata with all field types', () => {
-        const yaml = `name: "Test Agent"
+      it('should parse skill metadata with all field types', () => {
+        const yaml = `name: "Test Skill"
 description: "A comprehensive test"
 model: "claude-3-5-sonnet-20241022"
 temperature: 0.7
 tools: ["Read", "Write", "Edit"]
 usage_guidelines: |
-  Use this agent for testing.
+  Use this skill for testing.
   It handles multiple scenarios.
 requirements:
   require_tool_use: true
@@ -275,13 +275,13 @@ requirements:
   max_retries: 3`;
 
         const result = parseFrontmatterYAML(yaml);
-        expect(result.name).toBe('Test Agent');
+        expect(result.name).toBe('Test Skill');
         expect(result.description).toBe('A comprehensive test');
         expect(result.model).toBe('claude-3-5-sonnet-20241022');
         expect(result.temperature).toBe(0.7);
         expect(result.tools).toEqual(['Read', 'Write', 'Edit']);
         expect(result.usage_guidelines).toBe(
-          'Use this agent for testing.\nIt handles multiple scenarios.'
+          'Use this skill for testing.\nIt handles multiple scenarios.'
         );
         expect(result.requirements).toEqual({
           require_tool_use: true,
@@ -291,30 +291,30 @@ requirements:
         });
       });
 
-      it('should parse agent visibility and permission fields', () => {
-        const yaml = `name: "Restricted Agent"
-description: "Agent with visibility controls"
-visible_from_agents: ["explore", "plan"]
-can_delegate_to_agents: false
-can_see_agents: true`;
+      it('should parse skill visibility and permission fields', () => {
+        const yaml = `name: "Restricted Skill"
+description: "Skill with visibility controls"
+tags: ["code", "docs"]
+enabled: false
+visible: true`;
 
         const result = parseFrontmatterYAML(yaml);
-        expect(result.name).toBe('Restricted Agent');
-        expect(result.description).toBe('Agent with visibility controls');
-        expect(result.visible_from_agents).toEqual(['explore', 'plan']);
-        expect(result.can_delegate_to_agents).toBe(false);
-        expect(result.can_see_agents).toBe(true);
+        expect(result.name).toBe('Restricted Skill');
+        expect(result.description).toBe('Skill with visibility controls');
+        expect(result.tags).toEqual(['code', 'docs']);
+        expect(result.enabled).toBe(false);
+        expect(result.visible).toBe(true);
       });
 
-      it('should parse agent with empty visible_from_agents array', () => {
-        const yaml = `name: "Main Only Agent"
-visible_from_agents: []
-can_delegate_to_agents: true`;
+      it('should parse skill with empty tags array', () => {
+        const yaml = `name: "Main Only Skill"
+tags: []
+enabled: true`;
 
         const result = parseFrontmatterYAML(yaml);
-        expect(result.name).toBe('Main Only Agent');
-        expect(result.visible_from_agents).toEqual([]);
-        expect(result.can_delegate_to_agents).toBe(true);
+        expect(result.name).toBe('Main Only Skill');
+        expect(result.tags).toEqual([]);
+        expect(result.enabled).toBe(true);
       });
 
       it('should handle multiple nested objects', () => {

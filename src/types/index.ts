@@ -10,8 +10,6 @@ import type { PermissionDecision } from '../security/PermissionDecision.js';
 export type { PermissionDecision } from '../security/PermissionDecision.js';
 export type { PermissionMode } from '../security/PermissionMode.js';
 
-// Agent definition types (data shapes for stored/loaded agents)
-export type { AgentData, AgentInfo, BaseAgentConfig } from './agents.js';
 
 // ===========================
 // Message Types
@@ -198,7 +196,6 @@ export type ErrorType =
   | 'plugin_error'
   | 'user_error'
   | 'file_error'
-  | 'agent_mismatch'
   | 'form_cancelled'
   | 'general';
 
@@ -295,14 +292,6 @@ export enum ActivityEventType {
   PROJECT_WIZARD_REQUEST = 'project_wizard_request',
   PROJECT_WIZARD_COMPLETE = 'project_wizard_complete',
   PROJECT_WIZARD_SKIP = 'project_wizard_skip',
-  AGENT_WIZARD_REQUEST = 'agent_wizard_request',
-  AGENT_WIZARD_COMPLETE = 'agent_wizard_complete',
-  AGENT_WIZARD_SKIP = 'agent_wizard_skip',
-  AGENT_SELECT_REQUEST = 'agent_select_request',
-  AGENT_SELECT_RESPONSE = 'agent_select_response',
-  AGENT_USE_REQUEST = 'agent_use_request',
-  AGENT_USE_COMPLETE = 'agent_use_complete',
-  AGENT_SWITCHED = 'agent_switched',
   CONTEXT_USAGE_UPDATE = 'context_usage_update',
   COMPACTION_START = 'compaction_start',
   COMPACTION_COMPLETE = 'compaction_complete',
@@ -362,13 +351,6 @@ export interface ToolCallEndActivityData {
   shouldCollapse?: boolean;
 }
 
-/** Serializable address for a primary-agent switch. Runtime objects never enter the activity bus. */
-export interface AgentSwitchedActivityData {
-  agentId: string;
-  agentName: string;
-  agentModel?: string;
-}
-
 export type ActivityEventData<T extends ActivityEventType> =
   ActivityEventType extends T ? Record<string, any> :
   T extends ActivityEventType.TOOL_CALL_START ? ToolCallStartActivityData :
@@ -380,7 +362,6 @@ export type ActivityEventData<T extends ActivityEventType> =
   T extends ActivityEventType.ASSISTANT_MESSAGE_COMPLETE ? { content: string } :
   T extends ActivityEventType.CONVERSATION_MESSAGE_ADDED ? { message: Message } :
   T extends ActivityEventType.CONVERSATION_DISPLAY_MESSAGE ? { message: Message } :
-  T extends ActivityEventType.AGENT_SWITCHED ? AgentSwitchedActivityData :
   T extends ActivityEventType.MODEL_REQUEST_START ? Record<string, never> :
   T extends ActivityEventType.MODEL_REQUEST_END ? Record<string, never> :
   T extends ActivityEventType.MODEL_STREAM_RESET ? { reason: string; attempt: number } :
@@ -502,9 +483,6 @@ export interface Config {
   // LLM Settings
   model: string | null;
   service_model?: string | null; // Model for background services (titles, idle messages). Defaults to main model.
-  explore_model?: string | null; // Model for Explore agent. Defaults to global model.
-  plan_model?: string | null; // Model for Plan agent. Defaults to global model.
-  agent_creation_model?: string | null; // Model for ManageAgents agent. Defaults to global model.
   provider?: ModelProvider;
   endpoint: string;
   api_key?: string | null; // Bearer token for authenticated endpoints (cloud/remote). Stored separately with encryption like search_api_key.
@@ -521,8 +499,6 @@ export interface Config {
   repeat_penalty?: number; // Repetition penalty (1.0 = none)
   stop?: string[]; // Stop sequences that halt generation
 
-  // Agent Settings
-  default_agent?: string; // Default primary agent to use at startup. Defaults to 'ally' if not set or if the specified agent doesn't exist.
 
   // Execution Settings
   bash_timeout: number;

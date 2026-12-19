@@ -31,10 +31,10 @@ describe('ConversationView terminal stability', () => {
   test.each(['pending', 'executing'] as const)('three %s parallel agents retain headers before and after the first completion', async status => {
     const stdout = new FakeStdout();
     stdout.rows = 30;
-    const calls: ToolCallState[] = ['explore', 'plan', 'task'].map((agent_type, index) => ({
+    const calls: ToolCallState[] = [true, false, true].map((read_only, index) => ({
       id: `agent-${index}`,
       toolName: 'agent',
-      arguments: { agent_type, task_prompt: ('Inspect the workspace carefully. '.repeat(12) + '\n').repeat(5) },
+      arguments: { read_only, task_prompt: ('Inspect the workspace carefully. '.repeat(12) + '\n').repeat(5) },
       status,
       startTime: Date.now(),
     }));
@@ -59,9 +59,8 @@ describe('ConversationView terminal stability', () => {
     mounted.push(instance);
     await waitForInk();
     const initial = stdout.frames.at(-1) ?? '';
-    expect(initial).toContain('Explore');
-    expect(initial).toContain('Plan');
-    expect(initial).toContain('Task');
+    expect(initial.match(/Read-only Task/g)).toHaveLength(2);
+    expect(initial.match(/Task/g)).toHaveLength(3);
     instance.rerender(
       view(
         calls.map((call, index) =>
@@ -71,9 +70,8 @@ describe('ConversationView terminal stability', () => {
     );
     await waitForInk();
     const settled = stdout.frames.at(-1) ?? '';
-    expect(settled).toContain('Explore');
-    expect(settled).toContain('Plan');
-    expect(settled).toContain('Task');
+    expect(settled.match(/Read-only Task/g)).toHaveLength(2);
+    expect(settled.match(/Task/g)).toHaveLength(3);
   });
 
   test.each(['user', 'assistant'] as const)(

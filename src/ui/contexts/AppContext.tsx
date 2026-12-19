@@ -19,8 +19,6 @@ export interface AppState {
   config: Config;
   rewindNotices: RewindNotice[];
   staticRemountKey: number;
-  currentAgent: string;
-  currentAgentModel: string;
   activeSubAgents: string[];
   activeAgentId: string;
 }
@@ -34,7 +32,6 @@ export interface AppActions {
   forceStaticRemount: () => void;
   /** Repaint the owner's current projection without replacing conversation state. */
   repaintConversationSurface: () => void;
-  setCurrentAgent: (agent: string, model?: string) => void;
   addSubAgent: (agentName: string) => void;
   removeSubAgent: (agentName: string) => void;
   setActiveAgentId: (agentId: string) => void;
@@ -53,26 +50,9 @@ export interface AppProviderProps {
   children: React.ReactNode;
 }
 
-export function resolveCurrentAgentModelOverride(
-  agentModel: string | undefined,
-  configModel: string | null | undefined
-): string {
-  return agentModel && agentModel !== configModel ? agentModel : '';
-}
 
-/** Clear the terminal through Ink so its cached dynamic frame is restored. */
 export function clearTerminalPreservingInk(write: (data: string) => void): void {
   write('\x1B[2J\x1B[3J\x1B[H');
-}
-
-export function reconcileCurrentAgentModelAfterConfigUpdate(
-  currentAgentModel: string,
-  previousConfig: Config,
-  updates: Partial<Config>
-): string {
-  return Object.prototype.hasOwnProperty.call(updates, 'model') && currentAgentModel === previousConfig.model
-    ? ''
-    : currentAgentModel;
 }
 
 /** Keep UI preferences and navigation local; the session owns conversation state. */
@@ -81,15 +61,12 @@ export const AppProvider: React.FC<AppProviderProps> = ({ initialConfig, convers
   const [config, setConfig] = useState(initialConfig);
   const [rewindNotices, setRewindNotices] = useState<RewindNotice[]>([]);
   const [staticRemountKey, setStaticRemountKey] = useState(0);
-  const [currentAgent, setCurrentAgentState] = useState(initialConfig.default_agent || 'ally');
-  const [currentAgentModel, setCurrentAgentModel] = useState('');
   const [activeSubAgents, setActiveSubAgents] = useState<string[]>([]);
   const [activeAgentId, setActiveAgentId] = useState('main');
 
   const updateConfig = useCallback((updates: Partial<Config>) => {
-    setCurrentAgentModel(current => reconcileCurrentAgentModelAfterConfigUpdate(current, config, updates));
     setConfig(previous => ({ ...previous, ...updates }));
-  }, [config]);
+  }, []);
   const addRewindNotice = useCallback((notice: RewindNotice) => {
     setRewindNotices(previous => [...previous, notice].slice(-100));
   }, []);
@@ -100,10 +77,6 @@ export const AppProvider: React.FC<AppProviderProps> = ({ initialConfig, convers
     clearTerminalPreservingInk(writeToStdout);
     setStaticRemountKey(previous => previous + 1);
   }, [writeToStdout]);
-  const setCurrentAgent = useCallback((agent: string, model?: string) => {
-    setCurrentAgentState(agent);
-    setCurrentAgentModel(resolveCurrentAgentModelOverride(model, config.model));
-  }, [config.model]);
   const addSubAgent = useCallback((name: string) => {
     setActiveSubAgents(previous => previous.includes(name) ? previous : [...previous, name]);
   }, []);
@@ -113,15 +86,15 @@ export const AppProvider: React.FC<AppProviderProps> = ({ initialConfig, convers
 
   const state: AppState = React.useMemo(() => ({
     config,
-    rewindNotices, staticRemountKey, currentAgent, currentAgentModel, activeSubAgents, activeAgentId,
-  }), [config, rewindNotices, staticRemountKey, currentAgent, currentAgentModel, activeSubAgents, activeAgentId]);
+    rewindNotices, staticRemountKey, activeSubAgents, activeAgentId,
+  }), [config, rewindNotices, staticRemountKey, activeSubAgents, activeAgentId]);
   const actions: AppActions = React.useMemo(() => ({
     addMessage: conversationStore.addDisplayMessage,
     setContextUsage: conversationStore.setContextUsage,
     updateConfig, addRewindNotice, clearRewindNotices, forceStaticRemount,
-    repaintConversationSurface, setCurrentAgent, addSubAgent, removeSubAgent, setActiveAgentId,
+    repaintConversationSurface, addSubAgent, removeSubAgent, setActiveAgentId,
   }), [conversationStore, updateConfig, addRewindNotice, clearRewindNotices, forceStaticRemount,
-    repaintConversationSurface, setCurrentAgent, addSubAgent, removeSubAgent]);
+    repaintConversationSurface, addSubAgent, removeSubAgent]);
   const value = React.useMemo(() => ({ state, actions }), [state, actions]);
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };

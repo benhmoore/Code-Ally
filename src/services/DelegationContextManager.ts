@@ -34,7 +34,7 @@ export type DelegationState = 'executing' | 'completing';
 export interface DelegationContext {
   /** Unique identifier for this delegation (tool call ID) */
   callId: string;
-  /** Tool that initiated the delegation ('agent', 'explore', or 'plan') */
+  /** Tool that initiated the delegation ('agent' or 'sessions') */
   toolName: string;
   /** Current lifecycle state */
   state: DelegationState;
@@ -76,7 +76,7 @@ export class DelegationContextManager {
    * when an agent delegation starts (e.g., AgentTool.execute begins).
    *
    * @param callId - Unique identifier for this delegation (tool call ID)
-   * @param toolName - Tool initiating the delegation ('agent', 'explore', 'plan')
+   * @param toolName - Tool initiating the delegation ('agent', 'sessions')
    * @param pooledAgent - The pooled agent handling this delegation
    */
   register(callId: string, toolName: string, pooledAgent: PooledAgent): void {

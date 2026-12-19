@@ -111,7 +111,7 @@ function context() {
   let id = 0;
   return {
     instanceId: 'test',
-    isSpecializedAgent: false,
+    isDelegatedAgent: false,
     generateId: () => `id-${++id}`,
     signal,
     modelMaxOutput: 256,

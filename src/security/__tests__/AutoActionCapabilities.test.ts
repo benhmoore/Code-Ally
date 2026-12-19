@@ -51,6 +51,16 @@ it.each([C.Network, C.RemoteEffect, C.ShellExec, C.ProcessControl, C.FsWrite])(
   }
 );
 
+it('does not trust the name of a web reader or a model-supplied marker', async () => {
+  const decision = await classifyAutoAction({
+    toolName: 'web-search',
+    args: { query: 'TypeScript', webReader: 'web-search' },
+    workspaceRoot: root,
+    toolMetadata: { capabilities: [C.Network], localPaths: [] },
+  });
+  expect(decision.kind).toBe('ask');
+});
+
 it('does not infer safe metadata from a legacy name or model arguments', async () => {
   for (const toolName of ['agent', 'ask-user-question', 'read-history', 'unknown']) {
     expect(

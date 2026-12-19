@@ -134,17 +134,15 @@ const RESPONSE_TEXT_STREAM_RESET_EVENTS = [
 ] as const;
 
 export interface AgentConfig {
-  /** Whether this is a specialized/delegated agent */
-  isSpecializedAgent?: boolean;
-  /** Whether this agent can manage the global todo list (default: false for specialized agents) */
-  allowTodoManagement?: boolean;
+  /** Whether this is a delegated agent */
+  isDelegatedAgent?: boolean;
   /** Explicit list of allowed tools for this agent (if specified, ONLY these tools are available) */
   allowedTools?: string[];
   /** Enable verbose logging */
   verbose?: boolean;
-  /** Base agent prompt for specialized agents (dynamic regeneration in sendMessage) */
+  /** Base agent prompt for delegated agents (dynamic regeneration in sendMessage) */
   baseAgentPrompt?: string;
-  /** Task prompt for specialized agents (for regeneration) */
+  /** Task prompt for delegated agents (for regeneration) */
   taskPrompt?: string;
   /** Application configuration */
   config: Config;
@@ -154,7 +152,7 @@ export interface AgentConfig {
   requiredToolCalls?: string[];
   /** Agent requirements specification (new requirements system) */
   requirements?: import('./RequirementTracker.js').AgentRequirements;
-  /** Internal: Unique key for pool matching (used by AgentTool to distinguish custom agents) */
+  /** Internal: Unique key for pool matching */
   _poolKey?: string;
   /** Directory to restrict this agent's file operations to (optional) */
   focusDirectory?: string;
@@ -162,12 +160,10 @@ export interface AgentConfig {
   excludeFiles?: string[];
   /** Initial messages to add to agent's conversation history (optional) */
   initialMessages?: Message[];
-  /** Agent type identifier (e.g., 'explore', 'plan', 'agent') */
+  /** Agent type identifier (e.g., 'ally', 'task', 'sessions') */
   agentType?: string;
-  /** Nesting depth (0=root, 1-3=delegated agents) */
+  /** Nesting depth (0=root, 1=delegated agent) */
   agentDepth?: number;
-  /** Agent call stack for circular delegation detection (tracks agent names in call chain) */
-  agentCallStack?: string[];
   /** Internal: Scoped registry for this agent (shadows global for 'agent' key to prevent race conditions) */
   _scopedRegistry?: ScopedServiceRegistryProxy;
   /** Composition-owned resources outlive an individual root-agent replacement. */
@@ -194,7 +190,7 @@ export class Agent {
   private config: AgentConfig;
   private readonly appConfig: Config; // Unwrapped application config for cleaner access
 
-  // Agent name from agentType in config (for tool-agent binding)
+  // Agent name from agentType in config
   private agentName?: string;
 
   // Per-invocation state (request flags, recovery attempts, cleanup queue).
@@ -215,11 +211,9 @@ export class Agent {
   // an Agent handed to a sub-agent as its parent must satisfy that interface.
   readonly instanceId: string;
 
-  // Agent depth tracking (0=root, 1-3=delegated agents)
+  // Agent depth tracking (0=root, 1=delegated agent)
   private readonly agentDepth: number;
 
-  // Agent call stack for circular delegation detection
-  private readonly agentCallStack: string[];
 
   // Scoped registry for this agent (prevents race conditions in parallel execution)
   private readonly scopedRegistry?: ScopedServiceRegistryProxy;
@@ -303,35 +297,33 @@ export class Agent {
     this.config = config;
     this.appConfig = config.config; // Unwrap application config once
 
-    // Store agent name from agentType in config (for tool-agent binding)
+    // Store agent name from agentType in config
     this.agentName = config.agentType;
 
     // Store agent depth from config (default to 0 if undefined)
     this.agentDepth = config.agentDepth ?? 0;
 
-    // Store agent call stack from config (default to empty array)
-    this.agentCallStack = config.agentCallStack ?? [];
 
     // Store scoped registry from config (for parallel execution safety)
     this.scopedRegistry = config._scopedRegistry;
     this.ownsModelClient = config._resourceOwnership?.modelClient
-      ? config._resourceOwnership.modelClient === 'owned' : !config.isSpecializedAgent;
+      ? config._resourceOwnership.modelClient === 'owned' : !config.isDelegatedAgent;
     this.ownsActivityStream = config._resourceOwnership?.activityStream
       ? config._resourceOwnership.activityStream === 'owned'
-      : !config.isSpecializedAgent || activityStream.getParentId?.() !== undefined;
+      : !config.isDelegatedAgent || activityStream.getParentId?.() !== undefined;
 
     // Generate unique instance ID for debugging: agent-{timestamp}-{7-char-random} (base-36, skip '0.' prefix)
     this.instanceId = `agent-${Date.now()}-${Math.random().toString(ID_GENERATION.RANDOM_STRING_RADIX).substring(ID_GENERATION.RANDOM_STRING_SUBSTRING_START, ID_GENERATION.RANDOM_STRING_SUBSTRING_START + ID_GENERATION.RANDOM_STRING_LENGTH_SHORT)}`;
-    logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Created - isSpecialized:', config.isSpecializedAgent || false, 'depth:', this.agentDepth, 'scopedRegistry:', this.scopedRegistry ? 'yes' : 'no');
+    logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Created - isDelegated:', config.isDelegatedAgent || false, 'depth:', this.agentDepth, 'scopedRegistry:', this.scopedRegistry ? 'yes' : 'no');
 
     // Initialize parent agent reference from config during construction (eager initialization)
     // This is set directly from the config parameter when the agent is created by AgentTool,
     // ensuring proper activity monitor pause/resume coordination between parent and child agents
     this.parentAgent = config.parentAgent ?? null;
 
-    // Validation: warn if specialized agent doesn't have parent
-    if (config.isSpecializedAgent && !this.parentAgent) {
-      logger.warn('[AGENT_CONTEXT]', this.instanceId, 'Specialized agent created without parent agent - activity monitoring will not pause parent');
+    // Validation: warn if delegated agent doesn't have parent
+    if (config.isDelegatedAgent && !this.parentAgent) {
+      logger.warn('[AGENT_CONTEXT]', this.instanceId, 'Delegated agent created without parent agent - activity monitoring will not pause parent');
     }
 
     // Create conversation manager
@@ -353,8 +345,8 @@ export class Agent {
       instanceId: this.instanceId,
     });
 
-    // Initialize turn start time for specialized agents
-    if (config.isSpecializedAgent) {
+    // Initialize turn start time for delegated agents
+    if (config.isDelegatedAgent) {
       this.turnManager.startTurn();
     }
 
@@ -509,7 +501,7 @@ export class Agent {
     );
 
     // Create lifecycle handler for peripheral concerns
-    this.lifecycleHandler = new AgentLifecycleHandler(this.instanceId, !this.config.isSpecializedAgent);
+    this.lifecycleHandler = new AgentLifecycleHandler(this.instanceId, !this.config.isDelegatedAgent);
 
     // Focus is a process-global resource borrowed for this agent's lifetime.
     // The manager is resolved lazily: it may be registered after construction.
@@ -667,7 +659,7 @@ export class Agent {
   }
 
   /**
-   * Get the agent name (used by ToolOrchestrator for tool-agent binding validation)
+   * Get the agent name
    */
   getAgentName(): string | undefined {
     return this.agentName;
@@ -695,13 +687,6 @@ export class Agent {
    */
   getActivityStream(): ActivityStream {
     return this.activityStream;
-  }
-
-  /**
-   * Get the agent call stack (used by AgentTool for circular delegation detection)
-   */
-  getAgentCallStack(): string[] {
-    return this.agentCallStack;
   }
 
   /**
@@ -768,7 +753,7 @@ export class Agent {
   }
 
   /**
-   * Get the conversation history (used by AgentSwitcher for history transfer)
+   * Get the conversation history
    */
   public getConversationHistory(): Message[] {
     return this.conversationManager.getMessagesCopy();
@@ -780,7 +765,7 @@ export class Agent {
   }
 
   /**
-   * Load messages into the conversation (used by AgentSwitcher for history transfer)
+   * Load messages into the conversation
    * Clears existing messages first, then loads the provided messages
    */
   public async loadMessages(messages: Message[]): Promise<void> {
@@ -866,10 +851,10 @@ export class Agent {
    * - Interruption state
    *
    * Does NOT reset:
-   * - Agent configuration (isSpecializedAgent, allowedTools, etc.)
-   * - Agent identity (instanceId, agentDepth, agentCallStack)
+   * - Agent configuration (isDelegatedAgent, allowedTools, etc.)
+   * - Agent identity (instanceId, agentDepth)
    * - Service dependencies (modelClient, toolManager, activityStream)
-   * - Readonly properties (agentDepth, agentCallStack, scopedRegistry)
+   * - Readonly properties (agentDepth, scopedRegistry)
    *
    * CRITICAL: This prevents context pollution when reusing pooled agents.
    * System prompts and execution contexts are regenerated fresh on each invocation.
@@ -887,7 +872,7 @@ export class Agent {
     // NOTE: Do NOT call delegationManager.clearAll() here!
     // The delegation manager is global/shared, so clearAll() would clear OTHER agents' delegations.
     // Individual delegation contexts are cleared via transitionToCompleting() and clear() when each
-    // delegation completes in the tool code (AgentTool, BaseDelegationTool, etc.)
+    // delegation completes in the tool code (AgentTool, SessionsTool)
 
     // Reset every per-invocation field (counters, cleanup queue, request flags)
     this.invocationState.reset();
@@ -947,7 +932,7 @@ export class Agent {
   /**
    * Start activity monitoring
    *
-   * Monitors specialized agents (subagents) for token generation without tool calls.
+   * Monitors delegated agents (subagents) for token generation without tool calls.
    * If no tool calls occur within the timeout period, the agent is interrupted.
    */
   private startActivityMonitoring(): void {
@@ -1042,7 +1027,7 @@ export class Agent {
       // UserPromptSubmit belongs to the session, so only the root agent fires
       // it. A block answers the user directly, with no model call.
       const hookRunner = ServiceRegistry.getInstance().get('hook_runner');
-      if (!this.config.isSpecializedAgent && hookRunner?.hasHooks('UserPromptSubmit')) {
+      if (!this.config.isDelegatedAgent && hookRunner?.hasHooks('UserPromptSubmit')) {
         const verdict = await hookRunner.run('UserPromptSubmit', { prompt: message });
         if (verdict.kind === 'block') {
           // No run starts, so the supervisor has no outcome to report for this
@@ -1091,7 +1076,7 @@ export class Agent {
     this.activeExecutionContext = { parentCallId, maxDuration, thoroughness };
     let objectiveReminder: Message | undefined;
 
-    if (!this.config.isSpecializedAgent) {
+    if (!this.config.isDelegatedAgent) {
       const registry = ServiceRegistry.getInstance();
       const policyManager = registry.get('run_policy_manager');
       const supervisor = registry.get('run_supervisor');
@@ -1105,13 +1090,13 @@ export class Agent {
     // Reset all invocation-scoped state when a pooled agent is reused.
     this.toolOrchestrator.setParentCallId(parentCallId);
     this.turnManager.setMaxDuration(maxDuration);
-    if (this.config.isSpecializedAgent) this.turnManager.resetTurn();
+    if (this.config.isDelegatedAgent) this.turnManager.resetTurn();
 
     // Requirements are per turn for the root agent: a stream-json session sends
     // many messages down one agent, and turn two must satisfy its requirements
     // on its own calls rather than inherit turn one's. A delegated agent keeps
     // its tracker for the whole objective, which may span several messages.
-    if (!this.config.isSpecializedAgent) this.requirementValidator.reset();
+    if (!this.config.isDelegatedAgent) this.requirementValidator.reset();
 
     // Runtime assertion: catch depth corruption bugs early
     // This should never happen if AgentTool validates depth correctly,
@@ -1131,7 +1116,7 @@ export class Agent {
 
     let delegationSucceeded = true;
     try {
-      // Start activity monitoring for specialized agents
+      // Start activity monitoring for delegated agents
       this.startActivityMonitoring();
 
       // Reset all loop detection (tool cycles and text loops) on new user input
@@ -1155,8 +1140,8 @@ export class Agent {
       // Counters accumulate across all tool calls in this turn (including continuation loops)
       this.checkpointTracker.reset();
 
-      // Reset turn start time for specialized agents on each new turn
-      if (this.config.isSpecializedAgent && this.turnManager.getMaxDuration() !== undefined) {
+      // Reset turn start time for delegated agents on each new turn
+      if (this.config.isDelegatedAgent && this.turnManager.getMaxDuration() !== undefined) {
         this.turnManager.resetTurn();
       }
 
@@ -1197,7 +1182,7 @@ export class Agent {
 
       // Surface relevant long-term memory as ephemeral background context (main agent only).
       // Stripped each turn so it never accumulates; the service applies strict caps.
-      if (!this.config.isSpecializedAgent) {
+      if (!this.config.isDelegatedAgent) {
         await this.injectRelevantMemory(message);
       }
 
@@ -1208,7 +1193,7 @@ export class Agent {
         timestamp: Date.now(),
         data: {
           message,
-          isSpecializedAgent: this.config.isSpecializedAgent || false,
+          isDelegatedAgent: this.config.isDelegatedAgent || false,
           instanceId: this.instanceId,
           agentName: this.config.agentType || 'ally',
         },
@@ -1277,7 +1262,7 @@ export class Agent {
       // is recorded; continuing a turn on a block waits for a caller that
       // needs it.
       const stopRunner = ServiceRegistry.getInstance().get('hook_runner');
-      if (!this.config.isSpecializedAgent && stopRunner?.hasHooks('Stop')) {
+      if (!this.config.isDelegatedAgent && stopRunner?.hasHooks('Stop')) {
         const verdict = await stopRunner.run('Stop', { stop_hook_active: false });
         if (verdict.kind === 'block') {
           logger.info('[AGENT]', this.instanceId, 'Stop hook asked to continue:', verdict.reason);
@@ -1341,7 +1326,7 @@ export class Agent {
   /**
    * Handle request interruption
    *
-   * For timeouts on specialized agents, throws an error (tool failure).
+   * For timeouts on delegated agents, throws an error (tool failure).
    * For user interruptions or main agent, returns a message.
    */
   private async handleInterruption(): Promise<string> {
@@ -1350,18 +1335,18 @@ export class Agent {
     const cause = this.interruptionManager.getCause();
     const message = cause && 'reason' in cause ? cause.reason : PERMISSION_MESSAGES.USER_FACING_INTERRUPTION;
 
-    if (!this.config.isSpecializedAgent) {
+    if (!this.config.isDelegatedAgent) {
       await ServiceRegistry.getInstance().get('run_supervisor')?.cancel(message);
     }
 
-    this.turnController.finish(cause?.kind === 'activity_timeout' && this.config.isSpecializedAgent ? 'failed' : 'interrupted', message);
+    this.turnController.finish(cause?.kind === 'activity_timeout' && this.config.isDelegatedAgent ? 'failed' : 'interrupted', message);
     this.emitAgentEnd(true, cause?.kind);
 
     // Clear interruption state
     this.interruptionManager.reset();
 
     // Timeouts on subagents should fail as tool errors
-    if (cause?.kind === 'activity_timeout' && this.config.isSpecializedAgent) {
+    if (cause?.kind === 'activity_timeout' && this.config.isDelegatedAgent) {
       throw new Error(message);
     }
 
@@ -1500,9 +1485,9 @@ export class Agent {
   }
 
   /**
-   * Get the turn start time for specialized agents
+   * Get the turn start time for delegated agents
    * Used by ToolOrchestrator to calculate elapsed turn duration
-   * @returns Turn start timestamp (ms since epoch) if specialized agent, undefined otherwise
+   * @returns Turn start timestamp (ms since epoch) if delegated agent, undefined otherwise
    */
   getTurnStartTime(): number | undefined {
     return this.turnManager.getTurnStartTime();
@@ -1530,19 +1515,9 @@ export class Agent {
   /** Recompute eligibility for both requests and discovery after any policy change. */
   private selectRequestTools() {
     // Get function definitions from tool manager
-    // Exclude restricted tools based on agent type
-    const allowTodoManagement = this.config.allowTodoManagement ?? !this.config.isSpecializedAgent;
-
     const excludeTools: string[] = [];
-    if (!allowTodoManagement) {
-      excludeTools.push(...TOOL_NAMES.TODO_MANAGEMENT_TOOLS);
-    }
-
-    // Main-agent-only tools (e.g. memory) are hidden from every delegated agent.
-    // "Delegated" is isSpecializedAgent — NOT the agent name (the main agent is
-    // named, typically 'ally'), which is why this keys off the same signal as todo tools.
-    if (this.config.isSpecializedAgent) {
-      excludeTools.push(...this.toolManager.getMainAgentOnlyToolNames());
+    if (this.config.isDelegatedAgent) {
+      excludeTools.push(...TOOL_NAMES.TODO_MANAGEMENT_TOOLS, ...this.toolManager.getMainAgentOnlyToolNames());
     }
 
     // Human-input tools are unavailable in automatic runs. This is a schema
@@ -1576,7 +1551,6 @@ export class Agent {
 
     const availableFunctions = this.toolManager.getFunctionDefinitions(
       excludeTools.length > 0 ? excludeTools : undefined,
-      this.agentName,  // Pass agent name for visible_to filtering
       this.config.allowedTools  // Pass allowed tools list for restriction
     );
 
@@ -1616,10 +1590,10 @@ export class Agent {
       const runSupervisor = registry.get('run_supervisor');
       if (snapshot.terminationReason === 'no_progress') {
         const content = this.getBudgetStopMessage();
-        if (!this.config.isSpecializedAgent && runSupervisor?.isRunning()) await runSupervisor.block(content);
+        if (!this.config.isDelegatedAgent && runSupervisor?.isRunning()) await runSupervisor.block(content);
         return { role: 'assistant', content };
       }
-      if (!this.config.isSpecializedAgent && runPolicy?.completion === 'durable_objective' && runSupervisor?.isRunning()) {
+      if (!this.config.isDelegatedAgent && runPolicy?.completion === 'durable_objective' && runSupervisor?.isRunning()) {
         this.turnController.rollover();
         await runSupervisor.rolloverEpoch(snapshot.terminationReason ?? 'round_trip_budget');
         await this.checkAutoCompaction();
@@ -1678,25 +1652,21 @@ export class Agent {
     this.lastRequestFunctions = [...functions];
 
     // Generate or regenerate system prompt with current context (todos, etc.) before each LLM call
-    // Works for both main agent and specialized agents
+    // Works for both main agent and delegated agents
     // This ensures resumed sessions and new sessions both have proper system prompts
     let updatedSystemPrompt: string;
 
     if (this.config.baseAgentPrompt) {
-      // Generate/regenerate custom agent prompt with current context
-      // This works for both specialized agents (sub-agents) and root-level custom agents
+      // Generate/regenerate delegated task prompt with current context
       const { getAgentSystemPrompt } = await import('../prompts/systemMessages.js');
       updatedSystemPrompt = await getAgentSystemPrompt({
         agentSystemPrompt: this.config.baseAgentPrompt,
         taskPrompt: this.config.taskPrompt || '',
         tokenManager: this.tokenManager,
         reasoningEffort: this.appConfig.reasoning_effort,
-        callingAgentName: this.agentName,
         thoroughness: executionContext.thoroughness,
-        agentType: this.config.agentType,
-        agentDepth: this.agentDepth,
       });
-      logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Custom agent prompt regenerated with current context');
+      logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Delegated task prompt regenerated with current context');
     } else {
       // Generate/regenerate main agent prompt with current context
       const { getMainSystemPrompt } = await import('../prompts/systemMessages.js');
@@ -1735,8 +1705,8 @@ export class Agent {
     // model will actually receive, not a smaller approximation.
     const { getDynamicContextBlock } = await import('../prompts/systemMessages.js');
     const baseDynamicContext = await getDynamicContextBlock({
-      includeTodos: !this.config.isSpecializedAgent,
-      includePlanMode: !this.config.isSpecializedAgent,
+      includeTodos: !this.config.isDelegatedAgent,
+      includePlanMode: !this.config.isDelegatedAgent,
       includeTime: Boolean(this.config.isScheduledRun) || needsTemporalContext(latestUserText),
     });
 
@@ -1974,7 +1944,7 @@ export class Agent {
       const reason = response.error_message || response.content || 'Non-retryable model endpoint error';
       this.turnController.finish('failed', reason);
       this.recordTurnFailure(reason);
-      if (!this.config.isSpecializedAgent) {
+      if (!this.config.isDelegatedAgent) {
         await ServiceRegistry.getInstance().get('run_supervisor')?.block(
           response.content || response.error_message || 'Non-retryable model endpoint error'
         );
@@ -2027,7 +1997,7 @@ export class Agent {
             parentId: executionContext.parentCallId, // Use from execution context
             data: {
               acknowledgment: responseContent,
-              agentType: this.agentName || (this.config.isSpecializedAgent ? 'agent' : 'main'),
+              agentType: this.agentName || (this.config.isDelegatedAgent ? 'agent' : 'main'),
             },
           });
         }
@@ -2099,7 +2069,7 @@ export class Agent {
 
     if (context.getTerminalResponse?.() !== undefined) return result;
 
-    if (!this.config.isSpecializedAgent && result.trim()) {
+    if (!this.config.isDelegatedAgent && result.trim()) {
       const registry = ServiceRegistry.getInstance();
       const supervisor = registry.get('run_supervisor');
       const policy = registry.get('run_policy_manager')?.getPolicy();
@@ -2138,7 +2108,7 @@ export class Agent {
    * this boundary may force automatic continuation of the current turn.
    */
   private captureTodoBaseline(): void {
-    if (this.config.isSpecializedAgent) {
+    if (this.config.isDelegatedAgent) {
       this.invocationState.todoBaselineIds = [];
       return;
     }
@@ -2163,7 +2133,7 @@ export class Agent {
       this.stopActivityMonitoring();
       this.loopDetector.resetTextDetectors();
 
-      if (this.config.isSpecializedAgent) {
+      if (this.config.isDelegatedAgent) {
         throw new Error(message);
       }
 
@@ -2234,7 +2204,7 @@ export class Agent {
 
   private buildResponseContext(executionContext: AgentExecutionContext): ResponseContext {
     const registry = ServiceRegistry.getInstance();
-    const supervisor = !this.config.isSpecializedAgent
+    const supervisor = !this.config.isDelegatedAgent
       && registry.get('run_policy_manager')?.getPolicy().completion === 'durable_objective'
       ? registry.get('run_supervisor') : undefined;
     const runId = supervisor?.getActiveRun()?.runId;
@@ -2253,7 +2223,7 @@ export class Agent {
         }
       },
       instanceId: this.instanceId,
-      isSpecializedAgent: this.config.isSpecializedAgent || false,
+      isDelegatedAgent: this.config.isDelegatedAgent || false,
       parentCallId: executionContext.parentCallId, // Use from execution context, not config
       baseAgentPrompt: this.config.baseAgentPrompt,
       agentName: this.agentName, // Agent name identifier from config.agentType
@@ -2420,8 +2390,8 @@ export class Agent {
       timestamp: Date.now(),
       data: {
         contextUsage,
-        // Include parentCallId for specialized agents so UI can update the tool call
-        parentCallId: this.config.isSpecializedAgent ? this.activeExecutionContext.parentCallId : undefined,
+        // Include parentCallId for delegated agents so UI can update the tool call
+        parentCallId: this.config.isDelegatedAgent ? this.activeExecutionContext.parentCallId : undefined,
       },
     });
 
@@ -2660,7 +2630,7 @@ export class Agent {
   async compactCurrentConversation(options: CompactionOptions = {}): Promise<AppliedCompactionResult> {
     const result = await this.runCompactionTransaction(signal => this.agentCompactor.compactAndApply({
       instanceId: this.instanceId,
-      isSpecializedAgent: this.config.isSpecializedAgent || false,
+      isDelegatedAgent: this.config.isDelegatedAgent || false,
       generateId: () => this.generateId(),
       parentCallId: this.activeExecutionContext.parentCallId,
       signal,
@@ -2697,7 +2667,7 @@ export class Agent {
     try {
       await this.agentCompactor.compactAndApply({
         instanceId: this.instanceId,
-        isSpecializedAgent: this.config.isSpecializedAgent || false,
+        isDelegatedAgent: this.config.isDelegatedAgent || false,
         generateId: () => this.generateId(),
         parentCallId: this.activeExecutionContext.parentCallId,
         signal: this.interruptionManager.beginRequest(),
@@ -2796,7 +2766,7 @@ export class Agent {
       this.publishContextBudget(functions, dynamicContext);
       const context = {
         instanceId: this.instanceId,
-        isSpecializedAgent: this.config.isSpecializedAgent || false,
+        isDelegatedAgent: this.config.isDelegatedAgent || false,
         generateId: () => this.generateId(),
         parentCallId: this.activeExecutionContext.parentCallId,
         signal,
@@ -2912,7 +2882,7 @@ export class Agent {
       if (!budgets) return;
       budgets.publish(this.instanceId, this.agentCompactor.budget({
         instanceId: this.instanceId,
-        isSpecializedAgent: this.config.isSpecializedAgent || false,
+        isDelegatedAgent: this.config.isDelegatedAgent || false,
         generateId: () => this.generateId(),
         signal: new AbortController().signal,
         functions,
@@ -2952,7 +2922,7 @@ export class Agent {
         content,
         status: outcome.state === 'failed' ? 'error' : interrupted ? 'cancelled' : 'done',
         error: outcome.error,
-        isSpecializedAgent: this.config.isSpecializedAgent || false,
+        isDelegatedAgent: this.config.isDelegatedAgent || false,
         instanceId: this.instanceId,
         agentName: this.config.agentType || 'ally',
       },
@@ -3100,7 +3070,7 @@ export class Agent {
     // NOTE: Do NOT call delegationManager.clearAll() here!
     // The delegation manager is global/shared, so clearAll() would clear OTHER agents' delegations.
     // Individual delegation contexts are cleared via transitionToCompleting() and clear() when each
-    // delegation completes in the tool code (AgentTool, BaseDelegationTool, etc.)
+    // delegation completes in the tool code (AgentTool, SessionsTool)
 
     // Shared clients are borrowed; dedicated and standalone clients are owned.
     if (this.ownsModelClient && this.modelClient.close) {

@@ -376,9 +376,6 @@ export const BUFFER_SIZES = {
   /** Top items preview size (3 items) */
   TOP_ITEMS_PREVIEW: 3,
 
-  /** Expanded items preview for linked plugins in dev mode (10 items) */
-  LINKED_PLUGIN_ITEMS_PREVIEW: 10,
-
   /** Error lines to show for linked plugins in dev mode (10 lines) */
   LINKED_PLUGIN_ERROR_LINES: 10,
 
@@ -474,11 +471,11 @@ export const IMAGE_PROCESSING = {
  */
 export const TOOL_GUIDANCE = {
   /**
-   * Number of exploratory tool calls in current turn before suggesting explore()
+   * Number of exploratory tool calls in current turn before suggesting read-only delegation
    *
    * Exploratory tools: read, grep, glob, ls, tree
    * When threshold is exceeded, agent receives a system reminder suggesting
-   * the use of explore() for better context management.
+   * the use of read-only delegation for better context management.
    */
   EXPLORATORY_TOOL_THRESHOLD: 4,
 
@@ -601,7 +598,6 @@ export const COMMAND_TIPS = [
   '`ally --session-list` shows conversations',
   '`/model` to switch AI models',
   'Press `Esc` to interrupt Ally anytime',
-  '`/agent list` shows specialized agents',
   '`/config show all` to view all settings',
   '`ally --once "question"` for quick answers',
   '`/help` shows all available commands',
@@ -612,24 +608,6 @@ export const COMMAND_TIPS = [
   '`/clear` clears conversation history',
   '`/focus <path>` to set directory focus',
 ] as const;
-
-// ===========================================
-// AGENT TYPES
-// ===========================================
-
-/**
- * Agent type identifiers
- */
-export const AGENT_TYPES = {
-  ALLY: 'ally',
-  TASK: 'task',
-  EXPLORE: 'explore',
-  PLAN: 'plan',
-  MANAGE_AGENTS: 'manage-agents',
-  RESEARCH: 'research',
-} as const;
-
-export type AgentType = typeof AGENT_TYPES[keyof typeof AGENT_TYPES];
 
 // ===========================================
 // THOROUGHNESS LEVELS
@@ -875,25 +853,11 @@ export const AGENT_CONFIG = {
   /** Minimum number of searches required before checking hit rate */
   MIN_SEARCHES_FOR_HIT_RATE: 5,
 
-  /** Maximum agent nesting depth (0=root Ally, 1-5=delegated agents) */
-  /**
-   * Maximum agent nesting depth. Single-level delegation: the root agent (depth 0)
-   * may delegate to a sub-agent (depth 1), but sub-agents are leaves and cannot
-   * delegate further. This is the hard backstop — sub-agents are also denied
-   * delegation tools and the agent roster in their prompts (see
-   * applyLeafDelegationPolicy and getAgentSystemPrompt), so depth 2 should never be
-   * attempted; this rejects it if it ever is.
-   */
+  /** Delegates are leaves. Enforce this even for direct calls outside the tool catalogue. */
   MAX_AGENT_DEPTH: 1,
 
   /** Maximum consecutive permission denial interjections before giving up */
   MAX_INTERJECTION_RETRIES: 5,
-
-  /**
-   * Maximum cycle depth for same-type agents (how many times same agent can appear in call chain)
-   * Example: 2 allows explore → explore (2 occurrences) but blocks explore → explore → explore (3 occurrences)
-   */
-  MAX_AGENT_CYCLE_DEPTH: 2,
 
   /**
    * Maximum recursion depth for delegation context search (prevents stack overflow)
@@ -921,7 +885,7 @@ export const AGENT_CONFIG = {
 // ===========================================
 
 /**
- * Agent pool configuration for persistent specialized agents
+ * Agent pool configuration for persistent delegated agents
  * Pool uses LRU (Least Recently Used) eviction policy when at capacity
  */
 export const AGENT_POOL = {
@@ -1014,7 +978,7 @@ export const RESPONSE_LOOP_DETECTOR = {
  * Used by ToolCallDisplay and ConversationView to identify agent delegations
  * Also used to determine when nested tool outputs should be hidden
  */
-export const AGENT_DELEGATION_TOOLS = ['agent', 'manage-agents', 'explore', 'plan', 'sessions', 'research'] as const;
+export const AGENT_DELEGATION_TOOLS = ['agent', 'sessions'] as const;
 
 /** Set form of {@link AGENT_DELEGATION_TOOLS} for O(1) membership checks. */
 export const AGENT_DELEGATION_TOOL_SET: ReadonlySet<string> = new Set(AGENT_DELEGATION_TOOLS);
@@ -1028,8 +992,6 @@ export function isAgentDelegationTool(toolName: string | undefined | null): bool
  * Apply the single-level delegation policy. Depth is the single source of truth:
  * the root agent (depth 0) may delegate; any sub-agent (depth >= 1) is a leaf and
  * must neither see nor call other agents, so its delegation tools are stripped.
- * Pairs with omitting the agent roster from leaf system prompts and the hard
- * MAX_AGENT_DEPTH backstop.
  */
 export function applyLeafDelegationPolicy(tools: string[], agentDepth: number): string[] {
   return agentDepth >= 1 ? tools.filter(t => !isAgentDelegationTool(t)) : tools;

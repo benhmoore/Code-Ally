@@ -9,7 +9,6 @@ import { TrustManager } from '../agent/TrustManager.js';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { OllamaClient } from '../llm/OllamaClient.js';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { AgentManager } from '../services/AgentManager.js';
 import { AgentMessagingService } from '../services/AgentMessagingService.js';
 import { BackgroundAgentManager } from '../services/BackgroundAgentManager.js';
 import { BackgroundTaskRegistry } from '../services/BackgroundTaskRegistry.js';
@@ -140,7 +139,6 @@ async function main(): Promise<void> {
     'todo-write',
     'tool-search',
     'agent',
-    'explore',
     'wait',
     'send-message',
     'cleanup-call',
@@ -178,7 +176,6 @@ async function main(): Promise<void> {
   registry.registerInstance('read_state_manager', new ReadStateManager());
   registry.registerInstance('tool_activation_registry', new ToolActivationRegistry());
   registry.registerInstance('todo_manager', new TodoManager(stream));
-  registry.registerInstance('agent_manager', new AgentManager());
   registry.registerInstance('background_agent_manager', background);
   registry.registerInstance('bash_process_manager', bash);
   registry.registerInstance('background_task_registry', tasks);

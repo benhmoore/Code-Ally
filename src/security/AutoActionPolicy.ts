@@ -1,4 +1,5 @@
 /** Classify operations before invoking a permission model. */
+import { redactSensitiveText } from '../utils/redaction.js';
 import { readFile, stat } from 'node:fs/promises';
 import { applyModelPatch } from '../utils/patchApplier.js';
 import { assertTextEditContent, decodeTextEditSource } from '../utils/textEditContent.js';
@@ -28,8 +29,38 @@ export interface AutoActionDecision {
 const MAX_REVIEW_BYTES = 32 * 1024;
 const READ_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'tree']);
 
+// A web read sends its input off-machine. Keep credential-like values, large
+// payloads and nonstandard endpoints on the interactive approval path.
+function routineWebRead(name: 'web-search' | 'web-fetch', args: AutoActionInput['args']): boolean {
+  const value = name === 'web-search' ? args.query : args.url;
+  if (typeof value !== 'string' || !value.trim() || value.length > (name === 'web-search' ? 512 : 2048)) return false;
+  let text = value;
+  if (name === 'web-fetch') {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+          !url.hostname.includes('.') || /\.(?:local|localhost|internal|lan|\d+)\.?$/i.test(url.hostname)) return false;
+      // WebFetchTool checks resolved addresses before each request, including redirects.
+      text = decodeURIComponent(value.replace(/\+/g, ' '));
+    } catch {
+      return false;
+    }
+  }
+  if (text.includes('\0') || /[\r\n]|-----BEGIN /i.test(text)) return false;
+  if (/(?:^|[?&\s])(?:token|key|signature|sig|auth|code|session|cookie|x-amz-signature)\s*[=:]/i.test(text)) return false;
+  if (/(?:gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}/i.test(text)) return false;
+  return redactSensitiveText(text) === text;
+}
+
 export async function classifyAutoAction(input: AutoActionInput): Promise<AutoActionDecision> {
   const { toolName, args, workspaceRoot } = input;
+  const metadata = input.toolMetadata;
+  if (metadata?.webReader && metadata.webReader === toolName && metadata.localPaths.length === 0 &&
+      metadata.capabilities.length === 1 && metadata.capabilities[0] === ToolCapability.Network) {
+    return routineWebRead(metadata.webReader, args)
+      ? { kind: 'allow', reason: 'Routine lookup through a built-in web reader.' }
+      : ask('Review the destination and any sensitive data before sending this web request.');
+  }
   if (toolName === 'bash') {
     if (typeof args.command !== 'string' || !args.command.trim()) return ask('The shell command is missing.');
     if (args.working_dir !== undefined && typeof args.working_dir !== 'string')
@@ -86,7 +117,6 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
     };
   }
   if (toolName !== 'write' && toolName !== 'apply-patch') {
-    const metadata = input.toolMetadata;
     if (
       metadata &&
       metadata.capabilities.every(

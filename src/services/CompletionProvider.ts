@@ -14,7 +14,6 @@ import path from 'path';
 import * as os from 'os';
 import { CONFIG_CHOICES, CONFIG_SUGGESTIONS, CONFIG_DESCRIPTIONS, SECRET_CONFIG_KEYS, formatConfigValue } from '../config/metadata.js';
 import { getModelProvider } from '../config/providers.js';
-import { AgentManager } from './AgentManager.js';
 import { ServiceRegistry } from './ServiceRegistry.js';
 import { logger } from './Logger.js';
 import { formatError } from '../utils/errorUtils.js';
@@ -72,7 +71,6 @@ const HELP_TOPICS = [
   { name: 'input', description: 'Input modes (!, #, @, +, -)' },
   { name: 'core', description: 'Core commands' },
   { name: 'prompts', description: 'Prompt library commands' },
-  { name: 'agents', description: 'Agent commands' },
   { name: 'project', description: 'Project & focus commands' },
   { name: 'todos', description: 'Todo commands' },
   { name: 'tasks', description: 'Background task commands' },
@@ -80,7 +78,6 @@ const HELP_TOPICS = [
 ];
 
 const METADATA_SUBCOMMAND_COMMANDS = new Set([
-  '/agent',
   '/debug',
   '/todo',
   '/task',
@@ -102,26 +99,15 @@ function formatMentionPath(relativePath: string, isDirectory: boolean): string {
  * CompletionProvider service
  */
 export class CompletionProvider {
-  private agentManager: AgentManager | null = null;
   private configManager: IConfigManagerForCompletions | null = null;
-  private agentNamesCache: string[] = [];
-  private agentsCacheTime: number = 0;
   private commandNamesCache: string[] = [];
   private commandsCacheTime: number = 0;
   private readonly cacheTTL = CACHE_TIMEOUTS.COMPLETION_CACHE_TTL;
   private fuzzyMatcher: FuzzyFilePathMatcher;
 
-  constructor(agentManager?: AgentManager, configManager?: IConfigManagerForCompletions) {
-    this.agentManager = agentManager || null;
+  constructor(configManager?: IConfigManagerForCompletions) {
     this.configManager = configManager || null;
     this.fuzzyMatcher = new FuzzyFilePathMatcher(process.cwd());
-  }
-
-  /**
-   * Set the agent manager (for late binding)
-   */
-  setAgentManager(agentManager: AgentManager): void {
-    this.agentManager = agentManager;
   }
 
   /**
@@ -268,21 +254,6 @@ export class CompletionProvider {
       return this.getSubcommandCompletions(command, subcommand || '');
     }
 
-    // Complete agent names for /agent use (user typed "/agent use ")
-    if (command === '/agent' && subcommand === 'use' && wordCount === 3) {
-      return await this.getAgentNameCompletions(context.currentWord);
-    }
-
-    // Complete agent names for /agent show
-    if (command === '/agent' && subcommand === 'show' && wordCount === 3) {
-      return await this.getAgentNameCompletions(context.currentWord);
-    }
-
-    // Complete agent names for /agent delete
-    if (command === '/agent' && subcommand === 'delete' && wordCount === 3) {
-      return await this.getAgentNameCompletions(context.currentWord);
-    }
-
     // Complete shell IDs for /task kill (user typed "/task kill ")
     if (command === '/task' && subcommand === 'kill' && wordCount === 3) {
       return await this.getRunningProcessCompletions(context.currentWord);
@@ -377,11 +348,6 @@ export class CompletionProvider {
       return await this.getPromptLibraryCompletions(context.currentWord);
     }
 
-    // Complete agent names for /switch (user typed "/switch ")
-    if (command === '/switch' && wordCount === 2) {
-      return await this.getSwitchAgentCompletions(context.currentWord);
-    }
-
     // Complete plugin names for /plugin config (user typed "/plugin config ")
     if (command === '/plugin' && subcommand === 'config' && wordCount === 3) {
       return await this.getPluginNameCompletions(context.currentWord);
@@ -464,63 +430,6 @@ export class CompletionProvider {
       .filter(sub => sub.name.startsWith(prefix))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(sub => this.toSubcommandCompletion(sub));
-  }
-
-  /**
-   * Get agent name completions
-   */
-  private async getAgentNameCompletions(prefix: string): Promise<Completion[]> {
-    const agentNames = await this.getAgentNames();
-    return agentNames
-      .filter(name => name.startsWith(prefix))
-      .map(name => ({
-        value: name,
-        description: 'Specialized agent',
-        type: 'option' as const,
-      }));
-  }
-
-  /**
-   * Get agent name completions for /switch command
-   * Includes special alias "ally" (main agent) plus all available agents
-   */
-  private async getSwitchAgentCompletions(prefix: string): Promise<Completion[]> {
-    const completions: Completion[] = [];
-
-    // Add special alias for main agent
-    if ('ally'.startsWith(prefix)) {
-      completions.push({
-        value: 'ally',
-        description: 'Main Ally agent',
-        type: 'option' as const,
-      });
-    }
-
-    // Add all available agents (including from inactive plugins)
-    if (this.agentManager) {
-      try {
-        const agents = await this.agentManager.listAgents(undefined, { includeInactivePlugins: true });
-
-        for (const agent of agents) {
-          if (agent.name.startsWith(prefix)) {
-            // Mark inactive plugin agents in the description
-            const description = agent.isInactive
-              ? `${agent.description || 'Specialized agent'} (plugin inactive)`
-              : agent.description || 'Specialized agent';
-
-            completions.push({
-              value: agent.name,
-              description,
-              type: 'option' as const,
-            });
-          }
-        }
-      } catch (error) {
-        logger.debug(`Unable to get agent list for /switch completion: ${formatError(error)}`);
-      }
-    }
-
-    return completions;
   }
 
   /**
@@ -831,7 +740,7 @@ export class CompletionProvider {
     }
 
     // Model field - fetch from the configured provider when discovery is supported.
-    if (key === 'model' || key === 'service_model' || key === 'explore_model' || key === 'plan_model' || key === 'agent_creation_model') {
+    if (key === 'model' || key === 'service_model') {
       const models = await this.getProviderModels();
       return [...(key === 'model' ? [] : ['null']), ...models]
         .filter(model => model.toLowerCase().includes(prefix.toLowerCase()))
@@ -840,41 +749,6 @@ export class CompletionProvider {
           description: model === 'null' ? 'Use primary model' : 'Provider model',
           type: 'option' as const,
         }));
-    }
-
-    // Default agent - list available agents
-    if (key === 'default_agent') {
-      const completions: Completion[] = [];
-
-      // Add 'ally' as the default option
-      if ('ally'.startsWith(prefix)) {
-        completions.push({
-          value: 'ally',
-          description: 'Main Ally agent (default)',
-          type: 'option' as const,
-        });
-      }
-
-      // Add agents from AgentManager
-      if (this.agentManager) {
-        try {
-          const agents = await this.agentManager.listAgents(undefined, { includeInactivePlugins: true });
-          for (const agent of agents) {
-            if (agent.name.startsWith(prefix)) {
-              const inactive = agent.isInactive ? ' (plugin inactive)' : '';
-              completions.push({
-                value: agent.name,
-                description: `${agent.description || 'Specialized agent'}${inactive}`,
-                type: 'option' as const,
-              });
-            }
-          }
-        } catch (error) {
-          logger.debug(`Unable to get agent list for default_agent completion: ${formatError(error)}`);
-        }
-      }
-
-      return completions;
     }
 
     const current = this.configManager?.getValue(key as keyof Config);
@@ -1132,38 +1006,6 @@ export class CompletionProvider {
   }
 
   /**
-   * Get list of available agent names
-   */
-  private async getAgentNames(): Promise<string[]> {
-    // Use cache if fresh
-    const now = Date.now();
-    if (this.agentNamesCache.length > 0 && now - this.agentsCacheTime < this.cacheTTL) {
-      return this.agentNamesCache;
-    }
-
-    if (!this.agentManager) {
-      return [];
-    }
-
-    try {
-      const agentsDir = this.agentManager.getAgentsDir();
-      const entries = await fs.readdir(agentsDir);
-
-      this.agentNamesCache = entries
-        .filter(name => name.endsWith('.md'))
-        .map(name => name.slice(0, -3)); // Remove .md extension
-
-      this.agentsCacheTime = now;
-
-      return this.agentNamesCache;
-    } catch (error) {
-      // Directory doesn't exist or can't be read - this is expected for new installations
-      logger.debug(`Unable to read command directory: ${formatError(error)}`);
-      return [];
-    }
-  }
-
-  /**
    * Get list of available command names from PATH
    */
   private async getCommandNames(): Promise<string[]> {
@@ -1238,14 +1080,6 @@ export class CompletionProvider {
   }
 
   /**
-   * Invalidate agent cache
-   */
-  invalidateAgentCache(): void {
-    this.agentNamesCache = [];
-    this.agentsCacheTime = 0;
-  }
-
-  /**
    * Invalidate command cache
    */
   invalidateCommandCache(): void {
@@ -1261,16 +1095,6 @@ export class CompletionProvider {
     return CommandRegistry.getAll().map(meta => ({
       name: meta.name,
       description: meta.description,
-    }));
-  }
-
-  /**
-   * Get agent subcommands
-   */
-  getAgentSubcommands(): Array<{ name: string; description: string }> {
-    return CommandRegistry.getSubcommands('/agent').map(sub => ({
-      name: sub.name,
-      description: sub.description,
     }));
   }
 

@@ -122,7 +122,7 @@ describe('ToolCallDisplay - Child Tool Visibility', () => {
     });
 
     test('all agent delegation tool types should behave identically', () => {
-      const agentTools = ['agent', 'explore', 'plan', 'sessions'];
+      const agentTools = ['agent', 'sessions'];
       const config = undefined;
 
       agentTools.forEach(toolName => {
@@ -288,7 +288,7 @@ describe('ToolCallDisplay - Child Tool Visibility', () => {
     });
 
     test('scenario: deeply nested agent delegation', () => {
-      // Ally → explore → agent → read
+      // Ally → agent → read
       const deeplyNestedRead = createMockToolCall('read');
       const config = undefined;
 
@@ -298,7 +298,7 @@ describe('ToolCallDisplay - Child Tool Visibility', () => {
     });
 
     test('scenario: user debugging with full output override', () => {
-      const tools = ['agent', 'read', 'grep', 'explore', 'bash'];
+      const tools = ['agent', 'read', 'grep', 'sessions', 'bash'];
       const config = { show_full_tool_output: true };
 
       // All tools should be visible regardless of collapse state

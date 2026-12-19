@@ -11,10 +11,9 @@ describe('createBuiltInTools', () => {
     expect(tools.map(tool => tool.name)).toEqual([
       'bash', 'bash-output', 'kill-shell', 'cancel-agent', 'wait', 'watch',
       'complete-objective', 'objective-state', 'block-objective', 'reconcile-effect', 'read', 'read-checkpoint', 'read-history', 'write',
-      'write-agent', 'edit-agent', 'delete-agent', 'list-agents', 'write-temp',
-      'apply-patch', 'glob', 'grep', 'ls', 'tool-search', 'tree', 'agent', 'manage-agents',
-      'explore', 'plan', 'send-message', 'cleanup-call', 'todo-write', 'sessions',
-      'lint', 'format', 'ask-user-question', 'web-fetch', 'web-search', 'research',
+      'apply-patch', 'glob', 'grep', 'ls', 'tool-search', 'tree', 'agent',
+      'send-message', 'cleanup-call', 'todo-write', 'sessions',
+      'lint', 'format', 'ask-user-question', 'web-fetch', 'web-search',
       'skill', 'memory', 'scheduled-tasks', 'enter-plan-mode', 'exit-plan-mode',
       'write-plan',
     ]);
@@ -24,11 +23,10 @@ describe('createBuiltInTools', () => {
     const manager = new ToolManager(createBuiltInTools(new ActivityStream(), DEFAULT_CONFIG));
     const definitions = manager.getFunctionDefinitions(
       ['complete-objective', 'objective-state', 'block-objective', 'reconcile-effect'],
-      'ally',
     );
 
-    expect(definitions).toHaveLength(35);
-    expect(definitions.map(definition => definition.function.name)).not.toContain('write-agent');
+    expect(definitions).toHaveLength(32);
+    expect(definitions.map(definition => definition.function.name)).toContain('web-search');
     expect(definitions.map(definition => definition.function.name)).toContain('memory');
     expect(definitions.map(definition => definition.function.name)).toContain('apply-patch');
     expect(definitions.map(definition => definition.function.name)).not.toContain('edit');
@@ -39,9 +37,17 @@ describe('createBuiltInTools', () => {
     expect(bashDescription).toContain('Do not create, delete, overwrite, or rewrite project source files');
   });
 
+  it('lets the main assistant and task delegates reach search validation directly', async () => {
+    const manager = new ToolManager(createBuiltInTools(new ActivityStream(), DEFAULT_CONFIG));
+    for (const name of ['ally', 'task']) {
+      const result = await manager.executeTool('web-search', { query: '' }, 'search-' + name, false, undefined, false, false, name);
+      expect(result.error).toContain('query parameter');
+    }
+  });
+
   it('keeps todo calls minimal by deriving display text internally', () => {
     const manager = new ToolManager(createBuiltInTools(new ActivityStream(), DEFAULT_CONFIG));
-    const definition = manager.getFunctionDefinitions(undefined, 'ally')
+    const definition = manager.getFunctionDefinitions()
       .find(item => item.function.name === 'todo-write');
     const item = (definition?.function.parameters.properties as any)?.todos?.items;
 

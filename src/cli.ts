@@ -36,14 +36,13 @@ import { ArgumentParser, type CLIOptions } from './cli/ArgumentParser.js';
 import { logger } from './services/Logger.js';
 import { formatRelativeTime } from './ui/utils/timeUtils.js';
 import { AGENT_CONFIG } from './config/constants.js';
-import { ActivityEventType } from './types/index.js';
 import { needsSetup } from './cli/validation.js';
 import { ProfileManager } from './services/ProfileManager.js';
 import { setActiveProfile } from './config/paths.js';
 import { initializePrimaryColor } from './ui/constants/colors.js';
 import { MOUSE_TRACKING_DISABLE } from './utils/terminal.js';
 import { TerminalInputStream } from './utils/terminalInput.js';
-import { getAgentDisplayName } from './utils/agentTypeUtils.js';
+import { formatDisplayName } from './ui/utils/uiHelpers.js';
 import { ScheduledTaskManager, ScheduledTask, presetPolicy } from './services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from './services/SchedulerInstaller.js';
 import { generateShortId } from './utils/id.js';
@@ -831,7 +830,7 @@ function handleProfilesCheatsheet(): void {
   console.log('    ally --profile-delete <name> --profile-delete-force\n');
 
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  console.log('\n  Profiles provide isolated configurations, plugins, agents, and prompts.');
+  console.log('\n  Profiles provide isolated configurations, plugins and prompts.');
   console.log('  Each profile has a unique color that customizes the UI appearance.');
   console.log('  Stored in: ~/.ally/profiles/<profile-name>/\n');
   console.log('  Documentation: docs/reference/profiles.md\n');
@@ -862,7 +861,7 @@ async function handleProfileList(profileManager: ProfileManager): Promise<void> 
     }
     console.log(`    Color: ${colorize(profileColor, profileColor)}`);
     console.log(`    Created: ${formatRelativeTime(new Date(profile.created_at))}`);
-    console.log(`    Plugins: ${profile.plugin_count} | Agents: ${profile.agent_count} | Prompts: ${profile.prompt_count}\n`);
+    console.log(`    Plugins: ${profile.plugin_count} | Prompts: ${profile.prompt_count}\n`);
   }
 
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -899,7 +898,6 @@ async function handleProfileInfo(profileManager: ProfileManager, profileName: st
 
     console.log('  Statistics:');
     console.log(`    Plugins: ${stats.plugin_count}`);
-    console.log(`    Agents: ${stats.agent_count}`);
     console.log(`    Prompts: ${stats.prompt_count}`);
     console.log(`    Config overrides: ${stats.config_overrides}\n`);
 
@@ -1445,17 +1443,12 @@ async function main() {
         return 'Agent'; // Fallback if no metadata
       }
 
-      return getAgentDisplayName(metadata.config.agentType);
+      return formatDisplayName(metadata.config.agentType);
     });
 
     // Create permission manager for security checks
     const permissionManager = new PermissionManager(trustManager);
     registry.registerInstance('permission_manager', permissionManager);
-
-    // Create agent manager for specialized agents
-    const { AgentManager } = await import('./services/AgentManager.js');
-    const agentManager = new AgentManager();
-    registry.registerInstance('agent_manager', agentManager);
 
     // Create agent pool service for managing concurrent agent instances
     // Manages concurrent agent instances with auto-eviction
@@ -1479,12 +1472,11 @@ async function main() {
     const pluginCommands = await markdownCommandLoader.loadAllPluginCommands(pluginManager);
     registry.registerInstance('plugin_commands', pluginCommands);
 
-    // Register plugin skills and agents with their managers
+    // Register plugin skills with their managers
     for (const plugin of enabledPlugins) {
       await skillManager.loadPluginSkills(plugin.installPath, plugin.pluginName);
-      await agentManager.loadPluginAgents(plugin.installPath, plugin.pluginName);
     }
-    logger.debug(`[CLI] Plugin skills, agents, and ${pluginCommands.length} command(s) loaded`);
+    logger.debug(`[CLI] Plugin skills and ${pluginCommands.length} command(s) loaded`);
 
     // The headless run's session is opened here, before the first hook, so
     // SessionStart reports the same id as every wire event that follows it.
@@ -1530,73 +1522,13 @@ async function main() {
       }
     }
 
-    // Create agent generation service for LLM-assisted agent creation
-    const { AgentGenerationService } = await import('./services/AgentGenerationService.js');
-    const agentGenerationService = new AgentGenerationService(serviceModelClient);
-    registry.registerInstance('agent_generation_service', agentGenerationService);
-
-    // Create agent (creates its own TokenManager and ToolResultManager)
-    // System prompt is generated dynamically in sendMessage() with current context
-    // Determine which agent to use based on config.default_agent
-    let agentType = config.default_agent || 'ally';
-    let agentData: Awaited<ReturnType<typeof agentManager.loadAgent>> = null;
-
-    // Load agent configuration if not 'ally'
-    if (agentType !== 'ally') {
-      agentData = await agentManager.loadAgent(agentType);
-      if (!agentData) {
-        logger.warn(`[CLI] Configured default_agent '${agentType}' not found, falling back to 'ally'`);
-        agentType = 'ally';
-      } else {
-        logger.debug(`[CLI] Using configured default agent: '${agentType}'`);
-      }
-    } else {
-      logger.debug(`[CLI] Using default agent: 'ally'`);
-    }
-
-    // Build agent config - use custom agent settings if a custom agent was loaded
-    let agentConfig: import('./agent/Agent.js').AgentConfig;
-    let agentModelClient: import('./llm/ModelClient.js').ModelClient = modelClient;
-
-    if (agentData) {
-      // Custom agent: build config from agent data
-      const baseConfig = agentManager.buildBaseConfig(agentData, agentType, toolManager);
-
-      agentConfig = {
-        ...baseConfig,
-        config,
-        isSpecializedAgent: false, // Top-level agent, not a sub-agent
-        allowTodoManagement: true, // Root privilege
-        agentDepth: 0,
-        agentCallStack: [],
-        isScheduledRun: Boolean(options.scheduledTask),
-        isOnceMode: isHeadlessRun(options),
-        scheduledTaskId: options.scheduledTask,
-      };
-
-      // Get model client for custom agent (may use agent-specific model)
-      const { getModelClientForAgent } = await import('./utils/modelClientUtils.js');
-      agentModelClient = await getModelClientForAgent({
-        agentConfig: agentData,
-        appConfig: config,
-        sharedClient: modelClient,
-        activityStream,
-        context: '[CLI]'
-      });
-
-      if (baseConfig.allowedTools) {
-        logger.debug('[CLI]', 'Default agent restricted to', baseConfig.allowedTools.length, 'tools');
-      }
-    } else {
-      // Default 'ally' agent
-      agentConfig = {
-        config,
-        agentType,
-        isScheduledRun: Boolean(options.scheduledTask),
-        isOnceMode: isHeadlessRun(options),
-        scheduledTaskId: options.scheduledTask,
-      };
-    }
+    const agentConfig: import('./agent/Agent.js').AgentConfig = {
+      config,
+      agentType: 'ally',
+      isScheduledRun: Boolean(options.scheduledTask),
+      isOnceMode: isHeadlessRun(options),
+      scheduledTaskId: options.scheduledTask,
+    };
 
     // The reminder loop is what forces the call: the turn cannot end until the
     // model has recorded its answer through the structured-output tool.
@@ -1610,11 +1542,11 @@ async function main() {
     }
 
     agentConfig._resourceOwnership = {
-      modelClient: agentModelClient === modelClient ? 'borrowed' : 'owned',
+      modelClient: 'borrowed',
       activityStream: 'borrowed',
     };
     const agent = new Agent(
-      agentModelClient,
+      modelClient,
       toolManager,
       activityStream,
       agentConfig,
@@ -1622,20 +1554,6 @@ async function main() {
       permissionManager
     );
     registry.registerInstance('agent', agent);
-
-    // Emit AGENT_SWITCHED event so UI displays correct agent name at startup
-    if (agentType !== 'ally') {
-      activityStream.emit({
-        id: `agent_init_${Date.now()}`,
-        type: ActivityEventType.AGENT_SWITCHED,
-        timestamp: Date.now(),
-        data: {
-          agentName: agentType,
-          agentId: agent.getInstanceId(),
-          agentModel: agentModelClient.modelName,
-        },
-      });
-    }
 
     // Register main agent's TokenManager in ServiceRegistry for global access (UI, etc)
     const tokenManager = agent.getTokenManager();
@@ -1697,7 +1615,7 @@ async function main() {
         sessionManager,
         options,
         session: headlessSessionHandle,
-        model: agentModelClient.modelName,
+        model: modelClient.modelName,
         toolNames: advertisedToolNames(
           toolManager.getAllTools().map(tool => tool.name),
           trustManager.getDisallowedToolPatterns(),

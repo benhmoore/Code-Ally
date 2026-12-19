@@ -34,7 +34,7 @@ export class ReadTool extends BaseTool {
 Locate before loading: use tree/glob to discover files and grep to find symbols or usages, then read the smallest relevant line range. Expand the range only when surrounding behavior is needed; read a whole file when it is small or the task is genuinely cross-cutting.
 Default reads stay in context. Use ephemeral=true only for one-time large file inspection (content removed after one turn).
 For an exceptionally long line, select it with offset/limit and inspect bounded slices with column_offset/column_limit.
-For multi-file exploration, prefer explore() to preserve context. Parallelize only known-small, bounded reads whose combined output is modest; for unknown or large files, grep first and read narrow ranges sequentially.`;
+Parallelize only known-small, bounded reads whose combined output is modest; for unknown or large files, grep first and read narrow ranges sequentially.`;
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);

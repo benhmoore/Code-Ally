@@ -1,7 +1,7 @@
 /**
  * Naming validation utilities for strict kebab-case enforcement
  *
- * Enforces kebab-case naming convention for all tools and agents.
+ * Enforces kebab-case naming convention for tools and skills.
  * No normalization or fallbacks - validation failures are explicit and clear.
  */
 
@@ -11,27 +11,6 @@ export const KEBAB_CASE_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 export interface ValidationResult {
   valid: boolean;
   error?: string;
-}
-
-/**
- * Validate agent name follows kebab-case pattern
- *
- * @param name - Agent name to validate
- * @returns Validation result with error message if invalid
- */
-export function validateAgentName(name: string): ValidationResult {
-  if (!name || typeof name !== 'string') {
-    return { valid: false, error: 'Agent name is required and must be a string' };
-  }
-
-  if (!KEBAB_CASE_PATTERN.test(name)) {
-    return {
-      valid: false,
-      error: `Invalid agent name '${name}': must be lowercase letters, numbers, and hyphens only (kebab-case). Examples: 'math-expert', 'code-reviewer'`
-    };
-  }
-
-  return { valid: true };
 }
 
 /**

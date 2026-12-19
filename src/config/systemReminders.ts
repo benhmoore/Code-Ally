@@ -187,21 +187,21 @@ otherwise continue directly.`,
   // GUIDANCE - EXPLORATORY TOOLS (Ephemeral)
   // ===========================================
   EXPLORATORY: {
-    /** Gentle warning - suggest explore() for efficiency */
-    // PERSIST: false - Ephemeral: Temporary coaching about explore() efficiency
+    /** Gentle warning - suggest agent(read_only=true) for efficiency */
+    // PERSIST: false - Ephemeral: Temporary coaching about agent(read_only=true) efficiency
     // Cleaned up after turn since agent should apply pattern, not keep re-reading
     GENTLE_WARNING: {
       text: (consecutiveCount: number) =>
-        `You've made ${consecutiveCount} exploratory calls since the last concrete implementation step. Decide whether the evidence already supports the next edit. If it does, act now and let focused build/test feedback guide narrow follow-up. If the investigation is still genuinely broad, use cleanup-call and delegate it via explore() with a focused task_prompt.`,
+        `You've made ${consecutiveCount} exploratory calls since the last concrete implementation step. Decide whether the evidence already supports the next edit. If it does, act now and let focused build/test feedback guide narrow follow-up. If the investigation is still genuinely broad, use cleanup-call and delegate it via agent(read_only=true) with a focused task_prompt.`,
       persist: false,
     },
 
     /** Stern warning - agent wasting significant context */
     // PERSIST: false - Ephemeral: Urgent coaching to stop wasting context budget
-    // Cleaned up after turn since agent should immediately switch to explore()
+    // Cleaned up after turn since agent should immediately switch to agent(read_only=true)
     STERN_WARNING: {
       text: (consecutiveCount: number) =>
-        `⚠️ CRITICAL: ${consecutiveCount} exploratory calls without an implementation step are consuming the working context. Diagnostic test/build calls do not by themselves resolve this loop. STOP manual exploration. Your next step must either execute the concrete edit already supported by evidence, or use cleanup-call and delegate a still-broad investigation via explore() with a focused task_prompt. Do not perform another read/search merely for reassurance.`,
+        `⚠️ CRITICAL: ${consecutiveCount} exploratory calls without an implementation step are consuming the working context. Diagnostic test/build calls do not by themselves resolve this loop. STOP manual exploration. Your next step must either execute the concrete edit already supported by evidence, or use cleanup-call and delegate a still-broad investigation via agent(read_only=true) with a focused task_prompt. Do not perform another read/search merely for reassurance.`,
       persist: false,
     },
   },
@@ -298,12 +298,12 @@ Stay on task. Use todo-write to update status and mark todos as complete when fi
   // CONTEXT USAGE (Ephemeral)
   // ===========================================
   CONTEXT: {
-    /** Context usage warning for specialized agents */
+    /** Context usage warning for delegated agents */
     // PERSIST: false - Ephemeral: Dynamic context usage state (updated each turn)
     // Cleaned up after turn since context percentage changes and is shown in system prompt
     USAGE_WARNING: {
       text: (contextUsage: number) =>
-        `Context usage at ${contextUsage}% - too high for specialized agent to execute more tools. You MUST provide your final summary now. Do NOT request any more tool calls. Summarize your work, findings, and recommendations based on the information you have gathered.`,
+        `Context usage at ${contextUsage}% - too high for delegated agent to execute more tools. You MUST provide your final summary now. Do NOT request any more tool calls. Summarize your work, findings, and recommendations based on the information you have gathered.`,
       persist: false,
     },
   },
@@ -321,12 +321,12 @@ Stay on task. Use todo-write to update status and mark todos as complete when fi
       persist: false,
     },
 
-    /** Agent task context - explains specialized agent's purpose (PERSISTENT) */
-    // PERSIST: true - Persistent: Explains specialized agent's purpose and constraints
+    /** Agent task context - explains delegated agent's purpose (PERSISTENT) */
+    // PERSIST: true - Persistent: Explains delegated agent's purpose and constraints
     // Kept throughout agent's entire lifecycle to maintain role clarity
     AGENT_TASK_CONTEXT: {
       text: (agentType: string, taskPrompt: string, maxDuration: string | null, thoroughness: string) => {
-        let context = `This agent is a specialized ${agentType} agent created for:\n\n"${taskPrompt}"`;
+        let context = `This is a delegated ${agentType} agent created for:\n\n"${taskPrompt}"`;
         if (maxDuration) {
           context += `\n\nTime budget: ${maxDuration}`;
         }
@@ -342,15 +342,6 @@ Stay on task. Use todo-write to update status and mark todos as complete when fi
     // Cleaned up after turn since agent should acknowledge and move on
     PLAN_ACCEPTED: {
       text: "The plan has been automatically accepted and todos activated.",
-      persist: false,
-    },
-
-    /** Write-temp file hint */
-    // PERSIST: false - Ephemeral: Temporary hint about file location
-    // Cleaned up after turn since agent learns file path from response, doesn't need reminder
-    WRITE_TEMP_HINT: {
-      text: (filePath: string) =>
-        `You can read this file back with read(file_path="${filePath}") to review your notes.`,
       persist: false,
     },
   },

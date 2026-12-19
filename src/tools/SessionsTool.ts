@@ -147,7 +147,7 @@ export class SessionsTool extends BaseTool {
   }
 
   /**
-   * Execute session analysis with specialized agent
+   * Execute session analysis with delegated agent
    *
    * @param task - The analysis task to execute
    * @param callId - Unique call identifier for tracking
@@ -232,7 +232,9 @@ export class SessionsTool extends BaseTool {
       // Create agent configuration with focusDirectory set to sessions dir
       // System prompt will be generated dynamically in sendMessage()
       const agentConfig: AgentConfig = {
-        isSpecializedAgent: true,
+        isDelegatedAgent: true,
+        agentType: 'sessions',
+        agentDepth: 1,
         verbose: false,
         baseAgentPrompt: SESSION_ANALYSIS_PROMPT,
         taskPrompt: task,

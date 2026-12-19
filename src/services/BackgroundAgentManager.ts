@@ -30,7 +30,6 @@ export type BackgroundAgentStatus = 'running' | 'done' | 'error' | 'cancelled';
 export interface BackgroundAgentTask {
   /** Unique identifier: agent-{timestamp}-{random} */
   id: string;
-  /** Agent type: 'explore' | 'plan' | custom agent name */
   agentType: string;
   /** The task prompt the agent was given (for display + reminders) */
   taskPrompt: string;

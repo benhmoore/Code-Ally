@@ -111,7 +111,6 @@ try:
         "/skill",
         "/mcp",
         "/schedule",
-        "/agent active",
         "/config show context_size",
         "/config show changed",
     ]:

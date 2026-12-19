@@ -4,34 +4,24 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { BackgroundAgentManager } from '@services/BackgroundAgentManager.js';
+import { BraveProvider } from '../../services/providers/index.js';
+import { ToolManager } from '../ToolManager.js';
+import { createBuiltInTools } from '../createBuiltInTools.js';
+import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { AgentTool } from '@tools/AgentTool.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { AgentManager } from '@services/AgentManager.js';
 import { AGENT_CONFIG } from '@config/constants.js';
-import { mkdtemp, rm, mkdir } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir, homedir } from 'os';
 
 describe('AgentTool', () => {
   let activityStream: ActivityStream;
   let registry: ServiceRegistry;
-  let agentManager: AgentManager;
   let tool: AgentTool;
-  let testDir: string;
 
   beforeEach(async () => {
-    // Create a temporary directory for testing
-    testDir = await mkdtemp(join(tmpdir(), 'agent-test-'));
-
-    // Create agents directory
-    await mkdir(join(testDir, '.ally', 'agents'), { recursive: true });
-
     activityStream = new ActivityStream();
     registry = ServiceRegistry.getInstance();
-    agentManager = new AgentManager();
 
-    registry.registerInstance('agent_manager', agentManager);
 
     // Mock LLM client and other services for sub-agent creation
     const mockModelClient = {
@@ -125,12 +115,6 @@ describe('AgentTool', () => {
     await registry.get('background_agent_manager')?.shutdown();
     await registry.shutdown();
 
-    // Remove test directory
-    try {
-      await rm(testDir, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
   });
 
   describe('metadata', () => {
@@ -158,16 +142,6 @@ describe('AgentTool', () => {
       expect(result.error).toContain('must be a string');
     });
 
-    it('should reject non-string agent parameter', async () => {
-      const result = await tool.execute({
-        agent_type: 123,
-        task_prompt: 'Test task',
-      }, 'test-call-id');
-
-      expect(result.success).toBe(false);
-      // The error occurs when trying to call .trim() on a number
-      expect(result.error).toContain('trim is not a function');
-    });
 
     it('should reject invalid thoroughness value', async () => {
       const result = await tool.execute({
@@ -189,7 +163,6 @@ describe('AgentTool', () => {
       registry.registerInstance('agent', mockParentAgent);
 
       const result = await tool.execute({
-        agent_type: 'task',
         task_prompt: 'Test task at excessive depth',
       }, 'test-call-id');
 
@@ -209,9 +182,7 @@ describe('AgentTool', () => {
       registry.registerInstance('agent', mockRootAgent);
 
       const result = await tool.execute({
-        agent_type: 'task',
         task_prompt: 'Test task at depth 1',
-        run_in_background: false,
       }, 'test-call-id');
 
       expect(result.success).toBe(true);
@@ -220,21 +191,17 @@ describe('AgentTool', () => {
     it('should reject delegation from a sub-agent (single-level delegation)', async () => {
       // Single-level delegation: a sub-agent (depth >= 1) is a leaf and cannot
       // delegate further, so newDepth would exceed MAX_AGENT_DEPTH (1). This is the
-      // hard backstop behind stripping delegation tools and the agent roster from
-      // sub-agent prompts.
+      // backstop for the delegated tool allowlist.
       const mockSubAgent = {
         getInstanceId: () => 'parent-id',
         getAgentDepth: vi.fn().mockReturnValue(1),
         getAgentName: vi.fn().mockReturnValue('task'),
-        getAgentCallStack: vi.fn().mockReturnValue([]),
       };
 
       registry.registerInstance('agent', mockSubAgent);
 
       const result = await tool.execute({
-        agent_type: 'task',
         task_prompt: 'Sub-agent attempting to delegate',
-        run_in_background: false,
       }, 'test-call-id');
 
       expect(result.success).toBe(false);
@@ -242,12 +209,71 @@ describe('AgentTool', () => {
     });
   });
 
+  describe('access policy', () => {
+    it('searches directly from the main assistant and a read-only delegate', async () => {
+      const root = new ToolManager(createBuiltInTools(activityStream, DEFAULT_CONFIG));
+      registry.registerInstance('tool_manager', root);
+      const store = {
+        isSearchConfigured: () => true,
+        getSettings: () => ({ searchProvider: 'brave', searchAPIKey: 'fixture' }),
+        incrementSearchCount: vi.fn(),
+        saveSettings: vi.fn(),
+      };
+      registry.registerInstance('integration_store', store as any);
+      const hit = { title: 'Reference', url: 'https://example.org/', snippet: 'Documentation' };
+      const search = vi.spyOn(BraveProvider.prototype, 'search').mockResolvedValue([hit]);
+      try {
+        await tool.execute({ task_prompt: 'Review', read_only: true }, 'review');
+        const [, child] = vi.mocked(registry.get('agent_pool')!.acquire).mock.calls[0]!;
+        for (const [name, manager] of [['ally', root], ['task', child!]] as const) {
+          const result = await manager.executeTool('web-search', { query: 'docs' }, name, false, undefined, false, false, name);
+          expect(result).toMatchObject({ success: true, results: [hit] });
+        }
+        expect(search).toHaveBeenCalledTimes(2);
+        expect(store.incrementSearchCount).toHaveBeenCalledTimes(2);
+      } finally {
+        search.mockRestore();
+      }
+    });
+
+    it.each([{ agent_type: 'task' }, { agent_type: 'reviewer' }, { read_only: 'false' }])(
+      'rejects unsupported parameters %j before starting a task', async args => {
+        const result = await tool.execute({ task_prompt: 'Review', ...args }, 'invalid');
+        expect(result.error_type).toBe('validation_error');
+        expect(registry.get('agent_pool')!.acquire).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each([
+      { plan: false, read_only: false },
+      { plan: false, read_only: true },
+      { plan: true, read_only: false },
+      { plan: true, read_only: undefined },
+    ])('enforces the task tool boundary %j', async ({ plan, read_only }) => {
+      const tools = createBuiltInTools(activityStream, DEFAULT_CONFIG);
+      vi.mocked(registry.get('tool_manager')!.getAllTools).mockReturnValue(tools);
+      registry.registerInstance('plan_mode_manager', { isActive: () => plan } as any);
+      const result = await tool.execute({ task_prompt: 'Review', read_only }, 'review');
+      expect(result.success, result.error).toBe(true);
+      const [config, manager] = vi.mocked(registry.get('agent_pool')!.acquire).mock.calls[0]!;
+      expect(manager!.getAllTools().map(t => t.name)).toEqual(config.allowedTools);
+      expect(config.allowedTools).toContain('read');
+      for (const name of ['agent', 'sessions']) expect(manager!.getTool(name)).toBeFalsy();
+      for (const name of ['web-search', 'web-fetch']) expect(!!manager!.getTool(name)).toBe(!plan);
+      for (const name of ['write', 'apply-patch', 'bash', 'memory', 'scheduled-tasks']) {
+        expect(!!manager!.getTool(name)).toBe(!plan && !read_only);
+      }
+      if (plan || read_only) {
+        const denied = await manager!.executeTool('write', {});
+        expect(denied.success).toBe(false);
+      }
+    });
+  });
+
   describe('execution', () => {
     it('should execute single agent delegation', async () => {
       const result = await tool.execute({
-        agent_type: 'task',
         task_prompt: 'Test task for agent',
-        run_in_background: false,
       }, 'test-call-id');
 
       expect(result.success).toBe(true);
@@ -261,10 +287,9 @@ describe('AgentTool', () => {
       );
     });
 
-    it('should use default agent when agent not specified', async () => {
+    it('runs the built-in task', async () => {
       const result = await tool.execute({
         task_prompt: 'Test task without agent name',
-        run_in_background: false,
       }, 'test-call-id');
 
       expect(result.success).toBe(true);
@@ -283,7 +308,6 @@ describe('AgentTool', () => {
       const result = await tool.execute({
         task_prompt: 'Audit these files',
         context_files: ['src/one.ts', 'src/two.ts'],
-        run_in_background: false,
       }, 'test-call-id');
 
       expect(result.success).toBe(true);
@@ -311,24 +335,11 @@ describe('AgentTool', () => {
       expect(result.error).toContain('not found');
     });
 
-    it('should fall back to task agent when agent does not exist', async () => {
-      const result = await tool.execute({
-        agent_type: 'nonexistent',
-        task_prompt: 'Test task',
-        run_in_background: false,
-      }, 'test-call-id');
-
-      // Should succeed by falling back to task agent
-      expect(result.success).toBe(true);
-      expect(result.agent_used).toBe('nonexistent'); // Displays as requested name
-    });
 
 
     it('should include duration in results', async () => {
       const result = await tool.execute({
-        agent_type: 'task',
         task_prompt: 'Test task',
-        run_in_background: false,
       }, 'test-call-id');
 
       expect(result.success).toBe(true);
@@ -345,9 +356,7 @@ describe('AgentTool', () => {
       });
 
       await tool.execute({
-        agent_type: 'task',
         task_prompt: 'Test task',
-        run_in_background: false,
       }, 'test-call-id');
 
       const startEvents = events.filter((e) => e.type === 'agent_start');
@@ -359,16 +368,6 @@ describe('AgentTool', () => {
     });
   });
 
-  // ----------------------------------------------------------------------------
-  // CHARACTERIZATION TESTS
-  //
-  // These pin AgentTool's CURRENT observable behavior — the public tool contract
-  // and the untested, refactor-risky paths (extended validation, cycle guard,
-  // empty-response recovery, display helpers). They exist as a safety net for the
-  // planned AgentTool -> BaseDelegationTool consolidation: any behavior change in
-  // these areas should be a deliberate, visible test edit, not a silent regression.
-  // ----------------------------------------------------------------------------
-
   describe('function definition contract', () => {
     it('should expose the documented parameter schema', () => {
       const def = tool.getFunctionDefinition();
@@ -378,10 +377,10 @@ describe('AgentTool', () => {
       const props = def.function.parameters.properties as Record<string, any>;
       // The full public parameter surface the consolidation must preserve.
       expect(Object.keys(props).sort()).toEqual(
-        ['agent_type', 'context_files', 'context_images', 'description', 'notify_when_done', 'task_prompt', 'thoroughness'].sort()
+        ['read_only', 'context_files', 'context_images', 'description', 'notify_when_done', 'task_prompt', 'thoroughness'].sort()
       );
       expect(props.task_prompt.type).toBe('string');
-      expect(props.agent_type.type).toBe('string');
+      expect(props.read_only.type).toBe('boolean');
       expect(props.description.type).toBe('string');
       expect(props.thoroughness.type).toBe('string');
       expect(props.context_files.type).toBe('array');
@@ -411,36 +410,6 @@ describe('AgentTool', () => {
       }, 'test-call-id');
       expect(oversized.success).toBe(false);
       expect(oversized.error).toContain('Maximum length is 120');
-    });
-
-    it('should reject agent_type that is empty after trimming', async () => {
-      const result = await tool.execute({
-        agent_type: '   ',
-        task_prompt: 'Test task',
-      }, 'test-call-id');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('agent_type cannot be empty');
-    });
-
-    it('should reject agent_type with path-traversal / invalid characters', async () => {
-      const result = await tool.execute({
-        agent_type: '../etc/passwd',
-        task_prompt: 'Test task',
-      }, 'test-call-id');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('invalid characters');
-    });
-
-    it('should reject agent_type longer than 100 characters', async () => {
-      const result = await tool.execute({
-        agent_type: 'a'.repeat(101),
-        task_prompt: 'Test task',
-      }, 'test-call-id');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('too long');
     });
 
     it('should reject non-array context_files', async () => {
@@ -484,31 +453,6 @@ describe('AgentTool', () => {
     });
   });
 
-  describe('cycle-depth guard', () => {
-    it('should reject when the target agent already fills the call chain to MAX_AGENT_CYCLE_DEPTH', async () => {
-      // Exercise the cycle guard in isolation: depth 0 (so the depth check passes)
-      // but a call stack already holding the target agent MAX_AGENT_CYCLE_DEPTH times.
-      const stack = new Array(AGENT_CONFIG.MAX_AGENT_CYCLE_DEPTH).fill('task');
-      const mockAgent = {
-        getInstanceId: () => 'parent-id',
-        getAgentDepth: vi.fn().mockReturnValue(0),
-        getAgentName: vi.fn().mockReturnValue('ally'),
-        getAgentCallStack: vi.fn().mockReturnValue(stack),
-      };
-      registry.registerInstance('agent', mockAgent);
-
-      const result = await tool.execute({
-        agent_type: 'task',
-        task_prompt: 'Recursive task',
-        run_in_background: false,
-      }, 'test-call-id');
-
-      expect(result.success).toBe(false);
-      expect(result.error_type).toBe('validation_error');
-      expect(result.error).toContain('cycle depth');
-    });
-  });
-
   describe('empty-response recovery', () => {
     it('should fall back to a completion notice when the agent yields nothing', async () => {
       // Override the pool so the agent returns empty for both the task and the
@@ -528,9 +472,7 @@ describe('AgentTool', () => {
       });
 
       const result = await tool.execute({
-        agent_type: 'task',
         task_prompt: 'Task that produces no output',
-        run_in_background: false,
       }, 'test-call-id');
 
       expect(result.success).toBe(true);

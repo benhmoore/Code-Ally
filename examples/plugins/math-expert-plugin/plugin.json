@@ -1,7 +1,7 @@
 {
   "name": "math-expert-plugin",
   "version": "1.0.0",
-  "description": "Example plugin with math expert agent and contextual tools",
+  "description": "Math, calculus and linear algebra tools",
   "author": "Claude Code Team",
   "runtime": "python3",
   "dependencies": {
@@ -32,9 +32,6 @@
           "b"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{a} + {b}"
     },
     {
@@ -61,9 +58,6 @@
           "b"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{a} - {b}"
     },
     {
@@ -90,9 +84,6 @@
           "b"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{a} × {b}"
     },
     {
@@ -119,9 +110,6 @@
           "b"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{a} ÷ {b}"
     },
     {
@@ -143,9 +131,6 @@
           "expression"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{expression}"
     },
     {
@@ -171,9 +156,6 @@
           "equation"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{equation}"
     },
     {
@@ -203,9 +185,6 @@
           "expression"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "d/d{variable} {expression}"
     },
     {
@@ -239,9 +218,6 @@
           "expression"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "∫ {expression}"
     },
     {
@@ -275,9 +251,6 @@
           "expression"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "lim {expression} as {variable}→{point}"
     },
     {
@@ -305,9 +278,6 @@
           "matrix"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "det(matrix)"
     },
     {
@@ -335,9 +305,6 @@
           "matrix"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "matrix⁻¹"
     },
     {
@@ -376,9 +343,6 @@
           "matrix_b"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "A × B"
     },
     {
@@ -410,9 +374,6 @@
           "matrix"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "eigenvalues of matrix"
     },
     {
@@ -442,9 +403,6 @@
           "equation"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{equation}"
     },
     {
@@ -482,9 +440,6 @@
           "initial_conditions"
         ]
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{equation} with IVP"
     },
     {
@@ -503,9 +458,6 @@
           }
         }
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "{reason}"
     },
     {
@@ -524,37 +476,8 @@
           }
         }
       },
-      "visible_to": [
-        "math-expert"
-      ],
       "subtext": "Interactive: {expression}",
       "interactive": true
-    }
-  ],
-  "agents": [
-    {
-      "name": "math-expert",
-      "description": "Expert mathematician specializing in arithmetic, algebra, calculus, linear algebra, and differential equations",
-      "system_prompt_file": "agents/math-expert.md",
-      "tools": [
-        "add",
-        "subtract",
-        "multiply",
-        "divide",
-        "calculate",
-        "solve-equation",
-        "differentiate",
-        "integrate",
-        "limit",
-        "matrix-determinant",
-        "matrix-inverse",
-        "matrix-multiply",
-        "matrix-eigenvalues",
-        "solve-ode",
-        "solve-ode-ivp",
-        "cannot-calculate",
-        "interactive-solver"
-      ]
     }
   ],
   "activationMode": "always"

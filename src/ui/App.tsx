@@ -27,7 +27,6 @@ import { ConversationStatus } from './components/ConversationStatus.js';
 import { ConversationMetrics } from './components/ConversationMetrics.js';
 import { Agent } from '../agent/Agent.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
-import { logger } from '../services/Logger.js';
 import { useServiceInitialization } from './hooks/useServiceInitialization.js';
 import { useModalState } from './hooks/useModalState.js';
 import { useSessionResume } from './hooks/useSessionResume.js';
@@ -42,7 +41,6 @@ import { useScheduledTaskCount } from './hooks/useScheduledTaskCount.js';
 import { useTaskWake } from './hooks/useTaskWake.js';
 import { useAgentRouting, type AgentRouting } from './hooks/useAgentRouting.js';
 import { useConversationSelector, selectThinking, selectActivity, shallowEqual } from './hooks/useConversationSelector.js';
-import { switchAgent } from '../services/AgentSwitcher.js';
 import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
 import { clearMarkdownCache } from './components/MarkdownText.js';
 import { getActiveProfile } from '../config/paths.js';
@@ -244,38 +242,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const { isThinking: displayedIsThinking, isCompacting: displayedIsCompacting } =
     useConversationSelector(conversationSource, selectActivity, shallowEqual);
 
-  // Default agent from config (determines Esc behavior and footer hint)
-  const defaultAgent = state.config.default_agent || 'ally';
-
-  // Handler for Esc shortcut to return to default agent
-  const handleSwitchToDefault = async () => {
-    // Only switch if not already on the default agent
-    if (state.currentAgent === defaultAgent) {
-      return;
-    }
-
-    try {
-      const registry = ServiceRegistry.getInstance();
-      const newAgent = await switchAgent(defaultAgent, registry);
-
-      // Emit AGENT_SWITCHED event
-      activityStream.emit({
-        id: `agent_switch_${Date.now()}`,
-        type: ActivityEventType.AGENT_SWITCHED,
-        timestamp: Date.now(),
-        data: {
-          agentName: defaultAgent,
-          agentId: newAgent.getInstanceId(),
-          agentModel: newAgent.getModelClient().modelName,
-        },
-      });
-
-      logger.debug('[APP]', 'Switched to', defaultAgent, 'via Esc shortcut');
-    } catch (error) {
-      logger.error('[APP]', 'Failed to switch to default agent:', error);
-    }
-  };
-
   // Show setup wizard if needed
   const setSetupWizardOpen = modal.setSetupWizardOpen;
   useEffect(() => {
@@ -344,11 +310,11 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   }, [isDebugMode, state.config]);
 
   const displayedAgentName = isChildSelected
-    ? selectedTask?.agentType ?? state.activeAgentId : state.currentAgent;
+    ? selectedTask?.agentType ?? state.activeAgentId : 'ally';
   const displayedModel = isChildSelected
     ? completedChild ? selectedTask?.completedModel : foregroundAgentId === state.activeAgentId
       ? foregroundAgent.getModelClient().modelName : undefined
-    : state.currentAgentModel || state.config.model;
+    : state.config.model;
   const statusIndicator = completedChild ? null : (
     <ConversationStatus
       ownerId={`${foregroundAgentId}:${foregroundAgent.getInstanceId()}`}
@@ -422,9 +388,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             commandHistory={commandHistory || undefined}
             completionProvider={completionProvider || undefined}
             onPermissionModeCycle={permission.cycle}
-            onSwitchToDefault={handleSwitchToDefault}
-            currentAgent={displayedAgentName}
-            defaultAgent={defaultAgent}
             permissionMode={permission.effectiveMode}
             activityStream={activityStream}
             agent={foregroundAgent}
@@ -476,7 +439,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
                 {getActiveProfile() !== 'default' && <> · <Text color={UI_COLORS.PRIMARY}>{getActiveProfile()}</Text></>}
                 {backgroundProcessCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{backgroundProcessCount} running</Text></>}
                 {scheduledTaskCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{scheduledTaskCount} scheduled</Text></>}
-                {displayedAgentName !== defaultAgent && <> · <Text color={UI_COLORS.PRIMARY}>{displayedAgentName}</Text></>}
+                {displayedAgentName !== 'ally' && <> · <Text color={UI_COLORS.PRIMARY}>{displayedAgentName}</Text></>}
               </Text>
             )}
           </Box>
@@ -531,7 +494,7 @@ const AppContent = React.memo(AppContentComponent);
  */
 export const App: React.FC<AppProps> = ({ config, activityStream, agent, ...props }) => {
   const [stream] = useState(() => activityStream ?? new ActivityStream());
-  const routing = useAgentRouting(agent, stream);
+  const routing = useAgentRouting(agent);
   return (
     <TerminalProvider>
       <ActivityProvider activityStream={stream}>

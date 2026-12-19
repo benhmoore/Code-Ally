@@ -51,7 +51,7 @@ function makeProcessor() {
 function makeContext(overrides: Partial<ResponseContext> = {}): ResponseContext {
   return {
     instanceId: 'test-agent',
-    isSpecializedAgent: false,
+    isDelegatedAgent: false,
     generateId: () => 'id-1',
     autoSaveSession: vi.fn(),
     getLLMResponse: vi.fn(async () => ({ role: 'assistant', content: 'done' })),

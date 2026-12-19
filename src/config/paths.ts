@@ -2,17 +2,16 @@
  * Path configuration for Code Ally
  *
  * Defines all standard paths used by the application for configuration,
- * sessions, agents, patches, and caching.
+ * sessions, patches, and caching.
  *
  * Path resolution is profile-aware:
  * - Global paths (ALLY_HOME, COMMAND_HISTORY_FILE, etc.) are shared across profiles
- * - Profile-specific paths (agents, plugins, config, etc.) resolve to the active profile
+ * - Profile-specific paths (plugins, config, etc.) resolve to the active profile
  */
 
 import { homedir } from 'os';
 import { existsSync } from 'fs';
 import { join, dirname, basename, resolve as pathResolve } from 'path';
-import { fileURLToPath } from 'url';
 import { createHash } from 'crypto';
 import { logger } from '../services/Logger.js';
 
@@ -176,30 +175,9 @@ export function getSchedulerLockFile(): string {
   return join(ALLY_HOME, 'scheduler.lock');
 }
 
-/**
- * Built-in agent definitions shipped with the application
- * Located in dist/agents/ after build
- */
-export const BUILTIN_AGENTS_DIR = (() => {
-  const currentFileUrl = import.meta.url;
-  const currentFilePath = fileURLToPath(currentFileUrl);
-  const currentDir = dirname(currentFilePath);
-  // Navigate from dist/config/paths.js to dist/agents/
-  return join(currentDir, '..', 'agents');
-})();
-
 // ============================================================================
 // Profile-Specific Paths (Functions)
 // ============================================================================
-
-/**
- * Get the agents directory for the active profile
- *
- * @returns Path to profile-specific agents directory
- */
-export function getAgentsDir(): string {
-  return join(PROFILES_DIR, ACTIVE_PROFILE, 'agents');
-}
 
 /**
  * Get the marketplace/plugins directory (global, not profile-specific)

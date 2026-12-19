@@ -5,7 +5,7 @@
  * exploration before implementation. The agent can explore, ask clarifying
  * questions, and write a plan before presenting it for user approval.
  *
- * Only available to the main agent (not specialized agents).
+ * Only available to the main agent (not delegated agents).
  */
 
 import { BaseTool } from './BaseTool.js';
@@ -28,9 +28,8 @@ This is the primary way to plan. Use it when:
 - The user asks you to plan, design, or think through an approach
 - A non-trivial task needs structured planning before implementation
 - Adding new features, multi-file changes, architectural decisions, or unclear requirements
-In plan mode, you explore the codebase yourself with read-only tools, write your plan with write-plan, and present it for user approval with exit-plan-mode.
-Skip for: Simple bug fixes, single-line changes, or tasks with very specific instructions.
-Do NOT use the plan agent when the user asks you to plan — use enter-plan-mode instead.`;
+In plan mode, you inspect the codebase directly or with read-only delegates, write your plan with write-plan, and present it for user approval with exit-plan-mode.
+Skip for: Simple bug fixes, single-line changes, or tasks with very specific instructions.`;
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);

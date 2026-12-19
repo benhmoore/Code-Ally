@@ -28,7 +28,7 @@ export interface RequiredToolWarningResult {
 }
 
 /**
- * Tracks required tool execution for specialized agents
+ * Tracks required tool execution for delegated agents
  */
 export class RequiredToolTracker {
   /** Set of required tool names that must be called */

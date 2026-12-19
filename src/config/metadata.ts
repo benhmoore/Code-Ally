@@ -60,9 +60,6 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'api_key',
     'model',
     'service_model',
-    'explore_model',
-    'plan_model',
-    'agent_creation_model',
     'context_size',
     'temperature',
     'max_tokens',
@@ -73,7 +70,6 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'repeat_penalty',
     'stop',
   ],
-  'Agent Settings': ['default_agent'],
   'Execution Settings': [
     'bash_timeout',
     'permission_mode',
@@ -121,9 +117,6 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // LLM Model Settings
   model: 'LLM model name',
   service_model: 'Model for background services (titles, idle messages)',
-  explore_model: 'Model for Explore agent',
-  plan_model: 'Model for Plan agent',
-  agent_creation_model: 'Model for ManageAgents agent',
   provider: 'Model provider',
   endpoint: 'Provider base URL',
   api_key: 'Provider API key (stored encrypted)',
@@ -139,8 +132,6 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   stop: 'JSON array of sequences that end generation',
   stream_responses: 'Stream model output as it arrives',
 
-  // Agent Settings
-  default_agent: 'Default agent at startup',
 
   // Execution Settings
   bash_timeout: 'Bash command timeout (seconds)',

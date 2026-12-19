@@ -22,15 +22,9 @@ export class WebSearchTool extends BaseTool {
   readonly name = 'web-search';
   readonly displayName = 'Web Search';
   readonly description =
-    'Search the web for information using the configured search provider. Returns search results with title, URL, and snippet.';
+    'Search the web with configured Brave or Serper. Use public search terms only. Verify snippets with web-fetch, prefer primary sources, cross-check claims and cite source URLs. Without a provider, fetch supplied URLs directly.';
   readonly capabilities = [ToolCapability.Network] as const;
   readonly isExploratoryTool = true;
-
-  /**
-   * Restrict visibility to research agents only
-   * This tool should not be available to the main agent
-   */
-  readonly visibleTo = ['research'];
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
@@ -131,7 +125,7 @@ export class WebSearchTool extends BaseTool {
     }
 
     try {
-      logger.debug(`[WebSearchTool] Executing search: "${query}" (max: ${numResults})`);
+      logger.debug(`[WebSearchTool] Executing search (max: ${numResults})`);
 
       // Execute search
       const results = await provider.search(query, numResults, searchAPIKey);

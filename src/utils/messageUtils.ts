@@ -402,20 +402,6 @@ export function createPlanAcceptedReminder(): {
   };
 }
 
-/**
- * Create write-temp file hint
- * Returns object with both reminder text and persistence flag
- */
-export function createWriteTempHintReminder(filePath: string): {
-  system_reminder: string;
-  system_reminder_persist: boolean;
-} {
-  const config = SYSTEM_REMINDERS.TOOLS.WRITE_TEMP_HINT;
-  return {
-    system_reminder: resolveReminderText(config, filePath),
-    system_reminder_persist: config.persist,
-  };
-}
 
 // ===========================================
 // TODO LIST REMINDERS

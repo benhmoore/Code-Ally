@@ -10,7 +10,7 @@
  * Both live here rather than inline in the `useInputHandlers` React hook.
  * Inline they cannot be tested without mounting React, and the bash shortcut
  * reaches `BashTool.execute()` directly - bypassing ToolManager argument
- * validation, duplicate detection and tool/agent visibility enforcement.
+ * validation, duplicate detection.
  *
  * This service owns that orchestration. The hook parses the input, calls the
  * service and renders the messages it hands back; the hook performs no
@@ -85,7 +85,7 @@ export class UserShortcutService {
    *
    * Execution goes through `ToolManager.executeTool()` - the same entry point
    * the UI's file/directory mention paths use - so the command inherits schema
-   * validation, duplicate detection, tool/agent binding checks and the tool
+   * validation, duplicate detection, permission checks and the tool
    * execution context. `isUserInitiated` is set because the command came
    * directly from the user rather than from the model.
    */

@@ -15,7 +15,7 @@ export function createDivider(availableWidth: number): string {
 /**
  * Checks if a tool name represents an agent delegation tool
  *
- * Agent delegation tools (like 'agent', 'explore', 'plan') are special
+ * Agent delegation tools (like 'agent', 'sessions') are special
  * tools that delegate work to sub-agents and require different UI treatment,
  * such as nested display and specialized status indicators.
  *
@@ -25,7 +25,7 @@ export function createDivider(availableWidth: number): string {
  * @example
  * ```typescript
  * isAgentDelegation('agent');    // Returns: true
- * isAgentDelegation('explore');  // Returns: true
+ * isAgentDelegation('sessions');  // Returns: true
  * isAgentDelegation('Read');     // Returns: false
  * ```
  */
@@ -40,15 +40,14 @@ export function isAgentDelegation(toolName: string): boolean {
  * to a human-readable format with proper capitalization. Works for both agent
  * names and tool names.
  *
- * @param name - The internal name (e.g., "math-expert", "explore", "web-fetch")
- * @returns The formatted display name (e.g., "Math Expert", "Explore", "Web Fetch")
+ * @param name - The internal name (e.g., "math-expert", "sessions", "web-fetch")
+ * @returns The formatted display name (e.g., "Math Expert", "Sessions", "Web Fetch")
  *
  * @example
  * ```typescript
  * formatDisplayName('math-expert');      // Returns: 'Math Expert'
- * formatDisplayName('explore');          // Returns: 'Explore'
+ * formatDisplayName('sessions');          // Returns: 'Sessions'
  * formatDisplayName('web-fetch');        // Returns: 'Web Fetch'
- * formatDisplayName('my_custom_agent');  // Returns: 'My Custom Agent'
  * ```
  */
 export function formatDisplayName(name: string): string {

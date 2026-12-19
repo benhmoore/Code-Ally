@@ -17,7 +17,8 @@
     "scripts/ally-lab-session.py"
   ],
   "scripts": {
-    "build": "tsc && tsc-alias && node scripts/copy-agents.js && chmod +x dist/cli.js",
+    "prebuild": "node -e \"require('node:fs').rmSync('dist', {recursive:true, force:true})\"",
+    "build": "tsc && tsc-alias && chmod +x dist/cli.js",
     "dev": "tsx src/cli.ts",
     "start": "node dist/cli.js",
     "watch": "tsc --watch",

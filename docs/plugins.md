@@ -1,6 +1,6 @@
 # Plugin Development Guide
 
-Create custom tools and agents for Code Ally.
+Create custom tools for Code Ally.
 
 ## Quick Start
 
@@ -57,38 +57,6 @@ ally
 +my-plugin              # Activate plugin
 "Use my-tool with input 'test'"
 ```
-
-### Create an Agent
-
-Add to your `plugin.json`:
-```json
-{
-  "agents": [{
-    "name": "my-agent",
-    "description": "Specialized agent",
-    "system_prompt_file": "agent.md"
-  }]
-}
-```
-
-Create `agent.md`:
-```markdown
----
-name: my-agent
-description: Specialized agent for my domain
-temperature: 0.3
-tools: ["read", "my-tool"]
----
-
-You are a specialized agent. Help users with [domain] tasks.
-```
-
-Use it:
-```
-"Delegate to my-agent: analyze this data"
-```
-
----
 
 ## Tools
 
@@ -156,27 +124,6 @@ elif command == 'index':
     result = do_index(request)
 ```
 
-### Tool-Agent Binding
-
-When you give an LLM access to a tool, it will try to use it—even when it shouldn't. A database query tool exposed to a general-purpose agent will get called for tasks better handled by file reads. The agent doesn't know better; it just sees a tool that might work.
-
-Tool-agent binding solves this by making tools invisible to agents that shouldn't use them. The tool only appears in the toolbox of agents you specify. Other agents don't know it exists.
-
-Restrict tools to specific agents:
-```json
-{
-  "tools": [{
-    "name": "database-query",
-    "visible_to": ["database-agent"],
-    "command": "python3",
-    "args": ["query.py"]
-  }]
-}
-```
-
-- `visible_to: undefined` or `[]` → visible to all agents
-- `visible_to: ["agent1"]` → only visible to specified agents
-
 ### Node.js Tools
 
 ```json
@@ -203,137 +150,6 @@ async function main(): Promise<void> {
 }
 main();
 ```
-
----
-
-## Agents
-
-### Definition Format
-
-Agents use markdown with YAML frontmatter:
-
-```markdown
----
-name: my-agent
-description: Brief description for agent selection
-model: claude-sonnet-4-5-20250514
-temperature: 0.3
-reasoning_effort: medium
-tools: ["read", "write", "my-tool"]
-usage_guidelines: |
-  **When to use:** User asks for [specific task]
-  **When NOT to use:** [other tasks]
-requirements:
-  require_tool_use: true
----
-
-You are a specialized agent for [domain].
-
-Your workflow:
-1. First step
-2. Second step
-3. Third step
-```
-
-### Frontmatter Fields
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `name` | string | Yes | Agent identifier |
-| `description` | string | Yes | Brief description for selection |
-| `model` | string | No | Model to use (defaults to config) |
-| `temperature` | number | No | 0.0-1.0 (defaults to config) |
-| `reasoning_effort` | string | No | "low", "medium", "high" |
-| `tools` | string[] | No | Allowed tools (see Tool Scoping) |
-| `usage_guidelines` | string | No | Instructions for main agent |
-| `requirements` | object | No | Tool usage requirements |
-| `visible_from_agents` | string[] | No | Agents that can delegate to this agent |
-| `can_delegate_to_agents` | boolean | No | Whether agent can delegate (default: true) |
-| `can_see_agents` | boolean | No | Whether agent sees other agents (default: true) |
-
-### Agent Visibility & Delegation
-
-Agents can call other agents. This is powerful—a planning agent can delegate to a coding agent, which delegates to a testing agent. But it can also cause loops, confusion, or security issues if unrestricted.
-
-Three fields control this:
-
-**`visible_from_agents`** - Who can call this agent?
-```yaml
-visible_from_agents: ["main", "planning-agent"]
-```
-Only listed agents see this agent in their toolbox. Omit for universal visibility.
-
-**`can_delegate_to_agents`** - Can this agent call other agents?
-```yaml
-can_delegate_to_agents: false
-```
-Set `false` to create leaf agents that do work but can't spawn sub-agents. Prevents delegation chains.
-
-**`can_see_agents`** - Does this agent know other agents exist?
-```yaml
-can_see_agents: false
-```
-Set `false` to completely isolate an agent. It won't see agent-related tools at all—useful for focused workers that should never delegate.
-
-**Example: Isolated worker agent**
-```yaml
----
-name: code-reviewer
-description: Reviews code for issues
-can_delegate_to_agents: false
-can_see_agents: false
-tools: ["read", "grep", "glob"]
----
-
-You review code. Analyze what you're given and report findings.
-Never delegate work—complete the review yourself.
-```
-
-This agent can read code but can't call other agents or even know they exist. It's a focused worker.
-
-### Tool Scoping
-
-**Default (no `tools` field):** Plugin agents get core tools + plugin's own tools.
-
-**Explicit:** Only specified tools available.
-```yaml
-tools: ["read", "grep", "my-tool"]
-```
-
-### Usage Guidelines
-
-Help the main agent know when to delegate:
-```yaml
-usage_guidelines: |
-  **When to use:** Database queries, schema analysis
-  **When NOT to use:** File operations, general coding
-  **CRITICAL:** Pass failures verbatim to user
-```
-
-### Requirements
-
-LLMs hallucinate. Ask a math agent "what's 847 × 293?" and it might confidently reply "248,171" without ever calling the calculator tool. It's not lying—it's pattern-matching from training data, and sometimes that produces wrong answers that look right.
-
-Requirements force agents to use their tools. If an agent must call at least one calculation tool before responding, it can't skip straight to a hallucinated answer. The reminder keeps nudging until the agent complies.
-
-Prevent hallucination by requiring tool use:
-
-```yaml
-requirements:
-  required_tools_one_of: ["add", "subtract", "cannot-calculate"]
-  require_tool_use: true
-  reminder_message: "Use your tools or call cannot-calculate"
-```
-
-| Field | Description |
-|-------|-------------|
-| `required_tools_one_of` | At least one must be called |
-| `required_tools_all` | All must be called |
-| `minimum_tool_calls` | Minimum successful calls |
-| `require_tool_use` | At least one call required |
-| `reminder_message` | Custom reminder text |
-
-Only successful calls (`success: true`) count.
 
 ---
 
@@ -588,13 +404,6 @@ ally --debug
 - Return structured results
 - Keep outputs under 10KB
 
-### Agents
-
-- Write specific system prompts with clear workflows
-- Set appropriate temperature (0.2-0.4 analytical, 0.7+ creative)
-- Limit tools to what agent needs
-- Use requirements to prevent hallucination
-
 ### Security
 
 - Validate all parameters
@@ -604,7 +413,7 @@ ally --debug
 
 ### Naming Convention
 
-All tool and agent names must be kebab-case:
+All tool names must be kebab-case:
 - Valid: `my-tool`, `data-processor`, `api-client`
 - Invalid: `my_tool`, `myTool`, `My-Tool`
 
@@ -616,7 +425,7 @@ See `examples/plugins/` for complete working examples:
 
 - **example-py/** - Python string reverser
 - **example-node/** - Node.js string reverser
-- **math-expert-plugin/** - Agent with specialized tools
+- **math-expert-plugin/** - A collection of math tools
 
 ### Complete Plugin Example
 
@@ -625,7 +434,7 @@ See `examples/plugins/` for complete working examples:
 {
   "name": "database-tools",
   "version": "1.0.0",
-  "description": "Database tools with specialized agent",
+  "description": "Database tools",
   "runtime": "python3",
   "activationMode": "tagged",
   "dependencies": {"file": "requirements.txt"},
@@ -635,7 +444,6 @@ See `examples/plugins/` for complete working examples:
     "description": "Execute SQL query",
     "command": "python3",
     "args": ["query.py"],
-    "visible_to": ["database-agent"],
     "schema": {
       "type": "object",
       "properties": {
@@ -643,36 +451,6 @@ See `examples/plugins/` for complete working examples:
       },
       "required": ["query"]
     }
-  }],
-
-  "agents": [{
-    "name": "database-agent",
-    "description": "SQL query and schema expert",
-    "system_prompt_file": "database-agent.md",
-    "temperature": 0.2
   }]
 }
-```
-
-**database-agent.md:**
-```markdown
----
-name: database-agent
-description: SQL query optimization specialist
-temperature: 0.2
-tools: ["read", "query-db"]
-usage_guidelines: |
-  **When to use:** Database queries, schema analysis, SQL optimization
-  **When NOT to use:** File operations, general coding tasks
----
-
-You are a database specialist.
-
-Workflow:
-1. Read and understand schema
-2. Validate SQL syntax
-3. Check for injection vulnerabilities
-4. Execute query
-
-Never execute destructive queries without confirmation.
 ```

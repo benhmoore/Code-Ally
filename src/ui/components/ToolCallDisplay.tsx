@@ -189,12 +189,8 @@ function extractSubtext(toolCall: ToolCallState, toolName: string, isAgentTool: 
   // Fallback to legacy logic if tool-based formatting didn't produce a result
   if (!subtext) {
     // Agent tools: Use task_prompt
-    if (toolName === 'agent' || toolName === 'explore') {
+    if (toolName === 'agent') {
       subtext = args.task_prompt || '';
-    }
-    // Plan tool: Use requirements
-    else if (toolName === 'plan') {
-      subtext = args.requirements || '';
     }
     // All other tools: Use description if provided
     else if (args.description) {
@@ -274,24 +270,9 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   const isAgentDelegation = isAgentDelegationTool(toolCall.toolName);
 
   // Determine display name:
-  // 1. For agent tools: Use agent_type (foundational value) and transform to Title Case
-  // 3. For tools with custom displayName: use that
-  // 4. Otherwise: auto-format the tool name
   let displayName: string;
   if (isAgentDelegation) {
-    // Determine agent_type from tool and transform to Title Case
-    let agentType: string;
-
-    // For 'agent' tool, check agent_type parameter (or default to 'task')
-    if (toolCall.toolName === 'agent') {
-      agentType = toolCall.arguments?.agent_type || 'task';
-    }
-    // For 'explore' and 'plan' tools, the tool name IS the agent type
-    else {
-      agentType = toolCall.toolName; // 'explore' or 'plan'
-    }
-
-    displayName = formatDisplayName(agentType);
+    displayName = toolCall.toolName === 'agent' ? (toolCall.arguments?.read_only ? 'Read-only Task' : 'Task') : formatDisplayName(toolCall.toolName);
   } else {
     // Try to get custom displayName from tool instance
     try {
@@ -603,18 +584,13 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         items.sort((a, b) => a.timestamp - b.timestamp);
 
         // For agent delegations: limit tool calls + compaction notices
-        // Linked plugin agents (dev mode) show last 10, regular agents show last 3
         // Interjections are always shown (they don't count toward the limit)
         if (isAgentDelegation && !config?.show_full_tool_output) {
           const interjectionItems = items.filter(i => i.type === 'interjection');
           const otherItems = items.filter(i => i.type !== 'interjection');
 
-          // Use expanded limit for linked plugin agents (dev mode), otherwise default
-          const isLinkedPluginAgent = toolCall.result?._isLinkedPluginAgent === true;
-          const itemLimit = isLinkedPluginAgent
-            ? BUFFER_SIZES.LINKED_PLUGIN_ITEMS_PREVIEW
-            : BUFFER_SIZES.TOP_ITEMS_PREVIEW;
 
+          const itemLimit = BUFFER_SIZES.TOP_ITEMS_PREVIEW;
           if (otherItems.length > itemLimit) {
             const truncated = otherItems.slice(-itemLimit);
             items.length = 0;

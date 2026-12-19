@@ -9,7 +9,7 @@
  * - Per-turn tracking (counters reset after each turn)
  * - Checkpoint triggering at configured interval
  * - Prompt truncation at sentence boundaries
- * - Skip logic for specialized agents and short prompts
+ * - Skip logic for delegated agents and short prompts
  * - Session restoration (prompt extraction)
  * - Conversation clear (counter reset)
  * - Counter increment on tool execution
@@ -86,7 +86,7 @@ describe('Checkpoint Reminder System', () => {
     // Create agent config
     const agentConfig: AgentConfig = {
       config: mockConfig,
-      isSpecializedAgent: false,
+      isDelegatedAgent: false,
       agentType: 'main',
     };
 
@@ -185,12 +185,12 @@ describe('Checkpoint Reminder System', () => {
     });
   });
 
-  describe('Specialized agents', () => {
-    it('should ALLOW checkpoints for specialized agents (they need to stay on task)', () => {
-      // Create a specialized agent config
+  describe('Delegated agents', () => {
+    it('should ALLOW checkpoints for delegated agents (they need to stay on task)', () => {
+      // Create a delegated agent config
       const specializedAgentConfig: AgentConfig = {
         config: mockConfig,
-        isSpecializedAgent: true,
+        isDelegatedAgent: true,
         agentType: 'specialized',
       };
 
@@ -207,7 +207,7 @@ describe('Checkpoint Reminder System', () => {
 
       const checkpoint = specializedAgent.generateCheckpointReminder();
 
-      // Specialized agents (Plan, Explore) SHOULD get checkpoint reminders to stay on task
+      // Delegated agents (Plan, Explore) SHOULD get checkpoint reminders to stay on task
       expect(checkpoint).not.toBeNull();
       expect(checkpoint).toContain('Progress checkpoint');
       expect(checkpoint).toContain('Last user message you are responding to:');

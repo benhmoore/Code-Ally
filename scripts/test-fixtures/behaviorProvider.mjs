@@ -95,7 +95,6 @@ Object.defineProperty(globalThis, 'fetch', {
           case 0:
             tool_calls = [
               call('agent', {
-                agent_type: 'task',
                 task_prompt:
                   'Read ' +
                   config.workspace +

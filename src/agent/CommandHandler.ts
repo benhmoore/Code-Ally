@@ -27,7 +27,6 @@ import { ConfigCommand } from './commands/ConfigCommand.js';
 import { ModelCommand } from './commands/ModelCommand.js';
 import { ProjectCommand } from './commands/ProjectCommand.js';
 import { TodoCommand } from './commands/TodoCommand.js';
-import { AgentCommand } from './commands/AgentCommand.js';
 import { MarketplaceCommand } from './commands/MarketplaceCommand.js';
 import { MCPCommand } from './commands/MCPCommand.js';
 import { MemoryCommand } from './commands/MemoryCommand.js';
@@ -36,7 +35,6 @@ import { RenameCommand } from './commands/RenameCommand.js';
 import { ResumeCommand } from './commands/ResumeCommand.js';
 import { PromptCommand } from './commands/PromptCommand.js';
 import { TaskCommand } from './commands/TaskCommand.js';
-import { SwitchCommand } from './commands/SwitchCommand.js';
 import { HelpCommand } from './commands/HelpCommand.js';
 import { CompactCommand } from './commands/CompactCommand.js';
 import { RewindCommand } from './commands/RewindCommand.js';
@@ -69,7 +67,6 @@ export class CommandHandler {
 
     // Register class-based commands
     this.registerCommand(new AddDirCommand());
-    this.registerCommand(new AgentCommand());
     this.registerCommand(new ClearCommand());
     this.registerCommand(new CompactCommand());
     this.registerCommand(new ConfigCommand());
@@ -96,7 +93,6 @@ export class CommandHandler {
     this.registerCommand(new RewindCommand());
     this.registerCommand(new ScheduleCommand());
     this.registerCommand(new SkillCommand());
-    this.registerCommand(new SwitchCommand());
     this.registerCommand(new TaskCommand());
     this.registerCommand(new TodoCommand());
     this.registerCommand(new UndoCommand());

@@ -2,7 +2,7 @@
  * YAML frontmatter parsing utilities
  *
  * Provides functions for parsing YAML-style frontmatter from markdown files.
- * Used for agent definitions and plugin configurations.
+ * Used for skill and command metadata.
  */
 
 /**
@@ -10,8 +10,8 @@
  *
  * Supports:
  * - Simple key-value pairs (string, number, boolean)
- * - JSON arrays (e.g., tools: ["Read", "Write"], visible_from_agents: ["explore", "plan"])
- * - Boolean values (e.g., can_delegate_to_agents: true, can_see_agents: false)
+ * - JSON arrays (e.g., tools: ["Read", "Write"], tags: ["code", "docs"])
+ * - Boolean values (e.g., enabled: true, visible: false)
  * - Multiline strings using pipe syntax (key: |)
  * - Nested objects with 2-space indentation
  *
@@ -21,18 +21,18 @@
  * @example
  * ```typescript
  * const frontmatter = `
- * name: "My Agent"
+ * name: "My Skill"
  * tools: ["Read", "Write"]
- * visible_from_agents: ["explore", "plan"]
- * can_delegate_to_agents: false
- * can_see_agents: true
+ * tags: ["code", "docs"]
+ * enabled: false
+ * visible: true
  * requirements:
  *   require_tool_use: true
  *   max_retries: 2
  * `;
  * const metadata = parseFrontmatterYAML(frontmatter);
- * // { name: "My Agent", tools: ["Read", "Write"], visible_from_agents: ["explore", "plan"],
- * //   can_delegate_to_agents: false, can_see_agents: true,
+ * // { name: "My Skill", tools: ["Read", "Write"], tags: ["code", "docs"],
+ * //   enabled: false, visible: true,
  * //   requirements: { require_tool_use: true, max_retries: 2 } }
  * ```
  */
@@ -93,7 +93,7 @@ export function parseFrontmatterYAML(frontmatter: string): Record<string, any> {
           metadata[key] = multilineContent.join('\n').trim();
           continue; // Don't increment i again, already done
         }
-        // Handle JSON arrays (for tools, visible_from_agents fields)
+        // Handle JSON arrays (for tools, tags fields)
         else if (value.trim().startsWith('[')) {
           try {
             metadata[key] = JSON.parse(value);
@@ -102,7 +102,7 @@ export function parseFrontmatterYAML(frontmatter: string): Record<string, any> {
             metadata[key] = value.replace(/^["']|["']$/g, '');
           }
         }
-        // Handle boolean values (for can_delegate_to_agents, can_see_agents fields)
+        // Handle boolean values (for enabled, visible fields)
         else if (value.trim() === 'true') {
           metadata[key] = true;
         }
@@ -197,11 +197,11 @@ export function parseFrontmatterYAML(frontmatter: string): Record<string, any> {
  * @example
  * ```typescript
  * const content = `---
- * name: "Agent"
+ * name: "Skill"
  * ---
  * This is the body`;
  * const result = extractFrontmatter(content);
- * // { frontmatter: 'name: "Agent"', body: 'This is the body' }
+ * // { frontmatter: 'name: "Skill"', body: 'This is the body' }
  * ```
  */
 export function extractFrontmatter(

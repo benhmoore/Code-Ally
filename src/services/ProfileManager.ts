@@ -1,7 +1,7 @@
 /**
  * ProfileManager - Profile management service
  *
- * Manages user profiles with isolated configurations, plugins, agents, and prompts.
+ * Manages user profiles with isolated configurations, plugins and prompts.
  * Each profile maintains its own directory structure and settings.
  *
  * Features:
@@ -33,7 +33,6 @@ export class ProfileManager implements IService {
 
   // Profile subdirectories
   private static readonly SUBDIRECTORIES = [
-    'agents',
     'plugins',
     'plugin-envs',
     'prompts',
@@ -161,7 +160,7 @@ export class ProfileManager implements IService {
   /**
    * Copy profile data from source to target
    *
-   * Copies: config.json, agents/, prompts/
+   * Copies: config.json, prompts/
    * Does NOT copy: plugin-envs/ (to avoid environment conflicts)
    *
    * @param sourceName - Source profile name
@@ -182,12 +181,6 @@ export class ProfileManager implements IService {
       // Config file doesn't exist, that's okay
       logger.debug(`[PROFILE] No config.json to copy from ${sourceName}`);
     }
-
-    // Copy agents directory
-    await this.copyDirectory(
-      join(sourcePath, 'agents'),
-      join(targetPath, 'agents')
-    );
 
     // Copy prompts directory
     await this.copyDirectory(
@@ -490,13 +483,12 @@ export class ProfileManager implements IService {
     if (!force) {
       const stats = await this.getProfileStats(name);
       const hasData = stats.plugin_count > 0 ||
-                      stats.agent_count > 0 ||
                       stats.prompt_count > 0 ||
                       stats.config_overrides > 0;
 
       if (hasData) {
         throw new Error(
-          `Profile '${name}' contains data (${stats.plugin_count} plugins, ${stats.agent_count} agents, ${stats.prompt_count} prompts). Use force=true to delete anyway.`
+          `Profile '${name}' contains data (${stats.plugin_count} plugins, ${stats.prompt_count} prompts). Use force=true to delete anyway.`
         );
       }
     }
@@ -540,7 +532,6 @@ export class ProfileManager implements IService {
             description: profile.description,
             created_at: profile.created_at,
             plugin_count: stats.plugin_count,
-            agent_count: stats.agent_count,
             prompt_count: stats.prompt_count,
           });
         } catch (error) {
@@ -573,9 +564,6 @@ export class ProfileManager implements IService {
     // Count plugins
     const pluginCount = await this.countDirectoryEntries(join(profilePath, 'plugins'));
 
-    // Count agents
-    const agentCount = await this.countDirectoryEntries(join(profilePath, 'agents'));
-
     // Count prompts
     const promptCount = await this.countDirectoryEntries(join(profilePath, 'prompts'));
 
@@ -598,7 +586,6 @@ export class ProfileManager implements IService {
 
     return {
       plugin_count: pluginCount,
-      agent_count: agentCount,
       prompt_count: promptCount,
       config_overrides: configOverrides,
     };

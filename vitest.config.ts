@@ -30,7 +30,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text-summary', 'lcov'],
       include: ['src/**'],
-      exclude: ['src/**/__tests__/**', 'src/agents/**', 'dist/**'],
+      exclude: ['src/**/__tests__/**', 'dist/**'],
       // Floors just below where coverage stands today, raised deliberately as
       // it improves. NOT `autoUpdate: true`: that re-arms each threshold at the
       // exact measured value every run, and coverage moves by ~0.01% run to run
@@ -56,7 +56,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@agent': resolve(import.meta.dirname, './src/agent'),
-      '@agents': resolve(import.meta.dirname, './src/agents'),
       '@services': resolve(import.meta.dirname, './src/services'),
       '@tools': resolve(import.meta.dirname, './src/tools'),
       '@utils': resolve(import.meta.dirname, './src/utils'),

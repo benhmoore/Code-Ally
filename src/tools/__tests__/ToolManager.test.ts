@@ -175,7 +175,7 @@ describe('ToolManager', () => {
     });
 
     it.each([true, false])('keeps an empty allow-list separate from unrestricted definitions (restricted first: %s)', (restrictedFirst) => {
-      const restricted = () => toolManager.getFunctionDefinitions(undefined, undefined, []);
+      const restricted = () => toolManager.getFunctionDefinitions(undefined, []);
       const unrestricted = () => toolManager.getFunctionDefinitions();
       if (restrictedFirst) {
         expect(restricted()).toEqual([]);
@@ -189,7 +189,7 @@ describe('ToolManager', () => {
     it('does not reorder caller-owned tool filters when caching definitions', () => {
       const excluded = ['write', 'read'];
       const allowed = ['write', 'test-tool', 'read'];
-      toolManager.getFunctionDefinitions(excluded, undefined, allowed);
+      toolManager.getFunctionDefinitions(excluded, allowed);
       expect(excluded).toEqual(['write', 'read']);
       expect(allowed).toEqual(['write', 'test-tool', 'read']);
     });
@@ -303,13 +303,13 @@ describe('ToolManager', () => {
 
     it('is NOT filtered by agent name (the main agent is itself named, e.g. "ally")', () => {
       // Restriction is enforced at the Agent boundary via excludeTools, not by name here.
-      const asAlly = mainOnlyManager.getFunctionDefinitions(undefined, 'ally').map(d => d.function.name);
+      const asAlly = mainOnlyManager.getFunctionDefinitions().map(d => d.function.name);
       expect(asAlly).toContain('main-only');
     });
 
     it('is hidden once excluded (the delegated-agent path)', () => {
       const excluded = mainOnlyManager.getMainAgentOnlyToolNames();
-      const names = mainOnlyManager.getFunctionDefinitions(excluded, 'explore').map(d => d.function.name);
+      const names = mainOnlyManager.getFunctionDefinitions(excluded).map(d => d.function.name);
       expect(names).not.toContain('main-only');
       expect(names).toContain('read'); // unrelated tools still visible
     });

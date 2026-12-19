@@ -41,7 +41,7 @@ function buildOrchestrator(executeTool: ReturnType<typeof vi.fn>) {
   };
   const orchestrator = new ToolOrchestrator(manager as any, stream, agent as any, {
     config: {},
-    isSpecializedAgent: false,
+    isDelegatedAgent: false,
   } as any);
   return { orchestrator, emit };
 }

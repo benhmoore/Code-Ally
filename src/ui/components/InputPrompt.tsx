@@ -85,12 +85,6 @@ interface InputPromptProps {
   completionProvider?: CompletionProvider;
   /** Callback to toggle auto-allow mode during permission prompts */
   onPermissionModeCycle?: () => void;
-  /** Callback to switch back to default agent (Esc shortcut) */
-  onSwitchToDefault?: () => void;
-  /** Current active agent name (for Esc behavior) */
-  currentAgent?: string;
-  /** Default agent from config (Esc won't switch if already on default) */
-  defaultAgent?: string;
   /** Activity stream for emitting events */
   activityStream?: ActivityStream;
   /** Agent instance for interruption */
@@ -140,9 +134,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   commandHistory,
   completionProvider,
   onPermissionModeCycle,
-  onSwitchToDefault,
-  currentAgent,
-  defaultAgent = 'ally',
   activityStream,
   agent,
   prefillText,
@@ -618,13 +609,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
       });
       return;
     }
-
-    if (currentAgent && currentAgent !== defaultAgent && onSwitchToDefault) {
-      logger.debug('[INPUT] Escape - returning to default agent:', defaultAgent);
-      onSwitchToDefault();
-      return;
-    }
-
     if (currentActivityStream) {
       escCountRef.current += 1;
       if (escTimerRef.current) clearTimeout(escTimerRef.current);

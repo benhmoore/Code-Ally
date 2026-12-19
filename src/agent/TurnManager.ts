@@ -7,7 +7,7 @@
  * - Enforce maximum duration limits
  * - Provide duration information for time-aware features
  *
- * This is primarily used for specialized agents (subagents) to prevent
+ * This is primarily used for delegated agents (subagents) to prevent
  * them from running indefinitely. The main agent typically doesn't have
  * duration limits.
  */

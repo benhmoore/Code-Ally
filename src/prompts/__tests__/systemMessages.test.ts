@@ -3,19 +3,17 @@ import { getAgentSystemPrompt, getDynamicContextBlock, getMainSystemPrompt } fro
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 
 describe('systemMessages', () => {
-  it.each(['quick', 'medium', 'very thorough', 'uncapped'])('keeps leaf exploration guidance executable at %s thoroughness', async (thoroughness) => {
+  it.each(['quick', 'medium', 'very thorough', 'uncapped'])('keeps delegated task guidance executable at %s thoroughness', async (thoroughness) => {
     const prompt = await getAgentSystemPrompt({
       agentSystemPrompt: 'Explore the requested code.',
       taskPrompt: 'Locate the request handler.',
-      agentType: 'explore',
       thoroughness,
-      agentDepth: 1,
     });
     expect(prompt).toContain('do not delegate');
     expect(prompt).not.toContain('**Delegation**');
     expect(prompt).not.toContain('explore()');
     expect(prompt).not.toContain('delegate details');
-    expect(prompt).toContain('**Tool calls**');
+    expect(prompt).toContain('Thoroughness: ' + thoroughness);
   });
 
   it('keeps interactive and unattended guidance distinct through named options', async () => {
@@ -32,7 +30,6 @@ describe('systemMessages', () => {
       agentSystemPrompt: 'Review correctness without editing.',
       taskPrompt: 'Inspect transaction isolation.',
       reasoningEffort: 'medium',
-      agentDepth: 1,
     });
     expect(prompt).toContain('**Primary Identity:**\nReview correctness without editing.');
     expect(prompt).toContain('**Current Task:**\nInspect transaction isolation.');
@@ -69,8 +66,8 @@ Tool rules:
 - After a checkpoint, trust its carried state and query only a specific missing fact needed by the next action.
 - Once evidence supports the next edit or verification, act and use build/test feedback for narrow follow-up.
 - Treat self-authored plans, contracts, and tests as fallible interpretations of the original request. Resolve conflicts against the user's requirements, correcting generated documents and tests together with the implementation. Passing tests alone does not prove the request is satisfied.
-- Delegate self-contained work or synthesis, not raw context transport. Ask for compact conclusions, exact symbols or locations, or an independently verifiable change.
-- Never ask a delegate to dump whole files or large tool outputs. Create scratch notes only to preserve durable synthesized conclusions across a long investigation.
+- Use agent for self-contained work. Set read_only=true for research, analysis and planning. Ask for compact conclusions, exact symbols or locations, or an independently verifiable change.
+- Never ask a delegate to dump whole files or large tool outputs.
 - For different independent operations, emit separate native tool calls in one response.
 - Do not call unrelated tools or describe a tool call instead of making it.`)).toBe(true);
   });

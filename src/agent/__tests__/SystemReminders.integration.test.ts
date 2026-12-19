@@ -201,12 +201,12 @@ describe('System Reminders Integration', () => {
       expect(messages.filter(m => m.role === 'system' && m.content.includes('time budget')).length).toBe(0);
     });
 
-    it('should handle specialized agent context overload warning (persistent)', () => {
-      // Specialized agents get a persistent warning about context limits
+    it('should handle delegated agent context overload warning (persistent)', () => {
+      // Delegated agents get a persistent warning about context limits
       let result = 'Agent task completed';
       result = injectSystemReminder(
         result,
-        'Warning: This specialized agent has consumed 85% of available context. Future tool calls may fail.',
+        'Warning: This delegated agent has consumed 85% of available context. Future tool calls may fail.',
         true // Persistent - agents need to remember this across turns
       );
 
@@ -215,7 +215,7 @@ describe('System Reminders Integration', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Warning: This specialized agent');
+      expect(manager.getMessages()[0].content).toContain('Warning: This delegated agent');
     });
 
     it('should clean up exploratory tool warnings', () => {
@@ -359,7 +359,7 @@ describe('System Reminders Integration', () => {
 
   describe('Real-world scenarios', () => {
     it('should handle agent delegation chain with multiple task contexts', () => {
-      // Root agent delegates to specialized agent, which delegates to another
+      // Root agent delegates to delegated agent, which delegates to another
       manager.addMessage(createSystemMessage('You are a helpful assistant.'));
 
       // First delegation - persistent

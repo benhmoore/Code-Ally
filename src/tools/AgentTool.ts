@@ -1,33 +1,20 @@
-/**
- * AgentTool - Delegate tasks to specialized agents
- *
- * Creates and manages sub-agents with specialized system prompts.
- * Agents can be loaded from built-in library (dist/agents/) or user directory (~/.ally/profiles/{profile}/agents/).
- * Sub-agents run in isolated contexts with their own tools and message history.
- *
- * IMPORTANT: Sub-agents inherit the same permission screening as the main agent.
- * All tool calls (writes, edits, bash commands, etc.) will prompt for user permission.
- */
-
 import { BaseTool } from './BaseTool.js';
 import { ToolResult, FunctionDefinition, ActivityEventType, Message } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry, ScopedServiceRegistryProxy } from '../services/ServiceRegistry.js';
-import { AgentManager } from '../services/AgentManager.js';
-import type { BaseAgentConfig } from '../types/agents.js';
 import { Agent, AgentConfig } from '../agent/Agent.js';
 import { ModelClient } from '../llm/ModelClient.js';
 import { logger } from '../services/Logger.js';
 import { ToolManager } from './ToolManager.js';
 import { formatError } from '../utils/errorUtils.js';
-import { BUFFER_SIZES, TEXT_LIMITS, ID_GENERATION, AGENT_CONFIG, PERMISSION_MESSAGES, AGENT_TYPES, THOROUGHNESS_LEVELS, VALID_THOROUGHNESS, CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
+import { BUFFER_SIZES, TEXT_LIMITS, ID_GENERATION, AGENT_CONFIG, PERMISSION_MESSAGES, applyLeafDelegationPolicy, THOROUGHNESS_LEVELS, VALID_THOROUGHNESS, CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
 import { ModelCapabilitiesIndex } from '../services/ModelCapabilitiesIndex.js';
 import { fileToBase64 } from '../utils/imageUtils.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
 import { runFleetDelegation, backgroundedMessage } from './fleetDelegation.js';
 import { getThoroughnessDuration, getThoroughnessMaxTokens, formatElapsed } from '../ui/utils/timeUtils.js';
 import { createAgentPersistenceReminder } from '../utils/messageUtils.js';
-import { getModelClientForAgent } from '../utils/modelClientUtils.js';
+import { createModelClient } from '../llm/createModelClient.js';
 import { extractSummaryFromConversation } from '../utils/agentUtils.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import {
@@ -37,48 +24,39 @@ import {
   cancelRunningBackgroundAgents,
 } from '../utils/delegationUtils.js';
 
-/**
- * Parameters for agent execution
- */
+const LOCAL_READ_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'tree']);
+const READ_ONLY_TOOLS = new Set([...LOCAL_READ_TOOLS, 'web-search', 'web-fetch', 'send-message']);
+
 interface AgentExecutionParams {
+  access: 'standard' | 'read-only' | 'plan';
   agentType: string;
   taskPrompt: string;
   description?: string;
   thoroughness: string;
   callId: string;
   depth: number;
-  parentAgentName?: string;
   initialMessages?: Message[];
   contextImages?: string[];
   /** Auto-wake the idle main agent when this background run completes (default false). */
   notifyWhenDone?: boolean;
 }
 
-/**
- * Parameters for executing an agent task
- */
-interface AgentTaskExecutionParams extends AgentExecutionParams {
-  agentData: any;
-}
-
 export class AgentTool extends BaseTool {
   readonly name = 'agent';
   readonly description =
-    'Delegate tasks; calls may run in parallel';
+    'Delegate independent work in parallel. Set read_only for investigation, research or planning';
   /** Delegates; the child agent's own tool calls are gated individually. */
   readonly capabilities = [] as const;
   readonly suppressExecutionAnimation = true; // Agent manages its own display
   readonly shouldCollapse = true; // Collapse after completion
   readonly hideOutput = false; // Agents never hide their own output
   readonly usageGuidance = `**When to use agent:**
-Complex tasks requiring specialized expertise or distinct workflows.
-NOT for: Exploration (use explore), planning (use plan).
+Use read_only=true for analysis, web research and planning. Omit it for implementation. Plan mode always limits delegates to local inspection.
 
 **Delegation is asynchronous:** Agents run concurrently and report completion automatically.
 Spawn them and keep working — results are delivered to you automatically when ready.
 Continue independent work after launching an agent; use wait only when you need a result.`;
 
-  private agentManager: AgentManager | null = null;
   private activeDelegations: Map<string, any> = new Map();
 
   constructor(activityStream: ActivityStream) {
@@ -128,14 +106,15 @@ Continue independent work after launching an agent; use wait only when you need 
         description: this.description,
         parameters: {
           type: 'object',
+          additionalProperties: false,
           properties: {
+            read_only: {
+              type: 'boolean',
+              description: 'Limit tools to inspection, web lookup and internal messages. Plan mode forces local inspection only.',
+            },
             task_prompt: {
               type: 'string',
               description: 'Self-contained task, including relevant paths, errors, and constraints.',
-            },
-            agent_type: {
-              type: 'string',
-              description: `Agent type (default: ${AGENT_TYPES.TASK}).`,
             },
             description: {
               type: 'string',
@@ -176,7 +155,13 @@ Continue independent work after launching an agent; use wait only when you need 
   protected async executeImpl(args: any): Promise<ToolResult> {
     this.captureParams(args);
 
-    const agentType = (args.agent_type || AGENT_TYPES.TASK).trim();
+    const agentType = 'task';
+    const properties = this.getFunctionDefinition().function.parameters.properties;
+    const unknown = Object.keys(args).find(key => !Object.hasOwn(properties, key));
+    if (unknown) return this.formatErrorResponse('Unknown agent parameter: ' + unknown, 'validation_error');
+    if (args.read_only !== undefined && typeof args.read_only !== 'boolean') {
+      return this.formatErrorResponse('read_only must be a boolean', 'validation_error');
+    }
     const taskPrompt = args.task_prompt;
     const description = typeof args.description === 'string' ? args.description.trim() : undefined;
     const thoroughness = args.thoroughness ?? THOROUGHNESS_LEVELS.UNCAPPED;
@@ -191,40 +176,6 @@ Continue independent work after launching an agent; use wait only when you need 
         'task_prompt parameter is required and must be a string',
         'validation_error',
         'Example: agent(task_prompt="Analyze this code")'
-      );
-    }
-
-    // Validate agent_type if provided
-    if (args.agent_type && typeof args.agent_type !== 'string') {
-      return this.formatErrorResponse(
-        'agent_type must be a string',
-        'validation_error'
-      );
-    }
-
-    // Validate agent_type is not empty after trimming
-    if (agentType.length === 0) {
-      return this.formatErrorResponse(
-        'agent_type cannot be empty',
-        'validation_error'
-      );
-    }
-
-    // Validate agent_type against path traversal attacks
-    // Only allow alphanumeric characters, hyphens, and underscores
-    const safeAgentTypePattern = /^[a-zA-Z0-9_-]+$/;
-    if (!safeAgentTypePattern.test(agentType)) {
-      return this.formatErrorResponse(
-        'agent_type contains invalid characters. Only alphanumeric characters, hyphens, and underscores are allowed',
-        'validation_error'
-      );
-    }
-
-    // Validate agent_type length to prevent excessively long names
-    if (agentType.length > 100) {
-      return this.formatErrorResponse(
-        'agent_type is too long. Maximum length is 100 characters',
-        'validation_error'
       );
     }
 
@@ -299,32 +250,12 @@ Continue independent work after launching an agent; use wait only when you need 
     // Validate depth limit
     if (newDepth > AGENT_CONFIG.MAX_AGENT_DEPTH) {
       return this.formatErrorResponse(
-        `Cannot delegate to agent '${agentType}': maximum nesting depth (${AGENT_CONFIG.MAX_AGENT_DEPTH}) exceeded. Current depth: ${currentDepth}, attempted depth: ${newDepth}. Maximum structure: Ally → Agent1 → Agent2 → Agent3.`,
+        `Cannot delegate to agent '${agentType}': maximum nesting depth (${AGENT_CONFIG.MAX_AGENT_DEPTH}) exceeded. Current depth: ${currentDepth}, attempted depth: ${newDepth}.`,
         'depth_limit_exceeded'
       );
     }
 
-    // Prevent deep cycles (allow cycles up to MAX_AGENT_CYCLE_DEPTH)
-    // Example allowed (with MAX=2): explore → explore (depth 2)
-    // Example blocked (with MAX=2): explore → explore → explore (depth 3)
-    const currentAgentName = currentAgent?.getAgentName?.();
-    const currentCallStack = currentAgent?.getAgentCallStack?.() ?? [];
-
-    // Count how many times the target agent already appears in the call stack
-    const occurrenceCount = currentCallStack.filter((name: string) => name === agentType).length;
-
-    if (occurrenceCount >= AGENT_CONFIG.MAX_AGENT_CYCLE_DEPTH) {
-      // Agent already appears MAX_AGENT_CYCLE_DEPTH+ times, adding it again would exceed limit
-      const fullChain = currentAgentName
-        ? [...currentCallStack, currentAgentName, agentType]
-        : [...currentCallStack, agentType];
-      const chainVisualization = fullChain.join(' → ');
-      return this.formatErrorResponse(
-        `Cannot delegate to agent '${agentType}': it already appears ${occurrenceCount} times in the call chain (${chainVisualization}). Maximum cycle depth is ${AGENT_CONFIG.MAX_AGENT_CYCLE_DEPTH}.`,
-        'validation_error'
-      );
-    }
-
+    const planMode = registry.get('plan_mode_manager')?.isActive();
     // Execute single agent - pass currentCallId to avoid race conditions
     // IMPORTANT: this.currentCallId is set by BaseTool.execute() before executeImpl is called
     // We capture it here to avoid it being overwritten by concurrent executions
@@ -396,7 +327,7 @@ Continue independent work after launching an agent; use wait only when you need 
             undefined, // abort signal (agent doesn't exist yet)
             false, // isUserInitiated
             true,  // isContextFile - enables per-result limit
-            agentType, // currentAgentName for tool-agent binding validation
+            agentType,
             {
               agentId: `context:${toolCallId}`,
               agentName: agentType,
@@ -445,143 +376,30 @@ Continue independent work after launching an agent; use wait only when you need 
       }
     }
 
-    return await this.executeSingleAgentWrapper({
+    return await this.executeSingleAgent({
+      access: planMode ? 'plan' : args.read_only ? 'read-only' : 'standard',
       agentType,
       taskPrompt,
       description,
       thoroughness,
       callId,
       depth: newDepth,
-      parentAgentName: currentAgentName,
       initialMessages,
       contextImages,
       notifyWhenDone,
     });
   }
 
-  /**
-   * Execute a single agent and format the result
-   */
-  private async executeSingleAgentWrapper(params: AgentExecutionParams): Promise<ToolResult> {
-    const { agentType, callId, thoroughness } = params;
-
-    logger.debug('[AGENT_TOOL] Executing single agent:', agentType, 'callId:', callId, 'thoroughness:', thoroughness);
-
-    try {
-      const result = await this.executeSingleAgent(params);
-
-      if (result.success) {
-        // Build response with agent_id (always returned since agents always persist)
-        const successResponse: Record<string, any> = {
-          content: result.result, // Human-readable output for LLM
-          agent_used: result.agent_used,
-          duration_seconds: result.duration_seconds,
-        };
-
-        // Always include agent_id when available (with explicit persistence flags)
-        if (result.agent_id) {
-          successResponse.agent_id = result.agent_id;
-          // PERSIST: false - Ephemeral: Coaching about send-message for follow-ups
-          // Cleaned up after turn since agent should integrate advice, not need constant reminding
-          const reminder = createAgentPersistenceReminder(result.agent_id);
-          Object.assign(successResponse, reminder);
-        }
-
-        // Pass through linked plugin agent flag for UI behavior
-        if (result._isLinkedPluginAgent) {
-          successResponse._isLinkedPluginAgent = true;
-        }
-
-        return this.formatSuccessResponse(successResponse);
-      } else {
-        return this.formatErrorResponse(
-          result.error || 'Agent execution failed',
-          result.error_type || 'execution_error',
-          undefined,
-          {
-            agent_used: result.agent_used,
-          }
-        );
-      }
-    } catch (error) {
-      const errorType = (error as any)?.error_type || 'execution_error';
-      return this.formatErrorResponse(
-        `Agent execution failed: ${formatError(error)}`,
-        errorType,
-        undefined,
-        {
-          agent_used: agentType,
-        }
-      );
-    }
-  }
-
-  /**
-   * Execute a single agent delegation
-   *
-   * Agents always persist in the agent pool for reuse.
-   */
-  private async executeSingleAgent(params: AgentExecutionParams): Promise<any> {
-    const { agentType, taskPrompt, description, thoroughness, callId, depth, parentAgentName, initialMessages, contextImages, notifyWhenDone } = params;
+  private async executeSingleAgent(params: AgentExecutionParams): Promise<ToolResult> {
+    const { agentType, taskPrompt, thoroughness, callId } = params;
 
     logger.debug('[AGENT_TOOL] executeSingleAgent START:', agentType, 'callId:', callId, 'thoroughness:', thoroughness);
 
     try {
-      // Get agent manager
-      logger.debug('[AGENT_TOOL] Getting agent manager...');
-      const agentManager = this.getAgentManager();
-
-      // Load agent data (from built-in or user directory)
-      // Pass current agent name for visibility filtering, but treat 'ally' as undefined (main assistant)
-      // This ensures agents with visible_from_agents: [] can be accessed from main ally
-      const callerForVisibility = parentAgentName === AGENT_TYPES.ALLY ? undefined : parentAgentName;
-      logger.debug('[AGENT_TOOL] Loading agent:', agentType, 'caller:', parentAgentName || 'main', '(visibility caller:', callerForVisibility || 'main', ')');
-      let agentData = await agentManager.loadAgent(agentType, callerForVisibility);
-      logger.debug('[AGENT_TOOL] Agent data loaded:', agentData ? 'success' : 'null');
-
-      if (!agentData) {
-        // Fall back to task agent - allowing the model to create named aliases
-        logger.debug('[AGENT_TOOL] Agent not found, creating alias for task agent with name:', agentType);
-        const taskAgentData = await agentManager.loadAgent(AGENT_TYPES.TASK, parentAgentName);
-
-        if (!taskAgentData) {
-          const result = this.formatErrorResponse(
-            `Agent '${agentType}' not found and fallback to '${AGENT_TYPES.TASK}' agent also failed`,
-            'system_error',
-            undefined,
-            { agent_used: agentType }
-          );
-          return result;
-        }
-
-        // Use task agent but preserve requested agent type name (creating an alias)
-        agentData = { ...taskAgentData, name: agentType };
-        logger.debug('[AGENT_TOOL] Created alias:', agentType, '-> task');
-      }
-
-      // Check if current agent has permission to delegate to sub-agents
-      if (parentAgentName) {
-        // Load current agent data to check can_delegate_to_agents permission
-        const currentAgentData = await agentManager.loadAgent(parentAgentName);
-
-        if (currentAgentData && currentAgentData.can_delegate_to_agents === false) {
-          logger.debug('[AGENT_TOOL] Agent', parentAgentName, 'cannot delegate to sub-agents (can_delegate_to_agents: false)');
-          const result = this.formatErrorResponse(
-            `Agent '${parentAgentName}' cannot delegate to sub-agents (can_delegate_to_agents: false)`,
-            'permission_denied',
-            undefined,
-            { agent_used: agentType }
-          );
-          return result;
-        }
-      }
-
-      // Determine the model that will be used for this agent
-      // Need to get config to resolve the fallback model
       const registry = this.getExecutionRegistry();
       const configManager = registry.get('config_manager');
       const config = configManager?.getConfig();
-      const agentModel = agentData.model || config?.model || 'unknown';
+      const agentModel = config?.model || 'unknown';
 
       // Emit agent start event
       this.emitEvent({
@@ -595,32 +413,13 @@ Continue independent work after launching an agent; use wait only when you need 
         },
       });
 
-      // Execute the agent task
-      logger.debug('[AGENT_TOOL] Executing agent task...');
-      const taskResult = await this.executeAgentTask({
-        agentData,
-        agentType,
-        taskPrompt,
-        description,
-        thoroughness,
-        callId,
-        depth,
-        parentAgentName,
-        initialMessages,
-        contextImages,
-          notifyWhenDone,
-      });
-      logger.debug('[AGENT_TOOL] Agent task completed. Result length:', taskResult.result?.length || 0);
-
-      return {
-        success: true,
-        result: taskResult.result,
+      const task = await this.executeAgentTask(params);
+      return this.formatSuccessResponse({
+        content: task.result,
         agent_used: agentType,
         duration_seconds: 0,
-        _agentModel: agentModel,
-        _backgrounded: true,
-        ...(taskResult.agent_id ? { agent_id: taskResult.agent_id } : {}),
-      };
+        ...(task.agent_id ? { agent_id: task.agent_id, ...createAgentPersistenceReminder(task.agent_id) } : {}),
+      });
     } catch (error) {
       const errorType = (error as any)?.error_type || 'system_error';
       const result = this.formatErrorResponse(
@@ -631,80 +430,6 @@ Continue independent work after launching an agent; use wait only when you need 
       );
       return result;
     }
-  }
-
-  /**
-   * Validate all required services are available
-   */
-  private validateRequiredServices(): {
-    registry: Pick<ServiceRegistry, 'get'>;
-    mainModelClient: ModelClient;
-    toolManager: ToolManager;
-    config: any;
-    configManager: any;
-    permissionManager: any;
-  } {
-    logger.debug('[AGENT_TOOL] Getting services from registry...');
-    // Shared resolver (also used by BaseDelegationTool). Map appConfig -> config
-    // to preserve this method's existing return shape for its caller.
-    const { registry, mainModelClient, toolManager, configManager, permissionManager, appConfig } =
-      resolveDelegationServices('agent', this.getExecutionRegistry());
-    logger.debug('[AGENT_TOOL] All required services available');
-    return { registry, mainModelClient, toolManager, config: appConfig, configManager, permissionManager };
-  }
-
-  /**
-   * Build agent configuration for execution
-   *
-   * Extends BaseAgentConfig with execution-specific fields for sub-agent delegation.
-   */
-  private buildAgentConfig(params: {
-    baseConfig: BaseAgentConfig;
-    agentData: any;
-    taskPrompt: string;
-    config: any;
-    callId: string;
-    depth: number;
-    parentAgentName?: string;
-    initialMessages?: Message[];
-  }): AgentConfig {
-    const {
-      baseConfig,
-      agentData,
-      taskPrompt,
-      config,
-      callId,
-      depth,
-      parentAgentName,
-      initialMessages,
-    } = params;
-
-    // Build updated agent call stack for circular delegation detection
-    const registry = this.getExecutionRegistry();
-    const currentAgent = registry.get('agent');
-    const currentCallStack = currentAgent?.getAgentCallStack?.() ?? [];
-    const newCallStack = parentAgentName ? [...currentCallStack, parentAgentName] : currentCallStack;
-
-    // Get parent agent reference
-    const parentAgent = registry.get('agent') ?? undefined;
-
-    // Create unique pool key for this agent config
-    const poolKey = agentData._pluginName
-      ? `plugin-${agentData._pluginName}-${baseConfig.agentType}-${callId}`
-      : `agent-${baseConfig.agentType}-${callId}`;
-
-    return {
-      ...baseConfig,
-      taskPrompt, // Override with user's task prompt
-      isSpecializedAgent: true,
-      verbose: false,
-      config,
-      parentAgent,
-      _poolKey: poolKey,
-      initialMessages,
-      agentDepth: depth,
-      agentCallStack: newCallStack,
-    };
   }
 
   /**
@@ -859,95 +584,67 @@ Continue independent work after launching an agent; use wait only when you need 
    *
    * Agents always persist in the agent pool for reuse.
    */
-  private async executeAgentTask(params: AgentTaskExecutionParams): Promise<{ result: string; agent_id?: string; backgrounded?: boolean; toolUseCount?: number }> {
-    const { agentData, agentType, taskPrompt, description, thoroughness, callId, depth, initialMessages, contextImages, notifyWhenDone } = params;
+  private async executeAgentTask(params: AgentExecutionParams): Promise<{ result: string; agent_id?: string }> {
+    const { access, agentType, taskPrompt, description, thoroughness, callId, depth, initialMessages, contextImages, notifyWhenDone } = params;
 
     logger.debug('[AGENT_TOOL] executeAgentTask START for callId:', callId, 'thoroughness:', thoroughness);
 
-    // 1. Validate services
-    const services = this.validateRequiredServices();
-    const { registry, mainModelClient, toolManager, config, configManager, permissionManager } = services;
+    // Validate services
+    const { registry, mainModelClient, toolManager, appConfig: config, configManager, permissionManager } =
+      resolveDelegationServices(this.name, this.getExecutionRegistry());
     const manager = registry.get('background_agent_manager');
     if (!manager) throw new Error('Asynchronous agent execution is unavailable. No agent was started.');
 
     logger.debug('[AGENT_TOOL] Agent depth:', depth);
 
-    // 2. Determine target model and create model client
-    const targetModel = agentData.model || config.model;
+    // Determine target model and create model client
+    const targetModel = config.model;
     const maxTokens = getThoroughnessMaxTokens(thoroughness as any, config.max_tokens);
     logger.debug(`[AGENT_TOOL] Set maxTokens to ${maxTokens} for thoroughness: ${thoroughness}`);
 
-    const modelClient = await getModelClientForAgent({
-      agentConfig: agentData,
-      appConfig: config,
-      sharedClient: mainModelClient,
+    const modelClient = maxTokens === config.max_tokens ? mainModelClient : await createModelClient({
+      config,
+      modelName: targetModel,
+      temperature: config.temperature,
+      maxTokens,
+      reasoningEffort: config.reasoning_effort,
       activityStream: this.activityStream,
-      maxTokens: maxTokens,
-      context: '[AGENT_TOOL]',
     });
 
-    // 3. Map thoroughness to max duration
+    // Map thoroughness to max duration
     const maxDuration = getThoroughnessDuration(thoroughness as any);
     logger.debug('[AGENT_TOOL] Set maxDuration to', maxDuration, 'minutes for thoroughness:', thoroughness);
 
-    // 4. Build base config from agent data (computes allowed tools internally)
-    const agentManager = registry.get('agent_manager');
-    if (!agentManager) {
-      throw new Error('AgentManager not found in registry');
-    }
-
-    const baseConfig = agentManager.buildBaseConfig(agentData, agentType, toolManager, depth);
-    // Collaboration is an internal conversation capability, including for leaf/read-only agents.
-    if (baseConfig.allowedTools && toolManager.getAllTools().some(tool => tool.name === 'send-message')
-      && !baseConfig.allowedTools.includes('send-message')) {
-      baseConfig.allowedTools = [...baseConfig.allowedTools, 'send-message'];
-    }
-
-    if (baseConfig.allowedTools !== undefined) {
-      logger.debug('[AGENT_TOOL] Agent has access to', baseConfig.allowedTools.length, 'tools');
-    } else {
-      logger.debug('[AGENT_TOOL] Agent has access to all tools (unrestricted)');
-    }
-
-    // 4b. Create filtered ToolManager if tool restrictions apply
-    // This ensures the agent only sees allowed tools (enforced at both ToolManager and ToolOrchestrator levels)
-    let filteredToolManager: ToolManager | undefined;
-    if (baseConfig.allowedTools !== undefined) {
-      const allTools = toolManager.getAllTools();
-      const allowedToolSet = new Set(baseConfig.allowedTools);
-      const filteredTools = allTools.filter(tool => allowedToolSet.has(tool.name));
-      filteredToolManager = new ToolManager(filteredTools);
-      logger.debug('[AGENT_TOOL] Created filtered ToolManager with', filteredTools.length, 'tools');
-    }
-
-    // Inject FormManager into the effective ToolManager (needed for interactive forms)
-    const effectiveToolManager = filteredToolManager || toolManager;
+    const permitted = access === 'plan' ? LOCAL_READ_TOOLS : access === 'read-only' ? READ_ONLY_TOOLS : undefined;
+    const tools = toolManager.getAllTools().filter(tool => !permitted || permitted.has(tool.name));
+    const allowedTools = applyLeafDelegationPolicy(tools.map(tool => tool.name), depth);
+    const scopedRegistry = new ScopedServiceRegistryProxy(registry);
+    const agentConfig: AgentConfig = {
+      agentType,
+      taskPrompt,
+      config,
+      agentDepth: depth,
+      initialMessages,
+      isDelegatedAgent: true,
+      parentAgent: registry.get('agent') ?? undefined,
+      _scopedRegistry: scopedRegistry,
+      _poolKey: JSON.stringify([callId, access, allowedTools]),
+      allowedTools,
+      baseAgentPrompt: [
+        'Complete the assigned task within scope. Use supplied evidence and inspect only missing facts. Read narrow ranges and preserve concise findings.',
+        'Ground plans in existing code and include verification steps. For web research, verify claims against authoritative sources and cite URLs.',
+        permitted
+          ? 'Read-only assignment. Return findings or a proposed plan. Do not modify files or ask others to make changes.'
+          : 'For implementation, make focused changes and verify them with relevant tests or builds. Report any remaining issues.',
+      ].join('\n'),
+    };
+    const effectiveToolManager = new ToolManager(tools.filter(tool => allowedTools.includes(tool.name)));
     const formManager = registry.get('form_manager');
     if (formManager) {
       effectiveToolManager.setFormManager(formManager);
       logger.debug('[AGENT_TOOL] FormManager injected into agent ToolManager');
     }
-
-    // 5. Create scoped registry for this agent (NO global mutation!)
-    // This will be stored in the agent and passed to all child tool executions
-    const scopedRegistry = new ScopedServiceRegistryProxy(registry);
-    logger.debug('[AGENT_TOOL] Created scoped registry for agent:', agentType);
-
-    // 6. Build full agent config with execution-specific fields and scoped registry
-    const agentConfig = this.buildAgentConfig({
-      baseConfig,
-      agentData,
-      taskPrompt, // User's task prompt overrides baseConfig.taskPrompt
-      config,
-      callId,
-      depth,
-      parentAgentName: params.parentAgentName,
-      initialMessages,
-    });
-    // Add scoped registry to config (will be stored on agent instance)
-    agentConfig._scopedRegistry = scopedRegistry;
-
-    // 7. Acquire/create agent
+    // Acquire/create agent
     logger.debug('[AGENT_TOOL] Creating sub-agent with parentCallId:', callId);
     const { agent: subAgent, pooledAgent, agentId } = await this.acquireOrCreateAgent({
       agentConfig,
@@ -958,16 +655,16 @@ Continue independent work after launching an agent; use wait only when you need 
       agentType,
     });
 
-    // 8. Register sub-agent in scoped registry (now that agent instance exists)
+    // Register sub-agent in scoped registry (now that agent instance exists)
     scopedRegistry.registerInstance('agent', subAgent);
     logger.debug('[AGENT_TOOL] Registered sub-agent in scoped registry');
 
-    // 9. Register delegation
+    // Register delegation
     if (pooledAgent) {
       registerDelegation(callId, 'agent', pooledAgent);
     }
 
-    // 10. Track active delegation
+    // Track active delegation
     this.activeDelegations.set(callId, {
       subAgent,
       agentName: agentType,
@@ -975,7 +672,7 @@ Continue independent work after launching an agent; use wait only when you need 
       startTime: Date.now(),
     });
 
-    // 10b. Process context_images if provided
+    // Process context_images if provided
     let processedImages: string[] | undefined;
     if (contextImages && contextImages.length > 0) {
       // Check if target model supports images
@@ -1028,23 +725,7 @@ Continue independent work after launching an agent; use wait only when you need 
     return {
       result: backgroundedMessage(outcome.taskId, agentType, 'started'),
       agent_id: agentId ?? undefined,
-      backgrounded: true,
     };
-  }
-
-  /**
-   * Get or create agent manager instance
-   */
-  private getAgentManager(): AgentManager {
-    if (!this.agentManager) {
-      const registry = this.getExecutionRegistry();
-      const agentManager = registry.get('agent_manager');
-      if (!agentManager) {
-        throw new Error('AgentManager not registered in ServiceRegistry');
-      }
-      this.agentManager = agentManager;
-    }
-    return this.agentManager;
   }
 
   /**

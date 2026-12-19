@@ -23,7 +23,7 @@
  * the stack, so existing consumers (App, useActivitySubscriptions, InputPrompt)
  * need no changes.
  *
- * Modals managed: permission prompts, model selector, setup/project/agent
+ * Modals managed: permission prompts, model selector, setup/project
  * wizards, rewind selector + options, undo prompt + file list, session selector,
  * prompt library selector, message selector, prompt add wizard, library clear
  * confirmation, plan approval, and tool form wizard.
@@ -54,13 +54,6 @@ export interface ModelSelectRequest {
   currentModel?: string;
   modelType?: 'ally' | 'service';
   typeName?: string;
-}
-
-/**
- * Agent wizard data
- */
-export interface AgentWizardData {
-  initialDescription?: string;
 }
 
 /**
@@ -171,7 +164,6 @@ export type ModalEntry =
   | { kind: 'model'; request: ModelSelectRequest; selectedIndex: number; loading: boolean }
   | { kind: 'setupWizard' }
   | { kind: 'projectWizard' }
-  | { kind: 'agentWizard' }
   | { kind: 'session'; request: SessionSelectRequest }
   | { kind: 'library'; request: LibrarySelectRequest }
   | { kind: 'message'; request: MessageSelectRequest }
@@ -394,11 +386,6 @@ export interface ModalState {
   projectWizardOpen: boolean;
   setProjectWizardOpen: (open: boolean) => void;
 
-  // Agent wizard
-  agentWizardOpen: boolean;
-  agentWizardData: AgentWizardData;
-  setAgentWizardOpen: (open: boolean) => void;
-  setAgentWizardData: (data: AgentWizardData) => void;
 
   // Rewind selector
   rewindRequest?: RewindRequest;
@@ -507,7 +494,6 @@ export const useModalState = (): ModalState => {
   const [stack, dispatch] = useReducer(modalReducer, [] as ModalEntry[]);
 
   // Non-modal state that legitimately coexists with any modal.
-  const [agentWizardData, setAgentWizardData] = useState<AgentWizardData>({});
   const [inputPrefillText, setInputPrefillText] = useState<string | undefined>(undefined);
   const [promptPrefilled, setPromptPrefilled] = useState(false);
   const [isWaitingForExitConfirmation, setIsWaitingForExitConfirmation] = useState(false);
@@ -591,10 +577,6 @@ export const useModalState = (): ModalState => {
       open ? { type: 'openExclusive', entry: { kind: 'projectWizard' } } : { type: 'close', kind: 'projectWizard' }
     );
   }, []);
-  const setAgentWizardOpen = useCallback((open: boolean) => {
-    dispatch(open ? { type: 'openExclusive', entry: { kind: 'agentWizard' } } : { type: 'close', kind: 'agentWizard' });
-  }, []);
-
   // Rewind selector (base layer) + options (layered on top)
   const setRewindRequest = useCallback((request?: RewindRequest) => {
     dispatch(request ? { type: 'upsert', entry: { kind: 'rewind', request } } : { type: 'close', kind: 'rewind' });
@@ -725,11 +707,6 @@ export const useModalState = (): ModalState => {
     projectWizardOpen: !!findEntry(stack, 'projectWizard'),
     setProjectWizardOpen,
 
-    // Agent wizard
-    agentWizardOpen: !!findEntry(stack, 'agentWizard'),
-    agentWizardData,
-    setAgentWizardOpen,
-    setAgentWizardData,
 
     // Rewind selector
     rewindRequest: rewind?.request,

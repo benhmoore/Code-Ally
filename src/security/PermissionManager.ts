@@ -15,6 +15,8 @@ import { cwd } from 'process';
 import { TrustManager, CommandPath, permissionSignature, type PermissionContext } from '../agent/TrustManager.js';
 import { isPathWithinAllowedDirectories } from './PathSecurity.js';
 import { logger } from '../services/Logger.js';
+import { WebFetchTool } from '../tools/WebFetchTool.js';
+import { WebSearchTool } from '../tools/WebSearchTool.js';
 import type { BaseTool } from '../tools/BaseTool.js';
 import { analyzeShellCommandPaths } from './shellCommandPaths.js';
 import { collectLocalPaths } from '../tools/schemaPaths.js';
@@ -66,6 +68,7 @@ export class PermissionManager {
       requiresConfirmation: tool.requiresConfirmation(args),
       toolMetadata: {
         capabilities: [...tool.capabilitiesFor(args)],
+        ...(tool instanceof WebSearchTool || tool instanceof WebFetchTool ? { webReader: tool.name } : {}),
         localPaths: collectLocalPaths(args, tool.getFunctionDefinition().function.parameters),
       },
     });

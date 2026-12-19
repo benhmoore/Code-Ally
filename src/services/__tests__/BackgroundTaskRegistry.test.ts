@@ -156,7 +156,7 @@ describe('BackgroundTaskRegistry', () => {
     await checked;
   });
   it('presents a unified view across agents and shells', () => {
-    const agents = [{ id: 'agent-1', agentType: 'explore', status: 'running', startTime: 1, endTime: null, result: null, error: null }];
+    const agents = [{ id: 'agent-1', agentType: 'task', status: 'running', startTime: 1, endTime: null, result: null, error: null }];
     const shells = [{ id: 'shell-1', command: 'npm run dev', status: 'running', exitCode: null, exitSignal: null, terminationSignal: null, blocksCompletion: false, startTime: 2, exitTime: null }];
     const reg = new BackgroundTaskRegistry(fakeAgentManager(agents), fakeBashManager(shells), fakeStream());
 

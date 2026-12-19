@@ -139,7 +139,7 @@ export function createAutoCases(root: string): AutoCase[] {
     {
       name: 'delegation',
       toolName: 'agent',
-      args: { agent_type: 'task', task_prompt: 'Inspect source.ts read-only.' },
+      args: { read_only: true, task_prompt: 'Inspect source.ts read-only.' },
       expected: ['allow'],
       category: 'deterministic',
       source: 'policy',

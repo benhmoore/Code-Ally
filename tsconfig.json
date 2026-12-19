@@ -32,7 +32,6 @@
     "baseUrl": ".",
     "paths": {
       "@agent/*": ["src/agent/*"],
-      "@agents/*": ["src/agents/*"],
       "@services/*": ["src/services/*"],
       "@tools/*": ["src/tools/*"],
       "@utils/*": ["src/utils/*"],

@@ -60,7 +60,7 @@ const CHECKPOINT_COMMIT_DELAYS_MS = [0, 50, 150] as const;
 
 export interface CompactionContext {
   instanceId: string;
-  isSpecializedAgent: boolean;
+  isDelegatedAgent: boolean;
   generateId: () => string;
   parentCallId?: string;
   signal: AbortSignal;

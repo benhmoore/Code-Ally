@@ -52,19 +52,6 @@ function response(body) {
     typeof messages[lastUser]?.content === 'string'
       ? messages[lastUser].content
       : JSON.stringify(messages[lastUser]?.content || '');
-  if (
-    prompt.startsWith('You are helping a user create a custom AI agent.') &&
-    prompt.includes('IMPORTANT: Respond ONLY with valid JSON in this exact format:')
-  )
-    return {
-      marker: 'agent-generation',
-      content: JSON.stringify({
-        name: 'fixture-helper',
-        description: 'A deterministic helper for isolated UX tests.',
-        systemPrompt:
-          'You are a deterministic fixture helper. Reply with concise fixture results and use no tools unless the user requests a fixture action.',
-      }),
-    };
   const marker = /UX:([a-z0-9-]+)/i.exec(prompt)?.[1]?.toLowerCase() || 'markdown';
   const after = messages.slice(lastUser + 1);
   const previousCalls = after.flatMap(message => message.tool_calls || []);
@@ -220,7 +207,6 @@ function response(body) {
     }),
     delegate: call('agent', {
       task_prompt: 'UX:child Reply with Fixture child complete. Do not use tools.',
-      agent_type: 'task',
       description: 'Fixture child',
       thoroughness: 'quick',
     }),

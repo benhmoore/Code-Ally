@@ -12,7 +12,7 @@
  * - Tracks time since the last orchestration progress signal
  * - Callback mechanism for timeout handling
  * - Clean start/stop interface for lifecycle management
- * - Applies to main and specialized agents when configured
+ * - Applies to main and delegated agents when configured
  *
  * PAUSED OPERATION COORDINATION
  * =============================

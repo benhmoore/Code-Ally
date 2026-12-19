@@ -1,19 +1,3 @@
-/**
- * Delegation utilities
- *
- * Shared primitives for the agent delegation tools (agent, explore, plan,
- * research, sessions). These collapse the boilerplate that was
- * previously copy-pasted across every delegation tool:
- *
- * - The "user can't see this" response suffix (one canonical wording).
- * - The empty/incomplete response → conversation-summary fallback.
- * - DelegationContextManager lifecycle calls used by permission UI metadata.
- *
- * Each tool composes only the pieces it needs, so genuinely different flows
- * (e.g. AgentTool's richer summary recovery) stay where they belong rather than
- * being forced through a single abstraction.
- */
-
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { logger } from '../services/Logger.js';
 import { TEXT_LIMITS } from '../config/constants.js';
@@ -48,7 +32,7 @@ export function appendAgentResponseSuffix(response: string): string {
  *
  * @param agent - The delegated agent (for summary extraction)
  * @param response - The raw response returned by the agent
- * @param opts.context - Log context label (e.g. '[EXPLORE_TOOL]')
+ * @param opts.context - Log context label (e.g. '[AGENT_TOOL]')
  * @param opts.label - Prefix for the extracted summary
  * @param opts.fallback - Text to use when nothing can be extracted
  */
@@ -126,11 +110,6 @@ export interface DelegationServices {
 
 /**
  * Resolve and validate the services required to delegate to a sub-agent.
- *
- * Every delegation tool needs the same four services plus a non-null app config;
- * this centralizes the lookup and the strict-availability checks that were
- * duplicated in BaseDelegationTool and AgentTool.
- *
  * @param toolName - Tool name used in the "requires X" error messages
  * @throws if any required service is missing or getConfig() returns null
  */

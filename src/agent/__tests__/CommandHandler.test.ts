@@ -6,7 +6,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CommandHandler } from '../CommandHandler.js';
 import { ConfigManager } from '@services/ConfigManager.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { AgentManager } from '@services/AgentManager.js';
 import { FocusManager } from '@services/FocusManager.js';
 import type { Message } from '@shared/index.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -48,13 +47,11 @@ describe('CommandHandler', () => {
     configManager = new ConfigManager(path.join(tempDir, 'config.json'));
     await configManager.initialize();
 
-    const agentManager = new AgentManager();
 
     const focusManager = new FocusManager();
 
     // Register services with snake_case keys that CommandHandler expects
     serviceRegistry.registerInstance('config_manager', configManager);
-    serviceRegistry.registerInstance('agent_manager', agentManager);
     serviceRegistry.registerInstance('focus_manager', focusManager);
 
     // Mock agent
@@ -98,7 +95,7 @@ describe('CommandHandler', () => {
       const result = await commandHandler.handleCommand('/help', []);
       expect(result.handled).toBe(true);
       expect(result.response).toContain('**Core**');
-      expect(result.response).toContain('/agent');
+      expect(result.response).not.toContain('/agent');
     });
 
     it('should handle /config-show', async () => {
@@ -139,24 +136,6 @@ describe('CommandHandler', () => {
       const result = await commandHandler.handleCommand('/debug', []);
       expect(result.handled).toBe(true);
       expect(result.response).toContain('Debug Commands');
-    });
-  });
-
-  describe('Agent Commands', () => {
-    it('should handle /agent list', async () => {
-      const result = await commandHandler.handleCommand('/agent list', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toMatch(/No agents|Available Agents/);
-    });
-
-    it('should handle /agent show', async () => {
-      const result = await commandHandler.handleCommand('/agent show task', []);
-      expect(result.handled).toBe(true);
-    });
-
-    it('should handle /agent delete', async () => {
-      const result = await commandHandler.handleCommand('/agent delete test-agent', []);
-      expect(result.handled).toBe(true);
     });
   });
 

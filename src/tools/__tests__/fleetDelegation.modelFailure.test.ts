@@ -20,7 +20,7 @@ function fixture(stream = false) {
   const client = new OllamaClient({ endpoint: 'http://fixture.invalid', modelName: 'fixture', contextSize: 8192, maxTokens: 1000, activityStream });
   const subAgent = new Agent(client, new ToolManager([]), activityStream, {
     config: { ...DEFAULT_CONFIG, model: 'fixture', stream_responses: stream, context_size: 8192 },
-    isSpecializedAgent: true, agentType: 'task',
+    isDelegatedAgent: true, agentType: 'task',
   });
   agents.push(subAgent);
   const manager = new BackgroundAgentManager();

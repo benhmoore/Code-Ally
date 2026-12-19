@@ -98,7 +98,7 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     messages.push({ role: 'tool', tool_call_id: 'tool', content: 'wire content', timestamp: 20, metadata: { tool_result: { tool: { success: true, content: 'finished' } } } });
     emit(E.CONVERSATION_MESSAGE_ADDED, { message: messages.at(-1) });
     expect(store.getSnapshot().activeToolCalls[0]).toMatchObject({ status: 'success', output: 'finished', displayIcon: 'x', diffPreview: { newContent: 'new' } });
-    emit(E.AGENT_END, { isSpecializedAgent: !!parent });
+    emit(E.AGENT_END, { isDelegatedAgent: !!parent });
     expect(store.getSnapshot().activeToolCalls[0]?.status).toBe('success');
   });
 
@@ -152,7 +152,7 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     messages.push({ role: 'assistant', content: '', tool_calls: [{ id: 'lost', type: 'function', function: { name: 'read', arguments: '{}' } }] });
     store.refresh();
     expect(store.getSnapshot().activeToolCalls[0]?.status).toBe('pending');
-    emit(E.AGENT_END, { interrupted: true, isSpecializedAgent: !!parent });
+    emit(E.AGENT_END, { interrupted: true, isDelegatedAgent: !!parent });
     expect(store.getSnapshot().activeToolCalls[0]?.status).toBe('cancelled');
   });
 });
@@ -160,7 +160,7 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
 it('does not let delegated lifecycle events end the primary conversation', () => {
   const { store, emit } = setup();
   emit(E.AGENT_START);
-  emit(E.AGENT_END, { isSpecializedAgent: true });
+  emit(E.AGENT_END, { isDelegatedAgent: true });
   expect(store.getSnapshot().isThinking).toBe(true);
 });
 
@@ -180,7 +180,7 @@ it('binds lifecycle to the owner even when an unscoped background completion omi
   const store = new ConversationViewStore(stream, () => [], () => [], 'primary');
   stores.push(store);
   stream.emit({ type: E.AGENT_START, id: 'start', timestamp: 1, data: { instanceId: 'primary' } });
-  stream.emit({ type: E.AGENT_END, id: 'child-call', timestamp: 2, data: { agentName: 'explore', result: 'done' } });
+  stream.emit({ type: E.AGENT_END, id: 'child-call', timestamp: 2, data: { agentName: 'task', result: 'done' } });
   expect(store.getSnapshot().isThinking).toBe(true);
   stream.emit({ type: E.AGENT_END, id: 'end', timestamp: 3, data: { instanceId: 'primary' } });
   expect(store.getSnapshot().isThinking).toBe(false);

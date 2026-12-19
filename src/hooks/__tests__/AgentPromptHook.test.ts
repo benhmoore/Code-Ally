@@ -34,7 +34,7 @@ function buildAgent(): { agent: Agent; send: ReturnType<typeof vi.fn> } {
     { send, close: vi.fn(), cancel: vi.fn(), setModelName: vi.fn() } as unknown as ModelClient,
     new ToolManager([]),
     activityStream,
-    { config, isSpecializedAgent: false },
+    { config, isDelegatedAgent: false },
   );
   return { agent, send };
 }

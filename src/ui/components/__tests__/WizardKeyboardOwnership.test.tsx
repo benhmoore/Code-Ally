@@ -3,7 +3,6 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { render, Text } from 'ink';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AgentWizardView } from '../AgentWizardView.js';
 import { ProjectWizardView } from '../ProjectWizardView.js';
 import { PromptAddWizard } from '../PromptAddWizard.js';
 import { stripAnsi } from '@utils/terminalText.js';
@@ -37,12 +36,6 @@ function mount(element: React.ReactElement, geometry = { columns: 100, rows: 36 
   return Object.assign(press, { frame: () => stripAnsi(stdout.frames.at(-1) ?? '') });
 }
 
-it('cancels the agent editor exactly once for one Escape', async () => {
-  const cancel = vi.fn();
-  const press = mount(<AgentWizardView onCancel={cancel} onComplete={vi.fn()} />);
-  await press('\x1b');
-  expect(cancel).toHaveBeenCalledOnce();
-});
 
 it('cancels the project name editor exactly once for one Escape', async () => {
   const cancel = vi.fn();
@@ -87,23 +80,8 @@ it.each([{ columns: 40, rows: 12 }, { columns: 80, rows: 24 }])(
   }
 );
 
-it('keeps agent validation errors visible above the active editor in a short terminal', async () => {
-  const press = mount(<AgentWizardView onCancel={vi.fn()} onComplete={vi.fn()} />, { columns: 40, rows: 12 });
-  await press('\r');
-  expect(press.frame()).toContain('Create Agent');
-  expect(press.frame()).toContain('Description cannot be empty');
-  expect(press.frame()).toContain('Detailed Description');
-  expect(press.frame()).toContain('esc');
-  expect(press.frame().split('\n').length).toBeLessThanOrEqual(12);
-});
 
 
-it('preserves the first typed chunk when returning from agent navigation to the editor', async () => {
-  const press = mount(<AgentWizardView onCancel={vi.fn()} onComplete={vi.fn()} />);
-  await press('\x1b[B');
-  await press('RECOVER 試験 🦊');
-  expect(press.frame()).toContain('RECOVER 試験 🦊');
-});
 
 
 it('lets a short-terminal confirmation summary be inspected while keeping title and actions visible', async () => {
