@@ -158,17 +158,20 @@ export class PermissionPolicyService {
     );
     if (!messages)
       return finish('ask', 'The action and task exceed the 64 KiB automatic review limit.', 'policy', 'unavailable');
+    const deadline = AbortSignal.timeout(API_TIMEOUTS.PERMISSION_REVIEW_TIMEOUT);
     const signal = AbortSignal.any([
       this.controller.signal,
-      AbortSignal.timeout(API_TIMEOUTS.PERMISSION_REVIEW_TIMEOUT),
+      deadline,
       ...(input.signal ? [input.signal] : []),
     ]);
     this.activeReviews++;
     this.publish({ reviewing: true });
     try {
       const answer = await reviewAction(input.reviewModel, messages, signal);
-      if (!answer || signal.aborted || stale())
-        return finish('ask', 'Automatic review was unavailable.', 'policy', 'unavailable');
+      if (stale()) return finish('ask', 'Automatic review was cancelled.', 'policy', 'unavailable');
+      if (deadline.aborted)
+        return finish('ask', 'Automatic review timed out after ' + API_TIMEOUTS.PERMISSION_REVIEW_TIMEOUT / 1000 + ' seconds.', 'policy', 'unavailable');
+      if ('failure' in answer) return finish('ask', answer.failure, 'policy', 'unavailable');
       if (answer.decision === 'allow') {
         const currentPolicy = await classifyAutoAction(input);
         if (

@@ -379,6 +379,7 @@ export function ModalHost({
       {view.content}
       <ModalKeyboardInput
         selection={view.selection}
+        onNextPermission={entry.kind === 'permission' && entry.queue.length > 1 ? modal.rotatePermission : undefined}
         onCyclePermissionMode={entry.kind === 'permission' ? onPermissionModeCycle : undefined}
       />
     </Box>

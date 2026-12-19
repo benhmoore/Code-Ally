@@ -6,6 +6,7 @@ describe('toolStatus', () => {
     expect(toolEndStatus(true)).toBe('success');
     expect(toolEndStatus(false)).toBe('error');
     expect(toolEndStatus(false, 'permission_denied')).toBe('error');
+    expect(toolEndStatus(false, 'approval_conflict')).toBe('cancelled');
     expect(toolEndStatus(false, 'permission_pending')).toBe('awaiting_user');
   });
 

@@ -434,9 +434,25 @@ Run policies and execution restrictions still apply.
 
 Auto grep disables ripgrep configuration and inherited preprocessing settings.
 Auto uses the same isolated review for bounded new-file writes and contextual
-patches. Review messages have a shared 64 KiB UTF-8 limit. Missing authority,
-oversized messages, timeouts, and invalid replies require human approval.
+patches. Each eligible operation is reviewed separately. An allow decision
+runs it without a prompt. Protected targets still require explicit approval.
+Review requests have a 64 KiB UTF-8 limit. The reviewer has up to 60 seconds
+and a 4,096-token output budget. Missing authority, oversized messages,
+timeouts, and invalid replies require human approval.
 Headless runs deny actions that require a prompt.
+
+While a permission prompt is open, Ally can inspect the workspace and work
+on separate files. Use Tab to move between pending requests. Distinct MCP
+and shell calls can queue for approval together. You can answer in any
+order. Calls with potentially overlapping effects execute in request order.
+Duplicate calls, further edits to a pending file and conflicting operations
+without a prompt are skipped for reassessment. Approved calls resume
+between batches using the original arguments. If a
+previewed file changed, Ally must prepare a fresh edit. When independent
+work runs out, Ally waits without polling. After two unanswered minutes
+per prompt, Ally gets one reminder to consider safe alternatives. The
+prompt stays open until answered or the turn ends. Interrupting the turn
+withdraws outstanding requests.
 
 ### Management
 

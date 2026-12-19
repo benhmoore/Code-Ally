@@ -1,3 +1,4 @@
+import { isApprovalDelay } from '../utils/toolStatus.js';
 import { decideContinuation } from './ContinuationPolicy.js';
 /**
  * ResponseProcessor - Handles LLM response parsing and validation
@@ -71,6 +72,7 @@ export interface ResponseContext {
   autoSaveSession: () => void;
   /** Callback to get LLM response for continuations/retries */
   getLLMResponse: () => Promise<LLMResponse>;
+  waitForApprovals?: () => Promise<boolean>;
   /** Authoritative terminal outcome for this response's owning run, if any. */
   getTerminalResponse?: () => string | undefined;
   /** Callback to process tool execution (delegates to ToolOrchestrator) */
@@ -314,6 +316,15 @@ export class ResponseProcessor {
       toolCalls.forEach((tc, idx) => {
         logger.debug(`  [${idx}] ${tc.function.name}(${JSON.stringify(tc.function.arguments)}) id:${tc.id}`);
       });
+    }
+
+    // Text cannot finish a turn with live approvals. Sleep on the decision,
+    // then request a new answer grounded in the actual outcome.
+    if (!toolCalls.length && context.waitForApprovals) {
+      const delivered = await context.waitForApprovals();
+      const interrupted = this.checkForInterruption();
+      if (interrupted !== null) return interrupted;
+      if (delivered) return this.processLLMResponse(await context.getLLMResponse(), context);
     }
 
     // GAP 1: Truly empty response (no content AND no tool calls)
@@ -615,7 +626,8 @@ export class ResponseProcessor {
     // Track required tool calls (legacy requiredToolCalls config)
     if (this.requiredToolTracker.hasRequiredTools()) {
       logger.debug(`[REQUIRED_TOOLS_DEBUG] Checking ${toolCalls.length} tool calls for required tools`);
-      toolCalls.forEach(tc => {
+      toolCalls.forEach((tc, index) => {
+        if (isApprovalDelay(toolResults?.[index]?.error_type)) return;
         logger.debug(`[REQUIRED_TOOLS_DEBUG] Tool executed: ${tc.function.name}`);
         if (this.requiredToolTracker.markCalled(tc.function.name)) {
           logger.debug(`[REQUIRED_TOOLS_DEBUG] ✓ Tracked required tool call: ${tc.function.name}`);
@@ -629,6 +641,7 @@ export class ResponseProcessor {
       logger.debug('[REQUIREMENT_VALIDATOR]', context.instanceId, 'Recording tool call results for requirements');
       toolCalls.forEach((tc, index) => {
         const result = toolResults[index];
+        if (isApprovalDelay(result?.error_type)) return;
         const success = result ? result.success === true : false;
         this.requirementValidator.recordToolCall(tc.function.name, success);
         logger.debug('[REQUIREMENT_VALIDATOR]', context.instanceId, `Tool ${tc.function.name}: success=${success}`);

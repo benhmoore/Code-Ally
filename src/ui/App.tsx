@@ -320,7 +320,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       ownerId={`${foregroundAgentId}:${foregroundAgent.getInstanceId()}`}
       source={conversationSource}
       isCancelling={isCancelling}
-      awaitingHuman={modal.activeModal?.kind === 'permission' || modal.activeModal?.kind === 'planApproval' ? 'approval' : modal.activeModal?.kind === 'toolForm' ? 'input' : undefined}
+      awaitingHuman={(modal.activeModal?.kind === 'permission' && !['working', 'reconsidering'].includes(modal.activeModal.queue[0]?.phase ?? '')) || modal.activeModal?.kind === 'planApproval' ? 'approval' : modal.activeModal?.kind === 'toolForm' ? 'input' : undefined}
       activityStream={isChildSelected ? foregroundAgent.getActivityStream() : undefined}
       hideTodos={isChildSelected}
     />

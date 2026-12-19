@@ -99,6 +99,14 @@ describe('modalReducer — layered pairs', () => {
 });
 
 describe('modalReducer — permission queue', () => {
+  it('cycles pending requests by ID and resets the selection without answering', () => {
+    const stack = run({ type: 'permission/add', request: perm('p1') }, { type: 'permission/add', request: perm('p2') },
+      { type: 'patch', kind: 'permission', patch: { selectedIndex: 1 } }, { type: 'permission/rotate' });
+    const entry = find(stack, 'permission')!;
+    expect(entry.queue.map(item => item.requestId)).toEqual(['p2', 'p1']);
+    expect(entry.selectedIndex).toBe(0);
+    expect(find(modalReducer(stack, { type: 'permission/remove', requestId: 'p2' }), 'permission')!.queue[0]?.requestId).toBe('p1');
+  });
   it('add appends; head is queue[0]', () => {
     const stack = run({ type: 'permission/add', request: perm('p1') }, { type: 'permission/add', request: perm('p2') });
     const e = find(stack, 'permission')!;

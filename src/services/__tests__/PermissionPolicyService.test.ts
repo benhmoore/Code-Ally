@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PermissionPolicyService } from '../PermissionPolicyService.js';
 import { MAX_PERMISSION_REVIEW_BYTES } from '../../security/PermissionReviewLimits.js';
@@ -96,6 +99,54 @@ describe('primary model permission review', () => {
     send.mockResolvedValueOnce({ ...allowed, ...response } as typeof allowed);
     expect(await service.evaluate(action)).toMatchObject({ verdict: 'ask', explanation: 'unavailable' });
     expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('automatically reviews an ordinary contextual patch but protects instructions', async () => {
+    const { service, action, send } = fixture();
+    const workspaceRoot = await mkdtemp(join(tmpdir(), 'auto-patch-'));
+    try {
+      const patch = '@@ -2,1 +2,1 @@\n-beta\n+BETA';
+      for (const file_path of ['index.html', 'AGENTS.md']) {
+        await writeFile(join(workspaceRoot, file_path), 'alpha\nbeta\ngamma\n');
+        const decision = await service.evaluate({
+          ...action, workspaceRoot, task: 'Capitalize beta in index.html', toolName: 'apply-patch', args: { file_path, patch },
+        });
+        expect(decision.verdict).toBe(file_path === 'index.html' ? 'allow' : 'ask');
+      }
+      expect(send).toHaveBeenCalledOnce();
+      expect(send.mock.calls[0]?.[1]).toMatchObject({ dynamicMaxTokens: 4096 });
+    } finally {
+      await rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('bounds a review even if the provider ignores cancellation', async () => {
+    const { service, action, send } = fixture();
+    const controller = new AbortController();
+    const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    try {
+      let finish!: (answer: typeof allowed) => void;
+      send.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const result = service.evaluate(action);
+      await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+      expect(deadline).toHaveBeenCalledWith(60000);
+      controller.abort();
+      expect(await result).toMatchObject({ verdict: 'ask', reason: expect.stringContaining('timed out') });
+      finish(allowed);
+      expect(service.getSnapshot().reviewing).toBe(false);
+    } finally {
+      deadline.mockRestore();
+    }
+  });
+
+  it.each([
+    [{ finishReason: 'length' }, 'output limit'],
+    [{ content: 'bad' }, 'invalid JSON'],
+    [{ error: true }, 'request failed'],
+  ] as const)('explains review failure %j', async (response, reason) => {
+    const { service, action, send } = fixture();
+    send.mockResolvedValueOnce({ ...allowed, ...response } as typeof allowed);
+    expect(await service.evaluate(action)).toMatchObject({ verdict: 'ask', reason: expect.stringContaining(reason) });
   });
 
   it('asks on failure without disabling future review', async () => {

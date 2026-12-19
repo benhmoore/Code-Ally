@@ -871,7 +871,7 @@ export class ConversationManager {
    * @returns The content of the target message for pre-filling the input
    */
   rewindToMessage(userMessageIndex: number): string {
-    const userMessages = this.transcript.filter(m => m.role === 'user');
+    const userMessages = this.transcript.filter(m => m.role === 'user' && !m.metadata?.backgroundTaskResult);
 
     if (userMessageIndex < 0 || userMessageIndex >= userMessages.length) {
       throw new Error(`Invalid message index: ${userMessageIndex}. Must be between 0 and ${userMessages.length - 1}`);
@@ -925,7 +925,7 @@ export class ConversationManager {
   getLastUserMessage(): Message | undefined {
     // Iterate backwards without copying the array
     for (let i = this.messages.length - 1; i >= 0; i--) {
-      if (this.messages[i]?.role === 'user') {
+      if (this.messages[i]?.role === 'user' && !this.messages[i]?.metadata?.backgroundTaskResult) {
         return this.messages[i];
       }
     }
@@ -944,7 +944,7 @@ export class ConversationManager {
   getCurrentTurnBoundaryIndex(): number {
     // Scan backwards to find the most recent user message
     for (let i = this.messages.length - 1; i >= 0; i--) {
-      if (this.messages[i]?.role === 'user') {
+      if (this.messages[i]?.role === 'user' && !this.messages[i]?.metadata?.backgroundTaskResult) {
         return i;
       }
     }
@@ -1004,7 +1004,7 @@ export class ConversationManager {
    * @returns True if at least one user message exists
    */
   hasUserMessages(): boolean {
-    return this.messages.some(m => m.role === 'user');
+    return this.messages.some(m => m.role === 'user' && !m.metadata?.backgroundTaskResult);
   }
 
   /**

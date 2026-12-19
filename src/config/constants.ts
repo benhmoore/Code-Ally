@@ -71,10 +71,10 @@ export const API_TIMEOUTS = {
   /**
    * Soft timeout for an unanswered permission prompt (2 minutes). It does not
    * deny anything: the model is told the user has not responded and the prompt
-   * stays open until the model takes another route or the turn ends.
+   * stays open for a late answer during the turn.
    */
   PERMISSION_REQUEST_TIMEOUT: 2 * 60 * 1000,
-  PERMISSION_REVIEW_TIMEOUT: 15_000,
+  PERMISSION_REVIEW_TIMEOUT: 60_000,
 } as const;
 
 /**

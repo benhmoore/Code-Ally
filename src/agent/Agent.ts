@@ -1,3 +1,4 @@
+import { isApprovalDelay } from '../utils/toolStatus.js';
 import { route } from '../config/modelConnections.js';
 import { SessionRuntime } from '../services/SessionRuntime.js';
 import { createHash } from 'node:crypto';
@@ -959,6 +960,7 @@ export class Agent {
 
     if (!alreadyInterrupted) {
       this.interruptionManager.interrupt(cause);
+      void this.toolOrchestrator.cancelApprovals();
       this.stopActivityMonitoring();
     }
   }
@@ -1060,7 +1062,7 @@ export class Agent {
       // preparation phase, before the existing lifecycle try/finally begins.
       try {
         if (this.conversationOperations.hasWork) await this.conversationOperations.drain();
-        if (this.invocationState.requestInProgress) this.cleanupRequestState();
+        if (this.invocationState.requestInProgress) await this.cleanupRequestState();
       } finally {
         this.turnAdmissionActive = false;
         finishTurn();
@@ -1322,7 +1324,7 @@ export class Agent {
       // handlers that already called emitAgentEnd(true) won't cause a second emission here.
       this.emitAgentEnd(!delegationSucceeded);
 
-      this.cleanupRequestState();
+      await this.cleanupRequestState();
     }
   }
 
@@ -1360,9 +1362,8 @@ export class Agent {
   /**
    * Clean up request state after completion or error
    */
-  private cleanupRequestState(): void {
-    // The turn is over, so any prompt the model never came back to is moot.
-    this.toolOrchestrator?.releaseParkedPermissionPrompts();
+  private async cleanupRequestState(): Promise<void> {
+    await this.toolOrchestrator?.cancelApprovals();
     this.invocationState.requestInProgress = false;
     this.invocationState.agentEndEmitted = false;
     this.interruptionManager.cleanup();
@@ -1387,6 +1388,7 @@ export class Agent {
       // InterruptionManager, this cancels the in-flight LLM request immediately
       // and scoped to this agent alone — no global client cancellation.
       this.interruptionManager.interrupt(cause);
+      void this.toolOrchestrator.cancelApprovals();
 
       // An interjection supersedes the current generation but continues the
       // same admitted turn. Keep its orchestration watchdog alive; terminal
@@ -1512,7 +1514,7 @@ export class Agent {
    * @returns LLM response with potential tool calls
    */
   private getLatestUserText(): string | undefined {
-    return this.conversationManager.getMessages().findLast(message => message.role === 'user')?.content;
+    return this.conversationManager.getMessages().findLast(message => message.role === 'user' && !message.metadata?.backgroundTaskResult)?.content;
   }
 
   /** Recompute eligibility for both requests and discovery after any policy change. */
@@ -1579,7 +1581,28 @@ export class Agent {
     });
   }
 
+  private async resumeApprovals(wait: boolean): Promise<boolean> {
+    if (!this.toolOrchestrator.hasPendingApprovals || this.interruptionManager.isInterrupted()) return false;
+    this.pauseActivityMonitoring();
+    try {
+      return await this.toolOrchestrator.resumeApprovals(wait, this.getTurnInterruptionSignal(), (call, result) => {
+        const name = call.function.name;
+        if (this.requiredToolTracker.hasRequiredTools()) this.requiredToolTracker.markCalled(name);
+        if (this.requirementValidator.hasRequirements()) this.requirementValidator.recordToolCall(name, result.success);
+        this.loopDetector.recordToolCalls([call], [result]);
+        if (result.success) {
+          this.turnController.recordProgress('approved:' + call.id);
+          this.invocationState.unfinishedWorkContinuations = 0;
+        }
+        this.autoSaveSession();
+      });
+    } finally {
+      this.resumeActivityMonitoring(!this.interruptionManager.isInterrupted());
+    }
+  }
+
   private async getLLMResponse(executionContext: AgentExecutionContext): Promise<LLMResponse> {
+    if (this.toolOrchestrator.hasPendingApprovals) await this.resumeApprovals(false);
     if (this.conversationOperations.hasWork) await this.conversationOperations.drain();
     // Per-turn round-trip backstop: stop a runaway loop (e.g. a model that keeps
     // emitting empty/malformed output or never satisfies a requirement) before it
@@ -2233,6 +2256,7 @@ export class Agent {
       generateId: () => this.generateId(),
       autoSaveSession: () => this.autoSaveSession(),
       getLLMResponse: () => this.getLLMResponse(executionContext),
+      waitForApprovals: () => this.resumeApprovals(true),
       executeToolCalls: async (toolCalls, cycles) => {
         // The no-progress watchdog protects model generation, not legitimate
         // long-running tools (builds, tests, foreground commands, permission
@@ -2278,7 +2302,8 @@ export class Agent {
       detectCycles: (toolCalls) => this.loopDetector.detectCycles(toolCalls),
       detectRecordedFailures: (toolCalls) => this.loopDetector.detectRecordedFailures(toolCalls),
       recordToolCalls: (toolCalls, results) => {
-        this.loopDetector.recordToolCalls(toolCalls, results);
+        const completed = toolCalls.filter((_, i) => !isApprovalDelay(results?.[i]?.error_type));
+        if (completed.length) this.loopDetector.recordToolCalls(completed, results?.filter(r => !isApprovalDelay(r.error_type)));
         this.turnController.recordToolCalls(toolCalls.length);
         const hasSuccessfulResult = results?.map((result, index) => {
           if (!result.success) return false;

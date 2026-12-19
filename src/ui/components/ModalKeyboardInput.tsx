@@ -17,15 +17,21 @@ export interface ModalSelection {
 export function ModalKeyboardInput({
   selection,
   onCyclePermissionMode,
+  onNextPermission,
 }: {
   selection?: ModalSelection;
   onCyclePermissionMode?: () => void;
+  onNextPermission?: () => void;
 }) {
   useForceQuit();
   useInput((input, key) => {
     if (key.eventType === 'release' || !selection) return;
     if (key.escape || (key.ctrl && input === 'c')) {
       selection.cancel();
+      return;
+    }
+    if (!key.shift && key.tab && onNextPermission) {
+      onNextPermission();
       return;
     }
     if (key.shift && key.tab && onCyclePermissionMode) {

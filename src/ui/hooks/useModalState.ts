@@ -212,6 +212,7 @@ export type ModalAction =
   | { type: 'permission/remove'; requestId: string }
   | { type: 'permission/setPhase'; requestId: string; phase: PermissionPhase }
   | { type: 'permission/popHead' }
+  | { type: 'permission/rotate' }
   // Tool-form queue
   | { type: 'toolForm/add'; request: FormRequest }
   | { type: 'toolForm/remove'; requestId: string }
@@ -278,6 +279,12 @@ export function modalReducer(stack: ModalEntry[], action: ModalAction): ModalEnt
           ? { ...e, queue: e.queue.map(r => (r.requestId === action.requestId ? { ...r, phase: action.phase } : r)) }
           : e
       );
+
+    case 'permission/rotate':
+      return stack.map(entry => {
+        if (entry.kind !== 'permission' || entry.queue.length < 2 || entry.instructText) return entry;
+        return { ...entry, queue: [...entry.queue.slice(1), entry.queue[0]!], selectedIndex: 0, cursorPosition: 0 };
+      });
 
     case 'permission/popHead': {
       const existing = findEntry(stack, 'permission');
@@ -368,6 +375,7 @@ export interface ModalState {
   addPermissionRequest: (request: PermissionRequestWithId) => void;
   removePermissionRequest: (requestId: string) => void;
   setPermissionPhase: (requestId: string, phase: PermissionPhase) => void;
+  rotatePermission: () => void;
   setPermissionSelectedIndex: (index: number) => void;
   setPermissionInstructText: (text: string) => void;
   setPermissionCursorPosition: (position: number) => void;
@@ -692,6 +700,7 @@ export const useModalState = (): ModalState => {
     permissionInstructText: permission?.instructText ?? '',
     permissionCursorPosition: permission?.cursorPosition ?? 0,
     setPermissionRequest,
+    rotatePermission: () => dispatch({ type: 'permission/rotate' }),
     addPermissionRequest,
     removePermissionRequest,
     setPermissionPhase,

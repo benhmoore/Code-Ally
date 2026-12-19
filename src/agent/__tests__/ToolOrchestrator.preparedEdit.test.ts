@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ToolOrchestrator } from '../ToolOrchestrator.js';
-import { TrustManager } from '../TrustManager.js';
+import { PermissionChoice, TrustManager } from '../TrustManager.js';
 import { ApplyPatchTool } from '../../tools/ApplyPatchTool.js';
 import { ToolManager } from '../../tools/ToolManager.js';
 import { PermissionManager } from '../../security/PermissionManager.js';
@@ -31,7 +31,7 @@ describe('prepared editor through real orchestration and permission', () => {
   let permissions: PermissionManager;
   let orchestrator: ToolOrchestrator;
   let events: ActivityEvent[];
-  let approve: (args: Record<string, unknown>) => Promise<'allow' | 'deny'>;
+  let approve: (args: Record<string, unknown>) => Promise<'allow' | 'deny' | 'ask'>;
   const registry = ServiceRegistry.getInstance();
   beforeEach(async () => {
     registry['_services'].clear();
@@ -95,6 +95,41 @@ describe('prepared editor through real orchestration and permission', () => {
     function: { name: 'apply-patch', arguments: { file_path, patch: '@@ -2,1 +2,1 @@\n-beta\n+BETA' } },
   });
   const previews = () => events.filter(event => event.type === ActivityEventType.DIFF_PREVIEW);
+
+  it('rechecks the pinned source after an asynchronous approval', async () => {
+    approve = async () => 'ask';
+    const release = vi.spyOn(tool, 'releasePreparedInvocation');
+    const [pending] = await orchestrator.executeToolCalls([call(file)]);
+    expect(pending?.approvalRequest).toBeTruthy();
+    expect(release).not.toHaveBeenCalled();
+    const external = 'external prefix\nbeta\ngamma\n';
+    await writeFile(file, external);
+    stream.emit({
+      id: 'answer', type: ActivityEventType.PERMISSION_RESPONSE, timestamp: Date.now(),
+      data: { requestId: pending!.approvalRequest, choice: PermissionChoice.ALLOW },
+    });
+    const record = vi.fn();
+    await orchestrator.resumeApprovals(true, undefined, record);
+    expect(record.mock.calls[0]?.[1].error).toContain('File changed');
+    expect(await readFile(file, 'utf8')).toBe(external);
+    // BaseTool and the orchestrator both perform idempotent cleanup.
+    expect(release).toHaveBeenCalled();
+    expect(new Set(release.mock.calls.map(([args]) => args)).size).toBe(1);
+  });
+
+  it('enforces a run denial installed while the user was deciding', async () => {
+    approve = async () => 'ask';
+    const [pending] = await orchestrator.executeToolCalls([call(file)]);
+    trust.setRunAuthorizationPolicy({ disallowed_tools: ['apply-patch'] });
+    stream.emit({
+      id: 'answer', type: ActivityEventType.PERMISSION_RESPONSE, timestamp: Date.now(),
+      data: { requestId: pending!.approvalRequest, choice: PermissionChoice.ALLOW },
+    });
+    const record = vi.fn();
+    await orchestrator.resumeApprovals(true, undefined, record);
+    expect(record.mock.calls[0]?.[1].error_type).toBe('policy_denied');
+    expect(await readFile(file, 'utf8')).toBe(original);
+  });
 
   it('pins the preview source across approval even when the patch body still matches an external edit', async () => {
     const external = 'external prefix\nbeta\ngamma\n';

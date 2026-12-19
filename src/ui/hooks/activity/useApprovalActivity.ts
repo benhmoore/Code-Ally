@@ -24,6 +24,7 @@ export function useApprovalActivity({ modal, lifetime }: ActivitySubscriptionCon
         options,
         decisionReason,
         explanation,
+        phase,
       } = event.data || {};
 
       if (!requestId) {
@@ -40,6 +41,7 @@ export function useApprovalActivity({ modal, lifetime }: ActivitySubscriptionCon
         options,
         decisionReason,
         explanation,
+        phase,
       });
 
       // Send terminal bell to notify user of permission prompt

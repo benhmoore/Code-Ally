@@ -92,8 +92,14 @@ it.each(['allow', 'ask', 'deny'] as const)(
     (sessions as any).sessionsDir = directory;
     try {
       const execution = orchestrator.executeToolCalls(calls);
-      if (verdict === 'ask') await expect(execution).rejects.toThrow();
-      else await execution;
+      const outcomes = await execution;
+      if (verdict === 'ask') {
+        expect(outcomes.map(item => item.error_type)).toEqual(['permission_pending', 'permission_pending']);
+        const delivered = vi.fn();
+        await orchestrator.resumeApprovals(true, undefined, delivered);
+        expect(delivered).toHaveBeenCalledTimes(2);
+        expect(manager.executeTool).not.toHaveBeenCalled();
+      }
       expect(audits).toHaveLength(2);
       for (const call of calls) {
         const results = messages.filter(message => message.tool_call_id === call.id);

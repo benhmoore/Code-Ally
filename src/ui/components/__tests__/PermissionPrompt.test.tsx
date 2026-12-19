@@ -67,6 +67,13 @@ describe('unanswered prompt status', () => {
     expect(f.frame()).not.toContain('Ally is');
   });
 
+  it('keeps all detail rows available during independent work', async () => {
+    const plain = mount(base);
+    const working = mount({ ...base, phase: 'working' });
+    await vi.waitFor(() => expect(working.frame()).toContain('Review required'));
+    expect(working.frame()).toBe(plain.frame());
+  });
+
   it.each([
     ['reconsidering', 'looking for another way'],
     ['waiting', 'waiting on your answer'],
@@ -79,6 +86,13 @@ describe('unanswered prompt status', () => {
 });
 
 describe('permission operation inspection', () => {
+  it('shows a concrete failure without an empty effect section', async () => {
+    const f = mount({ ...base, toolName: 'apply-patch', command: undefined, explanation: 'unavailable',
+      decisionReason: 'Automatic review reached its output limit.' }, undefined, 100, 25);
+    await vi.waitFor(() => expect(f.frame()).toContain('output limit'));
+    expect(f.frame()).not.toContain('Likely effect');
+  });
+
   it('uses the escalation summary without requesting a second explanation', async () => {
     const send = vi.fn<ModelClient['send']>();
     const f = mount({ ...base, requestId: 'reviewed',

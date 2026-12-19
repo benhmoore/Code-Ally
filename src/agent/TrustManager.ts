@@ -15,6 +15,8 @@ import type { PermissionPolicyService, PermissionEvaluation } from '../services/
 import type { PermissionDecision } from '../security/PermissionDecision.js';
 
 export interface PermissionContext {
+  /** Agent-owned continuation. A live waiter retains the exact original call. */
+  onPrompt?: (requestId: string, recheckPolicy: () => void) => void;
   toolMetadata?: import('../security/ToolPermissionMetadata.js').ToolPermissionMetadata;
   onDecision?: (decision: PermissionDecision) => void;
   requiresConfirmation: boolean;
@@ -214,10 +216,10 @@ export class TrustManager {
         args,
         path,
         'Allow-all mode still asks before extremely sensitive operations.',
-        context?.signal
+        context?.signal, undefined, context?.onPrompt
       );
     }
-    if (interactiveShell && mode !== 'manual') {
+    if (!context?.onPrompt && interactiveShell && mode !== 'manual') {
       const parked = this.findParked(permissionSignature(toolName, args));
       if (parked) return this.promptForPermission(toolName, args, path, parked.reason, context?.signal);
     }
@@ -265,7 +267,7 @@ export class TrustManager {
       // policy's explicit ask must not be bypassed by tool capability metadata.
       if (!interactiveShell && startedInManual && context?.requiresConfirmation === false) return true;
     } else if (context?.requiresConfirmation === false) return true;
-    return this.promptForPermission(toolName, args, path, reason, context?.signal, explanation);
+    return this.promptForPermission(toolName, args, path, reason, context?.signal, explanation, context?.onPrompt);
   }
 
   private currentPermissionMode(): PermissionMode {
@@ -360,7 +362,8 @@ export class TrustManager {
     path?: CommandPath,
     decisionReason?: string,
     signal?: AbortSignal,
-    explanation?: PermissionDecision['explanation']
+    explanation?: PermissionDecision['explanation'],
+    onPrompt?: PermissionContext['onPrompt']
   ): Promise<boolean> {
     // Detect command sensitivity tier
     const tier = this.getCommandSensitivity(toolName, path);
@@ -391,7 +394,7 @@ export class TrustManager {
         : [PermissionChoice.ALLOW, PermissionChoice.ALWAYS_ALLOW, instructOption];
 
     // Get user choice with event-based UI
-    const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal, explanation);
+    const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal, explanation, onPrompt);
 
     // Handle user selection
     switch (choice) {
@@ -582,7 +585,8 @@ export class TrustManager {
     options: (PermissionChoice | string)[],
     decisionReason?: string,
     signal?: AbortSignal,
-    explanation?: PermissionDecision['explanation']
+    explanation?: PermissionDecision['explanation'],
+    onPrompt?: PermissionContext['onPrompt']
   ): Promise<PermissionChoice> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
@@ -591,7 +595,7 @@ export class TrustManager {
       }
 
       const signature = permissionSignature(toolName, args);
-      const parked = this.findParked(signature);
+      const parked = onPrompt ? undefined : this.findParked(signature);
 
       // The model re-issued a call whose prompt is still open: keep waiting on
       // that prompt instead of stacking a second one.
@@ -603,6 +607,7 @@ export class TrustManager {
         }
         // Re-issuing the identical call tells us the model has no other route,
         // so this wait is indefinite: no further check-ins with the model.
+        this.signalPrompt(ActivityEventType.PERMISSION_PHASE, parked.requestId, { phase: 'waiting' });
         this.attachWaiter(parked, toolName, resolve, reject, signal, false);
         return;
       }
@@ -611,7 +616,11 @@ export class TrustManager {
       const requestId = `perm_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
       const entry: PendingPermission = { requestId, signature, createdAt: Date.now(), reason: decisionReason };
       this.pendingPermissions.set(requestId, entry);
-      this.attachWaiter(entry, toolName, resolve, reject, signal);
+      this.attachWaiter(entry, toolName, resolve, reject, signal, !onPrompt);
+      onPrompt?.(requestId, () => {
+        // A human decision cannot override a run restriction installed later.
+        this.checkPolicy(toolName, args, path);
+      });
 
       // Extract command string for display if this is a bash operation
       let command: string | undefined;
@@ -629,6 +638,7 @@ export class TrustManager {
         timestamp: Date.now(),
         data: {
           requestId,
+          ...(onPrompt ? { phase: 'working' as const } : {}),
           toolName,
           path: typeof path === 'string' ? path : undefined,
           command,
@@ -685,6 +695,7 @@ export class TrustManager {
       if (entry.waiter?.reject !== waiter.reject) return;
       detach();
       this.pendingPermissions.delete(entry.requestId);
+      this.signalPrompt(ActivityEventType.PERMISSION_DISMISSED, entry.requestId, {});
       reject(new PermissionDeniedError('Permission request interrupted'));
     };
     const waiter = {
@@ -700,7 +711,6 @@ export class TrustManager {
     entry.waiter = waiter;
     signal?.addEventListener('abort', abort, { once: true });
     if (!softTimeout) {
-      this.signalPrompt(ActivityEventType.PERMISSION_PHASE, entry.requestId, { phase: 'waiting' });
       return;
     }
     entry.timeoutId = setTimeout(() => {
@@ -747,6 +757,7 @@ export class TrustManager {
     this.pendingPermissions.clear();
     for (const pending of pendings) {
       if (pending.timeoutId) clearTimeout(pending.timeoutId);
+      if (!pending.answered) this.signalPrompt(ActivityEventType.PERMISSION_DISMISSED, pending.requestId, {});
       pending.waiter?.reject(new PermissionDeniedError('Permission request interrupted'));
     }
   }

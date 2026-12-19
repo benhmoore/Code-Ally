@@ -49,7 +49,7 @@ export interface PermissionPromptProps {
   onOptionPress?: (index: number) => void;
 }
 
-const PHASE_NOTES: Record<PermissionPhase, string> = {
+const PHASE_NOTES: Partial<Record<PermissionPhase, string>> = {
   reconsidering: 'Ally is looking for another way.',
   waiting: 'Ally is waiting on your answer.',
 };
@@ -108,7 +108,7 @@ export function PermissionPrompt({
   const command = request.command ?? (typeof args?.command === 'string' ? args.command : undefined);
   const workingDirectory = typeof args?.working_dir === 'string' ? args.working_dir : undefined;
   const explanationModel = visible && !request.explanation && request.toolName === 'bash' ? modelClient : undefined;
-  const canExplain = Boolean(request.explanation || (explanationModel && request.requestId && command));
+  const canExplain = Boolean((request.explanation && request.explanation !== 'unavailable') || (explanationModel && request.requestId && command));
   const manualExplanation = useCommandExplanation(explanationModel, request.requestId, command, workingDirectory);
   const explanation = typeof request.explanation === 'object'
     ? { ...request.explanation, text: commandSummary(request.explanation) ?? 'Unavailable' }
@@ -130,7 +130,8 @@ export function PermissionPrompt({
   }, [request, command, width, commandWidth]);
 
   // Leave room for the status, prompt headings, choices, and keyboard hints.
-  const contentRows = rows - request.options.length - 9 - Number(Boolean(request.phase)) - Number(modeChanged);
+  const phaseNote = request.phase && PHASE_NOTES[request.phase];
+  const contentRows = rows - request.options.length - 9 - Number(Boolean(phaseNote)) - Number(modeChanged);
   const sectionGap = command && contentRows >= 8 ? 1 : 0;
   const availableRows = Math.max(1, contentRows - 2 * sectionGap);
   const explanationWidth = Math.min(88, width);
@@ -170,13 +171,13 @@ export function PermissionPrompt({
     <InteractiveSurface
       title={`Permission · ${request.toolName}`}
       tone={UI_COLORS.PRIMARY}
-      meta={queueLength && queueLength > 1 ? `${queueLength} pending` : undefined}
+      meta={queueLength && queueLength > 1 ? `${queueLength} pending · Tab next` : undefined}
       footer={<KeyboardHintFooter action="confirm" cancelText="deny" permissionMode={permissionMode} />}
     >
       <Text dimColor={Boolean(command)} wrap="truncate-end">
         {visiblePermissionText(request.decisionReason || 'This operation needs your approval.').replace(/\s+/g, ' ')}
       </Text>
-      {request.phase && <Text color={UI_COLORS.WARNING}>{PHASE_NOTES[request.phase]}</Text>}
+      {phaseNote && <Text color={UI_COLORS.WARNING}>{phaseNote}</Text>}
       {modeChanged && <Text dimColor>Approve or deny this request; the new mode applies next.</Text>}
       <Box flexDirection="column" marginTop={sectionGap}>
         {(command || maximum > 0) && (

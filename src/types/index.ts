@@ -186,6 +186,7 @@ export type ErrorType =
   | 'permission_denied'
   | 'policy_denied'
   | 'permission_pending'
+  | 'approval_conflict'
   | 'security_error'
   | 'timeout_error'
   | 'command_failed'
@@ -200,6 +201,7 @@ export type ErrorType =
   | 'general';
 
 export interface ToolResult {
+  approvalRequest?: string;
   success: boolean;
   error: string;
   error_type?: ErrorType;
@@ -388,7 +390,7 @@ export type ActivityCallback<T extends ActivityEventType = ActivityEventType> =
 
 // ===========================
 /** What the agent is doing about a permission prompt the user has not answered. */
-export type PermissionPhase = 'reconsidering' | 'waiting';
+export type PermissionPhase = 'working' | 'reconsidering' | 'waiting';
 
 // Tool Status Types
 // ===========================

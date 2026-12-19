@@ -54,6 +54,16 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
         id: msg.id, message: msg.metadata.submittedContent ?? msg.content, timestamp: msg.timestamp ?? 0,
       }]));
     }
+    if (msg.metadata?.backgroundTaskResult && msg.metadata.tool_result) {
+      for (const [id, display] of Object.entries(msg.metadata.tool_result)) {
+        const prior = toolResultsMap.get(id);
+        toolResultsMap.set(id, {
+          output: resolveDisplayContent(display), error: display.error,
+          isError: msg.metadata.tool_status?.[id] === 'error', timestamp: msg.timestamp,
+          metadata: { ...prior?.metadata, ...msg.metadata },
+        });
+      }
+    }
     if (msg.role === 'tool' && msg.tool_call_id) {
       const display = msg.metadata?.tool_result?.[msg.tool_call_id];
       toolResultsMap.set(msg.tool_call_id, {
@@ -118,7 +128,9 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
 
         // Try to get status from stored metadata (prefer tool result message metadata over assistant message)
         // Tool result message metadata is more accurate as it's set at execution time
-        if (result?.isError === true) {
+        if (result?.metadata?.tool_result?.[tc.id]?.error_type === 'approval_conflict') {
+          status = 'cancelled';
+        } else if (result?.isError === true) {
           status = 'error';
         } else if (result?.metadata?.tool_status?.[tc.id]) {
           status = result.metadata.tool_status[tc.id];

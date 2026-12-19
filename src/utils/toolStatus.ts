@@ -1,9 +1,15 @@
 /** Single source for how a finished tool call maps to a displayed status. */
 import type { ErrorType, ToolStatus } from '../types/index.js';
 
+// Neither a pending receipt nor a skipped conflict represents execution.
+export function isApprovalDelay(errorType?: ErrorType): boolean {
+  return errorType === 'permission_pending' || errorType === 'approval_conflict';
+}
+
 /** Status of a call that has just ended, from its result. */
 export function toolEndStatus(success: boolean, errorType?: ErrorType): ToolStatus {
   if (success) return 'success';
+  if (errorType === 'approval_conflict') return 'cancelled';
   return errorType === 'permission_pending' ? 'awaiting_user' : 'error';
 }
 

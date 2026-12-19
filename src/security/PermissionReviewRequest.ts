@@ -31,38 +31,60 @@ export async function reviewAction(
   model: Pick<ModelClient, 'send'>,
   messages: NonNullable<ReturnType<typeof createPermissionReviewRequest>>,
   signal: AbortSignal
-): Promise<ActionReview | undefined> {
-  if (signal.aborted) return;
+): Promise<ActionReview | { failure: string }> {
+  const unavailable = { failure: 'The review request failed.' };
+  const invalid = { failure: 'The reviewer returned an invalid decision.' };
+  if (signal.aborted) return unavailable;
+  let onAbort: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
   try {
-    const response = await model.send(messages, {
-      signal,
-      stream: false,
-      suppressThinking: true,
-      retryPolicy: 'auxiliary',
-      dynamicMaxTokens: 1024,
-      activityStream: new ActivityStream(),
-    });
+    // Bound even a transport that ignores cancellation. A late reply has
+    // no path back to authorization after the deadline or a policy change.
+    const response = await Promise.race([
+      cancelled,
+      model.send(messages, {
+        signal,
+        stream: false,
+        suppressThinking: true,
+        retryPolicy: 'auxiliary',
+        // Reasoning tokens can consume most of the output allowance before JSON begins.
+        dynamicMaxTokens: 4096,
+        activityStream: new ActivityStream(),
+      }),
+    ]);
+    if (signal.aborted || response.error) return unavailable;
+    if (response.finishReason === 'length' || response.finishReason === 'max_tokens')
+      return { failure: 'Automatic review reached its output limit.' };
     if (
-      signal.aborted ||
-      response.error ||
       response.interrupted ||
       response.partial ||
-      response.tool_calls?.length ||
       (response.finishReason !== undefined && response.finishReason !== 'stop')
     )
-      return;
-    // Only three string fields are valid. Count separators outside strings
-    // because JSON.parse silently overwrites duplicate decision keys.
-    const parsed = JSON.parse(response.content) as Partial<ActionReview>;
-    const { decision, effect, summary } = parsed;
-    if (decision !== 'allow' && decision !== 'ask') return;
+      return { failure: 'The review response was incomplete.' };
+    if (response.tool_calls?.length) return invalid;
+    if (!response.content?.trim()) return { failure: 'The review model returned no decision.' };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(response.content);
+    } catch {
+      return { failure: 'The review model returned invalid JSON.' };
+    }
+    if (!parsed || typeof parsed !== 'object') return invalid;
+    // Reject duplicate keys even if JSON.parse would accept the last decision.
+    const { decision, effect, summary } = parsed as Partial<ActionReview>;
+    if (decision !== 'allow' && decision !== 'ask') return invalid;
     const structure = response.content.replace(/"(?:[^"\\]|\\.)*"/g, '').replace(/\s/g, '');
-    if (structure !== '{:,:,:}') return;
-    if (effect !== 'read_only' && effect !== 'may_change_state' && effect !== 'unclear') return;
-    if (typeof summary !== 'string' || !summary.trim() || summary.length > 240) return;
+    if (structure !== '{:,:,:}') return invalid;
+    if (effect !== 'read_only' && effect !== 'may_change_state' && effect !== 'unclear') return invalid;
+    if (typeof summary !== 'string' || !summary.trim() || summary.length > 240) return invalid;
     return { decision, summary: summary.trim(), effect };
   } catch {
     // An unavailable model or malformed response always leaves consent with the user.
-    return;
+    return unavailable;
+  } finally {
+    signal.removeEventListener('abort', onAbort!);
   }
 }

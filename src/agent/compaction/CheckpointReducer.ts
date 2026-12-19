@@ -1,3 +1,4 @@
+import { isApprovalDelay } from '../../utils/toolStatus.js';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Message, ToolCall } from '../../types/index.js';
@@ -260,7 +261,7 @@ export function extractSemanticCheckpoint(
     if (isActualUserMessage(message) && content) {
       state.durableFacts.push(fact((message.metadata?.submittedContent ?? content).slice(0, 1200), id));
     }
-    if (message.role === 'system' && message.metadata?.backgroundTaskResult && content) {
+    if (message.metadata?.backgroundTaskResult && content) {
       state.durableFacts.push(fact(content.slice(0, 4000), id));
     }
     // Assistant prose is a claim, not evidence that work completed. Completion
@@ -268,6 +269,7 @@ export function extractSemanticCheckpoint(
     // Blockers come from structured error signals only: matching prose against
     // error keywords misfiles every successful tool envelope (`"error":""`).
     if (message.role === 'tool' && content) {
+      if (message.tool_call_id && isApprovalDelay(message.metadata?.tool_result?.[message.tool_call_id]?.error_type)) continue;
       const toolName = message.name || 'tool';
       const { payload, errorWrapped } = toolResultPayload(content);
       const envelope = parseToolEnvelope(payload);
