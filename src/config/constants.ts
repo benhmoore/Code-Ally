@@ -913,6 +913,9 @@ export const BACKGROUND_AGENT = {
   /** Completed background agents are surfaced in status reminders for this long (5 min) */
   COMPLETED_RETENTION_MS: 5 * 60 * 1000,
 
+  /** Longest task label a per-request status reminder carries for one agent */
+  STATUS_LABEL_MAX_CHARS: 100,
+
   /** Completed agents remain visible in the fleet list this long before auto-dismissing (10s) */
   FLEET_DISMISS_MS: 10 * 1000,
 } as const;

@@ -5,12 +5,15 @@ import {
   endsWithUnansweredToolUse,
   extractResponse,
   imageBlock,
+  isToolPairingRejection,
   persistableContent,
   prepareConversation,
+  requestMessages,
   toolDefinitions,
   withCacheBreakpoints,
   type WireMessage,
 } from '../anthropicMessages.js';
+import { persistentMessage } from '../../utils/messagePersistence.js';
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
 const JPEG = '/9j/4AAQSkZJRgABAQ==';
@@ -130,6 +133,104 @@ describe('prepareConversation', () => {
     expect(withReminder.coveredMessageIds).toEqual(['u1']);
     expect(withReminder.appended[0]!.content).toHaveLength(2);
     expect(prepare(messages, undefined, false).appended[0]!.content).toHaveLength(1);
+  });
+
+  describe('tool_use/tool_result pairing', () => {
+    const call = (id: string) => ({ id, type: 'function' as const, function: { name: 'read', arguments: {} } });
+    const answered: WireMessage[] = [
+      { role: 'user', content: [{ type: 'text', text: 'Go' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'read', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'big file' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'read', input: {} }] },
+    ];
+
+    it('pairs an ephemeral tool result with a persistent receipt and sends its payload only in the request', () => {
+      const result: Message = { id: 'r1', role: 'tool', tool_call_id: 't1', content: 'big file', images: [PNG], metadata: { ephemeral: true } };
+      const turn: Message[] = [
+        { id: 'u1', role: 'user', content: 'Go' },
+        { id: 'a1', role: 'assistant', content: '', tool_calls: [call('t1')] },
+        result,
+      ];
+      const first = prepare(turn);
+      const receipt = persistentMessage(result)!.content;
+      expect(first.appended.at(-1)!.content).toEqual([{ type: 'tool_result', tool_use_id: 't1', content: receipt }]);
+      expect(JSON.stringify(first.appended)).not.toContain('big file');
+      expect(JSON.stringify(first.appended)).not.toContain(PNG);
+      expect(first.coveredMessageIds).toContain('r1');
+      expect(first.tail).toContainEqual({ type: 'text', text: '[Full output of tool call t1]\nbig file' });
+      expect(JSON.stringify(first.tail)).toContain(PNG);
+      const sent = requestMessages(first);
+      expect(sent.at(-1)!.content).toEqual([{ type: 'tool_result', tool_use_id: 't1', content: receipt }, ...first.tail]);
+      expect(prepare(turn, undefined, false).tail).toEqual([]);
+
+      const next = prepare([
+        ...turn,
+        { id: 'a2', role: 'assistant', content: '', tool_calls: [call('t2')] },
+        { id: 'r2', role: 'tool', tool_call_id: 't2', content: 'two' },
+      ], state({
+        messages: [...first.appended, { role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'read', input: {} }] }],
+        coveredMessageIds: first.coveredMessageIds,
+        pendingAssistant: { content: '', toolCallIds: ['t2'] },
+      }));
+      expect(next.appended).toEqual([
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't2', content: 'two' }] },
+      ]);
+      expect(next.tail).toEqual([]);
+      expect(JSON.stringify(requestMessages(next))).not.toContain('big file');
+    });
+
+    it('answers a call left unanswered before the next assistant turn when rebuilding without provider state', () => {
+      const prepared = prepare([
+        { id: 'u1', role: 'user', content: 'Go' },
+        { id: 'a1', role: 'assistant', content: '', tool_calls: [call('t1')] },
+        { id: 'a2', role: 'assistant', content: 'Next.' },
+      ]);
+      const roles = prepared.appended.map((message) => message.role);
+      expect(roles).toEqual(['user', 'assistant', 'user', 'assistant']);
+      expect(prepared.appended[2]!.content).toEqual([
+        expect.objectContaining({ type: 'tool_result', tool_use_id: 't1', is_error: true }),
+      ]);
+    });
+
+    it('drops a result whose call the stream already answered, such as a synthesized replacement', () => {
+      const prepared = prepare([
+        { id: 'u1', role: 'user', content: 'Go' },
+        { id: 'a1', role: 'assistant', content: '', tool_calls: [call('t1')] },
+        // Cleanup removed r1; reconciliation synthesized an id-less stand-in.
+        { role: 'tool', tool_call_id: 't1', content: 'interrupted' },
+        { id: 'a2', role: 'assistant', content: '', tool_calls: [call('t2')] },
+        { id: 'r2', role: 'tool', tool_call_id: 't2', content: 'two' },
+      ], state({
+        messages: answered,
+        coveredMessageIds: ['u1', 'a1'],
+        pendingAssistant: { content: '', toolCallIds: ['t2'] },
+      }));
+      expect(prepared.appended).toEqual([
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't2', content: 'two' }] },
+      ]);
+    });
+
+    it('drops a result that does not answer the immediately preceding assistant message', () => {
+      const prepared = prepare([
+        { id: 'u1', role: 'user', content: 'Go' },
+        { id: 'a1', role: 'assistant', content: '', tool_calls: [call('t1')] },
+        { id: 'r1', role: 'tool', tool_call_id: 't1', content: 'one' },
+        { id: 'a2', role: 'assistant', content: 'Next.' },
+        { id: 'r9', role: 'tool', tool_call_id: 't1', content: 'stray duplicate' },
+      ]);
+      expect(prepared.appended).toEqual([
+        { role: 'user', content: [{ type: 'text', text: 'Go' }] },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'read', input: {} }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'one' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'Next.' }] },
+      ]);
+    });
+
+    it('recognizes the provider pairing rejections', () => {
+      expect(isToolPairingRejection(new Error('messages.2.content.0: unexpected `tool_use_id` found in `tool_result` blocks: toolu_1'))).toBe(true);
+      expect(isToolPairingRejection(new Error('`tool_use` ids were found without `tool_result` blocks immediately after: toolu_1'))).toBe(true);
+      expect(isToolPairingRejection(new Error('prompt is too long'))).toBe(false);
+    });
   });
 
   it('ignores provider state of another kind', () => {

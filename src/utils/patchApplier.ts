@@ -41,21 +41,33 @@ export interface AppliedModelPatch extends PatchResult {
  * Unified diff parsers require their counts to exactly match the body even
  * though the body already contains that information. Recompute the counts so
  * a correct contextual edit is not rejected for an arithmetic mistake.
+ *
+ * A bare `@@` header (optionally followed by section text, e.g. `@@ def f():`)
+ * carries no location at all. It is rewritten to a numeric header so the diff
+ * parser accepts it, and its ordinal is reported in `bareHunks` so the caller
+ * locates it purely by unique context instead of trusting the placeholder.
  */
-function normalizeModelPatchHunkCounts(diffContent: string): string {
+function normalizeModelPatchHunkCounts(diffContent: string): { text: string; bareHunks: Set<number> } {
   const lines = diffContent.replace(/\r\n/g, '\n').split('\n');
   const bodyEnd = lines.at(-1) === '' ? lines.length - 1 : lines.length;
   const headerPattern = /^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(.*)$/;
+  const bareHeaderPattern = /^@@(?:\s+(?!-\d)(.*?))?\s*$/;
+  const bareHunks = new Set<number>();
+  let hunkOrdinal = -1;
 
   for (let index = 0; index < bodyEnd; index++) {
     const match = headerPattern.exec(lines[index]!);
-    if (!match) continue;
+    const bare = match ? null : bareHeaderPattern.exec(lines[index]!);
+    if (!match && !bare) continue;
+    hunkOrdinal++;
 
     let oldLines = 0;
     let newLines = 0;
     for (let bodyIndex = index + 1; bodyIndex < bodyEnd; bodyIndex++) {
       let line = lines[bodyIndex]!;
-      if (line.startsWith('@@ ')) break;
+      // No hunk body line can start with `@@`: body lines begin with a space,
+      // `+`, `-` or `\`. Stop at the next numeric or bare header.
+      if (line.startsWith('@@')) break;
       if (line.startsWith('--- ') && lines[bodyIndex + 1]?.startsWith('+++ ')) break;
       if (line.startsWith('\\ No newline at end of file')) continue;
 
@@ -70,10 +82,16 @@ function normalizeModelPatchHunkCounts(diffContent: string): string {
       if (!line.startsWith('-')) newLines++;
     }
 
-    lines[index] = `@@ -${match[1]},${oldLines} +${match[2]},${newLines} @@${match[3]}`;
+    if (match) {
+      lines[index] = `@@ -${match[1]},${oldLines} +${match[2]},${newLines} @@${match[3]}`;
+    } else {
+      bareHunks.add(hunkOrdinal);
+      const section = bare![1] ? ` ${bare![1]}` : '';
+      lines[index] = `@@ -1,${oldLines} +1,${newLines} @@${section}`;
+    }
   }
 
-  return lines.join('\n');
+  return { text: lines.join('\n'), bareHunks };
 }
 
 /**
@@ -165,8 +183,11 @@ function applyModelPatchExact(
   }
 
   let patches: StructuredPatch[];
+  let bareHunks: Set<number>;
   try {
-    patches = parsePatch(normalizeModelPatchHunkCounts(diffContent));
+    const normalized = normalizeModelPatchHunkCounts(diffContent);
+    bareHunks = normalized.bareHunks;
+    patches = parsePatch(normalized.text);
   } catch (error) {
     return createPatchError(
       `Invalid unified diff: ${error instanceof Error ? error.message : 'unable to parse patch'}`,
@@ -176,7 +197,7 @@ function applyModelPatchExact(
 
   if (patches.length !== 1 || !patches[0] || patches[0].hunks.length === 0) {
     return createPatchError(
-      'Patch must contain exactly one file patch with at least one numeric unified-diff hunk header, for example: @@ -12,3 +12,4 @@. A bare @@ header is invalid.',
+      'Patch must contain exactly one file patch with at least one hunk header, for example: @@ -12,3 +12,4 @@ (or a bare @@ when the hunk context is unique in the file).',
       'applyModelPatch'
     );
   }
@@ -224,8 +245,11 @@ function applyModelPatchExact(
       }
     }
 
+    // A bare header has no line number, so only a unique context match may
+    // locate it; its placeholder start must never "disambiguate" candidates.
+    const isBare = bareHunks.has(index);
     const declaredStart = Math.max(0, hunk.oldStart - 1);
-    const actualStart = candidates.includes(declaredStart)
+    const actualStart = !isBare && candidates.includes(declaredStart)
       ? declaredStart
       : candidates.length === 1
         ? candidates[0]!
@@ -234,7 +258,9 @@ function applyModelPatchExact(
     if (actualStart === null) {
       const reason = candidates.length === 0
         ? 'its original lines were not found'
-        : `its original lines match ${candidates.length} locations and the @@ line number does not disambiguate them`;
+        : isBare
+          ? `its original lines match ${candidates.length} locations and a bare @@ header has no line number to disambiguate them; add unchanged context lines or a numeric @@ -N,M +N,M @@ header`
+          : `its original lines match ${candidates.length} locations and the @@ line number does not disambiguate them`;
       // Hunk line numbers authored from memory are often stale. When the full
       // context misses, surface exact, unique lines that still exist so the
       // caller can read the right region instead of trusting the stale header

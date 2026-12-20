@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { InterruptionManager } from '../InterruptionManager.js';
+import {
+  describeInterruptionCause,
+  getSignalInterruptionCause,
+  InterruptionAbortReason,
+  InterruptionManager,
+} from '../InterruptionManager.js';
 
 describe('InterruptionManager', () => {
   it('does not reuse an aborted tool signal after reset', () => {
@@ -96,5 +101,19 @@ describe('InterruptionManager', () => {
       kind: 'thinking_loop',
       reason: 'mechanical repetition',
     });
+  });
+
+  it('carries the interruption cause on the aborted signals so consumers can say what interrupted them', () => {
+    const manager = new InterruptionManager();
+    const requestSignal = manager.beginRequest();
+    const toolSignal = manager.startToolExecution();
+
+    manager.interrupt({ kind: 'user_cancel' });
+
+    expect(requestSignal.reason).toBeInstanceOf(InterruptionAbortReason);
+    expect((requestSignal.reason as Error).name).toBe('AbortError');
+    expect(getSignalInterruptionCause(toolSignal)).toEqual({ kind: 'user_cancel' });
+    expect(getSignalInterruptionCause(new AbortController().signal)).toBeNull();
+    expect(describeInterruptionCause({ kind: 'user_interjection' })).toBe('a new user message arrived');
   });
 });

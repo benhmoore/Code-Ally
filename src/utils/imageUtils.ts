@@ -2,8 +2,9 @@
  * Image utility functions for handling image files in messages
  */
 
+import { promises as fs } from 'fs';
 import * as path from 'path';
-import sharp from 'sharp';
+import sharp, { type Metadata, type OutputInfo } from 'sharp';
 import { IMAGE_PROCESSING } from '@config/constants.js';
 
 /**
@@ -36,9 +37,9 @@ export function isImageFile(filePath: string): boolean {
  * - Converts PNG to JPEG if needed for size optimization
  *
  * @param filePath - Path to the image file
- * @returns Buffer containing the optimized image data
+ * @returns The optimized image data and its encoded dimensions and format
  */
-async function resizeAndOptimizeImage(filePath: string): Promise<Buffer> {
+async function resizeAndOptimizeImage(filePath: string): Promise<{ data: Buffer; info: OutputInfo; source: Metadata }> {
   // Load image and get metadata
   const image = sharp(filePath);
   const metadata = await image.metadata();
@@ -71,19 +72,19 @@ async function resizeAndOptimizeImage(filePath: string): Promise<Buffer> {
 
   // Try quality levels from QUALITY_START down to QUALITY_MIN
   for (let quality = IMAGE_PROCESSING.QUALITY_START; quality >= IMAGE_PROCESSING.QUALITY_MIN; quality -= IMAGE_PROCESSING.QUALITY_STEP) {
-    let buffer: Buffer;
+    let output: { data: Buffer; info: OutputInfo };
 
     if (format === 'jpeg') {
-      buffer = await resized.jpeg({ quality }).toBuffer();
+      output = await resized.jpeg({ quality }).toBuffer({ resolveWithObject: true });
     } else if (format === 'webp') {
-      buffer = await resized.webp({ quality }).toBuffer();
+      output = await resized.webp({ quality }).toBuffer({ resolveWithObject: true });
     } else {
-      buffer = await resized.toBuffer();
+      output = await resized.toBuffer({ resolveWithObject: true });
     }
 
     // If under target size, return it
-    if (buffer.length <= IMAGE_PROCESSING.TARGET_SIZE_BYTES) {
-      return buffer;
+    if (output.data.length <= IMAGE_PROCESSING.TARGET_SIZE_BYTES) {
+      return { ...output, source: metadata };
     }
 
     // Reset for next iteration
@@ -94,13 +95,19 @@ async function resizeAndOptimizeImage(filePath: string): Promise<Buffer> {
   }
 
   // If still too large, return the lowest quality version
-  if (format === 'jpeg') {
-    return await resized.jpeg({ quality: IMAGE_PROCESSING.QUALITY_MIN }).toBuffer();
-  } else if (format === 'webp') {
-    return await resized.webp({ quality: IMAGE_PROCESSING.QUALITY_MIN }).toBuffer();
-  } else {
-    return await resized.toBuffer();
-  }
+  const encoded = format === 'jpeg'
+    ? resized.jpeg({ quality: IMAGE_PROCESSING.QUALITY_MIN })
+    : format === 'webp'
+      ? resized.webp({ quality: IMAGE_PROCESSING.QUALITY_MIN })
+      : resized;
+  return { ...(await encoded.toBuffer({ resolveWithObject: true })), source: metadata };
+}
+
+export interface ModelImage {
+  /** Base64-encoded image data, as Message.images carries it. */
+  base64: string;
+  original: { width?: number; height?: number; format?: string; bytes: number };
+  delivered: { width: number; height: number; format: string; bytes: number };
 }
 
 /**
@@ -112,17 +119,32 @@ async function resizeAndOptimizeImage(filePath: string): Promise<Buffer> {
  * @throws Error if file doesn't exist, cannot be read, or is not an image
  */
 export async function fileToBase64(filePath: string): Promise<string> {
+  return (await loadImageForModel(filePath)).base64;
+}
+
+/**
+ * Load an image for model input: downscale (keeping aspect ratio) and
+ * re-encode it to fit IMAGE_PROCESSING limits, reporting both the source and
+ * the delivered size so callers can tell the model what it is looking at.
+ */
+export async function loadImageForModel(filePath: string): Promise<ModelImage> {
   // Validate that it's an image file
   if (!isImageFile(filePath)) {
     throw new Error(`File is not a supported image format: ${filePath}`);
   }
 
   try {
-    // Resize and optimize the image
-    const optimizedBuffer = await resizeAndOptimizeImage(filePath);
-
-    // Convert to base64
-    return optimizedBuffer.toString('base64');
+    const { data, info, source } = await resizeAndOptimizeImage(filePath);
+    return {
+      base64: data.toString('base64'),
+      original: {
+        width: source.width,
+        height: source.height,
+        format: source.format,
+        bytes: source.size ?? (await fs.stat(filePath)).size,
+      },
+      delivered: { width: info.width, height: info.height, format: info.format, bytes: data.length },
+    };
   } catch (error: any) {
     if (error.code === 'ENOENT') {
       throw new Error(`Image file not found: ${filePath}`, { cause: error });

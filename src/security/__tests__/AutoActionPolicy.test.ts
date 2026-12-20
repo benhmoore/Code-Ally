@@ -139,6 +139,10 @@ describe('canonical unified edit Auto review boundary', () => {
     expect(result.review?.arguments).not.toBe(args);
     expect(args).not.toHaveProperty('old_text');
   });
+  it('reviews a bare @@ hunk located by unique context', async () => {
+    const args = { file_path: 'source.ts', patch: '@@\n-ordinary source\n+changed source\n' };
+    expect((await classify('apply-patch', args)).kind).toBe('review');
+  });
   it('accepts one existing empty-file insertion and rejects changed targets on reclassification', async () => {
     const args = { file_path: 'empty.ts', patch: '@@ -0,0 +1,1 @@\n+export const x = 1;\n' };
     expect((await classify('apply-patch', args)).kind).toBe('ask');
@@ -150,7 +154,7 @@ describe('canonical unified edit Auto review boundary', () => {
   it.each([
     { patch: '' },
     { patch: 12 },
-    { patch: '@@\n-ordinary source\n+new' },
+    { patch: '@@\n-missing context\n+new' },
     { patch: '@@ -1,1 +1,1 @@\n-ordinary source\n+ordinary source\n' },
     { patch: '@@ -1,1 +1,1 @@\n-missing context\n+new\n' },
     { patch: '@@ -1,1 +1,1 @@\n-ordinary source\n+new\0' },

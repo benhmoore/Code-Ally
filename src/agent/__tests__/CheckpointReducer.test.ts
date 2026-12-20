@@ -328,23 +328,86 @@ describe('extractSemanticCheckpoint', () => {
     expect(state.nextActions[0]!.text).toContain('newest tool evidence');
   });
 
-  it('replaces stale handoffs with the newest executable intent across generations', () => {
-    const previous = emptySemanticCheckpoint();
-    previous.activeWork = [{ text: 'Inspect all existing files.', sourceMessageIds: ['old'] }];
-    previous.nextActions = [{ text: 'Read the repository.', sourceMessageIds: ['old'] }];
+  it('replaces stale derived intents with the newest one across generations', () => {
+    const older = extractSemanticCheckpoint([{
+      id: 'a-old', role: 'assistant', content: 'Let me inspect all existing files.', timestamp: 1,
+    }]);
 
     const state = extractSemanticCheckpoint([{
       id: 'a-new',
       role: 'assistant',
       content: 'The API review is complete. Implement the player controller next.',
       timestamp: 2,
-    }], previous);
+    }], older);
 
     expect(state.activeWork).toHaveLength(1);
     expect(state.activeWork[0]!.text).toContain('Implement the player controller next');
     expect(state.nextActions).toHaveLength(1);
     expect(state.nextActions[0]!.text).toContain('Implement the player controller next');
-    expect(state.activeWork[0]!.text).not.toContain('Inspect all existing files');
+    expect(state.activeWork[0]!.text).not.toContain('inspect all existing files');
+  });
+
+  it('carries reducer-authored frontier and decisions forward, newest intent last', () => {
+    const previous = emptySemanticCheckpoint();
+    previous.decisions = [{ text: 'Use the shared registry.', sourceMessageIds: ['old'] }];
+    previous.activeWork = [{ text: 'agent-7 owns src/net; awaiting its report.', sourceMessageIds: ['old'] }];
+    previous.nextActions = [{ text: 'Wire the parser into the CLI.', sourceMessageIds: ['old'] }];
+
+    const state = extractSemanticCheckpoint([{
+      id: 'a-new', role: 'assistant', content: 'Implement the player controller next.', timestamp: 2,
+    }], previous);
+
+    expect(state.decisions).toEqual(previous.decisions);
+    expect(state.activeWork.map(item => item.text)).toEqual([
+      'agent-7 owns src/net; awaiting its report.',
+      expect.stringContaining('Implement the player controller next'),
+    ]);
+    expect(state.nextActions[0]!.text).toBe('Wire the parser into the CLI.');
+    expect(state.nextActions.at(-1)!.text).toContain('Implement the player controller next');
+  });
+
+  it('records what a successful call acted on instead of its raw output', () => {
+    const state = extractSemanticCheckpoint([{
+      id: 'a1', role: 'assistant', content: '', timestamp: 1,
+      tool_calls: [{ id: 'call-curl', type: 'function', function: {
+        name: 'bash', arguments: { command: 'curl -s http://localhost:5173/' },
+      } }],
+    }, toolResult({
+      id: 't1', tool_call_id: 'call-curl', name: 'bash',
+      content: envelopeContent('call-curl', {
+        success: true, error: '', output: '<!DOCTYPE html><html><body>…</body></html>',
+      }),
+    })]);
+
+    expect(state.completedWork.map(item => item.text)).toEqual(['bash `curl -s http://localhost:5173/` succeeded']);
+  });
+
+  it('names the failed command in blockers and drops them once the same call succeeds', () => {
+    const call = (id: string, command: string): Message => ({
+      id: `a-${id}`, role: 'assistant', content: '', timestamp: 1,
+      tool_calls: [{ id, type: 'function', function: { name: 'bash', arguments: { command } } }],
+    });
+    const result = (id: string, success: boolean): Message => toolResult({
+      id: `r-${id}`, tool_call_id: id, name: 'bash',
+      content: envelopeContent(id, success
+        ? { success: true, error: '' }
+        : { success: false, error: 'Command exited with code 128' }),
+    });
+
+    const failed = extractSemanticCheckpoint([
+      call('c1', 'git push'), result('c1', false),
+      call('c2', 'npm test'), result('c2', false),
+    ]);
+    expect(failed.blockers.map(item => item.text)).toEqual([
+      'Tool bash `git push` failed: Command exited with code 128',
+      'Tool bash `npm test` failed: Command exited with code 128',
+    ]);
+
+    // A later generation's success resolves the carried blocker for that call only.
+    const resolved = extractSemanticCheckpoint([call('c3', 'npm test'), result('c3', true)], failed);
+    expect(resolved.blockers.map(item => item.text)).toEqual([
+      'Tool bash `git push` failed: Command exited with code 128',
+    ]);
   });
 
   it.each([false, undefined, true])('grounds artifact operations in outcome success=%s', success => {

@@ -242,6 +242,10 @@ export class BackgroundAgentManager {
   /**
    * Status reminders for the model: running agents + recently completed ones.
    * Mirrors BashProcessManager.getStatusReminders().
+   *
+   * These ride every request, so each task is one compact line labelled by its
+   * description (or the prompt's first line), never the full task prompt; the
+   * prompt itself stays in the delegating tool call in the transcript.
    */
   getStatusReminders(ownerId?: string): string[] {
     const now = Date.now();
@@ -251,15 +255,16 @@ export class BackgroundAgentManager {
     for (const task of this.tasks.values()) {
       if (ownerId !== undefined && task.ownerId !== ownerId) continue;
       const elapsed = formatDuration((task.endTime ?? now) - task.startTime);
+      const label = `${task.agentType} — "${summarizeTask(task)}"`;
 
       if (task.status === 'running') {
         reminders.push(
-          `Background agent ${task.id} [running]: ${task.agentType} — "${task.taskPrompt}" (${elapsed}). ` +
-          `It will report its result automatically when done; use cancel-agent(agent_id="${task.id}") to stop it.`
+          `Background agent ${task.id} [running]: ${label} (${elapsed}). ` +
+          `Reports automatically when done; cancel-agent(agent_id="${task.id}") stops it.`
         );
       } else if (!task.consumed && task.endTime && task.endTime >= recentCutoff) {
         reminders.push(
-          `Background agent ${task.id} [${task.status}]: ${task.agentType} — "${task.taskPrompt}" finished (${elapsed}).`
+          `Background agent ${task.id} [${task.status}]: ${label} finished (${elapsed}).`
         );
       }
     }
@@ -320,4 +325,16 @@ export class BackgroundAgentManager {
 
     return false;
   }
+}
+
+/** One-line task label: the delegator's description, else the prompt's first non-empty line. */
+function summarizeTask(task: Pick<BackgroundAgentTask, 'description' | 'taskPrompt'>): string {
+  const prompt = task.taskPrompt.trim();
+  const description = task.description?.trim();
+  const source = description || prompt.split('\n').find(line => line.trim().length > 0) || '';
+  const label = source.replace(/\s+/g, ' ').trim();
+  const elided = !description && label.length < prompt.replace(/\s+/g, ' ').length;
+  const max = BACKGROUND_AGENT.STATUS_LABEL_MAX_CHARS;
+  if (label.length > max) return `${label.slice(0, max - 1).trimEnd()}…`;
+  return elided ? `${label} …` : label;
 }

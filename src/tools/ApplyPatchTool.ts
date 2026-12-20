@@ -24,7 +24,7 @@ export class ApplyPatchTool extends PreparedTextEditTool {
             patch: {
               type: 'string',
               description:
-                'Unified-diff hunks, for example: @@ -1,3 +1,3 @@\\n unchanged\\n-old\\n+new\\n unchanged. File headers are optional; hunk line counts are derived from the body.',
+                'Unified-diff hunks, for example: @@ -1,3 +1,3 @@\\n unchanged\\n-old\\n+new\\n unchanged. File headers are optional; hunk line counts are derived from the body and line numbers are location hints. A bare @@ header is accepted when the hunk\'s context matches exactly one location.',
             },
             show_updated_context: {
               type: 'boolean',

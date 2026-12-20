@@ -51,6 +51,35 @@ describe('OpenAIResponsesClient stateless replay', () => {
     expect(JSON.stringify(result.providerState.items)).not.toContain('Current time');
   });
 
+  it('answers each tool call once, persisting ephemeral results and skipping later stand-ins', () => {
+    const transport = client() as any;
+    const call = { id: 'call-1', type: 'function', function: { name: 'read', arguments: '{}' } };
+    const turn: Message[] = [
+      { id: 'user-1', role: 'user', content: 'Work' },
+      { id: 'assistant-1', role: 'assistant', content: '', tool_calls: [call as any] },
+      { id: 'result-1', role: 'tool', tool_call_id: 'call-1', content: 'big file', metadata: { ephemeral: true } },
+    ];
+    const prepared = transport.prepareInput(turn, undefined);
+    const outputs = prepared.persistentInput.filter((item: any) => item.type === 'function_call_output');
+    expect(outputs).toHaveLength(1);
+    expect(JSON.stringify(outputs)).not.toContain('big file');
+    expect(JSON.stringify(prepared.persistentInput)).not.toContain('big file');
+    expect(JSON.stringify(prepared.input)).toContain('[Full output of tool call call-1]\\nbig file');
+    expect(prepared.coveredMessageIds).toContain('result-1');
+    const result = transport.toResult({ output: [], output_text: '', usage: {} }, prepared);
+    expect(JSON.stringify(result.providerState.items)).not.toContain('big file');
+    expect(JSON.stringify(result.providerState.items)).toContain('call-1');
+
+    const next = transport.prepareInput([
+      ...turn.slice(0, 2),
+      // A receipt under a new id and a synthesized stand-in for the same call.
+      { id: 'receipt-1', role: 'tool', tool_call_id: 'call-1', content: '[removed]' },
+      { role: 'tool', tool_call_id: 'call-1', content: 'interrupted' },
+    ], result.providerState);
+    expect(next.persistentInput).toEqual([]);
+    expect(next.input.filter((item: any) => item.type === 'function_call_output')).toHaveLength(1);
+  });
+
   it('prunes only before the latest same-stream compaction item', () => {
     const transport = client() as any;
     const prepared = {

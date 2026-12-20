@@ -106,6 +106,36 @@ describe('ReadTool', () => {
       expect(result.files_read).toBe(1);
     });
 
+    it('attaches an oversized image downscaled with its aspect ratio instead of refusing it', async () => {
+      const { default: sharp } = await import('sharp');
+      const imagePath = path.join(tempDir, 'screenshot.png');
+      await sharp({ create: { width: 3000, height: 1500, channels: 3, background: { r: 10, g: 120, b: 200 } } })
+        .png()
+        .toFile(imagePath);
+
+      const result = await readTool.execute({ file_path: imagePath });
+
+      expect(result.success).toBe(true);
+      expect(result.images).toHaveLength(1);
+      expect(result.content).toContain('original 3000x1500');
+      expect(result.content).toContain('delivered 2000x1000');
+      expect(result.content).toContain('downscaled');
+    });
+
+    it('attaches a small image without resizing it', async () => {
+      const { default: sharp } = await import('sharp');
+      const imagePath = path.join(tempDir, 'icon.png');
+      await sharp({ create: { width: 40, height: 20, channels: 3, background: { r: 0, g: 0, b: 0 } } })
+        .png()
+        .toFile(imagePath);
+
+      const result = await readTool.execute({ file_path: imagePath });
+
+      expect(result.success).toBe(true);
+      expect(result.images).toHaveLength(1);
+      expect(result.content).toContain('delivered 40x20');
+    });
+
     it('rejects multiple paths in one argument', async () => {
       const testFile2 = path.join(tempDir, 'test2.txt');
       await fs.writeFile(testFile2, 'File 2 content\n');

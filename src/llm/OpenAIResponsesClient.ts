@@ -16,6 +16,7 @@ import { parseToolCallArguments } from './FunctionCalling.js';
 import { runWithRetries } from './httpTransport.js';
 import { ID_GENERATION, RETRY_CONFIG } from '../config/constants.js';
 import { imageInputUnavailable, isImageInputRejection, prepareMessageImages } from './messageImages.js';
+import { ephemeralToolPayload, persistentMessage } from '../utils/messagePersistence.js';
 import { emitModelRetryActivity } from './retryActivity.js';
 
 interface PreparedInput {
@@ -269,7 +270,14 @@ export class OpenAIResponsesClient extends ModelClient {
     messages: readonly Message[],
     providerState?: ProviderCheckpointState,
   ): PreparedInput {
-    messages = prepareMessageImages(messages, this._supportsImages);
+    // An ephemeral tool result is answered in the stream by its receipt (the
+    // same message Ally keeps after the request); its payload and images ride
+    // once as request-only input.
+    messages = prepareMessageImages(messages.flatMap(message => {
+      const payload = ephemeralToolPayload(message);
+      const receipt = payload ? persistentMessage(message) : null;
+      return payload && receipt ? [receipt, payload] : [message];
+    }), this._supportsImages);
     const state = providerState?.kind === 'openai-responses'
       ? providerState
       : { kind: 'openai-responses' as const, items: [], coveredMessageIds: [] };
@@ -282,6 +290,12 @@ export class OpenAIResponsesClient extends ModelClient {
     const persistentInput: any[] = [];
     const ephemeralInput: any[] = [];
     const instructions: string[] = [];
+    // Each call is answered once: a later stand-in for an answered call (a
+    // receipt that replaced its ephemeral result, a synthesized interruption)
+    // is not re-sent.
+    const answered = new Set<string>(state.items
+      .filter((item: any) => item?.type === 'function_call_output' && typeof item.call_id === 'string')
+      .map((item: any) => item.call_id as string));
 
     for (const message of messages) {
       if (message.role === 'system' && !message.metadata?.ephemeral) {
@@ -292,6 +306,13 @@ export class OpenAIResponsesClient extends ModelClient {
       if (pending && assistantMatches(message, pending)) {
         if (message.id) covered.add(message.id);
         pending = undefined;
+        continue;
+      }
+      if (message.role === 'tool') {
+        if (message.id) covered.add(message.id);
+        if (!message.tool_call_id || answered.has(message.tool_call_id)) continue;
+        answered.add(message.tool_call_id);
+        persistentInput.push(...this.messageItems(message));
         continue;
       }
       const items = this.messageItems(message);

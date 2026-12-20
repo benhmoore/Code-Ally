@@ -40,6 +40,23 @@ export function persistentMessage(message: Message): Message | null {
   };
 }
 
+/**
+ * The request-only half of an ephemeral tool result: its payload (text and
+ * images) as a user turn, labelled with the call it answers. The provider
+ * stream pairs the call with `persistentMessage(message)` instead, so the
+ * payload is seen once and never enters persisted history.
+ */
+export function ephemeralToolPayload(message: Message): Message | null {
+  if (message.role !== 'tool' || !message.metadata?.ephemeral || !message.tool_call_id) return null;
+  return {
+    role: 'user',
+    timestamp: message.timestamp,
+    content: `[Full output of tool call ${message.tool_call_id}]\n${message.content ?? ''}`,
+    ...(message.images?.length ? { images: message.images } : {}),
+    metadata: { ephemeral: true },
+  };
+}
+
 export function persistentMessages(messages: readonly Message[]): Message[] {
   return messages.map(persistentMessage).filter((message): message is Message => message !== null);
 }

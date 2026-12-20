@@ -161,6 +161,21 @@ describe('ToolSurfaceStabilizer', () => {
     expect(loaded.names).toContain(TOOL_SEARCH_TOOL_NAME);
   });
 
+  it('seeds the cheapest schemas first, so one server\'s large tools cannot crowd out the rest', () => {
+    const stabilizer = new ToolSurfaceStabilizer();
+    // Large tools whose names sort ahead of everything else.
+    const large = ['aaa_mcp_1', 'aaa_mcp_2', 'aaa_mcp_3'].map(n => def(n, 4_000));
+    const defs = [...universe, ...large];
+    const small = universe.map(d => d.function.name).filter(n => n !== TOOL_SEARCH_TOOL_NAME);
+    const smallTokens = universe.filter(d => d.function.name !== TOOL_SEARCH_TOOL_NAME)
+      .reduce((sum, d) => sum + estimate(JSON.stringify(d)), 0);
+    // Room for every small tool, or for one large tool plus some small ones.
+    const first = run(stabilizer, { universe: defs, seedBudget: smallTokens + 500 });
+    expect(first.names).toEqual(expect.arrayContaining(small));
+    for (const d of large) expect(first.names).not.toContain(d.function.name);
+    expect(first.result.deferred.map(t => t.name).sort()).toEqual(['aaa_mcp_1', 'aaa_mcp_2', 'aaa_mcp_3']);
+  });
+
   it('adaptive selection is untouched by the stabilizer module (state exclusions still apply)', () => {
     const fresh = selectRuntimeToolSurface({
       context: idle, definitions: universe, schemaBudget: 1_000_000, estimateTokens: estimate,

@@ -3,6 +3,7 @@ import { ActivityStream } from '../../services/ActivityStream.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { WaitTool } from '../WaitTool.js';
 import { MissingBackgroundTasksError } from '../../services/BackgroundTaskRegistry.js';
+import { InterruptionAbortReason } from '../../agent/InterruptionManager.js';
 
 describe('WaitTool', () => {
   it('reports a lost dependency without acknowledging partial results', async () => {
@@ -81,11 +82,13 @@ describe('WaitTool', () => {
     );
     await vi.waitFor(() => expect(observedSignal).toBe(controller.signal));
 
-    controller.abort();
+    controller.abort(new InterruptionAbortReason({ kind: 'user_interjection', sender: 'agent-7' }));
 
     const result = await waiting;
     expect(result.success).toBe(true);
-    expect(result.content).toContain('Wait interrupted by user');
+    expect(result.content).toContain('Wait interrupted: a message from agent-7 arrived');
+    expect(result.content).not.toContain('by user');
+    expect((result as any).interrupted_by).toBe('user_interjection');
     expect(result.content).toContain('still running');
     expect(task.status).toBe('running');
     expect(acknowledgeResults).toHaveBeenCalledWith([task]);

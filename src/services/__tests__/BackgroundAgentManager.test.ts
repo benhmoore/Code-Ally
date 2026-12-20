@@ -104,6 +104,23 @@ describe('BackgroundAgentManager', () => {
     expect(reminders.some((r) => r.includes('[done]'))).toBe(true);
   });
 
+  it('keeps each status reminder to one compact line instead of reprinting the task prompt', () => {
+    const longPrompt = `Audit the parser module\n\n${'Detailed instruction that must not be repeated every turn. '.repeat(40)}`;
+    manager.addTask(makeTask('labelled', { taskPrompt: longPrompt, description: 'Audit parser' }));
+    manager.addTask(makeTask('unlabelled', { taskPrompt: longPrompt }));
+    manager.addTask(makeTask('one-line', { taskPrompt: 'x'.repeat(500), status: 'done', endTime: Date.now() }));
+    const [labelled, unlabelled, oneLine] = manager.getStatusReminders();
+
+    expect(labelled).toContain('labelled [running]: task — "Audit parser"');
+    expect(unlabelled).toContain('— "Audit the parser module …"');
+    expect(oneLine).toContain('[done]');
+    for (const line of [labelled, unlabelled, oneLine]) {
+      expect(line).not.toContain('\n');
+      expect(line).not.toContain('Detailed instruction');
+      expect(line.length).toBeLessThan(260);
+    }
+  });
+
   it('cancel signals the sub-agent but leaves it running until unwind completes', () => {
     const t = makeTask('t1');
     manager.addTask(t);

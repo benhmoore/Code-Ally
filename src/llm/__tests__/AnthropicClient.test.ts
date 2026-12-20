@@ -309,6 +309,35 @@ describe('AnthropicClient append-only replay', () => {
     expect(JSON.stringify(stream.mock.calls[1]![0].messages)).not.toContain('"image"');
     expect(messages[0]!.images).toEqual(['iVBORw0KGgo=']);
   });
+
+  it('rebuilds the stream from the conversation once when the provider rejects tool pairing', async () => {
+    const { client, queue, stream } = setup();
+    const rejection = 'messages.2.content.0: unexpected `tool_use_id` found in `tool_result` blocks: toolu_x. Each `tool_result` block must have a corresponding `tool_use` block in the previous message.';
+    queue.push(
+      // The API's error body, as the SDK receives it.
+      new Anthropic.BadRequestError(400, { type: 'error', error: { type: 'invalid_request_error', message: rejection } }, undefined, new Headers()),
+      reply([{ type: 'text', text: 'recovered' }]),
+    );
+    const corrupt = [
+      { role: 'user', content: [{ type: 'text', text: 'Go' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'ok' }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_x', content: 'orphan' }] },
+    ];
+    const messages: Message[] = [
+      { id: 'u1', role: 'user', content: 'Go' },
+      { id: 'a1', role: 'assistant', content: 'ok' },
+      { id: 'u2', role: 'user', content: 'again' },
+    ];
+    const result = await client.send(messages, {
+      ...base,
+      providerState: { kind: 'anthropic-messages', messages: corrupt, coveredMessageIds: ['u1', 'a1'] },
+    });
+    expect(result.content).toBe('recovered');
+    expect(stream).toHaveBeenCalledTimes(2);
+    const rebuilt = JSON.stringify(stream.mock.calls[1]![0].messages);
+    expect(rebuilt).not.toContain('orphan');
+    expect(JSON.stringify(result.providerState)).not.toContain('orphan');
+  });
 });
 
 describe('AnthropicClient responses', () => {

@@ -1467,7 +1467,7 @@ export class Agent {
   } {
     if (this.canAcceptSteering()) {
       this.addUserInterjection(message, source);
-      this.interrupt({ kind: 'user_interjection' });
+      this.interrupt({ kind: 'user_interjection', sender: source.sender });
       return { kind: 'delivered', admitted: Promise.resolve(true), completion: Promise.resolve({ kind: 'steered' }) };
     }
     let acknowledge!: (accepted: boolean) => void;

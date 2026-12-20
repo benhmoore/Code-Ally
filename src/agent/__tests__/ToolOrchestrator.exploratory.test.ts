@@ -274,6 +274,48 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
     });
   });
 
+  describe('Runtime status', () => {
+    it('lists live background work on every request, without a preceding tool batch', () => {
+      const agent = { ...mockAgent, getInstanceId: vi.fn().mockReturnValue('owner-1') };
+      const local = new ToolOrchestrator(toolManager, activityStream, agent, agentConfig);
+      const statusFor = vi.fn((owner: string) => owner === 'owner-1' ? ['Background agent bg-1 [running, 2m]'] : []);
+      const get = vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(((name: string) =>
+        name === 'background_agent_manager' ? { getStatusReminders: statusFor } : null) as any);
+      try {
+        // e.g. the first request after compaction or a new user message: no tools ran.
+        expect((local as any).drainBatchReminders().join('\n')).toContain('bg-1 [running');
+        // Still visible on the next request while the work is live, and not duplicated.
+        const next = (local as any).drainBatchReminders();
+        expect(next.filter((text: string) => text.includes('bg-1'))).toHaveLength(1);
+        expect(statusFor).toHaveBeenCalledWith('owner-1');
+
+        statusFor.mockReturnValue([]);
+        expect((local as any).drainBatchReminders()).toEqual([]);
+      } finally {
+        get.mockRestore();
+      }
+    });
+  });
+
+  describe('Repeated-failure warnings', () => {
+    const repeatedFailure = {
+      toolName: 'edit', count: 3, isValidRepeat: false, issueType: 'repeated_failure', severity: 'high',
+      customMessage: 'edit has repeatedly failed on the same target. Inspect the failure and change approach.',
+    };
+
+    it('does not warn a call that succeeded despite the prior failure streak', async () => {
+      (orchestrator as any).cycleDetectionResults = new Map([['call-ok', repeatedFailure]]);
+      await (orchestrator as any).formatToolResult('edit', { success: true, content: 'patched' }, 'call-ok');
+      expect((orchestrator as any).drainBatchReminders().join('\n')).not.toContain('repeatedly failed');
+    });
+
+    it('still warns when the predicted repeat fails again', async () => {
+      (orchestrator as any).cycleDetectionResults = new Map([['call-bad', repeatedFailure]]);
+      await (orchestrator as any).formatToolResult('edit', { success: false, error: 'context mismatch' }, 'call-bad');
+      expect((orchestrator as any).drainBatchReminders().join('\n')).toContain('repeatedly failed');
+    });
+  });
+
   describe('Batch output budgeting', () => {
     it('admits six small read results within one bounded batch', async () => {
       const dir = await fs.mkdtemp(join(tmpdir(), 'ally-read-batch-'));

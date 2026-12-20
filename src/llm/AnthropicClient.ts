@@ -19,10 +19,13 @@ import { logger } from '../services/Logger.js';
 import {
   endsWithUnansweredToolUse,
   extractResponse,
+  isToolPairingRejection,
   persistableContent,
   prepareConversation,
+  requestMessages,
   toolDefinitions,
   withCacheBreakpoints,
+  withEphemeralTail,
   type PreparedConversation,
   type WireMessage,
 } from './anthropicMessages.js';
@@ -246,6 +249,7 @@ export class AnthropicClient extends ModelClient {
       && messages.some(message => (message.images?.length ?? 0) > 0);
     if (supportsImages === false) imageInputUnavailable(messages, this.modelName, options, this.activityStream);
     let usedImageFallback = false;
+    let rebuiltStream = false;
     return runWithRetries<LLMResponse>({
       signal: options.signal,
       maxFailures: options.retryPolicy === 'foreground' ? RETRY_CONFIG.MAX_CONSECUTIVE_FAILURES : 3,
@@ -267,17 +271,32 @@ export class AnthropicClient extends ModelClient {
           return this.toResult(message, prepared, options);
         };
 
-        try {
-          return await execute();
-        } catch (error) {
-          if (usedImageFallback || !isImageInputRejection(error, requestContainsImages)) throw error;
-          imageInputUnavailable(messages, this.modelName, options, this.activityStream, true);
-          this._supportsImages = false;
-          usedImageFallback = true;
-          prepared = this.prepare(messages, options, profile, 'send');
-          payload = this.payload(prepared, options, profile, 'send');
-          requestContainsImages = false;
-          return execute();
+        for (;;) {
+          try {
+            return await execute();
+          } catch (error) {
+            if (!usedImageFallback && isImageInputRejection(error, requestContainsImages)) {
+              imageInputUnavailable(messages, this.modelName, options, this.activityStream, true);
+              this._supportsImages = false;
+              usedImageFallback = true;
+              prepared = this.prepare(messages, options, profile, 'send');
+              payload = this.payload(prepared, options, profile, 'send');
+              requestContainsImages = false;
+              continue;
+            }
+            if (!rebuiltStream && error instanceof Anthropic.BadRequestError && isToolPairingRejection(error)) {
+              // The persisted stream and Ally's window disagree about which tool
+              // calls are answered. Ally's window is reconciled before every
+              // request, so rebuild the stream from it once instead of failing.
+              logger.warn(`[ANTHROPIC] ${this._modelName} rejected tool_use/tool_result pairing; rebuilding the request from the conversation:`, error.message);
+              rebuiltStream = true;
+              options = { ...options, providerState: undefined };
+              prepared = this.prepare(messages, options, profile, 'send');
+              payload = this.payload(prepared, options, profile, 'send');
+              continue;
+            }
+            throw error;
+          }
         }
       },
     });
@@ -300,7 +319,7 @@ export class AnthropicClient extends ModelClient {
     const frame = this.frame(options, profile);
     const counted = await this.runAuxiliary(() => this.client.beta.messages.countTokens({
       model: this._modelName,
-      messages: [...prepared.persisted, ...prepared.appended],
+      messages: requestMessages(prepared),
       ...(prepared.system ? { system: prepared.system } : {}),
       ...(frame.tools.length ? { tools: frame.tools } : {}),
       ...(frame.thinking ? { thinking: frame.thinking } : {}),
@@ -463,7 +482,8 @@ export class AnthropicClient extends ModelClient {
         options.dynamicMaxTokens ?? this._maxTokens,
         profile.maxOutputTokens ?? Infinity,
       )),
-      messages: marked.messages,
+      // Markers sit on persistent content only; the request-only tail is never cached.
+      messages: withEphemeralTail(marked.messages, prepared.tail),
       ...(marked.system ? { system: marked.system } : {}),
       ...(frame.tools.length ? { tools: frame.tools, tool_choice: { type: 'auto' as const } } : {}),
       ...(frame.thinking ? { thinking: frame.thinking } : {}),

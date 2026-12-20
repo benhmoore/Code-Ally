@@ -16,6 +16,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { BackgroundTask, MissingBackgroundTasksError } from '../services/BackgroundTaskRegistry.js';
 import { formatDuration } from '../ui/utils/timeUtils.js';
+import { describeInterruptionCause, getSignalInterruptionCause } from '../agent/InterruptionManager.js';
 
 const DEFAULT_TIMEOUT_SECONDS = 300; // 5 minutes
 const MAX_TIMEOUT_SECONDS = 30 * 24 * 60 * 60; // 30 days while this process owns the work
@@ -101,13 +102,14 @@ Returns results inline once they finish (or partial state on timeout).`;
     const target: string[] | 'all' = ids ?? 'all';
 
     let results: BackgroundTask[];
+    const signal = executionContext?.turnInterruptionSignal ?? this.currentAbortSignal;
     try {
       results = await taskRegistry.waitFor(target, {
         timeoutMs: timeoutSeconds * 1000,
         // An interjection should release this passive join, not terminate the
         // background task. Other tools continue to observe only their hard-cancel
         // signal through BaseTool.currentAbortSignal.
-        signal: executionContext?.turnInterruptionSignal ?? this.currentAbortSignal,
+        signal,
       });
     } catch (error) {
       if (!(error instanceof MissingBackgroundTasksError)) throw error;
@@ -116,14 +118,21 @@ Returns results inline once they finish (or partial state on timeout).`;
     }
     taskRegistry.acknowledgeResults(results);
 
-    const aborted = executionContext?.turnInterruptionSignal?.aborted
-      ?? this.currentAbortSignal?.aborted
-      ?? false;
+    const interruptedBy = [signal, this.currentAbortSignal].find(candidate => candidate?.aborted);
+    // Name what released the join (a new user message, a cancel, a watchdog) so
+    // the model does not mistake an interjection for a request to stop waiting.
+    const cause = getSignalInterruptionCause(interruptedBy);
+    const interruption = interruptedBy
+      ? cause
+        ? `Wait interrupted: ${describeInterruptionCause(cause)}.`
+        : 'Wait interrupted.'
+      : null;
     return this.formatSuccessResponse({
-      content: this.renderResults(results, aborted, false),
-      display_content: this.renderResults(results, aborted, true),
+      content: this.renderResults(results, interruption, false),
+      display_content: this.renderResults(results, interruption, true),
       waited_count: results.length,
       all_settled: results.every((t) => t.status !== 'running'),
+      ...(cause ? { interrupted_by: cause.kind } : {}),
     });
   }
 
@@ -132,7 +141,7 @@ Returns results inline once they finish (or partial state on timeout).`;
    * kind and id so the model can make follow-up bash-output/kill-shell calls;
    * the user view (forDisplay=true) drops that plumbing and omits empty bodies.
    */
-  private renderResults(tasks: BackgroundTask[], aborted: boolean, forDisplay: boolean): string {
+  private renderResults(tasks: BackgroundTask[], interruption: string | null, forDisplay: boolean): string {
     if (tasks.length === 0) {
       return 'No background tasks require waiting or result delivery.';
     }
@@ -155,8 +164,8 @@ Returns results inline once they finish (or partial state on timeout).`;
     });
 
     const stillRunning = tasks.filter((t) => t.status === 'running').length;
-    const prefix = aborted
-      ? 'Wait interrupted by user.'
+    const prefix = interruption
+      ? interruption
       : stillRunning > 0
         ? `Timed out with ${stillRunning} task(s) still running.`
         : 'All tasks completed.';

@@ -66,6 +66,9 @@ function dedupeArtifacts(artifacts: readonly ArtifactReference[], limit = 100): 
 
 const TOOL_SUMMARY_MAX_CHARS = 400;
 const TOOL_ERROR_MAX_CHARS = 1200;
+/** Markers of the frontier entries extraction derives from assistant prose. */
+const LATEST_INTENT_PREFIX = "Assistant's latest planned action (unverified):";
+const CONTINUE_INTENT_PREFIX = 'Continue from this planned action after reconciling it with the newest tool evidence:';
 
 /** Bound durable input retention by failing explicitly, never by losing requirements. */
 const MAX_USER_DIRECTIONS = 4096;
@@ -185,27 +188,68 @@ function toolErrorText(payload: string, envelope: Record<string, unknown> | null
   return envelopeError.slice(0, TOOL_ERROR_MAX_CHARS);
 }
 
+const CALL_SUBJECT_MAX_CHARS = 200;
+/** Argument names that identify what a call acted on, in order of preference. */
+const CALL_SUBJECT_KEYS = ['command', 'file_path', 'file_paths', 'path', 'target', 'targets', 'pattern', 'query', 'url'];
+
+/**
+ * What a tool call acted on (its command, path, query…), so a checkpoint can
+ * say which call succeeded or failed without embedding the call's output.
+ */
+function callSubject(call: ToolCall | undefined): string {
+  if (!call) return '';
+  const args = parseToolCallArguments(call.function.arguments as any);
+  for (const key of CALL_SUBJECT_KEYS) {
+    const value = args[key];
+    const text = Array.isArray(value)
+      ? value.filter(item => typeof item === 'string').join(', ')
+      : typeof value === 'string' ? value : '';
+    const compact = oneLine(text);
+    if (compact) {
+      return compact.length > CALL_SUBJECT_MAX_CHARS
+        ? `${compact.slice(0, CALL_SUBJECT_MAX_CHARS)}…`
+        : compact;
+    }
+  }
+  return '';
+}
+
+function toolLabel(name: string, subject: string): string {
+  return subject ? `${name} \`${subject}\`` : name;
+}
+
+function blockerPrefix(label: string): string {
+  return `Tool ${label} failed:`;
+}
+
 /**
  * Compress a successful tool result to what a future context needs to know
  * happened. Raw payloads (file contents, listings) are recoverable from the
- * repository and are exactly the bulk that starves small context windows.
+ * repository and are exactly the bulk that starves small context windows —
+ * and an output fragment is not a statement of completed work. When the call
+ * is known, record what it acted on; otherwise keep only the result's first
+ * line (typically the tool's own status line).
  */
 function summarizeToolResult(
   name: string | undefined,
   payload: string,
   envelope: Record<string, unknown> | null,
+  subject: string,
 ): string {
   const body = typeof envelope?.content === 'string' ? envelope.content : payload;
-  if (name === 'read') {
+  const label = name || 'tool';
+  if (label === 'read') {
     const files = [...body.matchAll(/^=== (.+?) ===$/gm)].map(match => match[1]!);
     if (files.length > 0) {
       const lineInfo = typeof envelope?.total_lines === 'number' ? ` (${envelope.total_lines} lines)` : '';
       const listed = files.slice(0, 8).join(', ');
       const suffix = files.length > 8 ? `, +${files.length - 8} more` : '';
-      return `Read ${files.length} file(s)${lineInfo}: ${listed}${suffix}`;
+      return `${label}: Read ${files.length} file(s)${lineInfo}: ${listed}${suffix}`;
     }
   }
-  return oneLine(body).slice(0, TOOL_SUMMARY_MAX_CHARS);
+  if (subject) return `${toolLabel(label, subject)} succeeded`;
+  const firstLine = body.split(/\r?\n/).map(oneLine).find(line => line.length > 0) ?? '';
+  return `${label}: ${firstLine.slice(0, TOOL_SUMMARY_MAX_CHARS)}`;
 }
 
 function artifactFromCall(call: ToolCall, sourceId: string, outcome?: Message): ArtifactReference[] {
@@ -240,6 +284,10 @@ export function extractSemanticCheckpoint(
   const state = previous ? structuredClone(previous) : emptySemanticCheckpoint();
   const outcomes = new Map(messages.filter(message => message.role === 'tool' && message.tool_call_id)
     .map(message => [message.tool_call_id!, message]));
+  const calls = new Map<string, ToolCall>();
+  for (const message of messages) {
+    for (const call of message.tool_calls ?? []) calls.set(call.id, call);
+  }
   const users = messages.filter(message => isActualUserMessage(message) && messageId(message))
     .map(message => ({ ...message, content: message.metadata?.submittedContent ?? message.content }));
   state.userDirections = collectUserDirections(previous, users);
@@ -271,18 +319,27 @@ export function extractSemanticCheckpoint(
     if (message.role === 'tool' && content) {
       if (message.tool_call_id && isApprovalDelay(message.metadata?.tool_result?.[message.tool_call_id]?.error_type)) continue;
       const toolName = message.name || 'tool';
+      const subject = callSubject(message.tool_call_id ? calls.get(message.tool_call_id) : undefined);
+      const label = toolLabel(toolName, subject);
       const { payload, errorWrapped } = toolResultPayload(content);
       const envelope = parseToolEnvelope(payload);
       if (toolResultFailed(message, envelope, errorWrapped)) {
         const errorText = toolErrorText(payload, envelope);
         state.blockers.push({
-          ...fact(`Tool ${toolName} failed: ${errorText.slice(0, 400)}`, id),
+          ...fact(`${blockerPrefix(label)} ${errorText.slice(0, 400)}`, id),
           exactError: errorText,
         });
-      } else if (!message.metadata?.contentEvicted) {
-        // Evicted stubs carry no outcome worth summarizing; the artifact
-        // records from their tool calls preserve what was touched.
-        state.completedWork.push(fact(`${toolName}: ${summarizeToolResult(message.name, payload, envelope)}`, id));
+      } else {
+        // A later success of the same call (same tool, same command or
+        // target) resolves its earlier failures; they are no longer blockers.
+        if (subject) {
+          state.blockers = state.blockers.filter(blocker => !blocker.text.startsWith(blockerPrefix(label)));
+        }
+        if (!message.metadata?.contentEvicted) {
+          // Evicted stubs carry no outcome worth summarizing; the artifact
+          // records from their tool calls preserve what was touched.
+          state.completedWork.push(fact(summarizeToolResult(message.name, payload, envelope, subject), id));
+        }
       }
     } else if ((message.is_error || message.metadata?.isError) && content) {
       state.blockers.push({ ...fact(content.slice(0, 1200), id), exactError: content.slice(0, TOOL_ERROR_MAX_CHARS) });
@@ -303,14 +360,20 @@ export function extractSemanticCheckpoint(
   if (lastIntent?.id) {
     const plannedAction = assistantIntent(lastIntent.content);
     const intent = fact(
-      `Assistant's latest planned action (unverified): ${plannedAction}`,
+      `${LATEST_INTENT_PREFIX} ${plannedAction}`,
       lastIntent.id,
     );
     // Operational continuity must point to the newest boundary, not accumulate
-    // several mutually stale "next" intentions across generations.
-    state.activeWork = [intent];
-    state.nextActions = [fact(
-      `Continue from this planned action after reconciling it with the newest tool evidence: ${plannedAction}`,
+    // several mutually stale "next" intentions across generations: the newest
+    // derived intent replaces earlier derived ones. Frontier items a reducer
+    // authored (delegation ownership, pending wiring, open follow-ups) are
+    // not superseded by an unverified intent and stay until a reducer
+    // replaces the frontier.
+    const authored = (items: readonly SemanticFact[]) => items.filter(item =>
+      !item.text.startsWith(LATEST_INTENT_PREFIX) && !item.text.startsWith(CONTINUE_INTENT_PREFIX));
+    state.activeWork = [...authored(state.activeWork), intent];
+    state.nextActions = [...authored(state.nextActions), fact(
+      `${CONTINUE_INTENT_PREFIX} ${plannedAction}`,
       lastIntent.id,
     )];
   }

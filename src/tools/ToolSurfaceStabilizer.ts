@@ -139,8 +139,11 @@ export class ToolSurfaceStabilizer {
   }
 
   /**
-   * Fill the epoch's first surface with the rest of the universe, in name order,
-   * while it fits the budget.
+   * Fill the epoch's first surface with the rest of the universe while it fits
+   * the budget, cheapest schemas first (name breaks ties). Cost order keeps
+   * the most tools loaded per token and stops one server's large schemas —
+   * which would otherwise sort together by their shared name prefix — from
+   * crowding out everything else; whatever does not fit stays discoverable.
    */
   private seed(
     universe: ReadonlyMap<string, FunctionDefinition>,
@@ -150,9 +153,11 @@ export class ToolSurfaceStabilizer {
     const tokens = (name: string) => estimateTokens(JSON.stringify(universe.get(name)));
     let used = [...this.sent].filter(name => name !== TOOL_SEARCH_TOOL_NAME)
       .reduce((sum, name) => sum + tokens(name), 0);
-    const rest = [...universe.keys()].filter(name => name !== TOOL_SEARCH_TOOL_NAME && !this.sent.has(name)).sort();
-    for (const name of rest) {
-      const cost = tokens(name);
+    const rest = [...universe.keys()]
+      .filter(name => name !== TOOL_SEARCH_TOOL_NAME && !this.sent.has(name))
+      .map(name => ({ name, cost: tokens(name) }))
+      .sort((a, b) => a.cost - b.cost || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const { name, cost } of rest) {
       if (used + cost > budget) continue;
       this.sent.add(name);
       used += cost;

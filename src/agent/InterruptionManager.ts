@@ -16,7 +16,8 @@
  */
 export type UserInterruptionCause =
   | { kind: 'user_cancel' }
-  | { kind: 'user_interjection' };
+  /** A steering message; `sender` is set when another agent sent it rather than the user. */
+  | { kind: 'user_interjection'; sender?: string };
 
 export type RecoverableInterruptionCause =
   | { kind: 'activity_timeout'; reason: string }
@@ -30,6 +31,44 @@ export function isRecoverableInterruption(
   cause: InterruptionCause | null
 ): cause is RecoverableInterruptionCause {
   return cause !== null && cause.kind !== 'user_cancel' && cause.kind !== 'user_interjection';
+}
+
+/** Human-readable explanation of why the turn was interrupted. */
+export function describeInterruptionCause(cause: InterruptionCause): string {
+  switch (cause.kind) {
+    case 'user_cancel':
+      return 'the user cancelled the turn';
+    case 'user_interjection':
+      return cause.sender
+        ? `a message from ${cause.sender} arrived`
+        : 'a new user message arrived';
+    case 'activity_timeout':
+      return `activity timeout: ${cause.reason}`;
+    case 'thinking_loop':
+      return `thinking loop detected: ${cause.reason}`;
+    case 'response_loop':
+      return `response loop detected: ${cause.reason}`;
+    case 'tool_loop':
+      return `tool loop detected: ${cause.reason}`;
+  }
+}
+
+/**
+ * Abort reason attached to interruption signals. It stays an `AbortError` so
+ * existing abort handling is unchanged, while observers (for example a passive
+ * wait that is released early) can report what actually interrupted them.
+ */
+export class InterruptionAbortReason extends DOMException {
+  constructor(readonly interruption: InterruptionCause) {
+    super(`Interrupted: ${describeInterruptionCause(interruption)}`, 'AbortError');
+  }
+}
+
+/** The interruption cause carried by an aborted signal, when one was recorded. */
+export function getSignalInterruptionCause(signal: AbortSignal | undefined): InterruptionCause | null {
+  return signal?.aborted && signal.reason instanceof InterruptionAbortReason
+    ? { ...signal.reason.interruption }
+    : null;
 }
 
 /**
@@ -101,13 +140,14 @@ export class InterruptionManager {
     // request signal is aborted for either type. Abort the EXISTING controller (the
     // one send() is listening to) rather than replacing it.
     this.ensureRequestAbortController();
-    this.requestAbortController!.abort();
+    const reason = new InterruptionAbortReason(cause);
+    this.requestAbortController!.abort(reason);
 
     // Only a hard cancel tears down running tools; an interjection lets them finish.
     if (cause.kind === 'user_cancel' || cause.kind === 'activity_timeout') {
       this.ensureAbortController();
       if (this.toolAbortController) {
-        this.toolAbortController.abort();
+        this.toolAbortController.abort(reason);
       }
     }
   }
@@ -192,7 +232,7 @@ export class InterruptionManager {
     this.requestAbortController = new AbortController();
 
     if (this.interrupted) {
-      this.requestAbortController.abort();
+      this.requestAbortController.abort(this.cause ? new InterruptionAbortReason(this.cause) : undefined);
     }
 
     return this.requestAbortController.signal;
@@ -210,7 +250,7 @@ export class InterruptionManager {
     this.toolAbortController = new AbortController();
 
     if (this.interrupted && (this.cause?.kind === 'user_cancel' || this.cause?.kind === 'activity_timeout')) {
-      this.toolAbortController.abort();
+      this.toolAbortController.abort(new InterruptionAbortReason(this.cause));
     }
 
     return this.toolAbortController!.signal;

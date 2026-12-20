@@ -816,7 +816,7 @@ describe('ConversationCompactor', () => {
     expect(result.checkpoint.retainedMessageIds).toEqual([]);
     expect(result.checkpoint.portability).toBe('extractive');
     expect(result.checkpoint.semanticState.completedWork.some(fact =>
-      fact.text.includes('Wrote src/file-0.ts successfully'))).toBe(true);
+      fact.text.includes('src/file-0.ts') && fact.text.includes('succeeded'))).toBe(true);
   });
 
   it('preserves the latest user message verbatim at a true pre-turn boundary', async () => {

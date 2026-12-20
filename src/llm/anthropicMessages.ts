@@ -10,6 +10,7 @@
 
 import type { FunctionDefinition, Message, ToolCall } from '../types/index.js';
 import type { ProviderCheckpointState } from '../agent/compaction/types.js';
+import { ephemeralToolPayload, persistentMessage } from '../utils/messagePersistence.js';
 import { parseToolCallArguments } from './FunctionCalling.js';
 import { prepareMessageImages, withoutRoutedImages } from './messageImages.js';
 
@@ -42,11 +43,19 @@ export interface PreparedConversation {
   persisted: WireMessage[];
   /** Wire messages converted from Ally messages the stream has not covered. */
   appended: WireMessage[];
+  /**
+   * Request-only user content (ephemeral tool payloads and their images). It
+   * rides on this request after `appended` and is never persisted: the stream
+   * keeps only the paired receipt of each ephemeral result.
+   */
+  tail: WireBlock[];
   coveredMessageIds: string[];
   pendingAssistant?: PendingAssistant;
 }
 
 const CACHE_MARKER = { type: 'ephemeral' } as const;
+
+const UNANSWERED_TOOL_RESULT = 'Tool call was interrupted; no result was recorded.';
 
 /** Thinking is bound to its position in the stream and cannot carry a cache marker. */
 const UNCACHEABLE_BLOCK_TYPES = new Set(['thinking', 'redacted_thinking', 'fallback']);
@@ -116,6 +125,31 @@ function toolResultsFirst(blocks: WireBlock[]): WireBlock[] {
   ];
 }
 
+function blocksOf(message: WireMessage): Array<{ type: string; id?: string; tool_use_id?: string }> {
+  return Array.isArray(message.content) ? message.content as Array<{ type: string; id?: string; tool_use_id?: string }> : [];
+}
+
+/**
+ * Tool calls of the stream's last assistant message that no later message has
+ * answered yet. Anthropic only accepts a `tool_result` in the user turn right
+ * after its `tool_use`, so these are the only results the next append may carry.
+ */
+function openToolUses(stream: readonly WireMessage[] | undefined): Set<string> {
+  const open = new Set<string>();
+  if (!stream) return open;
+  const lastAssistant = stream.findLastIndex(message => message.role === 'assistant');
+  if (lastAssistant < 0) return open;
+  for (const block of blocksOf(stream[lastAssistant]!)) {
+    if (block.type === 'tool_use' && block.id) open.add(block.id);
+  }
+  for (const message of stream.slice(lastAssistant + 1)) {
+    for (const block of blocksOf(message)) {
+      if (block.type === 'tool_result' && block.tool_use_id) open.delete(block.tool_use_id);
+    }
+  }
+  return open;
+}
+
 /** Ally message → wire blocks for the role it will be sent as; undefined when it carries nothing. */
 function convert(message: Message, asSystemReminder: boolean): { role: 'user' | 'assistant'; blocks: WireBlock[] } | undefined {
   if (message.role === 'tool') {
@@ -162,19 +196,29 @@ export function prepareConversation(
   const activeIds = new Set(messages.map(message => message.id).filter((id): id is string => Boolean(id)));
   const covered = new Set((state?.coveredMessageIds ?? []).filter(id => activeIds.has(id)));
   let pending = state?.pendingAssistant;
+  // Results are appended only while their call is open, and each call is answered
+  // once: a re-sent, duplicated or displaced result would be rejected as orphaned.
+  let open = openToolUses(state?.messages as WireMessage[] | undefined);
 
   const systemText: string[] = [];
   const appended: WireMessage[] = [];
+  const tail: WireBlock[] = [];
   let leading = true;
 
   for (const message of messages) {
     const ephemeral = Boolean(message.metadata?.ephemeral);
+    // An ephemeral tool result is still the answer to its call. Its receipt is
+    // the persisted, covered answer (Ally swaps the message for the same receipt
+    // after the request), so the pairing never depends on the payload; the
+    // payload itself rides once in the request-only tail.
+    const isToolResult = message.role === 'tool';
+    const ephemeralResult = ephemeral && isToolResult;
     if (message.role !== 'system') leading = false;
     if (message.role === 'system' && leading && !ephemeral) {
       if (message.content.trim()) systemText.push(message.content);
       continue;
     }
-    if (ephemeral && !options.includeEphemeral) continue;
+    if (ephemeral && !isToolResult && !options.includeEphemeral) continue;
     if (message.id && covered.has(message.id)) continue;
     if (!ephemeral && pending && assistantMatches(message, pending)) {
       if (message.id) covered.add(message.id);
@@ -182,9 +226,35 @@ export function prepareConversation(
       continue;
     }
 
-    const converted = convert(message, message.role === 'system');
-    if (!ephemeral && message.id) covered.add(message.id);
+    const receipt = ephemeralResult ? persistentMessage(message) : message;
+    const converted = receipt ? convert(receipt, message.role === 'system') : undefined;
+    if ((!ephemeral || isToolResult) && message.id) covered.add(message.id);
     if (!converted) continue;
+    if (isToolResult) {
+      const callId = message.tool_call_id ?? '';
+      if (!open.has(callId)) continue;
+      open.delete(callId);
+      const payload = ephemeralResult && options.includeEphemeral ? ephemeralToolPayload(message) : null;
+      // Images were kept on the tool message (or replaced by a notice when the
+      // model is text-only), so they travel in the tail with their payload.
+      if (payload) tail.push(...convert(payload, false)?.blocks ?? []);
+    } else if (converted.role === 'assistant') {
+      // Calls the conversation never answered before the next assistant turn
+      // (an interrupted round, a rebuild after a pairing rejection) would make
+      // the request invalid; answer them where the API requires, right after.
+      if (open.size) {
+        const missing = [...open].map((id): WireBlock => ({
+          type: 'tool_result', tool_use_id: id, content: UNANSWERED_TOOL_RESULT, is_error: true,
+        }));
+        const previous = appended.at(-1);
+        if (previous?.role === 'user') {
+          previous.content = toolResultsFirst([...previous.content as WireBlock[], ...missing]);
+        } else {
+          appended.push({ role: 'user', content: missing });
+        }
+      }
+      open = new Set((message.tool_calls ?? []).map(call => call.id));
+    }
 
     const last = appended.at(-1);
     // Merge only into messages produced in this call; persisted messages are never touched.
@@ -199,9 +269,30 @@ export function prepareConversation(
     ...(systemText.length ? { system: [textBlock(systemText.join('\n\n'))] } : {}),
     persisted: (state?.messages ?? []) as WireMessage[],
     appended,
+    tail,
     coveredMessageIds: [...covered],
     ...(pending ? { pendingAssistant: pending } : {}),
   };
+}
+
+/**
+ * The request's messages: the stream (already cache-marked) with the
+ * request-only tail joined to its final user turn, or as a new user turn when
+ * the stream ends with the assistant. Copies; the stream is never touched.
+ */
+export function withEphemeralTail(messages: readonly WireMessage[], tail: readonly WireBlock[]): WireMessage[] {
+  if (!tail.length) return [...messages];
+  const last = messages.at(-1);
+  if (last?.role !== 'user') return [...messages, { role: 'user', content: [...tail] }];
+  const content: WireBlock[] = typeof last.content === 'string'
+    ? [textBlock(last.content)]
+    : [...last.content];
+  return [...messages.slice(0, -1), { ...last, content: [...content, ...tail] }];
+}
+
+/** Everything a request sends, without cache markers (token counting). */
+export function requestMessages(prepared: PreparedConversation): WireMessage[] {
+  return withEphemeralTail([...prepared.persisted, ...prepared.appended], prepared.tail);
 }
 
 /** Tool definitions in name order: the tool set is part of the cached and thinking-bound prefix. */
@@ -302,6 +393,18 @@ export function extractResponse(content: readonly JsonBlock[]): ExtractedRespons
     }
   }
   return { text: text.join(''), thinking: thinking.join('\n'), toolCalls };
+}
+
+/**
+ * A 400 saying the request breaks the tool_use/tool_result pairing rule, e.g.
+ * "unexpected `tool_use_id` found in `tool_result` blocks" or "`tool_use` ids were
+ * found without `tool_result` blocks immediately after".
+ */
+export function isToolPairingRejection(error: unknown): boolean {
+  const message = String((error as { message?: unknown })?.message ?? error);
+  return /tool_use_id/.test(message) && /tool_result/.test(message)
+    || /tool_use/.test(message) && /without `?tool_result`?/.test(message)
+    || /tool_result/.test(message) && /corresponding `?tool_use`?/.test(message);
 }
 
 /** Wire history that would be replayed as-is: a trailing assistant `tool_use` still awaits its results. */

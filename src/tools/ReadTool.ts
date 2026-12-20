@@ -14,6 +14,7 @@ import { tokenCounter } from '../services/TokenCounter.js';
 import { resolvePath } from '../utils/pathUtils.js';
 import { validateIsFile, isBlockedDevicePath } from '../utils/pathValidator.js';
 import { isBinaryContent } from '../utils/fileUtils.js';
+import { isImageFile, loadImageForModel } from '../utils/imageUtils.js';
 import { formatError } from '../utils/errorUtils.js';
 import { TOOL_OUTPUT_ESTIMATES, TOOL_LIMITS } from '../config/toolDefaults.js';
 import { TOKEN_MANAGEMENT, CONTEXT_SIZES, FORMATTING, BYTE_CONVERSIONS } from '../config/constants.js';
@@ -25,7 +26,7 @@ import * as readline from 'readline';
 export class ReadTool extends BaseTool {
   readonly name = 'read';
   readonly description =
-    'Read file text by line and column.';
+    'Read file text by line and column, or attach a raster image (downscaled to fit image limits).';
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly isExploratoryTool = true;
   readonly hideOutput = true; // Hide file content from user, show summary in subtext
@@ -243,6 +244,19 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
         'validation_error',
         'Issue one read per path. Parallelize only known-small, bounded ranges; otherwise grep first and read narrowly or sequentially.'
       );
+    }
+
+    // Raster images are delivered as attachments, never estimated or read as text.
+    // SVG is markup and stays on the text path.
+    if (isImageFile(filePath) && path.extname(filePath).toLowerCase() !== '.svg') {
+      try {
+        return await this.readImage(filePath, executionContext);
+      } catch (error) {
+        return this.formatErrorResponse(
+          `Failed to read ${filePath}: ${formatError(error)}`,
+          'file_error'
+        );
+      }
     }
 
     const estimatedTokens = await this.estimateTokens(filePath, selection);
@@ -564,22 +578,14 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
   }
 
   /**
-   * Read a single file with line numbers
+   * Resolve a path and check it may be read: focus scope, device files, and
+   * that it names an existing regular file.
    */
-  private async readFile(
-    filePath: string,
-    selection: ReadSelection,
-    executionContext?: ToolExecutionContext
-  ): Promise<{ content: string; lineCount: number; accept?: () => void }> {
-    const { lineLimit: limit, lineOffset: offset, columnOffset, columnLimit } = selection;
-    // Resolve absolute path
+  private async resolveReadablePath(filePath: string, executionContext?: ToolExecutionContext): Promise<string> {
     const absolutePath = resolvePath(filePath);
 
     // Validate focus constraint if active
-    const registry = this.getExecutionRegistry(executionContext);
-    const readScopeId = this.getReadScopeId(executionContext);
-    const focusManager = registry.get('focus_manager');
-
+    const focusManager = this.getExecutionRegistry(executionContext).get('focus_manager');
     if (focusManager && focusManager.isFocused()) {
       const validation = await focusManager.validatePathInFocus(absolutePath);
       if (!validation.success) {
@@ -600,6 +606,47 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     if (!validation.valid) {
       throw new Error(validation.error);
     }
+    return absolutePath;
+  }
+
+  /**
+   * Read a raster image as an attachment. Its bytes are never line-formatted
+   * or token-estimated as text; the image is downscaled and re-encoded to the
+   * shared image limits instead, and the result says what was delivered.
+   */
+  private async readImage(filePath: string, executionContext?: ToolExecutionContext): Promise<ToolResult> {
+    const absolutePath = await this.resolveReadablePath(filePath, executionContext);
+    const image = await loadImageForModel(absolutePath);
+    const { original, delivered } = image;
+    const describe = (size: { width?: number; height?: number; format?: string; bytes: number }) =>
+      `${size.width ?? '?'}x${size.height ?? '?'} ${size.format ?? 'image'}, ${this.formatFileSize(size.bytes)}`;
+    const resized = original.width !== delivered.width || original.height !== delivered.height;
+    const adjustment = resized
+      ? 'downscaled with aspect ratio kept and re-encoded to fit image limits'
+      : original.format !== delivered.format || original.bytes !== delivered.bytes
+        ? 're-encoded to fit image limits'
+        : 'unchanged';
+    return this.formatSuccessResponse({
+      content: `=== ${absolutePath} ===\n[Image attached: original ${describe(original)}; delivered ${describe(delivered)} (${adjustment})]`,
+      images: [image.base64],
+      files_read: 1,
+      files_failed: 0,
+      partial_failure: false,
+    });
+  }
+
+  /**
+   * Read a single file with line numbers
+   */
+  private async readFile(
+    filePath: string,
+    selection: ReadSelection,
+    executionContext?: ToolExecutionContext
+  ): Promise<{ content: string; lineCount: number; accept?: () => void }> {
+    const { lineLimit: limit, lineOffset: offset, columnOffset, columnLimit } = selection;
+    const absolutePath = await this.resolveReadablePath(filePath, executionContext);
+    const registry = this.getExecutionRegistry(executionContext);
+    const readScopeId = this.getReadScopeId(executionContext);
 
     // Pre-read size gate — reject files over absolute max before reading into memory
     const stat = await fs.stat(absolutePath);

@@ -37,12 +37,35 @@ describe('applyModelPatch', () => {
     expect(result.error).toContain('overlaps or precedes');
   });
 
-  it('explains that bare hunk markers are not valid unified-diff headers', () => {
-    const result = applyModelPatch('@@\n-old\n+new', 'old\n');
+  it('locates bare @@ hunks by unique context and derives their counts', () => {
+    const result = applyModelPatch(
+      '@@\n alpha\n-old\n+new\n+added\n@@ function tail() {\n omega\n-last\n+LAST',
+      'intro\nalpha\nold\nmiddle\nomega\nlast\n',
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.content).toBe('intro\nalpha\nnew\nadded\nmiddle\nomega\nLAST\n');
+    expect(result.editRanges).toEqual([
+      { oldStart: 2, oldEnd: 3, newStart: 2, newEnd: 4 },
+      { oldStart: 5, oldEnd: 6, newStart: 6, newEnd: 7 },
+    ]);
+  });
+
+  it('refuses a bare @@ hunk whose context matches several locations', () => {
+    // The placeholder start of a bare header must not pick the first match.
+    const result = applyModelPatch('@@\n-dup\n+changed', 'dup\nother\ndup\n');
+
+    expect(result.success).toBe(false);
+    expect(result.content).toBeUndefined();
+    expect(result.error).toContain('match 2 locations');
+    expect(result.error).toContain('bare @@ header has no line number');
+  });
+
+  it('still explains the required header when a patch has no hunks at all', () => {
+    const result = applyModelPatch('-old\n+new', 'old\n');
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('@@ -12,3 +12,4 @@');
-    expect(result.error).toContain('bare @@ header is invalid');
   });
 
   it('reports surviving unique anchors when a hunk context is stale', () => {

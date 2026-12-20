@@ -278,8 +278,14 @@ export class ToolOrchestrator {
     }
   }
 
-  /** Collect volatile runtime status once per tool batch, never once per result. */
-  private injectRuntimeStatusReminder(): void {
+  /**
+   * Collect volatile runtime status (background processes and agents) for the
+   * request being assembled. Read from live manager state on every request —
+   * not queued by tool-batch events — so running and undelivered work stays
+   * visible after compaction, a new user turn or a resumed session, none of
+   * which runs a tool batch first.
+   */
+  private collectRuntimeStatusReminder(): void {
     const registry = ServiceRegistry.getInstance();
     const reminderParts: string[] = [];
     const ownerId = this.agent.getInstanceId?.();
@@ -287,7 +293,7 @@ export class ToolOrchestrator {
     if (processManager && ownerId) reminderParts.push(...processManager.getStatusReminders(ownerId));
 
     // Completed agent results are delivered durably by Agent immediately before
-    // the next model request. This batch hook only contributes volatile status;
+    // the next model request. This hook only contributes volatile status;
     // injecting durable evidence here would split assistant tool calls from
     // their required tool results.
     {
@@ -313,6 +319,7 @@ export class ToolOrchestrator {
    * ephemeral reminder so history stays append-only for KV-cache reuse.
    */
   drainBatchReminders(): string[] {
+    this.collectRuntimeStatusReminder();
     if (this.approvals.size) this.queueBatchReminder(this.approvals.takeReminder());
     const drained = this.pendingBatchReminders;
     this.pendingBatchReminders = [];
@@ -615,9 +622,6 @@ export class ToolOrchestrator {
         this.queueBatchReminder(checkpointReminder);
       }
 
-      const firstResult = successfulResults.find((result): result is ToolResult => result !== null);
-      if (firstResult) this.injectRuntimeStatusReminder();
-
       for (let i = 0; i < toolCalls.length; i++) {
         const toolCall = toolCalls[i];
         const result = successfulResults[i];
@@ -692,16 +696,11 @@ export class ToolOrchestrator {
       this.queueBatchReminder(checkpointReminder);
     }
 
-    let isFirstTool = true;
     for (const toolCall of toolCalls) {
       const result = await this.executeSingleTool(toolCall, undefined, true, outputBudget);
 
-      if (isFirstTool) this.injectRuntimeStatusReminder();
-
       // Queue exploratory tool guidance before processing result
       this.maybeInjectExploratoryReminder(toolCall, result);
-
-      isFirstTool = false;
 
       await this.processToolResult(toolCall, result, outputBudget);
       results.push(result);
@@ -1706,7 +1705,12 @@ export class ToolOrchestrator {
       // Determine if we should warn:
       // - Always warn if !isValidRepeat (critical cycles)
       // - Also warn if severity is 'high' (even if marked as valid repeat)
-      const shouldWarn = !cycleInfo.isValidRepeat || cycleInfo.severity === 'high';
+      // A repeated-failure prediction is made before the call runs; a call that
+      // then succeeds has broken the failure streak (LoopDetector clears it on
+      // record), so warning it "repeatedly failed" would contradict the result.
+      const resolvedBySuccess = cycleInfo.issueType === 'repeated_failure' && result.success === true;
+      const shouldWarn = !resolvedBySuccess
+        && (!cycleInfo.isValidRepeat || cycleInfo.severity === 'high');
 
       if (shouldWarn) {
         // Use custom message if provided, otherwise fallback to default cycle warning
