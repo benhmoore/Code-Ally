@@ -89,6 +89,7 @@ export function ConfigMenu({ registry, onClose, launch }: Props) {
       description: !keys.length ? 'All settings use their defaults.' : undefined,
       rows: keys.map(key => {
         if (key === 'model_connections') return launchRow('/connections', 'Model connections');
+        if (key === 'model_efforts') return launchRow('/model', 'Reasoning effort by model');
         if (key.startsWith('search_') && search.search_provider === undefined)
           return { id: key, label: label(key), detail: 'Search settings are unavailable.' };
         return {

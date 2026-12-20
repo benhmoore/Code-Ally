@@ -1,3 +1,4 @@
+import { clampEffort, RESPONSES_REASONING_MODEL } from '../config/reasoningEffort.js';
 import OpenAI from 'openai';
 import {
   ModelClient,
@@ -76,7 +77,8 @@ export class OpenAIResponsesClient extends ModelClient {
   }
 
   override get capabilities(): ModelClientCapabilities {
-    return { nativeCompaction: true, exactInputTokens: true, opaqueReasoningReplay: true };
+    // OpenAI caches request prefixes (tools first) automatically; it exposes no refresh.
+    return { nativeCompaction: true, exactInputTokens: true, opaqueReasoningReplay: true, stablePromptPrefix: true };
   }
 
   get modelName(): string { return this._modelName; }
@@ -216,7 +218,7 @@ export class OpenAIResponsesClient extends ModelClient {
 
   private payload(prepared: PreparedInput, options: SendOptions): Record<string, unknown> {
     const tools = this.tools(options.functions);
-    const reasoningModel = /^(?:o\d|gpt-5(?:\.|-|$))/i.test(this._modelName);
+    const reasoningModel = RESPONSES_REASONING_MODEL.test(this._modelName);
     const outputReserve = Math.min(this._maxTokens, Math.max(2048, Math.floor(this.contextWindow * 0.12)));
     const safetyReserve = Math.max(512, Math.floor(this.contextWindow * 0.05));
     const compactThreshold = Math.max(1, Math.min(
@@ -244,7 +246,7 @@ export class OpenAIResponsesClient extends ModelClient {
         },
       } : {}),
       ...(reasoningModel && this._reasoningEffort ? {
-        reasoning: { effort: this._reasoningEffort, context: 'all_turns' },
+        reasoning: { effort: clampEffort(this._reasoningEffort, 'xhigh'), context: 'all_turns' },
       } : {}),
       // Reasoning models reject temperature. Conventional models receive it
       // only when explicitly configured, preserving the provider default.

@@ -19,6 +19,7 @@ export const CONFIG_SUGGESTIONS: Partial<Record<keyof Config, readonly unknown[]
   top_k: [null, 0, 20, 40],
   min_p: [null, 0, 0.05, 0.1],
   repeat_penalty: [null, 1, 1.1],
+  prompt_cache_keepalive_minutes: [0, 10, 30, 60],
 };
 
 export const CONFIG_CHOICES: Partial<Record<keyof Config, readonly string[]>> = {
@@ -30,6 +31,7 @@ export const CONFIG_CHOICES: Partial<Record<keyof Config, readonly string[]>> = 
   diff_display_theme: ['auto', 'dark', 'light', 'minimal'],
   diff_display_layout: DIFF_LAYOUT_VALUES,
   mouse_support: MOUSE_SUPPORT_VALUES,
+  prompt_stability: ['auto', 'stable', 'adaptive'],
 };
 
 export interface ConfigNumberRule {
@@ -49,6 +51,7 @@ export const CONFIG_NUMBER_RULES: Partial<Record<keyof Config, ConfigNumberRule>
   repeat_penalty: { minimum: 0 },
   bash_timeout: { minimum: 1, integer: true },
   tool_call_activity_timeout: { minimum: 0, integer: true },
+  prompt_cache_keepalive_minutes: { minimum: 0, maximum: 1440 },
   tool_call_max_retries: { minimum: 0, integer: true },
   dir_tree_max_depth: { minimum: 0, integer: true },
   dir_tree_max_files: { minimum: 1, integer: true },
@@ -70,6 +73,7 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'temperature',
     'max_tokens',
     'reasoning_effort',
+    'model_efforts',
     'top_p',
     'top_k',
     'min_p',
@@ -83,6 +87,8 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'parallel_tools',
     'stream_responses',
     'tool_call_activity_timeout',
+    'prompt_cache_keepalive_minutes',
+    'prompt_stability',
   ],
   'File System Settings': ['temp_directory'],
   'UI Preferences': [
@@ -126,12 +132,14 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   service_model: 'Model for background services (titles, idle messages)',
   provider: 'Model provider',
   endpoint: 'Provider base URL',
-  api_key: 'Provider API key (stored encrypted)',
+  api_key: 'Provider API key (stored encrypted); Anthropic falls back to ANTHROPIC_API_KEY when unset',
   context_size:
     'Context window in tokens. Use at least 32768 for everyday coding; smaller windows are for stress testing.',
   temperature: 'Generation temperature override (unset uses model default)',
   max_tokens: 'Maximum response tokens. The request budget also reserves space for conversation and tools.',
-  reasoning_effort: 'Reasoning effort for providers that support it: low, medium or high.',
+  reasoning_effort:
+    'Default reasoning effort for models without a saved choice: low, medium, high, xhigh or max. Transports clamp levels they cannot send.',
+  model_efforts: 'Reasoning effort remembered per model; set with /model --effort or /model effort',
   top_p: 'Sampling probability cutoff (unset uses the model default)',
   top_k: 'Sampling candidate count (unset uses the model default)',
   min_p: 'Minimum token probability (unset uses the model default)',
@@ -146,6 +154,8 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   reviewer_shadow: 'Observe primary model recommendations while keeping manual approval.',
   parallel_tools: 'Enable parallel tool execution',
   tool_call_activity_timeout: 'Agent no-tool activity timeout (seconds)',
+  prompt_stability: 'Tool schemas and system prompt sent per request: stable sends every tool that fits from the start, only grows the tool list, and holds the system prompt fixed within a conversation checkpoint (later context changes arrive as a short reminder) so provider prompt caches stay valid; adaptive re-budgets tools and regenerates the system prompt every request for small local contexts; auto picks stable for providers that cache the request prefix',
+  prompt_cache_keepalive_minutes: 'Minutes after the last model request to keep a provider prompt cache warm with cheap cache-read refreshes (0 disables; only providers with an expiring cache, such as Anthropic)',
 
   // UI Preferences
   theme: 'UI theme name',

@@ -1,5 +1,5 @@
 import { DEFAULT_CONFIG } from '../config/defaults.js';
-import { credentials, requireConnection, type Target } from '../config/modelConnections.js';
+import { credentials, modelEffort, requireConnection, type Target } from '../config/modelConnections.js';
 import { createModelClient } from '../llm/createModelClient.js';
 import type { ModelClient } from '../llm/ModelClient.js';
 import type { Config, Message } from '../types/index.js';
@@ -57,7 +57,13 @@ export class VisionInspector {
         // Build a pinned, tool-free client. Never inherit primary credentials,
         // backups, provider history, or custom generation settings.
         client = await createModelClient({
-          config: { ...DEFAULT_CONFIG, ...credentials(entry), model: target.model, model_connections: null },
+          config: {
+            ...DEFAULT_CONFIG,
+            ...credentials(entry),
+            model: target.model,
+            model_connections: null,
+            reasoning_effort: modelEffort(config, target),
+          },
           maxTokens: 2048,
         });
         for (const [index, image] of images.entries()) {

@@ -289,6 +289,11 @@ export class ConversationManager {
     return this.checkpoint !== null;
   }
 
+  /** Identity of the active checkpoint generation, without cloning it. */
+  getCheckpointId(): string | undefined {
+    return this.checkpoint?.id;
+  }
+
   setCheckpoint(checkpoint: ConversationCheckpointV1 | null): void {
     this.checkpoint = checkpoint ? structuredClone(checkpoint) : null;
   }

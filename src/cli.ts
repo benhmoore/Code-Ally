@@ -1096,6 +1096,8 @@ async function main() {
     // Create activity stream
     const activityStream = new ActivityStream();
     registry.registerInstance('activity_stream', activityStream);
+    // Session cost: every MODEL_USAGE in the stream tree (delegates included) is counted once.
+    sessionManager.trackUsage(activityStream);
 
     // One process-local policy authority for every interaction surface. Once
     // and scheduled modes are headless by construction and can never prompt.

@@ -7,6 +7,7 @@ import { ConfigManager } from '../ConfigManager.js';
 import { CompletionProvider } from '../CompletionProvider.js';
 import { choose, discover, groupModels, saveConnection } from '../ModelConnections.js';
 import { ModelCommand } from '../../agent/commands/ModelCommand.js';
+import { providerPinsConversation } from '../../config/providers.js';
 import { connections, selection, route, type Connection } from '../../config/modelConnections.js';
 import { createModelClient } from '../../llm/createModelClient.js';
 import { ActivityStream } from '../ActivityStream.js';
@@ -143,6 +144,21 @@ it('does not redirect authentication errors, cancellations or native replay', as
     /pinned/
   );
   await client.close?.();
+});
+
+it('rejects fallbacks involving any conversation-pinning provider', () => {
+  const config = manager.getConfig();
+  const anthropic: Connection = { name: 'A2', endpoint: 'https://api.anthropic.com', api_key: null, provider: 'anthropic' };
+  const withAnthropic = { ...config, model_connections: { ...config.model_connections, others: [b, anthropic] } } as typeof config;
+  expect(() => selection(withAnthropic, 'ally', { connection: 'A2', model: 'm' }, [backup])).toThrow(
+    /Anthropic and OpenAI Responses conversations must stay pinned/
+  );
+  expect(() => selection(withAnthropic, 'ally', target, [{ connection: 'A2', model: 'm' }])).toThrow(/pinned/);
+  expect(providerPinsConversation('anthropic')).toBe(true);
+  expect(providerPinsConversation('openai-responses')).toBe(true);
+  expect(providerPinsConversation('openai-compat')).toBe(false);
+  expect(providerPinsConversation('ollama')).toBe(false);
+  expect(providerPinsConversation(undefined)).toBe(false);
 });
 
 it('does not fail over after streamed content', async () => {

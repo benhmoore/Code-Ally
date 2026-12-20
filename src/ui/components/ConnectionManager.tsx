@@ -7,20 +7,25 @@ import {
   type Connection,
   type Slot,
   type ModelRole,
+  modelEffort,
   settings,
   type Target,
 } from '@config/modelConnections.js';
-import { MODEL_PROVIDERS } from '@config/providers.js';
+import { MODEL_DEFAULT_EFFORT } from '@config/constants.js';
+import { effortLabel } from '@config/reasoningEffort.js';
+import { MODEL_PROVIDERS, providerPinsConversation } from '@config/providers.js';
 import { validateConfigValue } from '@config/defaults.js';
 import {
   choose,
+  currentTarget,
+  setEffort,
   setVision,
   followPrimary,
   groupModels,
   saveConnection,
   type Discovery,
 } from '@services/ModelConnections.js';
-import { listProviderModels } from '@llm/ProviderAdapter.js';
+import { listProviderModels, offeredEfforts } from '@llm/ProviderAdapter.js';
 import { ManagementMenu, type MenuPage, type MenuRow } from './ManagementMenu.js';
 
 function field(
@@ -74,6 +79,75 @@ export function ConnectionManager({
       for (const controller of controllers.values()) controller.abort();
     };
   }, [manager, controllers, check]);
+
+  // Offered reasoning levels per connection and model. Looking them up can need
+  // the server (Ollama's thinking capability), so pages show a row only once known.
+  const offers = useRef(new Map<string, string[]>()).current;
+  const pendingOffers = useRef(new Set<string>()).current;
+  const levelsFor = (connection: string, model: string): string[] | undefined => {
+    const key = JSON.stringify([connection, model]);
+    const known = offers.get(key);
+    if (known) return known;
+    const entry = connections(manager.getConfig()).find(c => c.name === connection);
+    if (!entry) return [];
+    if (!pendingOffers.has(key)) {
+      pendingOffers.add(key);
+      void offeredEfforts(entry, model, results.get(connection)?.models.find(m => m.name === model))
+        .catch(() => [] as string[])
+        .then(levels => {
+          offers.set(key, levels);
+          refresh();
+        });
+    }
+    return undefined;
+  };
+
+  const effortRows = (target: Target, levels: string[], apply: (effort: string) => Promise<string>): MenuRow[] => {
+    const config = manager.getConfig();
+    const current = modelEffort(config, target) ?? MODEL_DEFAULT_EFFORT;
+    return [MODEL_DEFAULT_EFFORT, ...levels].map(value => ({
+      id: 'effort:' + value,
+      label: effortLabel(value) + (value === current ? ' ✓' : ''),
+      detail: value === MODEL_DEFAULT_EFFORT ? 'Send no reasoning effort; the model decides' : undefined,
+      after: { root: true },
+      run: () => apply(value),
+    }));
+  };
+
+  const effortPage = (target: Target, levels: string[], apply: (effort: string) => Promise<string>): MenuPage => ({
+    title: 'Reasoning effort',
+    meta: target.model + ' · ' + target.connection,
+    description: 'Remembered for this model and restored whenever you switch back to it.',
+    rows: effortRows(target, levels, apply),
+  });
+
+  // Applies a model choice, asking for its reasoning effort first when the model has levels.
+  const commit = (
+    id: string,
+    label: string,
+    role: ModelRole,
+    target: Target,
+    backups: Target[] = []
+  ): MenuRow => {
+    const levels = levelsFor(target.connection, target.model);
+    if (levels?.length)
+      return {
+        id,
+        label,
+        open: () => effortPage(target, levels, effort => choose(registry, role, target, backups, effort)),
+      };
+    return {
+      id,
+      label,
+      detail: levels ? undefined : 'Checking reasoning effort…',
+      after: { root: true },
+      run: async () => {
+        if (!levels && !offers.has(JSON.stringify([target.connection, target.model])))
+          throw new Error('Still checking reasoning effort. Try again.');
+        return choose(registry, role, target, backups);
+      },
+    };
+  };
 
   const save = (original?: string, next?: Connection): MenuRow => ({
     id: 'save',
@@ -157,19 +231,15 @@ export function ConnectionManager({
     run: () => followPrimary(registry),
   };
 
-  const pin = (role: ModelRole, target: Target): MenuRow => ({
-    id: 'pin:' + role + target.connection,
-    label: 'Pin to ' + target.connection,
-    after: { root: true },
-    run: () => choose(registry, role, target),
-  });
+  const pin = (role: ModelRole, target: Target): MenuRow =>
+    commit('pin:' + role + target.connection, 'Pin to ' + target.connection, role, target);
 
   const order = (role: Slot, target: Target, backups: Target[]): MenuPage => {
     const config = manager.getConfig();
     const available = connections(config).filter(
       c =>
         !c.disabled &&
-        c.provider !== 'openai-responses' &&
+        !providerPinsConversation(c.provider) &&
         c.name !== target.connection &&
         !backups.some(t => t.connection === c.name)
     );
@@ -210,12 +280,15 @@ export function ConnectionManager({
           ],
         }),
       });
-    rows.push({
-      id: 'apply',
-      label: backups.length ? 'Approve and save fallback order' : 'Pin to ' + target.connection,
-      after: { root: true },
-      run: () => choose(registry, role, target, backups),
-    });
+    rows.push(
+      commit(
+        'apply',
+        backups.length ? 'Approve and save fallback order' : 'Pin to ' + target.connection,
+        role,
+        target,
+        backups
+      )
+    );
     return {
       title: target.model + ' · prefer ' + target.connection,
       meta: backups.length + ' backups',
@@ -241,7 +314,7 @@ export function ConnectionManager({
       const target = { connection, model };
       const entry = connections(config).find(c => c.name === connection);
       rows.push({ ...pin(role, target), detail: entry?.endpoint + ' · clears previous backups' });
-      if (entry?.provider !== 'openai-responses')
+      if (!providerPinsConversation(entry?.provider))
         rows.push({
           id: 'order:' + connection,
           label: 'Automatic · prefer ' + connection + ' · configure backups',
@@ -298,6 +371,15 @@ export function ConnectionManager({
           label: 'Routing · ' + current.preferred.name + ' · ' + current.model,
           detail: current.fallbacks.map(c => c.name).join(' → ') || 'Pinned',
           open: () => choices(role, current.model!, [current.preferred.name]),
+        });
+      const routed = currentTarget(config, role);
+      const levels = routed && levelsFor(routed.connection, routed.model);
+      if (routed && levels?.length)
+        rows.push({
+          id: 'effort',
+          label: 'Reasoning effort · ' + effortLabel(modelEffort(config, routed) ?? MODEL_DEFAULT_EFFORT),
+          detail: 'Change only the effort for ' + routed.model,
+          open: () => effortPage(routed, levels, effort => setEffort(registry, role, effort)),
         });
       if (role === 'vision' && vision)
         rows.push({

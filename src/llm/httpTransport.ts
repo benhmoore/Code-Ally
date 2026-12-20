@@ -100,7 +100,7 @@ function extractHttpErrorDetail(responseBody: string): string {
 }
 
 function isRetryableHttpResponse(httpStatus: number, responseBody: string): boolean {
-  if ([408, 425, 429, 502, 504].includes(httpStatus)) return true;
+  if ([408, 425, 429, 502, 504, 529].includes(httpStatus)) return true;
   if (httpStatus !== 500 && httpStatus !== 503) return false;
 
   return !NON_RETRYABLE_SERVER_ERROR_PATTERNS.some(pattern => pattern.test(responseBody));
@@ -129,6 +129,10 @@ export function classifyHttpError(error: any): ErrorClass {
 
   if (
     error?.name === 'TypeError' ||
+    // Official provider SDKs wrap transport failures in named errors whose
+    // messages ("Connection error.", "Request timed out.") match no pattern below.
+    error?.name === 'APIConnectionError' ||
+    error?.name === 'APIConnectionTimeoutError' ||
     error?.message?.includes('fetch') ||
     error?.message?.includes('network') ||
     error?.message?.includes('ECONNREFUSED') ||
@@ -138,7 +142,7 @@ export function classifyHttpError(error: any): ErrorClass {
     error?.message?.includes('Request timeout')
   ) return 'network';
 
-  if ([408, 425, 500, 502, 503, 504].includes(status)) return 'server';
+  if ([408, 425, 500, 502, 503, 504, 529].includes(status)) return 'server';
 
   if (error instanceof SyntaxError) return 'json';
 
@@ -162,6 +166,9 @@ export function httpRecoverySuggestions(error: unknown): string[] | undefined {
         'Check the provider response for rate limits or exhausted usage quota',
         'Resume after the limit resets or account capacity becomes available',
       ];
+    }
+    if (status === 400 && /credit balance/i.test(String((failure as { message?: unknown }).message ?? ''))) {
+      return ['Add credits or upgrade the plan for this provider account, then retry'];
     }
     if (status === 401 || status === 403) {
       return ['Check endpoint credentials and account access permissions'];

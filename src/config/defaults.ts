@@ -1,4 +1,4 @@
-import { validConnections } from './modelConnections.js';
+import { validConnections, validModelEfforts } from './modelConnections.js';
 /**
  * Default configuration values for Code Ally
  *
@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG: Config = {
   // ==========================================
   model: '', // Auto-selected from available models
   model_connections: null,
+  model_efforts: null,
   service_model: null, // Model for background services (defaults to main model)
   provider: 'ollama', // LLM backend: Ollama, OpenAI-compatible chat, or OpenAI Responses
   endpoint: 'http://localhost:11434', // Ollama API endpoint
@@ -53,6 +54,8 @@ export const DEFAULT_CONFIG: Config = {
   parallel_tools: true, // Enable parallel tool execution
   stream_responses: true, // Stream main-agent responses independently of tool parallelism
   tool_call_activity_timeout: 120, // Timeout for agents without tool call activity (seconds)
+  prompt_cache_keepalive_minutes: 30, // Keep provider prompt caches warm this long after the last request (0 disables)
+  prompt_stability: 'auto', // auto = stable for cache-prefix providers, adaptive for local models
 
   // ==========================================
   // UI PREFERENCES
@@ -141,6 +144,7 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   // LLM Settings
   model: 'string',
   model_connections: 'object',
+  model_efforts: 'object',
   service_model: 'string',
   provider: 'string',
   endpoint: 'string',
@@ -162,6 +166,8 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   parallel_tools: 'boolean',
   stream_responses: 'boolean',
   tool_call_activity_timeout: 'number',
+  prompt_cache_keepalive_minutes: 'number',
+  prompt_stability: 'string',
 
   // UI Preferences
   theme: 'string',
@@ -236,6 +242,11 @@ export function validateConfigValue(
     return value === null || validConnections(value)
       ? { valid: true, coercedValue: value }
       : { valid: false, error: 'Invalid model connections. Use /connections.' };
+  }
+  if (key === 'model_efforts') {
+    return value === null || validModelEfforts(value)
+      ? { valid: true, coercedValue: value }
+      : { valid: false, error: 'Invalid model efforts. Use /model effort <level|default>.' };
   }
   if (key === 'endpoint') {
     try {

@@ -48,6 +48,8 @@ it('adds an authenticated endpoint, masks the key, browses and pins a background
     expect(press.frame()).toContain('remote-model');
     await press(enter);
     await press(enter);
+    await vi.waitFor(() => expect(press.frame()).toContain('Reasoning effort'));
+    await press(enter);
     await vi.waitFor(() => expect(route(manager.getConfig(), 'service').model).toBe('remote-model'));
     expect(route(manager.getConfig(), 'service').preferred.api_key).toBe('hidden-key');
     expect(manager.getConfig().endpoint).toContain('localhost');
@@ -91,6 +93,8 @@ it('requires explicit approval before saving a shared model fallback', async () 
     expect(route(manager.getConfig(), 'ally').fallbacks).toHaveLength(0);
     await press(end);
     await press(enter);
+    await vi.waitFor(() => expect(press.frame()).toContain('Reasoning effort'));
+    await press(enter);
     await vi.waitFor(() => expect(route(manager.getConfig(), 'ally').fallbacks[0]?.name).toBe('second'));
   } finally {
     vi.unstubAllGlobals();
@@ -126,5 +130,64 @@ it('shows the image destination before pinning and can switch back to native ima
     vi.unstubAllGlobals();
     await registry.shutdown();
     await rm(dir, { recursive:true, force:true });
+  }
+});
+
+it('asks for reasoning effort only when the model offers levels, with model default first and the current level checked', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ally-effort-menu-'));
+  const manager = new ConfigManager(join(dir, 'config.json'));
+  const registry = ServiceRegistry.getInstance();
+  registry.registerInstance('config_manager', manager);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ data: [{ id: 'thinker' }, { id: 'plain', capabilities: ['tools'] }] }))
+  );
+  try {
+    await manager.setValues({
+      provider: 'openai-compat',
+      model: 'thinker',
+      reasoning_effort: 'medium',
+      model_efforts: { default: { thinker: 'high' } },
+    });
+    const press = mount(<ConnectionManager registry={registry} slot="ally" onClose={vi.fn()} />);
+    await vi.waitFor(() => expect(press.frame()).toContain('thinker · default'));
+    await vi.waitFor(() => expect(press.frame()).toContain('Reasoning effort · high'));
+    await press(end);
+    await press('\x1b[A');
+    await press(enter);
+    await vi.waitFor(() => expect(press.frame()).toContain('Model default'));
+    const frame = press.frame();
+    expect(frame.indexOf('Model default')).toBeLessThan(frame.indexOf('low'));
+    expect(frame).toMatch(/high ✓/);
+    expect(frame).not.toMatch(/medium ✓/);
+    await press(down);
+    await press(down);
+    await press(enter);
+    await vi.waitFor(() => expect(manager.getConfig().model_efforts?.default?.thinker).toBe('medium'));
+    expect(manager.getConfig().reasoning_effort).toBe('medium');
+  } finally {
+    vi.unstubAllGlobals();
+    await registry.shutdown();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('skips the effort step for a model without effort levels', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ally-effort-menu-'));
+  const manager = new ConfigManager(join(dir, 'config.json'));
+  const registry = ServiceRegistry.getInstance();
+  registry.registerInstance('config_manager', manager);
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [{ name: 'plain-model', capabilities: ['tools'] }] })));
+  try {
+    const press = mount(<ConnectionManager registry={registry} slot="service" onClose={vi.fn()} />);
+    await vi.waitFor(() => expect(press.frame()).toContain('plain-model'));
+    await press(enter);
+    await press(enter);
+    await vi.waitFor(() => expect(manager.getConfig().service_model).toBe('plain-model'));
+    expect(manager.getConfig().model_efforts ?? null).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+    await registry.shutdown();
+    await rm(dir, { recursive: true, force: true });
   }
 });

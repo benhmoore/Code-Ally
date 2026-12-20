@@ -27,6 +27,8 @@ import { SESSION_SCHEMA } from '../config/schemas.js';
 import type { ConversationCheckpointV1, ProviderCheckpointState } from '../agent/compaction/types.js';
 import { checkpointSourceDigest } from '../agent/compaction/CheckpointReducer.js';
 import { isPersistentMessage, persistentMessages } from '../utils/messagePersistence.js';
+import { SessionUsageLedger, normalizeUsage, trackModelUsage, type SessionUsageTotals } from './SessionUsage.js';
+import type { ActivityStream } from './ActivityStream.js';
 
 /**
  * Configuration for SessionManager
@@ -72,6 +74,8 @@ export class SessionManager implements IService {
   // Session cache to avoid redundant disk reads
   // Maps session name -> { session data, timestamp when loaded }
   // Cache is invalidated after CACHE_TTL_MS or on operations that might change the file
+  /** Billed usage per session; the display and persistence both read this. */
+  readonly usage = new SessionUsageLedger();
   private sessionCache: Map<string, { session: Session; loadedAt: number }> = new Map();
   private readonly CACHE_TTL_MS = 1000; // 1 second - cache is fresh for this duration
   private readonly MAX_CACHE_ENTRIES = 4; // Hydrated sessions are potentially huge; keep only a tiny hot set.
@@ -386,6 +390,8 @@ export class SessionManager implements IService {
     // This prevents a race condition where cleanup could delete the newly created session
     // if maxSessions limit is reached during the save->cleanup window
     this.currentSession = name;
+    // Spend recorded before the lazily created session existed belongs to it.
+    this.usage.select(name, true);
 
     await this.cleanupOldSessions();
 
@@ -865,6 +871,47 @@ export class SessionManager implements IService {
   setCurrentSession(sessionName: string | null): void {
     if (sessionName !== null) this.getSessionDirectory(sessionName);
     this.currentSession = sessionName;
+    this.usage.select(sessionName);
+  }
+
+  /** Count every billed request from this stream tree (root and delegated agents) against the current session. */
+  trackUsage(stream: ActivityStream): () => void {
+    return trackModelUsage(stream, data => {
+      this.usage.record(data);
+      this.queueUsageSave();
+    });
+  }
+
+  /** Replace the current session's totals with those persisted for it. */
+  restoreUsage(totals: SessionUsageTotals | undefined): void {
+    this.usage.restoreCurrent(totals);
+  }
+
+  /** Persisted totals of a session, or undefined for sessions saved before usage tracking. */
+  async readSessionUsage(sessionName: string): Promise<SessionUsageTotals | undefined> {
+    return normalizeUsage((await this.loadSessionManifest(sessionName))?.usage);
+  }
+
+  /** Usage-only changes ride the same debounced write as conversation autosave. */
+  private queueUsageSave(): void {
+    const name = this.currentSession;
+    if (!name || this.isShuttingDown) return;
+    if (this.pendingAutoSave && this.pendingAutoSave.sessionName !== name) this.startPendingAutoSave();
+    this.pendingAutoSave ??= { sessionName: name, updates: {} };
+    this.armDebounce(name);
+  }
+
+  private armDebounce(name: string): void {
+    if (this.debounceTimer) clearTimeout(this.debounceTimer);
+    this.debounceTimer = setTimeout(async () => {
+      this.debounceTimer = null;
+      try {
+        await this.flushPendingAutoSave(name);
+        logger.debug('[SESSION] Debounced save completed');
+      } catch (error) {
+        logger.error(`[SESSION] Failed to save debounced session ${name}:`, error);
+      }
+    }, this.DEBOUNCE_DELAY_MS);
   }
 
   /**
@@ -898,6 +945,7 @@ export class SessionManager implements IService {
     projectContext: Session['project_context'] | null;
     metadata: Session['metadata'] | null;
     additional_directories: string[];
+    usage?: SessionUsageTotals;
   }> {
     const session = await this.loadSessionManifest(sessionName);
 
@@ -935,6 +983,7 @@ export class SessionManager implements IService {
       projectContext: session.project_context ?? null,
       metadata: session.metadata ?? null,
       additional_directories: session.additional_directories ?? [],
+      usage: normalizeUsage(session.usage),
     };
   }
 
@@ -1238,6 +1287,8 @@ export class SessionManager implements IService {
     if (pending && (!sessionName || pending.sessionName === sessionName)) {
       this.capturePendingContext();
       this.pendingAutoSave = null;
+      const usage = this.usage.get(pending.sessionName);
+      if (usage.requests > 0) pending.updates.usage = usage;
       if (this.debounceTimer) {
         clearTimeout(this.debounceTimer);
         this.debounceTimer = null;
@@ -1465,22 +1516,7 @@ export class SessionManager implements IService {
         },
       };
 
-      // Cancel existing timer
-      if (this.debounceTimer) {
-        clearTimeout(this.debounceTimer);
-      }
-
-      // Set new debounce timer
-      this.debounceTimer = setTimeout(async () => {
-        this.debounceTimer = null;
-
-        try {
-          await this.flushPendingAutoSave(name);
-          logger.debug('[SESSION] Debounced save completed');
-        } catch (error) {
-          logger.error(`[SESSION] Failed to save debounced session ${name}:`, error);
-        }
-      }, this.DEBOUNCE_DELAY_MS);
+      this.armDebounce(name);
 
       logger.debug('[SESSION] Auto-save debounced (will save in 2s)');
       return true;

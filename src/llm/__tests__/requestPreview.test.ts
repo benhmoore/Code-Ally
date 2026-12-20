@@ -137,6 +137,7 @@ describe('model request previews', () => {
       nativeCompaction: true,
       exactInputTokens: true,
       opaqueReasoningReplay: true,
+      stablePromptPrefix: true,
     });
     expect(client.endpoint).toBe('https://example.test/v1');
     expect(client.modelName).toBe('updated');

@@ -152,7 +152,7 @@ Use '/help' for complete interactive command reference.
       )
       .option(
         '--reasoning-effort <level>',
-        'Reasoning effort for gpt-oss models (low, medium, high)'
+        'Default reasoning effort for models without a saved choice (low, medium, high, xhigh, max)'
       );
 
     // Configuration Management

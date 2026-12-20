@@ -8,6 +8,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Stable prompt prefix (`prompt_stability`: `auto` (default), `stable`, `adaptive`).
+  For providers that cache the request prefix (Anthropic, OpenAI Responses),
+  `auto` keeps the transmitted tool schemas grow-only and sorted by name within
+  a conversation checkpoint and model, so shell, agent, plan-mode and approval
+  state changes, tool-search batches and schema-budget pressure no longer
+  invalidate the cache. Every eligible tool that fits the schema budget is sent
+  from the first request, so `tool-search` loads (which exist for small local
+  contexts) are not needed; tools that become disallowed are still removed
+  immediately. The system prompt is also written once per checkpoint and
+  model; later changes to the git branch, instruction files, memory index,
+  additional directories or reasoning effort are announced once in an appended
+  system reminder instead of rewriting the prompt. Local providers keep the
+  adaptive, budgeted surface and per-request prompt unchanged.
+- Prompt-cache keep-alive (`prompt_cache_keepalive_minutes`, default 30, `0`
+  disables). For providers whose prompt cache expires (Anthropic, five
+  minutes), an idle agent replays its last request's cached prefix with a
+  `max_tokens: 0` request shortly before the entry would lapse, for up to the
+  configured time after the last real request. Each refresh bills one cache
+  read and is included in the session cost; failures are logged and ignored.
+- Choose a model together with its reasoning effort. After picking a model and
+  connection, a **Reasoning effort** page offers **Model default** and the
+  levels that model supports (`low`, `medium`, `high`, `xhigh`, `max`), and
+  the menu can change the effort of the current model on its own. Use
+  `/model <name> --effort <level>` or `/model effort <level|default>` from the
+  prompt. The choice is remembered per connection and model in `model_efforts`
+  and restored when you switch back; models without one use the global
+  `reasoning_effort`, which now also accepts `xhigh` and `max`. Ollama and
+  OpenAI-compatible servers send `xhigh` and `max` as `high`, and OpenAI
+  Responses sends `max` as `xhigh`.
+- Anthropic provider (`provider=anthropic`) on the native Messages API. Models,
+  context windows, image support and reasoning effort levels are discovered
+  from the Models API; the API key falls back to `ANTHROPIC_API_KEY`. Prompt
+  caching and signed thinking replay are automatic, and conversations stay
+  pinned to one connection like OpenAI Responses. HTTP 529 (overloaded) is now
+  retried as a server error for every provider.
 - Diffs are laid out side by side, old file on the left and new on the right,
   when the terminal is at least 120 columns wide and the change has lines on
   both sides; a new or deleted file stays unified. `diff_display_layout`

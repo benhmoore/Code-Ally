@@ -94,7 +94,8 @@ manager, Esc goes back one level. PgUp and PgDn scroll longer reports.
 | `/help [topic]` | Search commands or show help for a topic |
 | `/config` | Browse settings or use `/config set key=value` to modify a value |
 | `/connections [add]` | Manage model endpoints and fallback order |
-| `/model [service\|vision] [name] [--connection <name>]` | Choose the primary, background, or vision model |
+| `/model [service\|vision] [name] [--connection <name>] [--effort <level>]` | Choose the primary, background, or vision model and its reasoning effort |
+| `/model effort [level\|default]` | Show or change the reasoning effort of the current model |
 | `/compact [instructions]` | Create a durable semantic checkpoint and free model context |
 | `/undo` | Revert file changes (interactive selector) |
 | `/rewind` | Go back to earlier message |
@@ -312,6 +313,34 @@ primary model and backups** to restore inheritance.
 /model service small-model --connection laptop
 ```
 
+### Reasoning effort
+
+Models that support reasoning effort ask for it as part of choosing the
+model. After you pick the model and its connection, a **Reasoning effort**
+page lists **Model default** (send no effort) followed by the levels that model
+offers, with a check on the current one. The menu also has a **Reasoning
+effort** row that changes only the effort of the model already in use.
+Models without an effort setting skip the page.
+
+Levels are `low`, `medium`, `high`, `xhigh` and `max`. Each model offers the
+levels its provider reports (Anthropic reports them per model). Ollama offers
+`low`, `medium` and `high` for models that report the `thinking` capability and
+take graded levels. OpenAI-compatible servers and OpenAI Responses reasoning
+models offer `low`, `medium` and `high`. A transport sends the nearest level it
+supports: Ollama and OpenAI-compatible servers treat `xhigh` and `max` as
+`high`, and OpenAI Responses treats `max` as `xhigh`.
+
+Ally remembers the choice for each connection and model, so switching models
+restores each one's effort. A model without a saved choice uses the global
+`reasoning_effort` setting. This applies to the primary, background and vision
+models and to backups.
+
+```text
+/model shared-model --connection workstation --effort high
+/model effort medium
+/model effort default
+```
+
 ### Image analysis
 
 By default the primary model receives images. If it rejects an attachment,
@@ -344,21 +373,21 @@ On an initial connection failure or a transient HTTP 429, 502, 503 or 504,
 Ally tries approved backups in order and reports the switch. It deprioritizes
 failed connections for 30 seconds. Cancellation, authentication failures,
 ambiguous socket resets and interrupted streams never trigger a switch.
-OpenAI Responses stays pinned because its replay state belongs to the original
-connection. Changing a destination clears its fallback approvals.
+Anthropic and OpenAI Responses stay pinned because their replay state belongs
+to the original connection. Changing a destination clears its fallback approvals.
 
 ### Model Settings
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `model` | (auto) | Primary model |
-| `provider` | `ollama` | `ollama`, `rapid-mlx`, `openai-compat`, or `openai-responses` |
+| `provider` | `ollama` | `ollama`, `rapid-mlx`, `openai-compat`, `openai-responses`, or `anthropic` |
 | `endpoint` | `http://localhost:11434` | Provider base URL |
-| `api_key` | (none) | Bearer token for authenticated endpoints |
+| `api_key` | (none) | Bearer token for authenticated endpoints; Anthropic falls back to `ANTHROPIC_API_KEY` |
 | `context_size` | `32768` | Context window tokens; normal minimum target |
 | `temperature` | (model default) | Optional generation temperature override |
 | `max_tokens` | `16384` | Max tokens per response |
-| `reasoning_effort` | `low` | Reasoning level (low/medium/high) |
+| `reasoning_effort` | `low` | Default reasoning level (low/medium/high/xhigh/max) for models without a saved choice |
 | `service_model` | (model) | Model for background services |
 
 ### Execution
@@ -431,6 +460,48 @@ For OpenAI's Responses API, select `openai-responses` in `ally --init` (or set
 `provider=openai-responses` and `endpoint=https://api.openai.com`). This transport
 uses `store: false`, exact provider token counting, encrypted reasoning replay,
 and automatic native compaction. The complete transcript remains local.
+
+For Anthropic's Messages API, select `anthropic` in `ally --init` (or set
+`provider=anthropic`; the endpoint defaults to `https://api.anthropic.com`).
+Set `api_key`, or leave it empty to use the `ANTHROPIC_API_KEY` environment
+variable. Model ids, context windows, image support and reasoning effort levels
+come from Anthropic's Models API, so pick the model from discovery rather than
+typing an alias. Like OpenAI Responses, Anthropic conversations are pinned to
+one connection (no backups). Prompt caching and replay of signed thinking
+blocks are automatic.
+
+`context_size` and `max_tokens` are yours to set and are not raised to the
+model's limits: the defaults suit local models, and on Anthropic a larger
+window costs more per request once it fills. Around `context_size=200000` and
+`max_tokens=32000` suits agentic work (thinking counts toward `max_tokens`).
+Below a 62,500-token window, compaction runs only when Ally asks for it, not
+also automatically on the server. Choose the reasoning effort with the model;
+the global `reasoning_effort` default of `low` applies to models without a
+saved choice. The status line shows the session's cost and what prompt
+caching saved.
+
+Anthropic's prompt cache entry lapses five minutes after the request that last
+read it, so an idle gap (stepping away, a long command, a pending permission
+prompt) would otherwise re-bill the whole context at the cache-write rate. For
+`prompt_cache_keepalive_minutes` (default 30, `0` disables) after your last
+request, Ally replays the cached prefix with a no-output request about every
+4.5 minutes. It bills only a cache read, which counts toward the session cost.
+
+Providers that cache the request prefix (Anthropic and OpenAI Responses) re-bill
+the whole conversation whenever the tool list or the system prompt changes.
+`prompt_stability` (`auto`, the default, `stable` or `adaptive`) controls this: in `stable` mode, which
+`auto` selects for those providers, every eligible tool that fits the schema
+budget is sent from the first request, in a fixed order, and the list only grows
+until the conversation is compacted or you switch model. Deferring tools behind
+`tool-search` exists for local models with small contexts; with a large context
+everything usually fits, so nothing has to be loaded later. Tools that depend on
+state (background shells, agents, plan mode, approvals) are therefore present
+throughout, and calling one when it does not apply returns an error. The system prompt is likewise
+written once per checkpoint and model. If the git branch, an instruction file,
+the memory index, the additional directories or the reasoning effort change
+afterwards, Ally appends a short reminder with the changed values instead of
+rewriting the prompt. `adaptive`, the default for local models, re-budgets the
+tool list and regenerates the system prompt on every request.
 
 ### Project instructions
 

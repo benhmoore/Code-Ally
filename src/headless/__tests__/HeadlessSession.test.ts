@@ -89,6 +89,8 @@ function sessionManagerStub(): SessionManager {
     sessionExists: vi.fn().mockResolvedValue(false),
     createSession: vi.fn().mockResolvedValue('created'),
     setCurrentSession: vi.fn(),
+    restoreUsage: vi.fn(),
+    readSessionUsage: vi.fn().mockResolvedValue(undefined),
     getCurrentSession: vi.fn().mockReturnValue(null),
     getSessionData: vi.fn().mockResolvedValue({ messages: [], transcript: [] }),
     saveSession: vi.fn().mockResolvedValue(undefined),

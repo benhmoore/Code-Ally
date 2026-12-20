@@ -14,6 +14,27 @@ import {
 } from '../httpTransport.js';
 import { RETRY_CONFIG } from '../../config/constants.js';
 
+describe('Anthropic error classification', () => {
+  it('retries 529 overloaded as a server error', () => {
+    expect(createHttpResponseError(529, '{"error":{"message":"Overloaded"}}').retryable).toBe(true);
+    expect(classifyHttpError({ status: 529 })).toBe('server');
+  });
+
+  it('classifies SDK connection and timeout errors as network failures', () => {
+    for (const [name, message] of [['APIConnectionError', 'Connection error.'], ['APIConnectionTimeoutError', 'Request timed out.']]) {
+      const error = Object.assign(new Error(message), { name });
+      expect(classifyHttpError(error)).toBe('network');
+    }
+  });
+
+  it('explains a low credit balance without retrying it', () => {
+    const error = Object.assign(new Error('400 Your credit balance is too low to access the API'), { status: 400 });
+    expect(httpRecoverySuggestions(error)?.join(' ')).toContain('credits');
+    expect(classifyHttpError(error)).toBe('non_retryable');
+    expect(httpRecoverySuggestions(Object.assign(new Error('bad request'), { status: 400 }))).toBeUndefined();
+  });
+});
+
 describe('HTTP response errors', () => {
   it('preserves rate-limit recovery advice through nested retry errors', () => {
     const error = new RetryDeadlineExceededError(1000,

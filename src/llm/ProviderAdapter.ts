@@ -1,6 +1,9 @@
 import type { Config } from '../types/index.js';
+import Anthropic from '@anthropic-ai/sdk';
 import { testModelCapabilities } from './ModelValidation.js';
 import { getModelProvider } from '../config/providers.js';
+import { defaultOfferedEfforts, RESPONSES_REASONING_MODEL } from '../config/reasoningEffort.js';
+import { resolveModelProfile } from './modelProfile.js';
 
 export interface ProviderModel {
   name: string;
@@ -8,6 +11,13 @@ export interface ProviderModel {
   modified?: string;
   capabilities?: ModelCapabilities;
   contextWindow?: number;
+  /** Provider-reported maximum output tokens, when discovery exposes it. */
+  maxOutputTokens?: number;
+  /**
+   * Reasoning effort levels the model accepts, lowest first, when discovery
+   * can tell. Undefined means unknown (the UI offers the provider's defaults).
+   */
+  reasoningEfforts?: string[];
 }
 
 export type CapabilityState = 'supported' | 'unsupported' | 'unknown';
@@ -41,12 +51,65 @@ function headers(config: Pick<Config, 'api_key'>): Record<string, string> {
     : { Accept: 'application/json' };
 }
 
+const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+function validModelName(name: string): boolean {
+  return Boolean(name.trim()) && ![...name].some(char => char.charCodeAt(0) < 32);
+}
+
+/** Anthropic discovery through the official SDK: paginated, with capability facts. */
+async function listAnthropicModels(
+  config: Pick<Config, 'endpoint' | 'api_key'>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ supported: boolean; models: ProviderModel[]; error?: string }> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  try {
+    // The SDK appends /v1 itself. A missing api_key lets it use ANTHROPIC_API_KEY.
+    const client = new Anthropic({
+      baseURL: config.endpoint.replace(/\/+$/, '').replace(/\/v1$/, ''),
+      ...(config.api_key ? { apiKey: config.api_key } : {}),
+      maxRetries: 0,
+      timeout: timeoutMs,
+    });
+    const models: ProviderModel[] = [];
+    for await (const info of client.models.list(null, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })) {
+      if (!validModelName(info.id)) continue;
+      const caps = info.capabilities;
+      const efforts = caps?.effort?.supported
+        ? EFFORT_LEVELS.filter(level => caps.effort[level]?.supported)
+        : [];
+      models.push({
+        name: info.id,
+        ...(caps ? { capabilities: {
+          tools: 'supported' as const,
+          images: caps.image_input?.supported ? 'supported' as const : 'unsupported' as const,
+        } } : {}),
+        ...(typeof info.max_input_tokens === 'number' ? { contextWindow: info.max_input_tokens } : {}),
+        ...(typeof info.max_tokens === 'number' ? { maxOutputTokens: info.max_tokens } : {}),
+        ...(efforts.length ? { reasoningEfforts: efforts } : {}),
+      });
+    }
+    return { supported: true, models };
+  } catch (error) {
+    const status = (error as { status?: number })?.status;
+    const message = status === 401
+      ? 'Anthropic rejected the API key (HTTP 401). Set api_key or the ANTHROPIC_API_KEY environment variable.'
+      : timeout.aborted || (error instanceof Error && error.name === 'APIConnectionTimeoutError')
+        ? 'Connection timeout'
+        : status ? `HTTP ${status}` + (error instanceof Error && error.message ? `: ${error.message}` : '')
+          : error instanceof Error ? error.message : 'Connection failed';
+    return { supported: true, models: [], error: message };
+  }
+}
+
 export async function listProviderModels(
   config: Pick<Config, 'provider' | 'endpoint' | 'api_key'>,
   timeoutMs = 5000,
   signal?: AbortSignal,
 ): Promise<{ supported: boolean; models: ProviderModel[]; error?: string }> {
   const kind = provider(config);
+  if (kind === 'anthropic') return listAnthropicModels(config, timeoutMs, signal);
   const url = kind === 'ollama' ? `${config.endpoint.replace(/\/+$/, '')}/api/tags` : `${apiBase(config.endpoint)}/models`;
   try {
     const response = await fetch(url, {
@@ -128,4 +191,40 @@ export async function probeModelCapabilities(
     images: capabilities.supportsImages ? 'supported' : 'unsupported',
     fromCache: capabilities.fromCache,
   };
+}
+
+/**
+ * Reasoning effort levels worth offering for a model, lowest first; empty when
+ * the model has no effort control. Discovery wins when it reported levels.
+ * Otherwise Ollama needs the `thinking` capability from /api/show and a model
+ * whose template takes graded levels (boolean-only thinking has no effort), the
+ * Responses API only applies effort to its reasoning models, and the other
+ * protocols get their default list.
+ */
+export async function offeredEfforts(
+  config: Pick<Config, 'provider' | 'endpoint'> & Partial<Pick<Config, 'api_key'>>,
+  modelName: string,
+  discovered?: Pick<ProviderModel, 'reasoningEfforts'>,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  if (discovered?.reasoningEfforts?.length) return [...discovered.reasoningEfforts];
+  const kind = provider(config);
+  if (kind === 'openai-responses') return RESPONSES_REASONING_MODEL.test(modelName) ? defaultOfferedEfforts(kind) : [];
+  if (kind !== 'ollama') return defaultOfferedEfforts(kind);
+  if (resolveModelProfile(modelName).reasoningControl?.valueKind !== 'level') return [];
+  try {
+    const response = await fetch(`${config.endpoint.replace(/\/+$/, '')}/api/show`, {
+      method: 'POST',
+      headers: { ...headers({ api_key: config.api_key ?? null }), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelName }),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
+    });
+    if (response.ok) {
+      const { capabilities } = (await response.json()) as { capabilities?: unknown };
+      if (Array.isArray(capabilities) && !capabilities.includes('thinking')) return [];
+    }
+  } catch {
+    // An unreachable /api/show leaves the model profile as the best evidence.
+  }
+  return ['low', 'medium', 'high'];
 }

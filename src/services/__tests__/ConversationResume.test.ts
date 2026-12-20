@@ -36,4 +36,15 @@ describe('portable session recovery', () => {
     expect(state.providerState).toEqual(checkpoint.providerState);
     expect(state.checkpoint?.strategy).toBe('openai-native');
   });
+
+  it('retains Anthropic replay state under the provider-native strategy', () => {
+    const anthropic: ConversationCheckpointV1 = { ...structuredClone(checkpoint), strategy: 'provider-native',
+      providerState: { kind: 'anthropic-messages', messages: [{ role: 'assistant', content: [] }], coveredMessageIds: ['old'] } };
+    const { state } = prepareConversationResume({ messages: [{ role: 'user', content: 'Continue' }], checkpoint: anthropic });
+    expect(state.providerState).toEqual(anthropic.providerState);
+    expect(state.checkpoint?.strategy).toBe('provider-native');
+    const repaired = prepareConversationResume({ messages: [call], checkpoint: anthropic }).state;
+    expect(repaired.providerState).toEqual({ kind: 'chat' });
+    expect(repaired.checkpoint?.strategy).toBe('local-extractive');
+  });
 });

@@ -24,7 +24,7 @@ import { EMPTY_DRAFT, type PromptDraft } from './hooks/usePromptDraft.js';
 import { AgentFleetView } from './components/AgentFleetView.js';
 import { ConversationPane } from './components/ConversationPane.js';
 import { ActiveModel, ConversationStatus, IdleStatus } from './components/ConversationStatus.js';
-import { ConversationMetrics } from './components/ConversationMetrics.js';
+import { ConversationMetrics, SessionCostMetric } from './components/ConversationMetrics.js';
 import { Agent } from '../agent/Agent.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { useServiceInitialization } from './hooks/useServiceInitialization.js';
@@ -289,6 +289,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // Get full terminal width for elements that should expand (input, footer, modals)
   const terminalWidth = useTerminalWidth();
+  const sessionUsage = ServiceRegistry.getInstance().get('session_manager')?.usage;
   const terminalRows = useTerminalRows();
 
   // Create debug-enhanced config when debug mode is active
@@ -431,6 +432,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
                   {isDebugMode && ` · ${debugStats.heapMB} MB · ${debugStats.tokensUsed.toLocaleString()}${debugStats.tokensTotal ? `/${debugStats.tokensTotal.toLocaleString()}` : ''} tokens`}
                   {currentFocus && <> · focus <Text color="magenta">{currentFocus}</Text></>}
                   <ConversationMetrics source={conversationSource} kind="context"/>
+                  {terminalWidth >= 60 && sessionUsage && <SessionCostMetric usage={sessionUsage}/>}
                   {getActiveProfile() !== 'default' && <> · <Text color={UI_COLORS.PRIMARY}>{getActiveProfile()}</Text></>}
                   {backgroundProcessCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{backgroundProcessCount} running</Text></>}
                   {scheduledTaskCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{scheduledTaskCount} scheduled</Text></>}

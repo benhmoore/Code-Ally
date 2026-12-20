@@ -1,3 +1,5 @@
+import { MODEL_DEFAULT_EFFORT } from '../config/constants.js';
+import { EFFORT_LEVELS, effortLabel } from '../config/reasoningEffort.js';
 import { discover, groupModels } from './ModelConnections.js';
 import { connections } from '../config/modelConnections.js';
 /**
@@ -236,6 +238,10 @@ export class CompletionProvider {
       const get = this.configManager.getValue.bind(this.configManager);
       const config = { provider: get('provider'), endpoint: get('endpoint'), api_key: get('api_key'), model_connections: get('model_connections') };
       const prefix = context.currentWord.toLowerCase();
+      if (parts[wordCount - 2] === '--effort' || (subcommand === 'effort' && wordCount === 3))
+        return [MODEL_DEFAULT_EFFORT, ...EFFORT_LEVELS]
+          .filter(level => level.startsWith(prefix))
+          .map(level => ({ value: level, description: effortLabel(level), type: 'option' as const }));
       if (parts[wordCount - 2] === '--connection') return connections(config)
         .filter(c => !c.disabled && c.name.toLowerCase().startsWith(prefix))
         .map(c => ({ value: c.name, description: c.provider, type: 'option' as const }));

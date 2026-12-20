@@ -702,9 +702,9 @@ export class ConversationCompactor {
     let strategy: ConversationCheckpointV1['strategy'] = portability === 'model-validated'
       ? 'local-structured'
       : 'local-extractive';
-    if (options.providerStateOverride?.kind === 'openai-responses') {
+    if (options.providerStateOverride && options.providerStateOverride.kind !== 'chat') {
       providerState = structuredClone(options.providerStateOverride);
-      strategy = 'openai-native';
+      strategy = 'provider-native';
     } else if (this.modelClient.capabilities?.nativeCompaction) {
       try {
         const nativeState = await this.modelClient.compactProviderState(
@@ -713,7 +713,7 @@ export class ConversationCompactor {
         );
         if (nativeState) {
           providerState = nativeState;
-          strategy = 'openai-native';
+          strategy = 'provider-native';
         }
       } catch (error) {
         if (context.signal.aborted) throw error;

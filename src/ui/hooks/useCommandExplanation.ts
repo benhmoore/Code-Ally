@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { ActivityStream } from '@services/ActivityStream.js';
+import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { visiblePermissionText } from '../utils/permissionPresentation.js';
 
 const EXPLANATION_TIMEOUT_MS = 15_000;
@@ -40,8 +41,10 @@ export function useCommandExplanation(
             suppressThinking: true,
             retryPolicy: 'auxiliary',
             dynamicMaxTokens: 1024,
-            // Keep provider status and retries off the conversation stream.
-            activityStream: new ActivityStream(),
+            // Keep provider status and retries off the conversation stream; a
+            // scoped stream still reaches session-wide usage accounting.
+            activityStream: ServiceRegistry.getInstance().get('activity_stream')?.createScoped('command-explanation')
+              ?? new ActivityStream(),
           }
         );
         if (!signal.aborted && !result.error && !result.interrupted && !result.partial

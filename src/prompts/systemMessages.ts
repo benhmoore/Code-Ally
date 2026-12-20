@@ -50,6 +50,18 @@ const CORE_DIRECTIVES = `${ALLY_IDENTITY}
 
 ${behavioralDirectives(true)}`;
 
+export interface ContextOptions {
+  includeProjectInstructions?: boolean;
+  tokenManager?: TokenManager;
+  reasoningEffort?: string;
+}
+
+export interface ContextSection {
+  name: string;
+  /** Empty when the section does not apply. */
+  text: string;
+}
+
 /**
  * Get the cache-stable context for the system prompt (msg[0]).
  *
@@ -61,12 +73,12 @@ ${behavioralDirectives(true)}`;
  * (memory index, skills, gated by context %) changes rarely, so a
  * one-time cache break on those events is an acceptable trade for a much smaller
  * per-round-trip recompute.
+ *
+ * The context is a list of named sections so a caller that has latched the
+ * prompt can tell which one changed. Each section's text carries its own
+ * leading separator; concatenating them in order is the context.
  */
-export async function getContextInfo(options: {
-  includeProjectInstructions?: boolean;
-  tokenManager?: TokenManager;
-  reasoningEffort?: string;
-} = {}): Promise<string> {
+export async function getContextSections(options: ContextOptions = {}): Promise<ContextSection[]> {
   const { includeProjectInstructions = true, tokenManager, reasoningEffort } = options;
 
   const workingDir = process.cwd();
@@ -215,11 +227,28 @@ ${skillsSection}`;
     logger.warn('Failed to load project context for system prompt:', formatError(error));
   }
 
-  return `
-- Working Directory: ${workingDir}${gitInfo}${additionalDirsInfo}
-- Operating System: ${osInfo}
-- Node Version: ${nodeVersion}${reasoningInfo}${projectInfo}${profileInstructionsContent}${allyMdContent}${memoryIndexContent}${skillsInfo}`;
+  return [
+    { name: 'working directory', text: `\n- Working Directory: ${workingDir}` },
+    { name: 'git', text: gitInfo },
+    { name: 'additional directories', text: additionalDirsInfo },
+    { name: 'environment', text: `\n- Operating System: ${osInfo}\n- Node Version: ${nodeVersion}` },
+    { name: 'reasoning effort', text: reasoningInfo },
+    { name: 'project', text: projectInfo },
+    { name: 'profile instructions', text: profileInstructionsContent },
+    { name: 'project instructions', text: allyMdContent },
+    { name: 'memory index', text: memoryIndexContent },
+    { name: 'skills', text: skillsInfo },
+  ];
 }
+
+export function renderContextSections(sections: readonly ContextSection[]): string {
+  return sections.map(section => section.text).join('');
+}
+
+export async function getContextInfo(options: ContextOptions = {}): Promise<string> {
+  return renderContextSections(await getContextSections(options));
+}
+
 
 /**
  * Build the volatile context block: the per-round-trip state (date, live context
@@ -328,10 +357,14 @@ export async function getMainSystemPrompt(options: {
   reasoningEffort?: string;
   isScheduledRun?: boolean;
   scheduledTaskId?: string;
+  /** Already-read context, so a caller that tracks sections reads each source once. */
+  contextSections?: readonly ContextSection[];
 } = {}): Promise<string> {
   const { tokenManager, isOnceMode = false, reasoningEffort, isScheduledRun = false, scheduledTaskId } = options;
   // Tool definitions are provided separately by the LLM client as function definitions
-  const context = await getContextInfo({ tokenManager, reasoningEffort });
+  const context = options.contextSections
+    ? renderContextSections(options.contextSections)
+    : await getContextInfo({ tokenManager, reasoningEffort });
 
   // Scheduled runs are already single-response runs. Emit one unattended block
   // instead of two overlapping copies of the same completion protocol.
@@ -371,13 +404,13 @@ export async function getAgentSystemPrompt(options: {
   tokenManager?: TokenManager;
   reasoningEffort?: string;
   thoroughness?: string;
+  /** Already-read context, so a caller that tracks sections reads each source once. */
+  contextSections?: readonly ContextSection[];
 }): Promise<string> {
   const { agentSystemPrompt, taskPrompt, tokenManager, reasoningEffort, thoroughness } = options;
-  const context = await getContextInfo({
-    includeProjectInstructions: false,
-    tokenManager,
-    reasoningEffort,
-  });
+  const context = options.contextSections
+    ? renderContextSections(options.contextSections)
+    : await getContextInfo({ includeProjectInstructions: false, tokenManager, reasoningEffort });
 
   // Build the base prompt with behavioral directives and general guidelines
   const promptWithDirectives = `**Primary Identity:**

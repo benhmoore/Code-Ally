@@ -1075,6 +1075,10 @@ export const REASONING_EFFORT = {
   MEDIUM: 'medium',
   /** High reasoning effort - slower, more thorough */
   HIGH: 'high',
+  /** Extra-high effort, for models that offer a level above high */
+  XHIGH: 'xhigh',
+  /** Maximum effort, for models that offer it */
+  MAX: 'max',
 } as const;
 
 /**
@@ -1089,7 +1093,15 @@ export const REASONING_EFFORT_API_VALUES = [
   REASONING_EFFORT.LOW,
   REASONING_EFFORT.MEDIUM,
   REASONING_EFFORT.HIGH,
+  REASONING_EFFORT.XHIGH,
+  REASONING_EFFORT.MAX,
 ] as const;
+
+/**
+ * Stored per-model choice meaning "send no effort; let the model decide".
+ * Absent entries fall back to the global `reasoning_effort`.
+ */
+export const MODEL_DEFAULT_EFFORT = 'default';
 
 // ===========================================
 // AUTO TOOL CLEANUP

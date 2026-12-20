@@ -1158,7 +1158,7 @@ describe('ConversationCompactor', () => {
 
     const result = await compactor.compactAndApply(context());
 
-    expect(result.checkpoint.strategy).toBe('openai-native');
+    expect(result.checkpoint.strategy).toBe('provider-native');
     expect(result.checkpoint.providerState).toEqual(nativeState);
     expect(result.checkpoint.budget.exactBefore).toBe(3900);
     expect(result.checkpoint.budget.after).toBe(1000);

@@ -47,6 +47,8 @@ export async function loadSessionData(
   // Reject active/queued work before changing any global session services.
   (resume ?? (state => agent.getSession().resume(state)))(restoredState);
 
+  // Totals belong to the session, so a resumed session shows what it already cost.
+  serviceRegistry.get('session_manager')?.restoreUsage(sessionData.usage);
   serviceRegistry.get('todo_manager')?.setTodos(sessionData.todos ?? []);
   serviceRegistry.get('idle_message_generator')?.setQueue(sessionData.idleMessages ?? []);
   serviceRegistry.get('project_context_detector')?.setCached(sessionData.projectContext ?? null);

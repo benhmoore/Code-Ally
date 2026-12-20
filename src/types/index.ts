@@ -7,6 +7,7 @@ import type { HooksConfig } from '../hooks/types.js';
 import type { ModelProvider } from '../config/providers.js';
 import type { PermissionMode } from '../security/PermissionMode.js';
 import type { PermissionDecision } from '../security/PermissionDecision.js';
+import type { SessionUsageTotals } from '../services/SessionUsage.js';
 export type { PermissionDecision } from '../security/PermissionDecision.js';
 export type { PermissionMode } from '../security/PermissionMode.js';
 
@@ -73,6 +74,7 @@ export interface MessageMetadata {
    * backend KV-cache reuse.
    */
   deferredToolCatalogue?: boolean;
+  promptContextUpdate?: boolean;
   /**
    * Durable todo-state reminder emitted at user-message submission. Re-emitted
    * only when the todo state changes so history stays append-only for backend
@@ -291,6 +293,11 @@ export enum ActivityEventType {
   MODEL_REQUEST_END = 'model_request_end',
   /** Abandon transient output from a failed transport attempt before retrying. */
   MODEL_STREAM_RESET = 'model_stream_reset',
+  /**
+   * Billed usage of one completed provider request (any caller: agents,
+   * delegates, compaction, background services). Emitted by transports.
+   */
+  MODEL_USAGE = 'model_usage',
   SYSTEM_PROMPT_DISPLAY = 'system_prompt_display',
   AGENT_START = 'agent_start',
   AGENT_END = 'agent_end',
@@ -383,6 +390,19 @@ export interface ToolCallEndActivityData {
   shouldCollapse?: boolean;
 }
 
+/** Usage of one billed provider request; token counts include cached prompt tokens. */
+export interface ModelUsageActivityData {
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  /** Absent when the transport does not know the provider's pricing. */
+  costUsd?: number;
+  cacheSavingsUsd?: number;
+}
+
 export type ActivityEventData<T extends ActivityEventType> =
   ActivityEventType extends T ? Record<string, any> :
   T extends ActivityEventType.TOOL_CALL_START ? ToolCallStartActivityData :
@@ -397,6 +417,7 @@ export type ActivityEventData<T extends ActivityEventType> =
   T extends ActivityEventType.MODEL_REQUEST_START ? Record<string, never> :
   T extends ActivityEventType.MODEL_REQUEST_END ? Record<string, never> :
   T extends ActivityEventType.MODEL_STREAM_RESET ? { reason: string; attempt: number } :
+  T extends ActivityEventType.MODEL_USAGE ? ModelUsageActivityData :
   T extends ActivityEventType.THOUGHT_CHUNK ? { chunk?: string; thinking?: boolean } :
   T extends ActivityEventType.THOUGHT_COMPLETE ? { thinking: string } :
   T extends ActivityEventType.STATUS_MESSAGE ? {
@@ -535,7 +556,9 @@ export interface Config {
   /** Explicit sampling temperature. Unset preserves the model/backend default. */
   temperature?: number;
   max_tokens: number;
-  reasoning_effort?: string; // Reasoning level for models that support it (e.g., "low", "medium", "high")
+  reasoning_effort?: string; // Global reasoning level for models that support it: low, medium, high, xhigh or max
+  /** Remembered reasoning effort by connection name, then model ID; "default" sends no effort. */
+  model_efforts?: Record<string, Record<string, string>> | null;
 
   // Sampling (optional; unset preserves the backend's model-tuned defaults)
   top_p?: number; // Nucleus sampling cutoff (0-1)
@@ -552,6 +575,8 @@ export interface Config {
   parallel_tools: boolean;
   stream_responses: boolean;
   tool_call_activity_timeout: number; // Timeout in seconds for any agent without a tool call
+  prompt_cache_keepalive_minutes: number; // Minutes to keep a provider prompt cache warm while idle (0 disables)
+  prompt_stability: 'auto' | 'stable' | 'adaptive'; // Tool schemas and system prompt: stable (held fixed per cache epoch), adaptive (recomputed every request), auto (by provider)
 
   // UI Preferences
   theme: string;
@@ -686,6 +711,8 @@ export interface Session {
   metadata?: SessionMetadata;
   active_plugins?: string[]; // List of active plugin names for this session
   additional_directories?: string[]; // Additional directories added to accessible scope
+  /** Billed usage of the whole session (delegates, compaction, background services included). */
+  usage?: SessionUsageTotals;
 }
 
 export interface SessionInfo {

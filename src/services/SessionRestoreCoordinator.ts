@@ -23,7 +23,7 @@ export type SessionReplayData = SessionResumeState &
   Partial<
     Pick<
       Awaited<ReturnType<SessionManager['getSessionData']>>,
-      'todos' | 'idleMessages' | 'projectContext' | 'metadata' | 'additional_directories'
+      'todos' | 'idleMessages' | 'projectContext' | 'metadata' | 'additional_directories' | 'usage'
     >
   >;
 

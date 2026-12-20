@@ -607,7 +607,6 @@ Continue independent work after launching an agent; use wait only when you need 
       modelName: targetModel,
       temperature: config.temperature,
       maxTokens,
-      reasoningEffort: config.reasoning_effort,
       activityStream: this.activityStream,
     });
 

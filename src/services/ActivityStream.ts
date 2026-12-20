@@ -8,14 +8,18 @@
 import { ActivityEvent, ActivityEventType, ActivityCallback } from '../types/index.js';
 import { logger } from './Logger.js';
 
+interface ActivityStreamState {
+  sequence: number;
+  recentEvents: ActivityEvent[];
+  recentEventBytes: number;
+  /** Shared by a root stream and all of its scoped descendants. */
+  treeObservers: Set<ActivityCallback>;
+}
+
 export class ActivityStream {
   private listeners: Map<ActivityEventType | string, Set<ActivityCallback>>;
   private parentId?: string;
-  private readonly state: {
-    sequence: number;
-    recentEvents: ActivityEvent[];
-    recentEventBytes: number;
-  };
+  private readonly state: ActivityStreamState;
 
   /**
    * Maximum listeners allowed per event type before warning about potential memory leak
@@ -28,11 +32,11 @@ export class ActivityStream {
 
   constructor(
     parentId?: string,
-    state?: { sequence: number; recentEvents: ActivityEvent[]; recentEventBytes: number }
+    state?: ActivityStreamState
   ) {
     this.listeners = new Map();
     this.parentId = parentId;
-    this.state = state ?? { sequence: 0, recentEvents: [], recentEventBytes: 0 };
+    this.state = state ?? { sequence: 0, recentEvents: [], recentEventBytes: 0, treeObservers: new Set() };
   }
 
   /**
@@ -119,6 +123,25 @@ export class ActivityStream {
         }
       }
     }
+
+    for (const callback of [...this.state.treeObservers]) {
+      try {
+        callback(event as unknown as ActivityEvent);
+      } catch (error) {
+        logger.error(`Error in activity stream tree observer:`, error);
+      }
+    }
+  }
+
+  /**
+   * Observe every event emitted on this stream or any stream scoped from the
+   * same root, exactly once per emit. Scoped streams keep their own listeners
+   * (a delegate's events do not reach the parent's subscribers); this is the
+   * tap for cross-cutting accounting such as session cost.
+   */
+  observeTree(callback: ActivityCallback): () => void {
+    this.state.treeObservers.add(callback);
+    return () => { this.state.treeObservers.delete(callback); };
   }
 
   /**

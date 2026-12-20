@@ -3,7 +3,7 @@ import { ConnectionUnavailable } from './httpTransport.js';
 import type { Connection } from '../config/modelConnections.js';
 import { ModelClient, type ModelClientConfig, type SendOptions } from './ModelClient.js';
 import type { Message } from '../types/index.js';
-import type { ModelProvider } from '../config/providers.js';
+import { providerPinsConversation, type ModelProvider } from '../config/providers.js';
 
 export type TransportFactory = (provider: ModelProvider, config: ModelClientConfig) => ModelClient;
 
@@ -13,10 +13,10 @@ export type TransportFactory = (provider: ModelProvider, config: ModelClientConf
  */
 export class ConfigurableModelClient extends ModelClient {
   private preferred = '';
-  private backups: (Connection & { model: string })[] = [];
+  private backups: (Connection & { model: string; reasoningEffort?: string })[] = [];
   private cooldown = new Map<string, number>();
 
-  setRoute(route: { preferred: Connection; fallbacks: (Connection & { model: string })[] }) {
+  setRoute(route: { preferred: Connection; fallbacks: (Connection & { model: string; reasoningEffort?: string })[] }) {
     this.preferred = route.preferred.name;
     this.backups = route.fallbacks;
     this.cooldown = new Map();
@@ -136,7 +136,7 @@ export class ConfigurableModelClient extends ModelClient {
   send(messages: readonly Message[], options: SendOptions) {
     if (
       !this.backups.length ||
-      this.provider === 'openai-responses' ||
+      providerPinsConversation(this.provider) ||
       (options.providerState && options.providerState.kind !== 'chat')
     )
       return this.withClient(client => client.send(messages, options));
@@ -145,7 +145,7 @@ export class ConfigurableModelClient extends ModelClient {
     const { config, preferred, cooldown } = this;
     const candidates = [
       { name: preferred, backup: undefined },
-      ...this.backups.filter(c => c.provider !== 'openai-responses').map(backup => ({ name: backup.name, backup })),
+      ...this.backups.filter(c => !providerPinsConversation(c.provider)).map(backup => ({ name: backup.name, backup })),
     ];
     const ready = candidates.filter(c => (cooldown.get(c.name) ?? 0) <= Date.now());
     const order = ready.length ? [...ready, ...candidates.filter(c => !ready.includes(c))] : candidates;
@@ -158,6 +158,8 @@ export class ConfigurableModelClient extends ModelClient {
               ...config,
               endpoint: backup.endpoint,
               modelName: backup.model,
+              // Each backup carries its own remembered effort; absent means inherit.
+              reasoningEffort: 'reasoningEffort' in backup ? backup.reasoningEffort : config.reasoningEffort,
               apiKey: backup.api_key ?? undefined,
               headers: undefined,
               supportsImages: undefined,
@@ -195,6 +197,10 @@ export class ConfigurableModelClient extends ModelClient {
   }
   override countInput(messages: readonly Message[], options: SendOptions) {
     return this.withClient(client => client.countInput(messages, options));
+  }
+  override refreshPromptCache(messages: readonly Message[], options: SendOptions) {
+    // No failover: only the transport that holds the cache entry can refresh it.
+    return this.withClient(client => client.refreshPromptCache(messages, options));
   }
   override compactProviderState(messages: readonly Message[], options: SendOptions) {
     return this.withClient(client => client.compactProviderState(messages, options));

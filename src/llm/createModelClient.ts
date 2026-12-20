@@ -1,4 +1,4 @@
-import { route, type Slot } from '../config/modelConnections.js';
+import { modelEffort, route, type Slot } from '../config/modelConnections.js';
 /**
  * Factory for ModelClient instances. This is the single place that maps a
  * provider setting to a transport behind a stable client reference. Call sites
@@ -71,6 +71,12 @@ export async function createModelClient(opts: CreateModelClientOptions): Promise
   const resolved = route(opts.config, opts.slot ?? 'ally');
   const clientConfig = toModelClientConfig({ ...opts, config: { ...opts.config, ...resolved.preferred },
     modelName: opts.modelName === undefined ? resolved.model : opts.modelName });
+  // The remembered effort for this exact model beats the global setting; an
+  // explicit option still beats both.
+  if (opts.reasoningEffort === undefined)
+    clientConfig.reasoningEffort = clientConfig.modelName
+      ? modelEffort(opts.config, { connection: resolved.preferred.name, model: clientConfig.modelName })
+      : opts.config.reasoning_effort;
   const provider = resolved.preferred.provider;
 
   // Ollama capability probes are cached by model and endpoint. Carry that
@@ -85,13 +91,15 @@ export async function createModelClient(opts: CreateModelClientOptions): Promise
     )?.supportsImages;
   }
 
-  const [{ OllamaClient }, { OpenAICompatClient }, { OpenAIResponsesClient }] = await Promise.all([
+  const [{ OllamaClient }, { OpenAICompatClient }, { OpenAIResponsesClient }, { AnthropicClient }] = await Promise.all([
     import('./OllamaClient.js'), import('./OpenAICompatClient.js'), import('./OpenAIResponsesClient.js'),
+    import('./AnthropicClient.js'),
   ]);
   const transports = {
     ollama: OllamaClient,
     'openai-compat': OpenAICompatClient,
     'openai-responses': OpenAIResponsesClient,
+    anthropic: AnthropicClient,
   };
   const client = new ConfigurableModelClient(provider, clientConfig, (selected, settings) => {
     const Transport = transports[getModelProvider(selected).transport];

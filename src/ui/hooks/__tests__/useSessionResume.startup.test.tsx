@@ -76,6 +76,7 @@ function setup(target: string | null = 'B') {
       binding = value;
     },
     forceSave: vi.fn(async () => true),
+    restoreUsage: vi.fn(),
     getSessionData: vi.fn(
       () =>
         new Promise<SessionReplayData>(resolve => {

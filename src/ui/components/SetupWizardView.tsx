@@ -386,7 +386,9 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
             {step === 'endpoint'
               ? 'Use the base URL of your model server.'
               : step === 'credentials'
-                ? 'Leave empty for a local server that does not require authentication.'
+                ? provider.value === 'anthropic'
+                  ? 'Leave empty to use the ANTHROPIC_API_KEY environment variable.'
+                  : 'Leave empty for a local server that does not require authentication.'
                 : notice || 'Enter the exact model name served by this endpoint.'}
           </Text>
           <TextInput
@@ -479,7 +481,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
           </Text>
           <Text wrap="truncate-end">Model: {model}</Text>
           <Text>Context: {draft.context_size.toLocaleString()} tokens</Text>
-          <Text>API key: {apiKey ? 'configured (hidden)' : 'not required'}</Text>
+          <Text>API key: {apiKey ? 'configured (hidden)' : provider.value === 'anthropic' ? 'from ANTHROPIC_API_KEY' : 'not required'}</Text>
           <Text wrap="truncate-end">Permissions: {permissionModeLabel(permissionMode)}</Text>
           {provider.value !== initial.provider && initial.service_model && !initial.model_connections?.service && (
             <Text dimColor>The auxiliary model will follow this model after changing providers.</Text>

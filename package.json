@@ -46,6 +46,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@anthropic-ai/tokenizer": "^0.0.4",
     "@modelcontextprotocol/client": "^2.5.0",
     "@vscode/ripgrep": "^1.18.0",

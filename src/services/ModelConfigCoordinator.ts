@@ -124,7 +124,7 @@ export class ModelConfigCoordinator {
     modelName: string,
     slot: ModelSlot,
     ownsRequest: () => boolean = () => true,
-    choice?: { target: Target; backups: Target[] }
+    choice?: { target: Target; backups: Target[]; effort?: string }
   ): Promise<ModelSwitchOutcome> {
     const configManager = this.deps.getConfigManager();
     if (!configManager) return { status: 'unavailable', messages: ['Configuration unavailable. Run /config setup.'] };
@@ -144,7 +144,7 @@ export class ModelConfigCoordinator {
       const current = configManager.getConfig();
       if (choice && configManager.hasConnectionOverrides?.())
         throw new Error('Restart without connection overrides to select saved endpoints.');
-      const proposed = choice && selection(current, slot, choice.target, choice.backups);
+      const proposed = choice && selection(current, slot, choice.target, choice.backups, choice.effort);
       if (slot === 'ally') {
         const block = this.deps.validatePrimaryModelSwitch?.(modelName, proposed);
         if (block) return { status: 'error', messages: [block] };
@@ -198,7 +198,7 @@ export class ModelConfigCoordinator {
             if (a.provider !== b.provider || a.endpoint !== b.endpoint || a.api_key !== b.api_key)
               throw new Error('Connection changed during validation. Select again.');
           }
-          updates = selection(latest, slot, choice.target, choice.backups);
+          updates = selection(latest, slot, choice.target, choice.backups, choice.effort);
           if (!configManager.setValues) throw new Error('Connection settings unavailable.');
           await configManager.setValues(updates);
         } else await configManager.setValue(configKey, modelName);
@@ -212,6 +212,7 @@ export class ModelConfigCoordinator {
 
       const typeName = slot === 'service' ? 'Service model' : 'Model';
       const capInfo = capabilities.fromCache ? ' (cached)' : '';
+      const effortNote = choice?.effort ? ' · effort ' + (choice.effort === 'default' ? 'model default' : choice.effort) : '';
       const imageNote = capabilities.supportsImages ? '' : ' (no image support)';
       const verificationNote =
         capabilities.toolsVerified === false
@@ -220,10 +221,10 @@ export class ModelConfigCoordinator {
 
       return {
         status: 'switched',
-        confirmation: verificationNote ? undefined : `${typeName} set to ${modelName}${choice ? ' on ' + choice.target.connection : ''}${imageNote}`,
+        confirmation: verificationNote ? undefined : `${typeName} set to ${modelName}${choice ? ' on ' + choice.target.connection : ''}${effortNote}${imageNote}`,
         configUpdate: updates,
         messages: [
-          `${typeName} changed to: ${modelName}${choice ? ' on ' + choice.target.connection : ''}${capInfo}${imageNote}\nSaved to profile and applied to subsequent requests.${verificationNote}`,
+          `${typeName} changed to: ${modelName}${choice ? ' on ' + choice.target.connection : ''}${effortNote}${capInfo}${imageNote}\nSaved to profile and applied to subsequent requests.${verificationNote}`,
         ],
       };
     } catch (error) {

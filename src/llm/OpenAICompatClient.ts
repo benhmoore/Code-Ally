@@ -10,6 +10,7 @@
  * tool-call arguments are JSON *strings* (not objects) in both directions.
  */
 
+import { clampEffort } from '../config/reasoningEffort.js';
 import {
   ModelClient,
   ModelClientConfig,
@@ -258,11 +259,11 @@ export class OpenAICompatClient extends ModelClient {
     // reasoning_effort over the /v1 API; the `think` boolean is Ollama-native and
     // has no /v1 equivalent, so it is omitted.
     const profile = resolveModelProfile(this._modelName);
-    const reasoning = reasoningRequestFields(profile, this._reasoningEffort);
+    const reasoning = reasoningRequestFields(profile, clampEffort(this._reasoningEffort, 'high'));
     if (reasoning.reasoning_effort) {
       payload.reasoning_effort = reasoning.reasoning_effort;
     } else if (profile.reasoningControl?.openAIReasoningEffort && this._reasoningEffort) {
-      payload.reasoning_effort = this._reasoningEffort;
+      payload.reasoning_effort = clampEffort(this._reasoningEffort, 'high');
     }
 
     if (functions && functions.length > 0) {

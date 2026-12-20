@@ -63,6 +63,7 @@ export async function openHeadlessSession(
   const existed = await sessionManager.sessionExists(name);
   if (!existed) await sessionManager.createSession(name);
   sessionManager.setCurrentSession(name);
+  if (existed) sessionManager.restoreUsage(await sessionManager.readSessionUsage(name));
 
   const patchManager = ServiceRegistry.getInstance().get('patch_manager');
   if (patchManager && typeof (patchManager as any).onSessionChange === 'function') {

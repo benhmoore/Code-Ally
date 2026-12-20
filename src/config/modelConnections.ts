@@ -1,5 +1,7 @@
 import type { Config } from '../types/index.js';
-import { getModelProvider, type ModelProvider } from './providers.js';
+import { MODEL_DEFAULT_EFFORT } from './constants.js';
+import { isEffortLevel } from './reasoningEffort.js';
+import { getModelProvider, pinnedProviderLabels, providerPinsConversation, type ModelProvider } from './providers.js';
 
 export interface Connection {
   name: string;
@@ -25,7 +27,8 @@ export interface Connections {
   serviceFallbacks: Target[];
 }
 
-export type ConnectionConfig = Pick<Config, 'provider' | 'endpoint' | 'api_key' | 'model_connections'>;
+export type ConnectionConfig = Pick<Config, 'provider' | 'endpoint' | 'api_key' | 'model_connections'> &
+  Partial<Pick<Config, 'model_efforts' | 'reasoning_effort'>>;
 export type Slot = 'ally' | 'service';
 export type ModelRole = Slot | 'vision';
 
@@ -56,6 +59,64 @@ export function credentials({ provider, endpoint, api_key }: Connection) {
   return { provider, endpoint, api_key };
 }
 
+export type ModelEfforts = NonNullable<Config['model_efforts']>;
+
+/**
+ * Remembered efforts are nested connection -> model so neither key needs
+ * escaping: model IDs may contain `/` and `:`. A stored "default" means the user
+ * chose the model's own behaviour and overrides the global setting.
+ */
+export function validModelEfforts(value: unknown): value is ModelEfforts {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.values(value).every(
+    models =>
+      !!models &&
+      typeof models === 'object' &&
+      !Array.isArray(models) &&
+      Object.values(models).every(effort => effort === MODEL_DEFAULT_EFFORT || isEffortLevel(effort))
+  );
+}
+
+/**
+ * The one place that decides which effort a model gets: its remembered choice,
+ * otherwise the global `reasoning_effort`. Undefined means send no effort.
+ */
+export function modelEffort(
+  config: Pick<Config, 'reasoning_effort' | 'model_efforts'>,
+  target: Target
+): string | undefined {
+  const models = config.model_efforts && Object.hasOwn(config.model_efforts, target.connection)
+    ? config.model_efforts[target.connection]
+    : undefined;
+  const saved = models && Object.hasOwn(models, target.model) ? models[target.model] : undefined;
+  if (saved === undefined) return config.reasoning_effort;
+  return saved === MODEL_DEFAULT_EFFORT ? undefined : saved;
+}
+
+/** Remembered choice for a model, or undefined when it follows the global setting. */
+export function savedEffort(config: Pick<Config, 'model_efforts'>, target: Target): string | undefined {
+  const models = config.model_efforts && Object.hasOwn(config.model_efforts, target.connection)
+    ? config.model_efforts[target.connection]
+    : undefined;
+  return models && Object.hasOwn(models, target.model) ? models[target.model] : undefined;
+}
+
+/** Return `model_efforts` with one model's choice recorded. */
+export function withModelEffort(config: Pick<Config, 'model_efforts'>, target: Target, effort: string): ModelEfforts {
+  const all = config.model_efforts ?? {};
+  const models = Object.hasOwn(all, target.connection) ? all[target.connection]! : {};
+  return { ...all, [target.connection]: { ...models, [target.model]: effort } };
+}
+
+/** Effective effort for a slot's primary model, without validating its connection. */
+export function slotEffort(config: Config, slot: Slot | 'ally'): string | undefined {
+  const state = settings(config);
+  const service = slot === 'service' && !!config.service_model;
+  const model = service ? config.service_model : config.model;
+  if (!model) return config.reasoning_effort;
+  return modelEffort(config, { connection: service ? (state.service ?? state.primary) : state.primary, model });
+}
+
 export function route(config: Config, slot: Slot) {
   const state = settings(config);
   const service = slot === 'service' && !!config.service_model;
@@ -64,17 +125,20 @@ export function route(config: Config, slot: Slot) {
   const fallbacks = (service ? state.serviceFallbacks : state.allyFallbacks).map(t => ({
     ...requireConnection(config, t.connection),
     model: t.model,
+    reasoningEffort: modelEffort(config, t),
   }));
-  return { preferred, model, fallbacks };
+  return { preferred, model, effort: slotEffort(config, slot), fallbacks };
 }
 
 export function selection(
   config: ConnectionConfig & Pick<Config, 'service_model'>,
   slot: Slot,
   target: Target,
-  fallbacks: Target[]
+  fallbacks: Target[],
+  effort?: string
 ): Partial<Config> {
   const state = settings(config);
+  const remembered: Partial<Config> = effort ? { model_efforts: withModelEffort(config, target, effort) } : {};
   const preferred = requireConnection(config, target.connection);
   if (![target, ...fallbacks].every(t => t.model.trim() && ![...t.model].some(char => char.charCodeAt(0) < 32)))
     throw new Error('Choose a valid model identifier.');
@@ -83,15 +147,17 @@ export function selection(
     const backup = requireConnection(config, t.connection);
     if (seen.has(backup.name)) throw new Error('Choose each connection only once.');
     seen.add(backup.name);
-    if ([preferred.provider, backup.provider].includes('openai-responses'))
-      throw new Error('Responses conversations must stay pinned to one connection.');
+    if (providerPinsConversation(preferred.provider) || providerPinsConversation(backup.provider))
+      throw new Error(`${pinnedProviderLabels()} conversations must stay pinned to one connection.`);
   }
   if (slot === 'service')
     return {
+      ...remembered,
       service_model: target.model,
       model_connections: { ...state, service: preferred.name, serviceFallbacks: fallbacks },
     };
   return {
+    ...remembered,
     ...credentials(preferred),
     model: target.model,
     model_connections: {

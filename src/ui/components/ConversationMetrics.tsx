@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { Text } from 'ink';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 import { CONTEXT_THRESHOLDS } from '@config/toolDefaults.js';
 import { UI_COLORS } from '../constants/colors.js';
+import { formatSessionCost, type SessionUsageTotals } from '@services/SessionUsage.js';
 import { useConversationSelector, type ConversationSource } from '../hooks/useConversationSelector.js';
 
 const rate = (view: ConversationViewSnapshot) => view.generationRate;
@@ -20,4 +21,16 @@ export const ConversationMetrics = React.memo(function ConversationMetrics({ sou
     : value >= CONTEXT_THRESHOLDS.NORMAL ? UI_COLORS.WARNING : undefined}>
     {CONTEXT_THRESHOLDS.MAX_PERCENT - value}% context left
   </Text></Text>;
+});
+
+/** Read-only view of session totals (SessionManager.usage). */
+export interface SessionUsageSource {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => SessionUsageTotals;
+}
+
+/** Session cost and cache savings; renders nothing until a cost has been recorded. */
+export const SessionCostMetric = React.memo(function SessionCostMetric({ usage }: { usage: SessionUsageSource }) {
+  const text = formatSessionCost(useSyncExternalStore(usage.subscribe, usage.getSnapshot, usage.getSnapshot));
+  return text ? <Text> · {text}</Text> : null;
 });

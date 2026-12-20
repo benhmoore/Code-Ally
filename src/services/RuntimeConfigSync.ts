@@ -1,4 +1,4 @@
-import { route, credentials } from '../config/modelConnections.js';
+import { route, credentials, slotEffort } from '../config/modelConnections.js';
 import type { Config } from '../types/index.js';
 import { ServiceRegistry } from './ServiceRegistry.js';
 import { IdleMessageGenerator } from './IdleMessageGenerator.js';
@@ -33,9 +33,6 @@ function syncCommonModelClientSettings(client: unknown, updates: Partial<Config>
   }
   if (hasUpdate(updates, 'max_tokens')) {
     setIfAvailable(client, 'setMaxTokens', updates.max_tokens);
-  }
-  if (hasUpdate(updates, 'reasoning_effort')) {
-    setIfAvailable(client, 'setReasoningEffort', updates.reasoning_effort);
   }
 }
 
@@ -77,6 +74,12 @@ export function applyRuntimeConfigUpdates(
   if (routingChanged) {
     setIfAvailable(modelClient, 'setRoute', route(fullConfig, 'ally'));
     setIfAvailable(serviceModelClient, 'setRoute', background);
+  }
+  // Effort resolves per slot and model (remembered choice, else the global
+  // setting), so it follows routing and model changes as well as its own keys.
+  if (['reasoning_effort', 'model_efforts', 'model', 'service_model', 'model_connections'].some(key => hasUpdate(updates, key as keyof Config))) {
+    setIfAvailable(modelClient, 'setReasoningEffort', slotEffort(fullConfig, 'ally'));
+    setIfAvailable(serviceModelClient, 'setReasoningEffort', slotEffort(fullConfig, 'service'));
   }
   if (['top_p', 'top_k', 'min_p', 'repeat_penalty', 'stop'].some(key => hasUpdate(updates, key as keyof Config))) {
     setIfAvailable(modelClient, 'setSampling', samplingFromConfig(fullConfig));

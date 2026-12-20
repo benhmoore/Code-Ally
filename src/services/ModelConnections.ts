@@ -7,8 +7,12 @@ import {
   type ConnectionConfig,
   type ModelRole,
   requireConnection,
+  savedEffort,
+  slotEffort,
+  withModelEffort,
   type Target,
 } from '../config/modelConnections.js';
+import { effortLabel } from '../config/reasoningEffort.js';
 import { listProviderModels, type ProviderModel } from '../llm/ProviderAdapter.js';
 import { ActivityEventType, type Config } from '../types/index.js';
 import { applyRuntimeConfigUpdates } from './RuntimeConfigSync.js';
@@ -54,31 +58,75 @@ export function notifySelection(registry: ServiceRegistry, patch: Partial<Config
   });
 }
 
-export async function setVision(registry: ServiceRegistry, target?: Target) {
+/** The model a role currently routes to, without validating its connection. */
+export function currentTarget(config: ConnectionConfig & Pick<Config, 'model' | 'service_model'>, role: ModelRole): Target | undefined {
+  const state = settings(config);
+  if (role === 'vision') return state.vision;
+  const service = role === 'service' && !!config.service_model;
+  const model = service ? config.service_model : config.model;
+  return model ? { connection: service ? (state.service ?? state.primary) : state.primary, model } : undefined;
+}
+
+/** Remember an effort ("default" for none) for the model a role currently uses. */
+export async function setEffort(registry: ServiceRegistry, role: ModelRole, effort: string) {
+  const manager = registry.getRequired('config_manager');
+  const config = manager.getConfig();
+  const target = currentTarget(config, role);
+  if (!target) throw new Error('No model is selected for this role.');
+  const updates: Partial<Config> = { model_efforts: withModelEffort(config, target, effort) };
+  await manager.setValues(updates);
+  applyRuntimeConfigUpdates(registry, updates);
+  notifySelection(registry, updates);
+  return 'Reasoning effort · ' + effortLabel(effort) + ' for ' + target.model + ' on ' + target.connection;
+}
+
+/** Current choice for a model: its remembered effort, else what the global setting gives it. */
+export function currentEffort(config: Config, role: ModelRole): { saved?: string; effective?: string } {
+  const target = currentTarget(config, role);
+  return { saved: target && savedEffort(config, target), effective: role === 'vision' ? undefined : slotEffort(config, role) };
+}
+
+export async function setVision(registry: ServiceRegistry, target?: Target, effort?: string) {
   const manager = registry.getRequired('config_manager');
   if (manager.hasConnectionOverrides()) throw new Error('Restart without temporary connection overrides first.');
   const config = manager.getConfig();
   if (target) requireConnection(config, target.connection);
-  const updates = { model_connections: { ...settings(config), vision: target } };
+  const updates: Partial<Config> = {
+    model_connections: { ...settings(config), vision: target },
+    ...(target && effort ? { model_efforts: withModelEffort(config, target, effort) } : {}),
+  };
   await manager.setValues(updates);
   applyRuntimeConfigUpdates(registry, updates);
   notifySelection(registry, updates);
   return target ? 'Vision model · ' + target.model + ' on ' + target.connection : 'Images now use the primary model.';
 }
 
-export async function choose(registry: ServiceRegistry, slot: ModelRole, target: Target, backups: Target[] = []) {
-  return (await chooseWithDetails(registry, slot, target, backups)).message;
+export async function choose(
+  registry: ServiceRegistry,
+  slot: ModelRole,
+  target: Target,
+  backups: Target[] = [],
+  effort?: string
+) {
+  return (await chooseWithDetails(registry, slot, target, backups, effort)).message;
 }
 
-export async function chooseWithDetails(registry: ServiceRegistry, slot: ModelRole, target: Target, backups: Target[] = []) {
+export async function chooseWithDetails(
+  registry: ServiceRegistry,
+  slot: ModelRole,
+  target: Target,
+  backups: Target[] = [],
+  effort?: string
+) {
   if (slot === 'vision') {
     if (backups.length) throw new Error('Choose one connection for images.');
-    const message = await setVision(registry, target);
+    const message = await setVision(registry, target, effort);
     return { message, confirmation: message };
   }
   const outcome = await createModelConfigCoordinator(registry).switchModel(target.model, slot, undefined, {
     target,
     backups,
+    effort,
   });
   if (outcome.configUpdate) notifySelection(registry, outcome.configUpdate);
   if (outcome.status !== 'switched') throw new Error(outcome.messages.join(' ') || 'Selection superseded.');
@@ -129,6 +177,12 @@ export async function saveConnection(registry: ServiceRegistry, original: string
       serviceFallbacks: moved && (state.service ?? state.primary) === original ? [] : revise(state.serviceFallbacks),
     },
   };
+  const efforts = config.model_efforts;
+  if (original && efforts && Object.hasOwn(efforts, original)) {
+    // Remembered efforts follow a rename but not a different endpoint or provider.
+    const { [original]: kept, ...rest } = efforts;
+    updates.model_efforts = !next || moved ? rest : { ...rest, [next.name]: kept! };
+  }
   if (primary && next) {
     Object.assign(updates, { provider: next.provider, endpoint: next.endpoint, api_key: next.api_key });
     const block =

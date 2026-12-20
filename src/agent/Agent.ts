@@ -3,7 +3,7 @@ import { VisionInspector } from './VisionInspector.js';
 import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
-import { route } from '../config/modelConnections.js';
+import { route, slotEffort } from '../config/modelConnections.js';
 import { SessionRuntime } from '../services/SessionRuntime.js';
 import { createHash } from 'node:crypto';
 import { decideContinuation } from './ContinuationPolicy.js';
@@ -36,6 +36,9 @@ import { ConversationOperationQueue } from './ConversationOperationQueue.js';
 import { requestOutputLimit, toolSchemaBudget } from './context/ContextBudget.js';
 import { deferredToolCatalogueMessage, renderDeferredToolCatalogue } from '../tools/ToolExposurePolicy.js';
 import { DURABLE_OBJECTIVE_TOOLS, selectRuntimeToolSurface, needsTemporalContext } from '../tools/runtimeToolSelection.js';
+import { ToolSurfaceStabilizer, earlySurfaceTools } from '../tools/ToolSurfaceStabilizer.js';
+import { resolvePromptStabilityMode } from '../config/promptStability.js';
+import { SystemPromptLatch } from '../prompts/SystemPromptLatch.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry, type ScopedServiceRegistryProxy } from '../services/ServiceRegistry.js';
 import { ToolOrchestrator } from './ToolOrchestrator.js';
@@ -53,6 +56,7 @@ import { MessageValidator } from './MessageValidator.js';
 import { ConversationManager } from './ConversationManager.js';
 import { TurnManager } from './TurnManager.js';
 import { CheckpointTracker } from './CheckpointTracker.js';
+import { PromptCacheKeeper } from './PromptCacheKeeper.js';
 import { ToolResultManager } from '../services/ToolResultManager.js';
 import { ConfigManager } from '../services/ConfigManager.js';
 import { PermissionManager } from '../security/PermissionManager.js';
@@ -281,10 +285,14 @@ export class Agent {
   private lastRequestFunctions: FunctionDefinition[] = [];
   /** Advertisement of tools whose schemas were withheld from the last request. */
   private deferredToolCatalogue = '';
+  private readonly toolSurfaceStabilizer = new ToolSurfaceStabilizer();
+  private readonly systemPromptLatch = new SystemPromptLatch();
   private lastRequestPreview: ModelRequestPreview | null = null;
 
   // Checkpoint reminder tracking - monitors tool calls to inject progress reminders
   private checkpointTracker: CheckpointTracker;
+  // Refreshes the provider prompt cache across idle gaps (no-op without a declared TTL)
+  private promptCacheKeeper: PromptCacheKeeper;
 
   // Focus management - scoped acquire/release of the process-global focus state
   private readonly focusScope: FocusScope;
@@ -345,7 +353,15 @@ export class Agent {
       messages => reconstructToolCallsFromMessages(messages, { get: () => this.toolManager }),
       this.instanceId,
     );
-    this.conversationManager.setTranscriptReplacedObserver(() => this.conversationView.refresh(true));
+    this.promptCacheKeeper = new PromptCacheKeeper({
+      modelClient: () => this.modelClient,
+      keepAliveMinutes: () => this.appConfig.prompt_cache_keepalive_minutes,
+      activityStream: () => this.activityStream,
+    });
+    this.conversationManager.setTranscriptReplacedObserver(() => {
+      this.promptCacheKeeper.disarm(); // clear/rewind/restore: the cached prefix is gone
+      this.conversationView.refresh(true);
+    });
 
     // Create turn manager
     this.turnManager = new TurnManager({
@@ -628,7 +644,8 @@ export class Agent {
       modelClient.setSampling?.(samplingFromConfig(this.appConfig));
     }
     if (updates.max_tokens !== undefined) modelClient.setMaxTokens?.(updates.max_tokens);
-    if (Object.prototype.hasOwnProperty.call(updates, 'reasoning_effort')) modelClient.setReasoningEffort?.(updates.reasoning_effort);
+    if (['reasoning_effort', 'model_efforts', 'model', 'model_connections'].some(key => key in updates))
+      modelClient.setReasoningEffort?.(slotEffort(this.appConfig, 'ally'));
     if (typeof updates.context_size === 'number') {
       this.tokenManager.setContextSize(updates.context_size);
       this.tokenManager.updateTokenCount(this.conversationManager.getMessages());
@@ -1568,14 +1585,18 @@ export class Agent {
     // Tool schemas are paid on every request and are never reclaimable, so on a
     // small window they must not crowd out the conversation. Send the core loop
     // plus whatever the agent has loaded on demand, and advertise the rest.
-    return selectRuntimeToolSurface({
+    const stable = this.usesStablePromptPrefix();
+    const withApprovalControl = this.toolOrchestrator.hasPendingApprovals || stable
+      ? [...availableFunctions, cancelApprovalDefinition] : availableFunctions;
+    const disallowed = runtimeRegistry.get('trust_manager')?.getDisallowedToolPatterns();
+    const fresh = selectRuntimeToolSurface({
       context: toolSelectionContext,
       definitions: this.toolOrchestrator.hasPendingApprovals
         ? [...availableFunctions, cancelApprovalDefinition] : availableFunctions,
       schemaBudget: toolSchemaBudget(this.tokenManager.getContextSize(), this.appConfig.max_tokens),
       activated: runtimeRegistry.get('tool_activation_registry')?.get(this.instanceId),
       requested: runtimeRegistry.get('tool_activation_registry')?.getRequested(this.instanceId),
-      disallowed: runtimeRegistry.get('trust_manager')?.getDisallowedToolPatterns(),
+      disallowed,
       // Completion requirements must remain directly callable, including
       // legacy requirements and every alternative in a one-of requirement.
       pinned: [
@@ -1585,6 +1606,35 @@ export class Agent {
         ...(this.config.requirements?.required_tools_one_of ?? []),
         ...(runtimeRegistry.get('structured_output_sink') ? [STRUCTURED_OUTPUT_TOOL] : []),
       ],
+      estimateTokens: text => this.tokenManager.estimateTokens(text),
+    });
+    return { ...fresh, stable: stable ? { universe: withApprovalControl, disallowed,
+      interactive: runPolicyManager?.isInteractionAvailable() ?? true } : undefined };
+  }
+
+  /** `prompt_stability` auto follows the transport's stablePromptPrefix capability. */
+  private usesStablePromptPrefix(): boolean {
+    return resolvePromptStabilityMode(this.appConfig.prompt_stability, this.modelClient.capabilities?.stablePromptPrefix) === 'stable';
+  }
+
+  /** Caches are model-scoped and restart at a checkpoint: the tool surface and system prompt share this boundary. */
+  private promptPrefixEpoch(): string {
+    return `${this.modelClient.providerId}\u0000${this.modelClient.modelName}\u0000${this.conversationManager.getCheckpointId() ?? ''}`;
+  }
+
+  /** Cached providers: the transmitted surface only grows within a checkpoint/model epoch. */
+  private stabilizeToolSurface(exposure: ReturnType<Agent['selectRequestTools']>) {
+    if (!exposure.stable) {
+      this.toolSurfaceStabilizer.reset();
+      return exposure;
+    }
+    return this.toolSurfaceStabilizer.stabilize({
+      epoch: this.promptPrefixEpoch(),
+      universe: exposure.stable.universe,
+      fresh: exposure,
+      early: earlySurfaceTools({ delegated: !!this.config.isDelegatedAgent, interactive: exposure.stable.interactive }),
+      disallowed: exposure.stable.disallowed,
+      schemaBudget: toolSchemaBudget(this.tokenManager.getContextSize(), this.appConfig.max_tokens),
       estimateTokens: text => this.tokenManager.estimateTokens(text),
     });
   }
@@ -1682,7 +1732,7 @@ export class Agent {
     }
 
     const latestUserText = this.getLatestUserText();
-    const exposure = this.selectRequestTools();
+    const exposure = this.stabilizeToolSurface(this.selectRequestTools());
     ServiceRegistry.getInstance().get('tool_activation_registry')
       ?.setAvailable(this.instanceId, () => this.selectRequestTools().eligible);
     const functions = exposure.exposed;
@@ -1692,34 +1742,47 @@ export class Agent {
     // Generate or regenerate system prompt with current context (todos, etc.) before each LLM call
     // Works for both main agent and delegated agents
     // This ensures resumed sessions and new sessions both have proper system prompts
-    let updatedSystemPrompt: string;
-
-    if (this.config.baseAgentPrompt) {
-      // Generate/regenerate delegated task prompt with current context
-      const { getAgentSystemPrompt } = await import('../prompts/systemMessages.js');
-      updatedSystemPrompt = await getAgentSystemPrompt({
+    const { getAgentSystemPrompt, getMainSystemPrompt, getContextSections } = await import('../prompts/systemMessages.js');
+    const reasoningEffort = slotEffort(this.appConfig, 'ally');
+    const contextSections = await getContextSections({
+      includeProjectInstructions: !this.config.baseAgentPrompt,
+      tokenManager: this.tokenManager,
+      reasoningEffort,
+    });
+    const buildSystemPrompt = () => this.config.baseAgentPrompt
+      ? getAgentSystemPrompt({
         agentSystemPrompt: this.config.baseAgentPrompt,
         taskPrompt: this.config.taskPrompt || '',
         tokenManager: this.tokenManager,
-        reasoningEffort: this.appConfig.reasoning_effort,
+        reasoningEffort,
         thoroughness: executionContext.thoroughness,
-      });
-      logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Delegated task prompt regenerated with current context');
-    } else {
-      // Generate/regenerate main agent prompt with current context
-      const { getMainSystemPrompt } = await import('../prompts/systemMessages.js');
-      updatedSystemPrompt = await getMainSystemPrompt({
+        contextSections,
+      })
+      : getMainSystemPrompt({
         tokenManager: this.tokenManager,
         isOnceMode: this.config.isOnceMode ?? this.config.isScheduledRun ?? false,
-        reasoningEffort: this.appConfig.reasoning_effort,
+        reasoningEffort,
         isScheduledRun: this.config.isScheduledRun ?? false,
         scheduledTaskId: this.config.scheduledTaskId,
+        contextSections,
       });
-      logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Main agent prompt regenerated with current context');
-    }
 
     // Update existing system message or create new one if missing
     const existingSystemMessage = this.conversationManager.getSystemMessage();
+    let updatedSystemPrompt: string;
+    if (this.usesStablePromptPrefix()) {
+      const latched = await this.systemPromptLatch.resolve({
+        epoch: this.promptPrefixEpoch(),
+        relatch: existingSystemMessage?.role !== 'system',
+        sections: contextSections,
+        build: buildSystemPrompt,
+      });
+      updatedSystemPrompt = latched.prompt;
+      if (latched.update) this.conversationManager.addMessage(latched.update);
+    } else {
+      this.systemPromptLatch.reset();
+      updatedSystemPrompt = await buildSystemPrompt();
+    }
     if (existingSystemMessage?.role === 'system') {
       existingSystemMessage.content = updatedSystemPrompt;
       logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Updated existing system prompt');
@@ -1904,14 +1967,22 @@ export class Agent {
         containsUnestimatedMedia: sentMessages.some(message => (message.images?.length ?? 0) > 0),
         containsReplayedReasoning: this.tokenManager.hasReplayedReasoning(sentMessages),
       };
+      const requestStartedAt = Date.now();
+      this.promptCacheKeeper.requestStarted(requestStartedAt);
       const response = await this.modelClient.send(sentMessages, requestOptions);
+      // Keep the cache warm across an idle gap; the exact request is replayed (before the
+      // ephemeral reminders are stripped below and with the providerState that was sent).
+      if (!response.interrupted && !response.error && !response.nativeCompaction) {
+        const { signal: _signal, activityStream: _stream, ...cacheable } = requestOptions;
+        this.promptCacheKeeper.arm(sentMessages, cacheable, requestStartedAt);
+      }
 
       if (response.providerState) {
         this.conversationManager.setProviderState(response.providerState);
         const checkpoint = this.conversationManager.getCheckpoint();
         if (checkpoint) {
           checkpoint.providerState = structuredClone(response.providerState);
-          if (response.nativeCompaction) checkpoint.strategy = 'openai-native';
+          if (response.nativeCompaction) checkpoint.strategy = 'provider-native';
           this.conversationManager.setCheckpoint(checkpoint);
         }
       }
@@ -1924,7 +1995,12 @@ export class Agent {
       // overhead permanently poisons later text-only budgets after the image has
       // been evicted, and can make a healthy small-context session impossible to
       // continue. A later text-only request will resume calibration normally.
-      if (response.usage?.promptTokens && calibrationSample.containsReplayedReasoning
+      //
+      // Providers with opaque reasoning replay (Anthropic) send their own replay
+      // history, not `sentMessages`, so the usage count and our estimate describe
+      // different payloads and must not be paired.
+      if (response.usage?.promptTokens && !this.modelClient.capabilities?.opaqueReasoningReplay
+        && calibrationSample.containsReplayedReasoning
         === this.tokenManager.hasReplayedReasoning(sentMessages)) {
         this.tokenManager.calibrate(estimatedSentPromptTokens, response.usage.promptTokens, calibrationSample);
       }
@@ -2698,6 +2774,7 @@ export class Agent {
       ...options,
     }));
 
+    this.promptCacheKeeper.disarm(); // the compacted prefix differs from the cached one
     await this.autoSaveSession();
     return result;
   }
@@ -2715,7 +2792,7 @@ export class Agent {
   private async adoptPendingNativeCompaction(): Promise<void> {
     if (!this.nativeCompactionPending) return;
     const providerState = this.conversationManager.getProviderState();
-    if (providerState.kind !== 'openai-responses') {
+    if (providerState.kind === 'chat') {
       this.nativeCompactionPending = false;
       return;
     }
@@ -2735,6 +2812,7 @@ export class Agent {
         providerStateOverride: providerState,
       });
       this.nativeCompactionPending = false;
+      this.promptCacheKeeper.disarm();
     } catch (error) {
       // The provider state remains valid and will be retried after a later turn.
       logger.warn('[COMPACTION] Could not mirror provider compaction into the local checkpoint yet:', error);
@@ -2838,6 +2916,7 @@ export class Agent {
     });
 
     if (compacted) {
+      this.promptCacheKeeper.disarm(); // the compacted prefix differs from the cached one
       // Reclaim changed the conversation; tools must see the post-reclaim budget.
       this.publishContextBudget(functions, dynamicContext);
       await this.autoSaveSession();
@@ -3082,6 +3161,7 @@ export class Agent {
    */
   cleanup(): Promise<void> {
     this.closing = true;
+    this.promptCacheKeeper.close(); // aborts any in-flight refresh and stops timers
     this.cleanupPromise ??= this.performCleanup();
     return this.cleanupPromise;
   }

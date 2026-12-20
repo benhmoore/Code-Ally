@@ -12,6 +12,7 @@
  * Based on the Python implementation with TypeScript improvements.
  */
 
+import { clampEffort } from '../config/reasoningEffort.js';
 import {
   ModelClient,
   ModelClientConfig,
@@ -433,7 +434,7 @@ export class OllamaClient extends ModelClient {
     // The profile owns the wire shape (boolean vs graded `think`, or
     // `reasoning_effort`) so clients do not grow model-name conditionals.
     const profile = resolveModelProfile(this._modelName);
-    Object.assign(payload, reasoningRequestFields(profile, this._reasoningEffort, !responseSchema));
+    Object.assign(payload, reasoningRequestFields(profile, clampEffort(this._reasoningEffort, 'high'), !responseSchema));
 
     // Add function definitions if provided
     if (functions && functions.length > 0) {

@@ -18,6 +18,14 @@ export const MODEL_PROVIDERS = [
     label: 'OpenAI Responses',
     transport: 'openai-responses',
     endpoint: 'https://api.openai.com',
+    pinsConversation: true,
+  },
+  {
+    value: 'anthropic',
+    label: 'Anthropic',
+    transport: 'anthropic',
+    endpoint: 'https://api.anthropic.com',
+    pinsConversation: true,
   },
 ] as const;
 
@@ -28,6 +36,22 @@ export function getModelProvider(provider: ModelProvider = 'ollama') {
   const entry = MODEL_PROVIDERS.find(entry => entry.value === provider);
   if (!entry) throw new Error(`Unknown model provider: ${provider}`);
   return entry;
+}
+
+/**
+ * Providers whose conversations replay provider-native state (signed reasoning,
+ * compaction items) that no other connection can read. Such conversations stay
+ * pinned to one connection: they never fail over and never act as a backup.
+ */
+export function providerPinsConversation(provider: ModelProvider | undefined): boolean {
+  const entry = getModelProvider(provider);
+  return 'pinsConversation' in entry && entry.pinsConversation === true;
+}
+
+/** Human-readable list of pinning providers, e.g. "Anthropic and OpenAI Responses". */
+export function pinnedProviderLabels(): string {
+  const labels = MODEL_PROVIDERS.filter(p => 'pinsConversation' in p && p.pinsConversation).map(p => p.label).sort();
+  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0] ?? '';
 }
 
 /** Follow provider defaults only when the old endpoint was also a default.

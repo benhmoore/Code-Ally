@@ -2,7 +2,11 @@ import type { Message } from '../../types/index.js';
 
 export type CompactionTrigger = 'automatic' | 'manual' | 'recovery' | 'model-switch';
 export type CompactionPhase = 'pre-turn' | 'mid-turn' | 'post-turn' | 'manual' | 'resume';
-export type CompactionStrategy = 'local-structured' | 'local-extractive' | 'openai-native';
+/**
+ * `provider-native` checkpoints carry provider-owned compaction state.
+ * `openai-native` is the pre-generalization spelling, still read from saved sessions.
+ */
+export type CompactionStrategy = 'local-structured' | 'local-extractive' | 'provider-native' | 'openai-native';
 export type CheckpointPortability = 'model-validated' | 'extractive';
 
 export interface SemanticFact {
@@ -67,6 +71,22 @@ export type ProviderCheckpointState =
       items: unknown[];
       coveredMessageIds: string[];
       pendingAssistant?: { content: string; toolCallIds: string[] };
+    }
+  | {
+      kind: 'anthropic-messages';
+      provider?: 'anthropic';
+      model?: string;
+      /**
+       * Canonical Messages API history exactly as sent and received (JSON
+       * `MessageParam`s, no `cache_control` markers). Replayed verbatim and only
+       * ever appended to, so signed thinking blocks stay bound to an unchanged
+       * prefix and the prompt cache keeps matching.
+       */
+      messages: unknown[];
+      coveredMessageIds: string[];
+      pendingAssistant?: { content: string; toolCallIds: string[] };
+      /** Beta features the replayed history depends on (e.g. signed compaction blocks). */
+      betas?: string[];
     };
 
 /**

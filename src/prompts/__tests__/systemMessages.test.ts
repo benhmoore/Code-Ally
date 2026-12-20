@@ -112,4 +112,52 @@ Tool rules:
       registrySpy.mockRestore();
     }
   });
+  it('keeps the cached system prompt byte-stable while todos, plan mode and background tasks change', async () => {
+    // Prompt-cache prefix: these states belong to the volatile block, never the system message.
+    const state = { todos: null as string | null, plan: false, tasks: [] as unknown[] };
+    const registrySpy = vi.spyOn(ServiceRegistry, 'getInstance').mockReturnValue({
+      hasService: () => false,
+      getSkillManager: () => null,
+      get: (name: string) => ({
+        todo_manager: { generateActiveContext: () => state.todos, logTodosIfChanged: vi.fn() },
+        plan_mode_manager: { isActive: () => state.plan, hasPlan: () => false },
+        background_task_registry: { list: () => state.tasks },
+      } as Record<string, unknown>)[name] ?? null,
+    } as any);
+    try {
+      const baseline = await getMainSystemPrompt({ reasoningEffort: 'high' });
+      state.todos = 'Current task: Build parser (1/3 completed)';
+      state.plan = true;
+      state.tasks = [{ kind: 'shell', status: 'running' }];
+      expect(await getMainSystemPrompt({ reasoningEffort: 'high' })).toBe(baseline);
+    } finally {
+      registrySpy.mockRestore();
+    }
+  });
+});
+
+describe('context sections', () => {
+  it('render to exactly the text getContextInfo has always produced', async () => {
+    const { getContextInfo, getContextSections, renderContextSections } = await import('../systemMessages.js');
+    for (const options of [{}, { reasoningEffort: 'high' }, { includeProjectInstructions: false, reasoningEffort: 'low' }]) {
+      const sections = await getContextSections(options);
+      expect(renderContextSections(sections)).toBe(await getContextInfo(options));
+    }
+    const sections = await getContextSections({ reasoningEffort: 'high' });
+    const text = renderContextSections(sections);
+    expect(text.startsWith(`\n- Working Directory: ${process.cwd()}`)).toBe(true);
+    expect(text).toMatch(/\n- Operating System: .+\n- Node Version: v[\d.]+\n- Reasoning: high/);
+    expect(new Set(sections.map(section => section.name)).size).toBe(sections.length);
+  });
+
+  it('keep the byte layout of every section for representative inputs', async () => {
+    const { renderContextSections } = await import('../systemMessages.js');
+    expect(renderContextSections([
+      { name: 'working directory', text: '\n- Working Directory: /w' },
+      { name: 'git', text: ' (git repository, branch: b)' },
+      { name: 'additional directories', text: '\n- Additional Directories:\n  - /a' },
+      { name: 'environment', text: '\n- Operating System: os\n- Node Version: v1' },
+      { name: 'reasoning effort', text: '' },
+    ])).toBe('\n- Working Directory: /w (git repository, branch: b)\n- Additional Directories:\n  - /a\n- Operating System: os\n- Node Version: v1');
+  });
 });

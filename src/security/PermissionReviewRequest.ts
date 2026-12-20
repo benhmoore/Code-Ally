@@ -1,5 +1,6 @@
 import type { ModelClient } from '../llm/ModelClient.js';
 import { ActivityStream } from '../services/ActivityStream.js';
+import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { MAX_PERMISSION_REVIEW_BYTES } from './PermissionReviewLimits.js';
 
 export interface ActionReview {
@@ -52,7 +53,9 @@ export async function reviewAction(
         retryPolicy: 'auxiliary',
         // Reasoning tokens can consume most of the output allowance before JSON begins.
         dynamicMaxTokens: 4096,
-        activityStream: new ActivityStream(),
+        // Off the conversation stream, but scoped so session cost still counts it.
+        activityStream: ServiceRegistry.getInstance().get('activity_stream')?.createScoped('permission-review')
+          ?? new ActivityStream(),
       }),
     ]);
     if (signal.aborted || response.error) return unavailable;

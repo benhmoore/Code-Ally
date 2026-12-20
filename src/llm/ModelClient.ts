@@ -144,6 +144,17 @@ export interface LLMResponse {
     promptTokens?: number;
     /** Tokens the model generated. */
     completionTokens?: number;
+    /** Prompt tokens served from the provider's prompt cache (included in promptTokens). */
+    cacheReadTokens?: number;
+    /** Prompt tokens written to the provider's prompt cache (included in promptTokens). */
+    cacheWriteTokens?: number;
+    /**
+     * Billed cost of this request in US dollars, when the transport knows its
+     * provider's pricing. Includes every billed iteration (compaction, fallback).
+     */
+    costUsd?: number;
+    /** What prompt caching saved versus uncached input pricing, in US dollars. */
+    cacheSavingsUsd?: number;
   };
   /** Canonical provider state to persist for the next turn. */
   providerState?: ProviderCheckpointState;
@@ -247,6 +258,14 @@ export abstract class ModelClient {
     return null;
   }
 
+  /**
+   * Re-read the cached prefix of a previous request without generating, so its
+   * cache entry outlives an idle gap. `messages` and `options` must be exactly
+   * those of that request. Bills a cache read. No-op unless the capabilities
+   * declare `promptCacheTtlMs`.
+   */
+  async refreshPromptCache(_messages: readonly Message[], _options: SendOptions): Promise<void> {}
+
   /** Provider-native stateless compaction, when supported. */
   async compactProviderState(
     _messages: readonly Message[],
@@ -297,4 +316,18 @@ export interface ModelClientCapabilities {
   nativeCompaction: boolean;
   exactInputTokens: boolean;
   opaqueReasoningReplay: boolean;
+  /**
+   * The provider caches the exact request prefix, and tool schemas and the
+   * system prompt render at its start: any change to either mid-conversation
+   * re-bills the whole context (and drops replayed reasoning). Callers should
+   * keep the tool surface append-only and the system prompt fixed within a
+   * context window.
+   */
+  stablePromptPrefix?: boolean;
+  /**
+   * Lifetime of a provider prompt-cache entry, measured from the start of the
+   * request that wrote or last read it. Present only when `refreshPromptCache`
+   * can extend it.
+   */
+  promptCacheTtlMs?: number;
 }

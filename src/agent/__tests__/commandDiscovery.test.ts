@@ -41,7 +41,7 @@ describe('command discovery and execution', () => {
 
   it('suggests registered actions and filters both help and commands in child conversations', async () => {
     const { complete, handler } = setup();
-    expect(await complete('/MODEL ')).toEqual(['ally', 'service', 'vision']);
+    expect(await complete('/MODEL ')).toEqual(['ally', 'effort', 'service', 'vision']);
     expect(await complete('/memory ')).toEqual(['forget', 'list', 'show']);
     expect(await complete('/skill ')).toContain('reload');
     expect(await complete('/marketplace ')).toContain('install');
