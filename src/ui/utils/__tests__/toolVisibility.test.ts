@@ -8,7 +8,7 @@ const call = (overrides: Partial<ToolCallState>): ToolCallState => ({
 
 describe('resolveToolVisibility', () => {
   it('follows the tool default until the user decides', () => {
-    expect(resolveToolVisibility(call({}))).toMatchObject({ collapsed: false, showOutput: true, showChildren: true });
+    expect(resolveToolVisibility(call({}))).toMatchObject({ collapsed: false, showOutput: false, showChildren: true });
     expect(resolveToolVisibility(call({ collapsed: true }))).toMatchObject({ collapsed: true, showOutput: false, showChildren: false });
     expect(isToolCallExpanded(call({ collapsed: true }))).toBe(false);
   });
@@ -16,7 +16,12 @@ describe('resolveToolVisibility', () => {
   it('hides output a tool keeps quiet, unless the user opens the call', () => {
     expect(resolveToolVisibility(call({ hideOutput: true })).showOutput).toBe(false);
     expect(resolveToolVisibility(call({ hideOutput: true, expanded: true })).showOutput).toBe(true);
-    expect(resolveToolVisibility(call({ hideOutput: true, expanded: true })).fullOutput).toBe(false);
+    expect(resolveToolVisibility(call({ hideOutput: true, expanded: true })).fullOutput).toBe(true);
+  });
+
+  it('keeps linked plugin results behind the same details toggle', () => {
+    expect(resolveToolVisibility(call({ isLinkedPlugin: true })).showOutput).toBe(false);
+    expect(resolveToolVisibility(call({ isLinkedPlugin: true, expanded: true })).showOutput).toBe(true);
   });
 
   it('lets the user close a call the tool left open', () => {

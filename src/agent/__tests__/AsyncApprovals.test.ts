@@ -183,6 +183,7 @@ it('blocks same-target mutations and repeated calls until a real decision arrive
   f.answer(0);
   await f.turn;
   expect(f.executed).toEqual(['a']);
+  expect(f.requests.at(-1)?.some(m => m.content.includes('Reassess unfinished work'))).toBe(true);
 });
 
 it('queues each Roughform call in Auto and preserves execution order across out-of-order approvals', async () => {

@@ -75,6 +75,8 @@ describe('ConversationView terminal stability', () => {
       { id: 'edit', toolName: 'apply-patch', status: 'success', startTime: 6, arguments: {},
         diffPreview: { oldContent: 'before\n', newContent: 'after\n', filePath: 'app.ts', operationType: 'apply-patch' },
         result: { success: true, file_check: { passed: false, errors: [{ message: 'Missing import' }] } } },
+      { id: 'cmd', toolName: 'bash', status: 'success', startTime: 5, arguments: { description: 'Run verification' },
+        output: 'raw stdout ' + 'x'.repeat(400) + '\nlast output line' },
       { id: 'history', toolName: 'read-history', status: 'success', startTime: 5, arguments: {}, output: 'internal receipt' },
       { id: 'checkpoint', toolName: 'read-checkpoint', status: 'success', startTime: 5, arguments: {}, output: 'internal snapshot' },
       { id: 'search', toolName: 'tool-search', status: 'success', startTime: 7, arguments: {},
@@ -94,14 +96,16 @@ describe('ConversationView terminal stability', () => {
     expect(frame()).toContain('+1');
     expect(frame()).toContain('−1');
     expect(frame()).toContain('Missing import');
-    expect(frame()).not.toMatch(/custom-first|before|after|internal|Deferred tool/);
+    expect(frame()).toContain('Run verification');
+    expect(frame()).not.toMatch(/raw stdout|custom-first|before|after|internal|Deferred tool/);
     instance.rerender(view(true));
     await vi.waitFor(() => expect(frame()).toContain('custom-first'));
+    expect(frame()).toContain('last output line');
     expect(frame()).toContain('before');
     expect(frame()).not.toMatch(/internal|Deferred tool/);
     instance.rerender(view(false));
     await vi.waitFor(() => expect(frame()).toContain('Loaded 2 tools'));
-    expect(frame()).not.toMatch(/custom-first|before/);
+    expect(frame()).not.toMatch(/raw stdout|last output line|custom-first|before/);
     expect(calls[0]?.expanded).toBeUndefined();
     expect(messages[3]?.thinkingStartTime).toBe(8001);
   });
@@ -235,6 +239,7 @@ describe('ConversationView terminal stability', () => {
         <ConversationView
           messages={[]}
           activeToolCalls={[toolCall]}
+          expandTools
           compactionNotices={[]}
           rewindNotices={[]}
           statusMessages={[]}

@@ -245,6 +245,7 @@ Use '/help' for complete interactive command reference.
     return {
       // Model settings
       model: opts.model,
+      provider: opts.provider,
       endpoint: opts.endpoint,
       temperature: opts.temperature,
       contextSize: opts.contextSize,

@@ -22,6 +22,10 @@ describe('systemMessages', () => {
     const unattended = await getMainSystemPrompt({ isOnceMode: true, reasoningEffort: 'high' });
     expect(interactive).not.toContain('Single Response Run');
     expect(interactive).toContain('Use ask-user-question when available');
+    expect(interactive).toContain('target or selection criteria unclear');
+    expect(interactive.indexOf('ask before searching or acting')).toBeLessThan(interactive.indexOf('Tool rules:'));
+    expect(interactive).toContain('ask before searching or acting');
+    expect(unattended).not.toContain('ask before searching or acting');
     expect(unattended).not.toContain('Use ask-user-question when available');
     expect(unattended).toContain('Single Response Run');
     expect(unattended).not.toContain('Scheduled Task Run');
@@ -62,6 +66,8 @@ describe('systemMessages', () => {
     expect(prompt).toContain('Make routine decisions');
     expect(prompt).toContain('Lead with the answer or outcome');
     expect(prompt).toContain('Scale verification to the scope and risk');
+    expect(prompt).toContain('Read known paths directly');
+    expect(prompt).toContain('preserving exit status and output');
     expect(prompt).toContain('Work directly by default');
     expect(prompt).toContain('read_only=true');
     expect(prompt).toContain('narrow, distinct question or change');

@@ -67,7 +67,32 @@ npm run eval:harness -- \
 all variants. Keep only the paired candidates for a final comparison so
 unrelated controls do not consume inference time.
 
-Temperature 0 is the deterministic primary pass. After choosing a candidate,
+For an already running OpenAI-compatible server, pass `--provider openai-compat`
+and `--endpoint`. The server manages model loading, context size and isolation.
+The harness queries `/v1/models` and uses Ally's chat completions client.
+The raw `structured_output` probe requires Ollama and is skipped by default
+on this transport. Record the server version and quantization with your results.
+
+For example, start Splash in one terminal and run the benchmark in another.
+
+```bash
+splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --port 8014 \
+  --language-only --max-context 32768 --default-reasoning-effort low
+
+npm run eval:harness -- --provider openai-compat --endpoint http://127.0.0.1:8014 \
+  --models unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --sections behavior \
+  --runs 5 --max-tokens 1024 --prompt-variants current_core \
+  --output model-eval-results/splash-baseline.json
+```
+
+After editing the prompt, change the output filename and pass
+`--baseline-report model-eval-results/splash-baseline.json --prompt-variants prior_core,current_core`.
+Both variants use the current tools and scoring rules. Version 19 covers seven
+behavior scenarios, including independent reads, ambiguous removal criteria
+and inspection of a known file the user may later delete. Compare paired scores
+within the same run. Tool calls in these scenarios are simulated.
+
+Temperature 0 is the primary pass. After choosing a candidate,
 repeat the same cases at temperature 1 as a robustness pass; do not combine the
 two temperatures into one aggregate.
 

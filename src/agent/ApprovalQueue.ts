@@ -63,7 +63,7 @@ function fileTarget(name: string, args: Record<string, unknown>) {
 }
 
 const guidance =
-  'The original request is still open. It has NOT run. Continue only independent work. Do not repeat it, assume success, or work around approval. If it is no longer needed, call cancel-approval with its request_id and reason. If nothing independent remains, return a brief progress update without tool calls. Ally will wait and deliver the outcome automatically.';
+  'Pending calls have not run. Do not repeat or bypass them. Continue independent reads. Withdraw obsolete calls with cancel-approval. Otherwise end the response without tool calls to wait for results.';
 
 /** One per orchestrator. A prompt suspends the original invocation, including
  * its prepared preview and journal lease. Only the owning turn can resume it. */
@@ -73,6 +73,7 @@ export class ApprovalQueue {
   private readonly denied = new Set<string>();
   private readonly bySignature = new Set<string>();
   private waitRequested = false;
+  private skippedWork = false;
   private cleanup = Promise.resolve();
 
   constructor(private phase: (requestId: string, phase: 'waiting' | 'working' | 'reconsidering') => void) {}
@@ -82,7 +83,11 @@ export class ApprovalQueue {
   }
 
   takeReminder() {
-    if (!this.size) return '';
+    if (!this.size) {
+      if (!this.skippedWork) return '';
+      this.skippedWork = false;
+      return 'The approval queue is clear. Calls skipped due to approval_conflict never ran. Reassess unfinished work against the latest results and complete any remaining authorized steps. Respect denials.';
+    }
     const ids = [...this.pending].map(
       ({ call, approved, requestId }) =>
         call.function.name +
@@ -103,7 +108,9 @@ export class ApprovalQueue {
         overdue.map(item => item.call.id).join(', ') +
         '. Reconsider whether each outstanding request is still necessary. Withdraw obsolete requests with cancel-approval and consider safe alternatives. '
       : '';
-    return notice + 'Pending operations: ' + ids.join(', ') + '. ' + guidance;
+    const edits = [...this.pending].every(item => fileTarget(item.call.function.name, item.args))
+      ? 'Edits to separate files can proceed.' : 'Edits must wait.';
+    return notice + 'Pending operations: ' + ids.join(', ') + '. ' + edits + ' ' + guidance;
   }
 
   private wake() {
@@ -198,12 +205,16 @@ export class ApprovalQueue {
   }
 
   blocked(call: ToolCall) {
+    // A duplicate is already represented by its queued invocation.
+    if (!this.bySignature.has(permissionSignature(call.function.name, call.function.arguments))) {
+      this.skippedWork = true;
+    }
     const result = createStructuredError(
       'Skipped while another operation awaits approval.',
       'approval_conflict',
       call.function.name
     );
-    result.system_reminder = 'This skipped call is not queued. Reassess it after the original outcome. ' + guidance;
+    result.system_reminder = 'This skipped call is not queued. Reassess it after the original outcome.';
     return result;
   }
 
@@ -264,7 +275,6 @@ export class ApprovalQueue {
         this.pending.add(entry);
         const result = createStructuredError('Awaiting user approval.', 'permission_pending', call.function.name);
         result.approvalRequest = requestId;
-        result.system_reminder = guidance;
         parked.resolve(result);
       },
       beforeExecution: async () => {
@@ -338,6 +348,7 @@ export class ApprovalQueue {
     this.pending.clear();
     this.bySignature.clear();
     this.denied.clear();
+    this.skippedWork = false;
     this.waitRequested = false;
     for (const item of items) {
       clearTimeout(item.timer);

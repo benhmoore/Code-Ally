@@ -11,6 +11,7 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { basename, dirname, join } from 'path';
 import { execSync } from 'child_process';
+import { resolveToolVisibility } from '../utils/toolVisibility.js';
 import { isModelOnlyToolOutput } from '@utils/toolResultContent.js';
 import { LAYOUT } from '@config/constants.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
@@ -239,13 +240,14 @@ function combineThoughts(items: TimelineItem[]): TimelineItem[] {
   return result;
 }
 
-function searchableText({ item }: TimelineEntry): string {
+function searchableText({ item }: TimelineEntry, show_full_tool_output?: boolean): string {
   switch (item.type) {
     case 'message': return item.message.content ?? '';
     case 'toolCall': return [item.toolCall.toolName, item.toolCall.error,
       item.toolCall.diffPreview?.filePath,
       item.toolCall.mcp?.label, item.toolCall.mcp?.summary, item.toolCall.mcp?.warning,
-      ((item.toolCall.hideOutput || item.toolCall.mcp) && !item.toolCall.expanded) || isModelOnlyToolOutput(item.toolCall.toolName) ? undefined : item.toolCall.output].join(' ');
+      resolveToolVisibility(item.toolCall, { show_full_tool_output }).showOutput && !isModelOnlyToolOutput(item.toolCall.toolName)
+        ? item.toolCall.output : undefined].join(' ');
     case 'toolCallSummary': return item.summary.text;
     case 'statusMessage': return item.statusMessage.message;
     case 'compactionNotice': return 'Conversation compacted';
@@ -493,6 +495,10 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
   }, [messages, completedToolCalls, compactionNotices, rewindNotices, statusMessages,
     config?.show_full_tool_output, config?.show_thinking_in_chat]);
 
+  const searchEntry = React.useCallback(
+    (entry: TimelineEntry) => searchableText(entry, config?.show_full_tool_output),
+    [config?.show_full_tool_output],
+  );
   const entries = React.useMemo(() => completedTimeline.map((item, index) => ({
     key: timelineItemKey(item), item, spacingBefore: index > 0,
   })), [completedTimeline]);
@@ -631,7 +637,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
       )}
 
       <TranscriptViewport key={staticRemountKey} entries={entries} width={terminalWidth}
-        renderItem={renderCompletedItem} searchableText={searchableText}>
+        renderItem={renderCompletedItem} searchableText={searchEntry}>
         <ActiveContent
           runningToolCalls={runningToolCalls}
           streamingContent={runningToolCalls.some(call => call.status === 'awaiting_user') ? undefined : streamingContent}

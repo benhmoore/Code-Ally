@@ -65,7 +65,7 @@ export class AskUserQuestionTool extends BaseTool {
   readonly name = 'ask-user-question';
   readonly displayName = 'Questions';
   readonly description =
-    'Ask 1-10 user questions. Prefer 2-6 choices; omit choices only for unpredictable answers. "Other" is automatic.';
+    'Ask 1-10 user questions. Omit options for unknown values such as paths or criteria. Offer 2-6 choices only for known alternatives. "Other" is automatic.';
   /** Prompts the user; touches nothing requiring authorization. */
   readonly capabilities = [] as const;
   readonly supportsInteractiveForm = true;

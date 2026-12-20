@@ -264,7 +264,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
     ? undefined : permissionDecisionText(decision);
   const visibility = resolveToolVisibility(toolCall, config);
 
-  const compactMcp = toolCall.status === 'success' && !toolCall.expanded && !visibility.fullOutput && !toolCall.isLinkedPlugin
+  const compactMcp = toolCall.status === 'success' && !visibility.fullOutput
     ? toolCall.mcp : undefined;
 
   const interjections = toolCall.interjections ?? [];
@@ -304,8 +304,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 
   // Extract subtext for display (pass isAgentDelegation to prevent truncation in extractSubtext)
   // We'll handle truncation for completed agents separately in the rendering
-  const edit = toolCall.status === 'success' && !toolCall.expanded && !config?.show_full_tool_output
-    && !toolCall.alwaysShowFullOutput && !toolCall.isLinkedPlugin && config?.diff_display_enabled !== false
+  const edit = toolCall.status === 'success' && !visibility.fullOutput && config?.diff_display_enabled !== false
     ? toolCall.diffPreview : undefined;
   const subtext = compactMcp ? compactMcp.summary : edit ? basename(edit.filePath)
     : toolCall.toolName === 'tool-search' && toolCall.status === 'success' && toolCall.output
@@ -343,7 +342,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   const toolCallCount = (isAgentDelegation ? toolCall.toolUseCount : undefined) ?? toolCall.totalChildCount ?? 0;
 
   // Trim all leading/trailing whitespace from output for clean display
-  const trimmedOutput = compactMcp || isModelOnlyToolOutput(toolCall.toolName) ? undefined
+  const trimmedOutput = !visibility.showOutput || isModelOnlyToolOutput(toolCall.toolName) ? undefined
     : toolCall.mcp && toolCall.output ? stripAnsi(toolCall.output).trim() : toolCall.output?.trim();
 
   return (
@@ -463,18 +462,10 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         </Box>
       )}
 
-      {/* Output as threaded child (hidden if collapsed or own hideOutput, unless show_full_tool_output is enabled) */}
-      {/* For linked plugins (dev mode) or alwaysShowFullOutput tools, always show output - overrides all other settings */}
+      {/* Raw results are only formatted when details are visible. */}
       {(() => {
-        if (edit || !visibility.showOutput || !trimmedOutput) return null;
-
-        // Get the output text to display
-        const displayOutput = visibility.fullOutput || toolCall.mcp || trimmedOutput.length <= TEXT_LIMITS.CONTENT_PREVIEW_MAX
-          ? trimmedOutput
-          : `${trimmedOutput.slice(0, TEXT_LIMITS.CONTENT_PREVIEW_MAX - 3)}...`;
-
-        // Split into lines to put first line inline with arrow
-        const outputLines = displayOutput.split('\n');
+        if (!trimmedOutput) return null;
+        const outputLines = trimmedOutput.split('\n');
 
         // Helper to render a line, with special handling for "Question → Answer" format
         const renderLine = (line: string, idx: number, isFirst: boolean) => {

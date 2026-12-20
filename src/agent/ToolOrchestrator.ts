@@ -270,7 +270,7 @@ export class ToolOrchestrator {
    */
   drainBatchReminders(): string[] {
     this.collectRuntimeStatusReminder();
-    if (this.approvals.size) this.queueBatchReminder(this.approvals.takeReminder());
+    this.queueBatchReminder(this.approvals.takeReminder());
     const drained = this.pendingBatchReminders;
     this.pendingBatchReminders = [];
     return drained;

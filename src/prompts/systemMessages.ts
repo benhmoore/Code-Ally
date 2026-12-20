@@ -34,18 +34,16 @@ export const OPERATION_RULE = '- Batch independent operations as separate native
 
 function behavioralDirectives(allowDelegation: boolean): string {
   return `Tool rules:
-- Use the narrowest matching tool. Search when scope is unknown. Read only needed ranges, including edit targets unless a patch has unique, exact unchanged context.
+- Use the narrowest matching tool. Read known paths directly. Search to locate missing facts. Read only needed ranges, including edit targets unless a patch has unique, exact unchanged context.
 ${OPERATION_RULE} Trust checkpoint state and look up only missing facts.
-- Run requested commands as given. Act once evidence suffices. Scale verification to the scope and risk. Check against the user's request, correct mistaken plans or tests, and stop once the outcome is demonstrated.
+- Run explicit commands exactly as given, preserving exit status and output. Act once evidence suffices. Scale verification to the scope and risk. Check against the user's request, correct mistaken plans or tests, and stop once the outcome is demonstrated.
 ${allowDelegation ? DELEGATION_DIRECTIVES : '- Complete the assigned task directly. Report unresolved dependencies to the parent and do not delegate.'}`;
 }
 
 // Complete directives for main Ally assistant
 const CORE_DIRECTIVES = `${ALLY_IDENTITY}
 Make routine decisions directly. Never infer authorization for destructive actions.
-Lead with the answer or outcome. Keep simple answers to a few sentences. Give detail when requested or needed for correctness. Report material limitations. Skip routine narration, recaps and unsolicited follow-ups.
-
-${behavioralDirectives(true)}`;
+Lead with the answer or outcome. Keep simple answers to a few sentences. Give detail when requested or needed for correctness. Report material limitations. Skip routine narration, recaps and unsolicited follow-ups.`;
 
 export interface ContextOptions {
   includeProjectInstructions?: boolean;
@@ -375,7 +373,7 @@ Execute unattended. Do not ask follow-up questions. Use safe alternatives after 
 
 **Single Response Run:**
 No user is available. Use safe alternatives after recoverable failures. Prose does not finish the run: call \`complete-objective\` after the work and verification, or \`block-objective\` only when no safe automatic path remains.`
-      : '\nIf a destructive request leaves the target ambiguous, ask which target before exploring or acting. Use ask-user-question when available. Otherwise ask only for decisions that materially affect the outcome.';
+      : '\nAsk only for decisions that materially affect the outcome. If a destructive request leaves the target or selection criteria unclear, ask before searching or acting. Use ask-user-question when available as the sole first call, omitting options for unknown answers.';
 
   // Context contributed by SessionStart hooks. It is fixed for the session, so
   // it belongs in the cache-stable prompt rather than the per-round-trip block.
@@ -386,7 +384,9 @@ No user is available. Use safe alternatives after recoverable failures. Prose do
 
   // Combine core directives with the cache-stable context. Volatile state (date,
   // usage, todos, plan-mode, budget) is appended separately per round-trip.
-  return `${CORE_DIRECTIVES}${interactionInstructions}${sessionContextSection}
+  return `${CORE_DIRECTIVES}${interactionInstructions}
+
+${behavioralDirectives(true)}${sessionContextSection}
 
 **Context:**
 ${context}`;

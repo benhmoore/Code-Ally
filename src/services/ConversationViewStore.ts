@@ -99,7 +99,7 @@ export class ConversationViewStore {
   toggleToolCallExpanded = (id: string): void => {
     const call = this.snapshot.activeToolCalls.find(candidate => candidate.id === id);
     if (this.closed || !call) return;
-    const summarized = call.status === 'success' && !!(call.diffPreview || call.mcp);
+    const summarized = call.status === 'success' && !!(call.diffPreview || call.mcp || (call.output && !call.alwaysShowFullOutput));
     this.updateTool(id, { expanded: !(call.expanded ?? (!summarized && !call.collapsed)) });
   };
 

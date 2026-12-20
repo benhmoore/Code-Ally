@@ -59,7 +59,7 @@ Resize the window at any point, including while editing a draft or reviewing an 
 | Key | Action |
 | --- | --- |
 | PgUp / PgDn | Browse the current conversation. An open dialog or completion menu uses these keys for its own contents. |
-| Ctrl+O | Toggle tool details, including grouped reads, MCP results, loaded tools, and file diffs. |
+| Ctrl+O | Show or hide raw tool output, grouped reads, MCP results, loaded tools, and file diffs. Raw output is hidden by default. |
 | Ctrl+F | Find messages and tool results in the loaded conversation, newest first. |
 | Enter / Shift+Enter | Move to the next or previous matching entry while searching. |
 | Esc | Leave history or search and return to the latest output with your draft intact. |

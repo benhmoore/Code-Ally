@@ -18,6 +18,14 @@ describe('ArgumentParser', () => {
       expect(options.model).toBe('qwen2.5:7b');
     });
 
+    it('preserves provider selection alongside endpoint and model overrides', () => {
+      const options = parser.parse(['node', 'ally', '--provider', 'openai-compat',
+        '--endpoint', 'http://127.0.0.1:8014', '--model', 'local/model']);
+      expect(options).toMatchObject({
+        provider: 'openai-compat', endpoint: 'http://127.0.0.1:8014', model: 'local/model',
+      });
+    });
+
     it('should parse --endpoint flag', () => {
       const options = parser.parse([
         'node',
