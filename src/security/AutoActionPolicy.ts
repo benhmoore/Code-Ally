@@ -9,6 +9,17 @@ import { assessReadCommand, type ReadCommandPlan } from './ReadCommandPlan.js';
 import { isProtectedWorkspaceWriteTarget, resolveWorkspaceTarget } from './WorkspaceActionPaths.js';
 import { ToolCapability } from '../tools/ToolCapability.js';
 import type { ToolPermissionMetadata } from './ToolPermissionMetadata.js';
+import { isUserReferencedPath } from './UserReferencedPaths.js';
+import { realpath } from 'node:fs/promises';
+
+async function isUserReferencedTarget(value: string, workspaceRoot: string): Promise<boolean> {
+  if (value.includes('\0')) return false;
+  try {
+    return isUserReferencedPath(await realpath(path.resolve(workspaceRoot, value)));
+  } catch {
+    return false;
+  }
+}
 
 export interface AutoActionInput {
   toolMetadata?: ToolPermissionMetadata;
@@ -91,7 +102,12 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
     let canonicalTarget: string | undefined;
     for (const value of values as string[]) {
       const target = await resolveWorkspaceTarget(value, workspaceRoot, workspaceRoot);
-      if (!target) return ask('The read target resolves outside the workspace or cannot be resolved.');
+      if (!target) {
+        // A file or directory the user named in their own message. Grep is
+        // excluded: its read plan is bounded to the workspace root.
+        if (toolName !== 'grep' && await isUserReferencedTarget(value, workspaceRoot)) continue;
+        return ask('The read target resolves outside the workspace or cannot be resolved.');
+      }
       canonicalTarget = target.path;
     }
     const filters = toolName === 'glob' ? (args.patterns ?? args.pattern) : toolName === 'grep' ? args.glob : undefined;

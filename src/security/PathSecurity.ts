@@ -15,6 +15,7 @@ import { PERMISSION_MESSAGES } from '../config/constants.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { getProjectSessionsDir, getProjectPlansDir } from '../config/paths.js';
 import { realpath, lstat } from 'node:fs/promises';
+import { isUserReferencedPath } from './UserReferencedPaths.js';
 
 /**
  * Check if a path is within a parent directory (handles path boundary correctly)
@@ -73,11 +74,23 @@ export function setExtraAllowedRoots(roots: readonly string[]): void {
  * Symlink-aware path authorization for filesystem operations. Unlike the
  * legacy synchronous helper, this validates the path the OS will actually use.
  */
-export async function isPathWithinAllowedDirectories(checkPath: string): Promise<boolean> {
+export interface PathAccessOptions {
+  /**
+   * `read` additionally admits files and directories the user referenced in
+   * their own message (see UserReferencedPaths). Defaults to `write`.
+   */
+  access?: 'read' | 'write';
+}
+
+export async function isPathWithinAllowedDirectories(
+  checkPath: string,
+  options: PathAccessOptions = {}
+): Promise<boolean> {
   if (!checkPath || checkPath.startsWith('~')) return false;
 
   try {
     const canonicalPath = await canonicalizePath(checkPath);
+    if (options.access === 'read' && isUserReferencedPath(canonicalPath)) return true;
     const roots = [cwd(), getProjectSessionsDir(), getProjectPlansDir(), ...extraAllowedRoots];
 
     try {
@@ -103,8 +116,11 @@ export async function isPathWithinAllowedDirectories(checkPath: string): Promise
   }
 }
 
-export async function assertPathWithinAllowedDirectories(checkPath: string): Promise<void> {
-  if (!await isPathWithinAllowedDirectories(checkPath)) {
+export async function assertPathWithinAllowedDirectories(
+  checkPath: string,
+  options: PathAccessOptions = {}
+): Promise<void> {
+  if (!await isPathWithinAllowedDirectories(checkPath, options)) {
     throw new DirectoryTraversalError(
       `Access denied: '${checkPath}' resolves outside the allowed project directories.`
     );

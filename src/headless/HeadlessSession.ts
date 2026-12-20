@@ -16,6 +16,7 @@ import { JsonlEventWriter } from './JsonlEventWriter.js';
 import { StreamJsonInput } from './StreamJsonInput.js';
 import { resultSubtype } from './wire.js';
 import { prepareConversationResume } from '../services/ConversationResume.js';
+import { grantUserReferencedPaths } from '../security/UserReferencedPaths.js';
 
 const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -239,6 +240,7 @@ export class HeadlessSession {
     let outcome: RunOutcome;
 
     try {
+      grantUserReferencedPaths(message);
       response = await this.deps.agent.sendMessage(message);
       if (!this.writer) console.log(response);
       await this.persistSession();

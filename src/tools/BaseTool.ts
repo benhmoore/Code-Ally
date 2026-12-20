@@ -409,8 +409,12 @@ export abstract class BaseTool {
    */
   private async validateFilesystemArgs(args: Record<string, any>): Promise<void> {
     const { parameters } = this.getFunctionDefinition().function;
+    // Paths the user named in their own message are readable, never writable:
+    // the grant applies only when this invocation does nothing but read.
+    const capabilities = this.capabilitiesFor(args);
+    const readOnly = capabilities.length > 0 && capabilities.every(c => c === ToolCapability.FsRead);
     for (const candidate of collectLocalPaths(args, parameters)) {
-      await assertPathWithinAllowedDirectories(candidate);
+      await assertPathWithinAllowedDirectories(candidate, { access: readOnly ? 'read' : 'write' });
     }
   }
 

@@ -27,6 +27,7 @@ import { PERMISSION_MESSAGES } from '@config/constants.js';
 import { sendTerminalNotification } from '../../utils/terminal.js';
 import { fileToBase64, isImageFile } from '@utils/imageUtils.js';
 import { resolvePath } from '@utils/pathUtils.js';
+import { grantUserReferencedPaths } from '@security/UserReferencedPaths.js';
 import { ModelCapabilitiesIndex } from '@services/ModelCapabilitiesIndex.js';
 import { UserShortcutService } from '@services/UserShortcutService.js';
 import { MentionAttachmentService } from '@services/MentionAttachmentService.js';
@@ -207,6 +208,10 @@ export const useInputHandlers = (
 
     // Add user message
     if (trimmed) {
+      // Files and directories the user names in their message become readable,
+      // even outside the project (read-only; see UserReferencedPaths).
+      grantUserReferencedPaths(trimmed);
+
       // Filter mentions to only include files/images/directories still present in the input text
       // This handles cases where user completed a path but then deleted it
       const filteredMentions = {
