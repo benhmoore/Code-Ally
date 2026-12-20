@@ -18,6 +18,8 @@ export interface ToolCallSummary {
 }
 
 export interface ToolCallSummaryStats {
+  commands?: number;
+  edits?: number;
   loadedTools?: number;
   historyPages?: number;
   checkpointPages?: number;
@@ -58,20 +60,26 @@ function loadedToolCount(call: ToolCallTreeNode): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
-export function isSummarizableContextToolCall(toolCall: ToolCallTreeNode): boolean {
+const operations = new Set(['bash', 'write', 'apply-patch']);
+
+export function canGroupToolCall(toolCall: ToolCallTreeNode): boolean {
   return (
     toolCall.status === 'success' &&
     !toolCall.expanded &&
     !toolCall.interjections?.length &&
     !toolCall.acknowledgments?.length &&
     (toolCall.mcp ? toolCall.mcp.groupable && !toolCall.mcp.warning
-      : SUMMARIZABLE_CONTEXT_TOOL_NAMES.has(toolCall.toolName) || loadedToolCount(toolCall) !== undefined) &&
+      : operations.has(toolCall.toolName) || SUMMARIZABLE_CONTEXT_TOOL_NAMES.has(toolCall.toolName) || loadedToolCount(toolCall) !== undefined) &&
     toolCall.visibleInChat !== false &&
     !toolCall.isTransparent &&
     !toolCall.alwaysShowFullOutput &&
     !toolCall.isLinkedPlugin &&
     !toolCall.error &&
-    !toolCall.diffPreview &&
+    (!toolCall.diffPreview || ['write', 'apply-patch'].includes(toolCall.toolName)) &&
+    !toolCall.result?.warning &&
+    !toolCall.result?.error &&
+    toolCall.result?.success !== false &&
+    toolCall.result?.file_check?.passed !== false &&
     !permissionDecisionText(toolCall.permissionDecision) &&
     !hasVisibleChildren(toolCall)
   );
@@ -85,6 +93,13 @@ export function summarizeToolCallGroup(calls: ToolCallTreeNode[]): ToolCallSumma
   const stats = calls.reduce<ToolCallSummaryStats>(
     (acc, call) => {
       switch (call.toolName) {
+        case 'bash':
+          acc.commands = (acc.commands ?? 0) + 1;
+          break;
+        case 'write':
+        case 'apply-patch':
+          acc.edits = (acc.edits ?? 0) + 1;
+          break;
         case 'read-history':
           acc.historyPages = (acc.historyPages ?? 0) + 1;
           break;
@@ -146,7 +161,7 @@ export function summarizeToolCallGroup(calls: ToolCallTreeNode[]): ToolCallSumma
 }
 
 /**
- * Collapse runs of context-gathering tool calls into single summary items.
+ * Collapse runs of routine completed tool calls into single summary items.
  *
  * A trailing run is returned as `pendingSummary` rather than as an item: it can still
  * absorb further context calls, and callers render already-emitted items into
@@ -172,7 +187,7 @@ export function groupToolCallTimeline<TOther extends { type: string; timestamp: 
       return;
     }
 
-    if (buffer.length === 1 && buffer[0]?.mcp) {
+    if (buffer.length === 1 && buffer[0] && (buffer[0].mcp || operations.has(buffer[0].toolName))) {
       grouped.push({ type: 'toolCall', toolCall: buffer[0], timestamp: buffer[0].startTime });
       buffer = [];
       return;
@@ -193,7 +208,7 @@ export function groupToolCallTimeline<TOther extends { type: string; timestamp: 
   };
 
   for (const item of items) {
-    if (isToolCallTimelineItem(item) && isSummarizableContextToolCall(item.toolCall)) {
+    if (isToolCallTimelineItem(item) && canGroupToolCall(item.toolCall)) {
       const first = buffer[0];
       if (first && (first.mcp || item.toolCall.mcp) &&
           (first.toolName !== item.toolCall.toolName || first.mcp?.label !== item.toolCall.mcp?.label)) {
@@ -295,6 +310,7 @@ function buildSummaryText(
 ): string {
   const countPhrase = buildCountPhrase(stats);
 
+  if (stats.commands || stats.edits) return ensureSentence(capitalize(countPhrase));
   if (descriptions.length > 0) {
     const descriptionText = formatDescriptionList(descriptions);
     if (callCount > 1 && countPhrase) {
@@ -323,6 +339,8 @@ function formatDescriptionList(descriptions: string[]): string {
 function buildCountPhrase(stats: ToolCallSummaryStats): string {
   const phrases: string[] = [];
 
+  if (stats.commands) phrases.push('ran ' + pluralize(stats.commands, 'command'));
+  if (stats.edits) phrases.push('made ' + pluralize(stats.edits, 'edit'));
   if (stats.historyPages) phrases.push('read ' + pluralize(stats.historyPages, 'history page'));
   if (stats.checkpointPages) phrases.push('read ' + pluralize(stats.checkpointPages, 'checkpoint page'));
   if (stats.loadedTools) phrases.push(`loaded ${pluralize(stats.loadedTools, 'tool')}`);

@@ -33,6 +33,7 @@ export interface CheckResult {
 
   /** Whether the file passed all checks (no errors) */
   passed: boolean;
+  skipped?: string;
 
   /** List of errors found */
   errors: CheckIssue[];

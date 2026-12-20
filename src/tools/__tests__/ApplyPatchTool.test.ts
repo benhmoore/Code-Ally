@@ -9,6 +9,7 @@ import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import * as fileChecks from '../../utils/fileCheckUtils.js';
 import { fileMutationCoordinator } from '../../services/FileMutationCoordinator.js';
 import { toModelToolResult } from '../../utils/toolResultContent.js';
+import { ReadCache, snapshotId } from '../../services/ReadCache.js';
 import { ReadTool } from '../ReadTool.js';
 import { PatchManager } from '../../services/PatchManager.js';
 
@@ -86,6 +87,26 @@ describe('ApplyPatchTool', () => {
     expect(await fs.readFile(file, 'utf8')).toBe(source.replace('old � café', 'new � 東京'));
     expect((await patches.undoOperations()).success).toBe(true);
     expect(await fs.readFile(file)).toEqual(Buffer.from(source));
+  });
+
+  it('binds full rewrites to an admitted complete read in the same scope and exact current bytes', async () => {
+    registry.registerInstance('read_cache', new ReadCache());
+    const file = await fixture('before\nsecond');
+    const read = new ReadTool(new ActivityStream());
+    const args = { file_path: file, patch: 'after\n', replace_snapshot: snapshotId('before\nsecond') };
+    await read.execute({ file_path: file, limit: 1 });
+    expect((await tool.execute(args)).success).toBe(false);
+    const result = await read.execute({ file_path: file });
+    expect(result.content).toContain(args.replace_snapshot);
+    expect((await tool.execute({ ...args }, undefined, undefined, false, false, { agentId: 'other' })).success).toBe(false);
+    await fs.writeFile(file, 'changed\nsecond');
+    expect((await tool.execute({ ...args })).success).toBe(false);
+    expect(await fs.readFile(file, 'utf8')).toBe('changed\nsecond');
+    await fs.writeFile(file, 'before\nsecond');
+    const edited = await tool.execute({ ...args });
+    expect(edited.success).toBe(true);
+    expect(edited.diff).toContain('+after');
+    expect(await fs.readFile(file, 'utf8')).toBe('after\n');
   });
 
   it('applies a patch after the exact target region was read', async () => {

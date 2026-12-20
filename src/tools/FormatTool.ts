@@ -26,6 +26,7 @@ interface FormatResult {
   file_check?: {
     checker: string;
     passed: boolean;
+    skipped?: string;
     errors: Array<{
       line: number;
       column?: number;
@@ -396,6 +397,7 @@ export class FormatTool extends BaseTool {
       return {
         checker: result.checker,
         passed: result.passed,
+        ...(result.skipped && { skipped: result.skipped }),
         errors: errors.map((error) => {
           const formatted: any = {
             line: error.line,

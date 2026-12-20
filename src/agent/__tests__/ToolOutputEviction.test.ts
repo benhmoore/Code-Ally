@@ -71,6 +71,21 @@ describe('evictStaleToolOutputs', () => {
     expect(reclaimed.messages[0]?.metadata?.contentEvicted).toBe(true);
   });
 
+  it('retains visible API declarations and unresolved file diagnostics', () => {
+    const source = '=== a.ts ===\n    1\texport function draw(radius: number) {\n    2\t  work();';
+    const messages = [
+      result('api', bigPayload, { metadata: { tool_result: { 'call-api': { content: source } } } }),
+      result('edit', bigPayload, { name: 'apply-patch', metadata: {
+        tool_result: { 'call-edit': { content: 'edited', file_check: { passed: false } } },
+      } }),
+      result('new-1', 'x'), result('new-2', 'x'),
+    ];
+    const compacted = evictStaleToolOutputs(messages, estimate);
+    expect(compacted.messages[0]?.content).toContain('export function draw(radius: number)');
+    expect(compacted.messages[0]?.content).not.toContain('work();');
+    expect(compacted.messages[1]).toBe(messages[1]);
+  });
+
   it('never evicts errors, small results, or already-evicted stubs', () => {
     const messages: Message[] = [
       result('error', bigPayload, { is_error: true }),

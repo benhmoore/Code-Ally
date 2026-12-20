@@ -1,6 +1,7 @@
 import type { Message } from '../../types/index.js';
 import {
   compactCompletedToolCall,
+  extractSourceOutline,
   toolCallHasCompactablePayload,
 } from './ToolCallArgumentCompaction.js';
 import type { ToolArgumentCompactionPolicy } from '../../tools/BaseTool.js';
@@ -50,7 +51,18 @@ function evictionStub(message: Message, estimatedTokens: number): string {
   const toolName = message.name || 'tool';
   const notice = `[Tool output evicted to reclaim context: ~${estimatedTokens}-token ${toolName} result. `
     + `The operation succeeded. Re-run the tool if this output is needed again.]`;
-  return callIdLine ? `${callIdLine}\n${notice}` : notice;
+  const lines = [callIdLine, notice];
+  if (toolName === 'read') {
+    // Retain only declarations actually visible in the original numbered read.
+    const payload = message.tool_call_id && message.metadata?.tool_result?.[message.tool_call_id]?.content;
+    if (typeof payload === 'string') {
+      const source = payload.split('\n').filter(line => /^ *\d+\t/.test(line))
+        .map(line => line.slice(line.indexOf('\t') + 1)).join('\n');
+      const outline = extractSourceOutline(source);
+      if (outline) lines.push('Earlier read (partial outline, may be stale): ' + outline);
+    }
+  }
+  return lines.filter(Boolean).join('\n');
 }
 
 export function evictStaleToolOutputs(
@@ -72,9 +84,12 @@ export function evictStaleToolOutputs(
     recentResultsSeen++;
     if (recentResultsSeen <= PROTECTED_RECENT_RESULTS) continue;
     if (message.is_error || message.metadata?.isError) continue;
-    if (message.tool_call_id && message.metadata?.tool_result?.[message.tool_call_id]?.error_type) continue;
+    const receipt = message.tool_call_id ? message.metadata?.tool_result?.[message.tool_call_id] : undefined;
+    if (receipt?.error_type) continue;
     if (message.tool_call_id) successfulOldCallIds.add(message.tool_call_id);
-    if (message.metadata?.contentEvicted) continue;
+    // A successful mutation can shed its source arguments while retaining
+    // the diagnostics needed to repair it.
+    if (message.metadata?.contentEvicted || receipt?.file_check?.passed === false) continue;
     const size = estimateMessageTokens(message);
     if (size < MIN_EVICTABLE_TOKENS) continue;
     // Keep modest observations across several parallel batches. Mutation

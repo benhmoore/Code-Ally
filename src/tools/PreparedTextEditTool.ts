@@ -55,7 +55,8 @@ export abstract class PreparedTextEditTool extends BaseTool {
       throw new TextEditInputError(error instanceof Error ? error.message : String(error));
     }
   }
-  protected abstract transformSource(args: Readonly<Record<string, unknown>>, source: string): AppliedModelPatch;
+  protected abstract transformSource(args: Readonly<Record<string, unknown>>, source: string,
+    absolutePath: string, context?: ToolExecutionContext): AppliedModelPatch;
   private readonly prepared = new WeakMap<
     object,
     {
@@ -209,7 +210,7 @@ export abstract class PreparedTextEditTool extends BaseTool {
             'Use write to create a new file.'
           );
         const originalContent = this.decodeSource(await fs.readFile(absolutePath));
-        const applied = this.transformSource(snapshot, originalContent);
+        const applied = this.transformSource(snapshot, originalContent, absolutePath, executionContext);
         if (!applied.success || applied.content === undefined)
           throw new TextEditInputError(applied.error ?? 'The edit makes no changes.');
         try {

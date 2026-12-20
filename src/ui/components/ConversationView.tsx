@@ -17,7 +17,7 @@ import { LAYOUT } from '@config/constants.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { createDivider } from '../utils/uiHelpers.js';
 import { UI_COLORS } from '../constants/colors.js';
-import { groupToolCallTimeline } from '../utils/toolCallSummaries.js';
+import { canGroupToolCall, groupToolCallTimeline } from '../utils/toolCallSummaries.js';
 import type {
   ToolCallSummary,
   ToolCallSummaryTimelineItem,
@@ -233,7 +233,9 @@ function combineThoughts(items: TimelineItem[]): TimelineItem[] {
       }
       if (!content?.trim()) continue;
     }
-    flush();
+    // Keep timing-only markers together across routine calls so hidden
+    // reasoning between model requests does not split a tool run.
+    if (item.type !== 'toolCall' || !canGroupToolCall(item.toolCall)) flush();
     result.push(item);
   }
   flush();
@@ -265,7 +267,7 @@ function timelineItemKey(item: CompletedTimelineItem): string {
 }
 
 /**
- * Renders a collapsed group of context-gathering tool calls as a single line,
+ * Renders a collapsed group of routine tool calls as a single line,
  * styled like a completed tool call so the timeline reads consistently.
  */
 const ToolCallSummaryDisplay: React.FC<{ summary: ToolCallSummary }> = ({ summary }) => (
@@ -286,12 +288,13 @@ const MAX_STREAMING_LINES = 60;
 
 export const ActiveContent = React.memo<{
   runningToolCalls: ToolCallTreeNode[];
+  spacingBefore?: boolean;
   streamingContent?: string;
   config?: Partial<Config>;
   compactionNotices?: CompactionNotice[];
   width: number;
   onToggleToolCall?: (id: string) => void;
-}>(({ runningToolCalls, streamingContent, config, compactionNotices, width, onToggleToolCall }) => {
+}>(({ runningToolCalls, spacingBefore, streamingContent, config, compactionNotices, width, onToggleToolCall }) => {
   const terminalRows = useTerminalRows();
   const layout = useBottomLayout();
   const maxActiveHeight = Math.min(liveRegionBudget(terminalRows), layout?.liveRows ?? Infinity);
@@ -347,7 +350,14 @@ export const ActiveContent = React.memo<{
   const toolBudget = Math.max(0, maxActiveHeight - noticeRows - streamingRows);
   const visibleTools = toolBudget === 0 ? [] : fitToolsToBudget(visibleRunning.filter(call => rowsFor(call) > 0), toolBudget, rowsFor);
 
-  const measuredHeight = noticeRows + streamingRows + visibleTools.reduce((sum, toolCall) => sum + rowsFor(toolCall), 0);
+  // Match completed transcript spacing while keeping actual tool rows
+  // ahead of whitespace when the live viewport is tight.
+  const toolRows = visibleTools.reduce((sum, toolCall) => sum + rowsFor(toolCall), 0);
+  const leadingGap = spacingBefore && !showHidden && toolRows > 0 && toolRows < toolBudget ? 1 : 0;
+  const innerGaps = Math.max(0, visibleTools.length - 1);
+  const gap = toolRows + leadingGap + innerGaps <= toolBudget ? 1 : 0;
+  const toolHeight = Math.min(toolBudget, toolRows + leadingGap + innerGaps * gap);
+  const measuredHeight = noticeRows + streamingRows + toolHeight;
   const constrainedHeight = Math.min(maxActiveHeight, Math.max(1, measuredHeight));
 
   return (
@@ -361,7 +371,7 @@ export const ActiveContent = React.memo<{
         </Box>
       )}
 
-      <Box flexDirection="column" flexShrink={0} height={Math.min(toolBudget, visibleTools.reduce((sum, call) => sum + rowsFor(call), 0))} overflowY="hidden">
+      <Box flexDirection="column" flexShrink={0} height={toolHeight} paddingTop={leadingGap} gap={gap} overflowY="hidden">
         {visibleTools.map(call => toolView(call))}
       </Box>
 
@@ -640,6 +650,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
         renderItem={renderCompletedItem} searchableText={searchEntry}>
         <ActiveContent
           runningToolCalls={runningToolCalls}
+          spacingBefore={entries.length > 0}
           streamingContent={runningToolCalls.some(call => call.status === 'awaiting_user') ? undefined : streamingContent}
           config={config}
           compactionNotices={compactionNotices}

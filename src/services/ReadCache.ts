@@ -8,6 +8,12 @@
  * Inspired by Claude Code's read deduplication which reports ~18% cache token savings.
  */
 
+import { createHash } from 'node:crypto';
+
+export function snapshotId(content: string): string {
+  return createHash('sha256').update(content).digest('hex').slice(0, 24);
+}
+
 export interface ReadSelection {
   lineOffset: number;
   lineLimit: number;
@@ -20,6 +26,8 @@ export interface ReadCacheEntry {
   scopeId?: string;
   filePath: string;
   mtimeMs: number;
+  ctimeMs?: number;
+  snapshot?: string;
   selection: ReadSelection;
   lineCount: number;
   totalLines: number;
@@ -63,7 +71,9 @@ export class ReadCache {
     scopeId?: string,
   ): ReadCacheEntry | null {
     const key = this.key(scopeId, filePath, selection);
-    const entry = this.cache.get(key);
+    // A previous complete line range also covers narrower requests. Never
+    // infer coverage from sliced columns, gaps, or a different agent's view.
+    const entry = this.cache.get(key) ?? this.coveringRead(filePath, mtimeMs, selection, scopeId);
     if (!entry) {
       return null;
     }
@@ -75,6 +85,28 @@ export class ReadCache {
     // Update access time for LRU
     entry.lastAccessTime = Date.now();
     return entry;
+  }
+
+  private coveringRead(filePath: string, mtimeMs: number, selection: ReadSelection, scopeId?: string) {
+    if (selection.columnOffset || selection.columnLimit) return null;
+    const start = (offset: number, total: number) => Math.max(0, offset < 0 ? total + offset : offset - 1);
+    for (const entry of this.cache.values()) {
+      if (entry.filePath !== filePath || entry.scopeId !== (scopeId ?? DEFAULT_SCOPE_ID)
+          || entry.mtimeMs !== mtimeMs || entry.selection.columnOffset || entry.selection.columnLimit) continue;
+      const first = start(selection.lineOffset, entry.totalLines);
+      const end = Math.min(entry.totalLines, first + (selection.lineLimit || entry.totalLines));
+      const prior = start(entry.selection.lineOffset, entry.totalLines);
+      if (first < end && first >= prior && end <= prior + entry.lineCount) return entry;
+    }
+    return null;
+  }
+
+  /** Only a complete, admitted, unabridged read can authorize replacement. */
+  hasSnapshot(filePath: string, scopeId: string, snapshot: string): boolean {
+    for (const entry of this.cache.values()) {
+      if (entry.filePath === filePath && entry.scopeId === scopeId && entry.snapshot === snapshot) return true;
+    }
+    return false;
   }
 
   /**

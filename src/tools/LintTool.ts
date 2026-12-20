@@ -144,6 +144,13 @@ export class LintTool extends BaseTool {
           continue;
         }
 
+        if (checkResult.skipped) {
+          fileResult.checker = checkResult.checker;
+          fileResult.message = checkResult.skipped;
+          fileResults.push(fileResult);
+          continue;
+        }
+
         // Format errors and warnings
         const errorsFormatted = checkResult.errors.map((error) => ({
           line: error.line,
@@ -189,6 +196,7 @@ export class LintTool extends BaseTool {
     // Return aggregated results
     return this.formatSuccessResponse({
       files_checked: filesChecked,
+      files_skipped: fileResults.length - filesChecked,
       files: fileResults,
       total_errors: totalErrors,
       total_warnings: totalWarnings,
@@ -292,7 +300,9 @@ export class LintTool extends BaseTool {
       previewLines.push(`${totalWarnings} warning${totalWarnings !== 1 ? 's' : ''} found`);
     }
 
-    if (totalErrors === 0 && totalWarnings === 0) {
+    if (result.files_skipped) {
+      previewLines.push(String(result.files_skipped) + ' skipped');
+    } else if (filesChecked > 0 && totalErrors === 0 && totalWarnings === 0) {
       previewLines.push('All files passed');
     }
 

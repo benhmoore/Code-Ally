@@ -1,11 +1,12 @@
 /** Production apply-patch interface: contextual unified diff with host-owned preparation. */
 import { PreparedTextEditTool, TextEditInputError } from './PreparedTextEditTool.js';
-import type { FunctionDefinition } from '../types/index.js';
+import { snapshotId } from '../services/ReadCache.js';
+import type { FunctionDefinition, ToolExecutionContext } from '../types/index.js';
 import { assertTextEditContent } from '../utils/textEditContent.js';
 import { applyModelPatch } from '../utils/patchApplier.js';
 export class ApplyPatchTool extends PreparedTextEditTool {
   readonly description =
-    'Modify one existing text file with contextual unified-diff hunks. Read targets first unless each hunk includes unchanged context and matches uniquely. Use write only to create new files.';
+    'Modify one existing text file. Prefer focused unified-diff hunks. Use replace_snapshot only for a complete rewrite. Read targets first unless each hunk includes unchanged context and matches uniquely. Use write only to create new files.';
   getFunctionDefinition(): FunctionDefinition {
     return {
       type: 'function',
@@ -26,6 +27,10 @@ export class ApplyPatchTool extends PreparedTextEditTool {
               description:
                 'Unified-diff hunks, for example: @@ -1,3 +1,3 @@\\n unchanged\\n-old\\n+new\\n unchanged. File headers are optional; hunk line counts are derived from the body and line numbers are location hints. A bare @@ header is accepted when the hunk\'s context matches exactly one location.',
             },
+            replace_snapshot: {
+              type: 'string',
+              description: 'Only for a full rewrite. Copy the Snapshot ID from a complete read and put the exact new file text in patch instead of a diff.',
+            },
             show_updated_context: {
               type: 'boolean',
               description: 'Return full updated source if it fits the output budget (default false).',
@@ -42,13 +47,16 @@ export class ApplyPatchTool extends PreparedTextEditTool {
       !args ||
       typeof args !== 'object' ||
       Array.isArray(args) ||
-      Object.keys(args).some(key => !['file_path', 'patch', 'show_updated_context'].includes(key))
+      Object.keys(args).some(key => !['file_path', 'patch', 'replace_snapshot', 'show_updated_context'].includes(key))
     )
-      throw new TextEditInputError('Use only file_path, patch and optional show_updated_context.');
+      throw new TextEditInputError('Use only file_path, patch and optional replace_snapshot or show_updated_context.');
     if (typeof args.file_path !== 'string' || !args.file_path.trim())
       throw new TextEditInputError('file_path is required');
+    if (args.replace_snapshot !== undefined &&
+        (typeof args.replace_snapshot !== 'string' || !/^[0-9a-f]{24}$/.test(args.replace_snapshot)))
+      throw new TextEditInputError('Use the Snapshot ID from a complete read for a full rewrite.');
     if (typeof args.patch !== 'string' || !args.patch || args.patch.length > 1_000_000)
-      throw new TextEditInputError('A nonempty bounded unified diff is required.');
+      throw new TextEditInputError('A nonempty bounded patch is required.');
     try {
       assertTextEditContent(args.patch);
     } catch (error) {
@@ -57,7 +65,22 @@ export class ApplyPatchTool extends PreparedTextEditTool {
     if (args.show_updated_context !== undefined && typeof args.show_updated_context !== 'boolean')
       throw new TextEditInputError('show_updated_context must be a boolean.');
   }
-  protected transformSource(args: Readonly<Record<string, unknown>>, source: string) {
+  protected transformSource(args: Readonly<Record<string, unknown>>, source: string,
+    absolutePath: string, context?: ToolExecutionContext) {
+    if (typeof args.replace_snapshot === 'string') {
+      const registry = this.getExecutionRegistry(context);
+      const replacement = args.patch as string;
+      if (!registry.get('read_state_manager') ||
+          !registry.get('read_cache')?.hasSnapshot(absolutePath, this.getReadScopeId(context), args.replace_snapshot) ||
+          snapshotId(source) !== args.replace_snapshot)
+        throw new TextEditInputError('Missing or stale snapshot. Read the complete file again before replacing it.');
+      if (source === replacement) throw new TextEditInputError('Replacement makes no changes.');
+      const oldEnd = source.split('\n').length;
+      const newEnd = replacement.split('\n').length;
+      return { success: true, content: replacement, hunkCount: 1,
+        readRanges: [{ start: 1, end: oldEnd }],
+        editRanges: [{ oldStart: 1, oldEnd, newStart: 1, newEnd }] };
+    }
     const applied = applyModelPatch(args.patch as string, source);
     if (applied.success && applied.contextualMatches?.length) {
       const matched = new Set(applied.contextualMatches);

@@ -1507,7 +1507,7 @@ export class ToolOrchestrator {
         ...(result._mcp && { mcp: result._mcp }),
         ...(preview?.patch && { diff: preview.patch }),
         ...(preview?.tooLarge && { diffTooLarge: true }),
-        ...(edited && result.file_check?.passed === false && { file_check: { passed: false } }),
+        ...(edited && result.file_check?.passed === false && { file_check: { passed: false, ...(result.file_check.skipped && { skipped: result.file_check.skipped }) } }),
         ...(result.display_content !== undefined && { display_content: result.display_content }),
         ...(result.error && { error: result.error }),
         ...(result.error_type !== undefined && { error_type: result.error_type }),

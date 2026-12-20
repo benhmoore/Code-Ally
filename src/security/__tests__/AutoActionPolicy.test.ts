@@ -137,6 +137,10 @@ describe('selective Auto deterministic envelope', () => {
 
 describe('canonical unified edit Auto review boundary', () => {
   const patch = '@@ -1,1 +1,1 @@\n-ordinary source\n+changed source\n';
+  it('keeps whole-file replacements out of automatic patch review', async () => {
+    const args = { file_path: 'source.ts', patch, replace_snapshot: 'a'.repeat(24) };
+    expect((await classify('apply-patch', args)).kind).toBe('ask');
+  });
   it('reviews original numeric unified arguments without rewriting them', async () => {
     const args = { file_path: 'source.ts', patch, show_updated_context: true };
     const result = await classify('apply-patch', args);

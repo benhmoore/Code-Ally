@@ -12,6 +12,7 @@ import type { ActivityEventType } from '../types/index.js';
 import type { LoopPattern, LoopInfo } from './types/loopDetection.js';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import { resolvePath } from '../utils/pathUtils.js';
 import { AGENT_CONFIG } from '../config/constants.js';
 
 // ============================================================================
@@ -314,6 +315,7 @@ class ToolCycleDetector {
 
     const sortedKeys = Object.keys(args || {}).sort();
     for (const key of sortedKeys) {
+      if (key === 'description' && name.toLowerCase() === 'bash') continue;
       signature += `|${JSON.stringify(key)}:${this.stableArgumentValue(args[key])}`;
     }
 
@@ -353,6 +355,10 @@ class ToolCycleDetector {
   private createTargetSignature(toolCall: {
     function: { name: string; arguments: Record<string, any> };
   }): string | undefined {
+    const { name, arguments: args } = toolCall.function;
+    // Switching between creation and patching does not change the edit target.
+    if ((name === 'write' || name === 'apply-patch') && typeof args?.file_path === 'string')
+      return 'file-edit|' + resolvePath(args.file_path);
     const targetEntries = Object.entries(toolCall.function.arguments || {})
       .filter(([key, value]) =>
         /(^|_)(file|path|dir|directory|url|uri|id|name)s?$/i.test(key)

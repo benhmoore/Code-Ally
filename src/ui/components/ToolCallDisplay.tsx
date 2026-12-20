@@ -434,7 +434,9 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         </Box>
       )}
 
-      {toolCall.result?.file_check?.passed === false && (
+      {toolCall.result?.file_check?.skipped ? (
+        <Text color={UI_COLORS.WARNING} wrap="truncate-end">{indent}    File check skipped · {stripAnsi(String(toolCall.result.file_check.skipped)).replace(/\s+/g, ' ')}</Text>
+      ) : toolCall.result?.file_check?.passed === false && (
         <Text color={UI_COLORS.ERROR} wrap="truncate-end">{indent}    File check failed{toolCall.result.file_check.errors?.[0]?.message
           ? ' · ' + stripAnsi(String(toolCall.result.file_check.errors[0].message)).replace(/\s+/g, ' ') : ''}</Text>
       )}

@@ -144,7 +144,7 @@ export interface MessageMetadata {
     /** Only complete, bounded patches. New files reuse the original write arguments. */
     diff?: string;
     diffTooLarge?: true;
-    file_check?: { passed: false };
+    file_check?: { passed: false; skipped?: string };
   }>;
   /** Agent that generated this message (for displaying agent name prefix) */
   agentName?: string;

@@ -154,7 +154,7 @@ function boundTool(call: ToolCallState): ToolCallState {
     };
   }
   if (call.result?.file_check?.passed === false && result.result?.file_check?.passed !== false) {
-    result = { ...result, result: { ...result.result!, file_check: { passed: false } } };
+    result = { ...result, result: { ...result.result!, file_check: { passed: false, ...(call.result.file_check.skipped && { skipped: call.result.file_check.skipped }) } } };
   }
   // Keep real edit targets available to the header and hyperlink even when
   // a large patch forced the generic argument projection to elide strings.

@@ -61,6 +61,7 @@
     "openai": "^7.20.0",
     "react": "^19.3.0",
     "sharp": "^0.35.4",
+    "typescript": "^5.9.3",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
@@ -76,7 +77,6 @@
     "prettier": "^3.9.8",
     "tsc-alias": "^1.9.5",
     "tsx": "^4.23.15",
-    "typescript": "^5.3.3",
     "vitest": "^5.0.1"
   },
   "engines": {

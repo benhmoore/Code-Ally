@@ -256,6 +256,15 @@ describe('ReadTool', () => {
       expect(result.content).not.toContain('�');
     });
 
+    it('deduplicates covered lines but preserves new lines and partial column boundaries', async () => {
+      const read = (offset: number, limit: number, column_limit?: number) =>
+        readTool.execute({ file_path: testFile, offset, limit, column_limit });
+      await read(1, 4, 2);
+      expect((await read(1, 3)).content).toContain('Line 3');
+      expect((await read(2, 2)).content).toContain('File unchanged');
+      expect((await read(3, 2)).content).toContain('Line 4');
+    });
+
     it('replays cached tail reads against their actual line range', async () => {
       const tailFile = path.join(tempDir, 'tail.txt');
       await fs.writeFile(tailFile, 'Line 1\nLine 2\nLine 3\nLine 4');

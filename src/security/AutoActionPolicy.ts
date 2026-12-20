@@ -146,6 +146,8 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
       'Protected credentials, permission metadata and persistent instructions cannot be authorized by model review.'
     );
   if (toolName === 'apply-patch') {
+    if (args.replace_snapshot !== undefined)
+      return ask('Full-file replacement requires review of the complete change.');
     if (
       Object.keys(args).some(key => !['file_path', 'patch', 'show_updated_context'].includes(key)) ||
       typeof args.patch !== 'string' ||

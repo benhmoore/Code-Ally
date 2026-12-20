@@ -13,7 +13,7 @@ export function runCommand(
   command: string,
   args: string[],
   options: { cwd?: string; timeout?: number } = {}
-): Promise<{ stdout: string; stderr: string }> {
+): Promise<{ stdout: string; stderr: string; code: number | null }> {
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, {
       cwd: options.cwd,
@@ -37,10 +37,10 @@ export function runCommand(
         }, options.timeout)
       : null;
 
-    proc.on('close', () => {
+    proc.on('close', code => {
       if (timeout) clearTimeout(timeout);
       // Checker commands may return non-zero on errors, but we still want the output
-      resolve({ stdout, stderr });
+      resolve({ stdout, stderr, code });
     });
 
     proc.on('error', (error) => {

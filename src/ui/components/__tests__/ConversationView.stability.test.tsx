@@ -60,6 +60,26 @@ describe('ConversationView terminal stability', () => {
     expect(frame()).not.toContain('lookups');
   });
 
+  test('keeps the same blank row before a running command when it finishes', async () => {
+    const stdout = new FakeStdout();
+    stdout.rows = 32;
+    const view = (status: 'executing' | 'error') => <ConversationView
+      messages={[{ role: 'assistant', content: 'Checking.', timestamp: 1 }]}
+      activeToolCalls={[
+        { id: 'a', toolName: 'bash', arguments: {}, status: 'error', error: 'first failure', startTime: 2 },
+        { id: 'b', toolName: 'bash', arguments: {}, status, startTime: 3,
+          error: status === 'error' ? 'second failure' : undefined },
+      ]} staticRemountKey={0} isThinking/>;
+    const instance = render(view('executing'), { stdout: stdout as unknown as NodeJS.WriteStream,
+      debug: true, exitOnCtrlC: false, patchConsole: false });
+    mounted.push(instance);
+    const frame = () => stdout.frames.at(-1) ?? '';
+    await vi.waitFor(() => expect(frame()).toMatch(/first failure\n[ ]*\n[^\n]*Bash/));
+    instance.rerender(view('error'));
+    await vi.waitFor(() => expect(frame()).toContain('second failure'));
+    expect(frame()).toMatch(/first failure\n[ ]*\n[^\n]*Bash/);
+  });
+
   test('keeps completed work compact during the turn and opens details without exposing model messages', async () => {
     const stdout = new FakeStdout();
     stdout.rows = 44;
@@ -91,12 +111,12 @@ describe('ConversationView terminal stability', () => {
     await vi.waitFor(() => expect(frame()).toContain('Loaded 2 tools'));
     expect(frame().match(/Thought for 3s/g)).toHaveLength(1);
     expect(frame()).toContain('Checking files.');
-    expect(frame()).toContain('Read 1 history page, read 1 checkpoint page');
+    expect(frame()).toContain('Ran 1 command, read 1 history page, read 1 checkpoint page');
     expect(frame()).toContain('app.ts');
     expect(frame()).toContain('+1');
     expect(frame()).toContain('−1');
     expect(frame()).toContain('Missing import');
-    expect(frame()).toContain('Run verification');
+    expect(frame()).not.toContain('Run verification');
     expect(frame()).not.toMatch(/raw stdout|custom-first|before|after|internal|Deferred tool/);
     instance.rerender(view(true));
     await vi.waitFor(() => expect(frame()).toContain('custom-first'));

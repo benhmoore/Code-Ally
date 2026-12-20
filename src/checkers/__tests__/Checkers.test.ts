@@ -3,6 +3,9 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { TypeScriptChecker } from '../TypeScriptChecker.js';
 import { JavaScriptChecker } from '../JavaScriptChecker.js';
 import { JSONChecker } from '../JSONChecker.js';
@@ -32,6 +35,28 @@ describe('TypeScriptChecker', () => {
   });
 
   describe('check', () => {
+    it('checks the supplied snapshot against project imports and distinguishes bad config', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'ally-ts-'));
+      try {
+        const config = join(dir, 'tsconfig.json');
+        const target = join(dir, 'target.ts');
+        await writeFile(config, JSON.stringify({ compilerOptions: {
+          strict: true, paths: { '@api': ['./api.ts'] }, noCheck: true,
+        } }));
+        await writeFile(join(dir, 'api.ts'), 'export const value = 42;');
+        await writeFile(target, 'export const ok = 1;');
+        const project = new TypeScriptChecker();
+        const result = await project.check(target, "import { value } from '@api'; export const x: string = value;");
+        expect(result.errors.map(issue => issue.code)).toEqual(['TS2322']);
+        await writeFile(config, '{"compilerOptions":{"invalidSetting":true}}');
+        expect(await project.check(target, 'export {};')).toMatchObject({
+          passed: false, skipped: expect.stringContaining('invalidSetting'), errors: [],
+        });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }, 15000);
+
     it('should pass valid TypeScript code', async () => {
       const code = `
         function greet(name: string): string {
@@ -56,8 +81,8 @@ describe('TypeScriptChecker', () => {
       const result = await checker.check('test.ts', code);
 
       expect(result.checker).toBe('typescript');
-      // May pass or fail depending on tsc availability
-      expect(typeof result.passed).toBe('boolean');
+      expect(result.passed).toBe(false);
+      expect(result.errors[0]?.code).toBe('TS1109');
     });
 
     it('should detect type errors', async () => {
@@ -72,8 +97,8 @@ describe('TypeScriptChecker', () => {
       const result = await checker.check('test.ts', code);
 
       expect(result.checker).toBe('typescript');
-      // May pass or fail depending on tsc availability
-      expect(typeof result.passed).toBe('boolean');
+      expect(result.passed).toBe(false);
+      expect(result.errors[0]?.code).toBe('TS2345');
     });
   });
 });
@@ -133,8 +158,8 @@ describe('JavaScriptChecker', () => {
       const result = await checker.check('test.js', code);
 
       expect(result.checker).toBe('javascript');
-      // May pass or fail depending on node availability
-      expect(typeof result.passed).toBe('boolean');
+      expect(result.passed).toBe(false);
+      expect(result.errors[0]?.code).toBe('syntax-error');
     });
   });
 });

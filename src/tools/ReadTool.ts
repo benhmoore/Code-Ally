@@ -7,7 +7,7 @@
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { Message, ToolExecutionContext, ToolResult, FunctionDefinition } from '../types/index.js';
-import type { ReadCacheEntry, ReadSelection } from '../services/ReadCache.js';
+import { snapshotId, type ReadCacheEntry, type ReadSelection } from '../services/ReadCache.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { tokenCounter } from '../services/TokenCounter.js';
@@ -33,7 +33,7 @@ export class ReadTool extends BaseTool {
 
   readonly usageGuidance = `**When to use read:**
 Locate before loading: use tree/glob to discover files and grep to find symbols or usages, then read the smallest relevant line range. Expand the range only when surrounding behavior is needed; read a whole file when it is small or the task is genuinely cross-cutting.
-Default reads stay in context. Use ephemeral=true only for one-time large file inspection (content removed after one turn).
+Unchanged ranges still in context are deduplicated. When you have the needed signatures, use them before exploring further. Use ephemeral=true only for one-time large file inspection (content removed after one turn).
 For an exceptionally long line, select it with offset/limit and inspect bounded slices with column_offset/column_limit.
 Parallelize only known-small, bounded reads whose combined output is modest; for unknown or large files, grep first and read narrow ranges sequentially.`;
 
@@ -666,14 +666,14 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     // no way to recover the file. Correctness beats token savings: fall through
     // to a fresh read whenever visibility cannot be confirmed.
     const readCache = registry.get('read_cache');
-    const acceptRead = (startLine: number, lineCount: number, totalLines: number, cache: boolean) => {
+    const acceptRead = (startLine: number, lineCount: number, totalLines: number, cache: boolean, snapshot?: string) => {
       const readStateManager = registry.get('read_state_manager');
       if (readStateManager && columnOffset === 0 && columnLimit === 0) {
         readStateManager.trackRead(absolutePath, startLine + 1, startLine + lineCount, readScopeId);
       }
       if (cache && readCache) {
         readCache.record({
-          scopeId: readScopeId, filePath: absolutePath, mtimeMs: stat.mtimeMs,
+          scopeId: readScopeId, filePath: absolutePath, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, snapshot,
           selection, lineCount, totalLines, lastAccessTime: Date.now(),
           toolCallId: this.currentCallId,
         });
@@ -681,7 +681,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     };
     if (readCache) {
       const cached = readCache.check(absolutePath, stat.mtimeMs, selection, readScopeId);
-      if (cached && !this.isCachedReadStillVisible(cached, registry)) {
+      if (cached && (cached.ctimeMs !== stat.ctimeMs || !this.isCachedReadStillVisible(cached, registry))) {
         readCache.invalidate(absolutePath, readScopeId);
       } else if (cached) {
         const accept = () => {
@@ -694,7 +694,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
           acceptRead(cachedStartLine - 1, cachedEndLine - cachedStartLine + 1, cached.totalLines, false);
         };
         return {
-          content: `=== ${absolutePath} ===\n[File unchanged since last read (${cached.lineCount} lines). Content already in conversation context.]`,
+          content: `=== ${absolutePath} ===\n[File unchanged since last read (previous read covered ${cached.lineCount} lines). Content already in conversation context.]${cached.snapshot ? " Snapshot " + cached.snapshot : ""}`,
           lineCount: 0, // Signal to UI that this is a cache hit
           accept,
         };
@@ -778,10 +778,12 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       selectedLines, startLine, totalLines, absolutePath, offset, limit, columnOffset, columnLimit
     );
 
-    const accept = () => acceptRead(startLine, selectedLines.length, totalLines, true);
+    const snapshot = readCache && startLine === 0 && selectedLines.length === totalLines
+      && !columnOffset && !columnLimit ? snapshotId(content) : undefined;
+    const accept = () => acceptRead(startLine, selectedLines.length, totalLines, true, snapshot);
 
     return {
-      content: formattedContent,
+      content: snapshot ? formattedContent + '\n[Snapshot ' + snapshot + ']' : formattedContent,
       lineCount: selectedLines.length,
       accept,
     };

@@ -192,7 +192,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
         const toolCallState: ToolCallState = {
           ...(diffPreview && { diffPreview }),
           ...(edited && display?.file_check?.passed === false && {
-            result: { success: true, error: '', file_check: { passed: false } },
+            result: { success: true, error: '', file_check: display.file_check },
           }),
           id: tc.id,
           status,

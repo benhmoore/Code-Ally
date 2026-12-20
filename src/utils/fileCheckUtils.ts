@@ -15,6 +15,7 @@ import { logger } from '../services/Logger.js';
 export interface PostModificationCheckResult {
   checker: string;
   passed: boolean;
+  skipped?: string;
   errors: Array<{
     line: number;
     column?: number;
@@ -102,6 +103,7 @@ export async function checkFileAfterModification(
     const checkResult: PostModificationCheckResult = {
       checker: result.checker,
       passed: result.passed,
+      ...(result.skipped && { skipped: result.skipped }),
       errors: formattedErrors,
     };
 

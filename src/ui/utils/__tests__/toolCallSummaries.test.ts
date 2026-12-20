@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   groupToolCallTimeline,
-  isSummarizableContextToolCall,
+  canGroupToolCall,
   summarizeToolCallGroup,
 } from '../toolCallSummaries.js';
 import type { ToolCallTimelineItem } from '../toolCallSummaries.js';
@@ -46,38 +46,38 @@ function messageItem(timestamp: number, label: string = 'message'): MessageTimel
 }
 
 describe('toolCallSummaries', () => {
-  describe('isSummarizableContextToolCall', () => {
+  describe('canGroupToolCall', () => {
     test('retains meaningful permission reviews while grouping routine policy-approved reads', () => {
       const permissionDecision = {
         toolName: 'read', source: 'policy' as const, verdict: 'allow' as const,
         reason: 'Workspace read', timestamp: 2,
       };
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', { permissionDecision }))).toBe(true);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', {
+      expect(canGroupToolCall(createToolCall('read-1', 'read', { permissionDecision }))).toBe(true);
+      expect(canGroupToolCall(createToolCall('read-1', 'read', {
         permissionDecision: { ...permissionDecision, verdict: 'ask', reason: 'Protected target' },
       }))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', {
+      expect(canGroupToolCall(createToolCall('read-1', 'read', {
         permissionDecision: { ...permissionDecision, source: 'shadow' },
       }))).toBe(false);
     });
 
     test('accepts successful read and discovery tools without visible children', () => {
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read'))).toBe(true);
-      expect(isSummarizableContextToolCall(createToolCall('grep-1', 'grep'))).toBe(true);
-      expect(isSummarizableContextToolCall(createToolCall('glob-1', 'glob'))).toBe(true);
-      expect(isSummarizableContextToolCall(createToolCall('ls-1', 'ls'))).toBe(true);
-      expect(isSummarizableContextToolCall(createToolCall('tree-1', 'tree'))).toBe(true);
+      expect(canGroupToolCall(createToolCall('read-1', 'read'))).toBe(true);
+      expect(canGroupToolCall(createToolCall('grep-1', 'grep'))).toBe(true);
+      expect(canGroupToolCall(createToolCall('glob-1', 'glob'))).toBe(true);
+      expect(canGroupToolCall(createToolCall('ls-1', 'ls'))).toBe(true);
+      expect(canGroupToolCall(createToolCall('tree-1', 'tree'))).toBe(true);
     });
 
     test('rejects calls that need their normal tool rendering', () => {
-      expect(isSummarizableContextToolCall(createToolCall('write-1', 'write'))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', { status: 'error' }))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', { visibleInChat: false }))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', { isTransparent: true }))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', { alwaysShowFullOutput: true }))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', { isLinkedPlugin: true }))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', { error: 'failed' }))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', {
+      expect(canGroupToolCall(createToolCall('agent-1', 'agent'))).toBe(false);
+      expect(canGroupToolCall(createToolCall('read-1', 'read', { status: 'error' }))).toBe(false);
+      expect(canGroupToolCall(createToolCall('read-1', 'read', { visibleInChat: false }))).toBe(false);
+      expect(canGroupToolCall(createToolCall('read-1', 'read', { isTransparent: true }))).toBe(false);
+      expect(canGroupToolCall(createToolCall('read-1', 'read', { alwaysShowFullOutput: true }))).toBe(false);
+      expect(canGroupToolCall(createToolCall('read-1', 'read', { isLinkedPlugin: true }))).toBe(false);
+      expect(canGroupToolCall(createToolCall('read-1', 'read', { error: 'failed' }))).toBe(false);
+      expect(canGroupToolCall(createToolCall('read-1', 'read', {
         diffPreview: {
           oldContent: 'a',
           newContent: 'b',
@@ -91,10 +91,10 @@ describe('toolCallSummaries', () => {
       const visibleChild = createToolCall('child-1', 'read');
       const hiddenChild = createToolCall('child-2', 'read', { visibleInChat: false });
 
-      expect(isSummarizableContextToolCall(createToolCall('read-1', 'read', {
+      expect(canGroupToolCall(createToolCall('read-1', 'read', {
         children: [visibleChild],
       }))).toBe(false);
-      expect(isSummarizableContextToolCall(createToolCall('read-2', 'read', {
+      expect(canGroupToolCall(createToolCall('read-2', 'read', {
         children: [hiddenChild],
       }))).toBe(true);
     });
@@ -244,25 +244,21 @@ describe('toolCallSummaries', () => {
       expect(grouped.pendingSummary?.text).toBe('Read 2 files.');
     });
 
-    test('keeps non-context calls and failures as rendering boundaries', () => {
-      const write = createToolCall('write-2', 'write');
-      const failedRead = createToolCall('read-4', 'read', { status: 'error' });
+    test('combines commands, edits and context across calls until dialogue or a failure', () => {
+      const command = toolItem(createToolCall('cmd-1', 'bash', { arguments: { description: 'Run tests' } }));
+      const failed = toolItem(createToolCall('read-4', 'read', { status: 'error' }));
+      const warning = toolItem(createToolCall('edit-5', 'apply-patch', {
+        result: { success: true, error: '', file_check: { passed: false } },
+      }));
       const grouped = groupToolCallTimeline([
-        toolItem(createToolCall('read-1', 'read')),
-        toolItem(write),
-        toolItem(createToolCall('read-3', 'read')),
-        toolItem(failedRead),
+        command, toolItem(createToolCall('write-2', 'write')), toolItem(createToolCall('read-3', 'read')),
+        messageItem(4), command, failed, warning, command, command,
       ]);
-
-      expect(grouped.items.map(item => item.type)).toEqual([
-        'toolCallSummary',
-        'toolCall',
-        'toolCallSummary',
-        'toolCall',
+      expect(grouped.items).toMatchObject([
+        { type: 'toolCallSummary', summary: { text: 'Ran 1 command, made 1 edit, read 1 file.' } },
+        messageItem(4), command, failed, warning,
       ]);
-      expect(grouped.pendingSummary).toBeUndefined();
-      expect(grouped.items[1]).toEqual(toolItem(write));
-      expect(grouped.items[3]).toEqual(toolItem(failedRead));
+      expect(grouped.pendingSummary?.text).toBe('Ran 2 commands.');
     });
 
     test('can be disabled for full tool output mode', () => {

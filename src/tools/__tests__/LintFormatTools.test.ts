@@ -155,6 +155,14 @@ describe('LintTool', () => {
       expect(preview).toContain('All files passed');
     });
 
+    it('distinguishes skipped checks from passes', () => {
+      const preview = lintTool.getResultPreview({
+        success: true, error: '', files_checked: 1, files_skipped: 1, total_errors: 0,
+      });
+      expect(preview).toContain('1 skipped');
+      expect(preview).not.toContain('All files passed');
+    });
+
     it('should show error count', () => {
       const result = {
         success: true,

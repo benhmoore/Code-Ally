@@ -16,8 +16,6 @@ import { collectImportIssues } from './moduleImports.js';
 export class JavaScriptChecker implements FileChecker {
   readonly name = 'javascript';
 
-  private nodeAvailable: boolean | null = null;
-
   canCheck(filePath: string): boolean {
     return (
       filePath.endsWith('.js') ||
@@ -31,18 +29,6 @@ export class JavaScriptChecker implements FileChecker {
     const start = performance.now();
     const errors: CheckIssue[] = [];
 
-    if (!(await this.isNodeAvailable())) {
-      // Node not available, return empty result
-      const elapsed = performance.now() - start;
-      return {
-        checker: this.name,
-        passed: true, // Can't check, assume valid
-        errors: [],
-        warnings: [],
-        checkTimeMs: elapsed,
-      };
-    }
-
     // Write content to temporary file
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'node-check-'));
     const ext = path.extname(filePath);
@@ -51,19 +37,21 @@ export class JavaScriptChecker implements FileChecker {
     try {
       await fs.writeFile(tmpPath, content, 'utf-8');
 
-      const { stderr } = await runCommand('node', ['--check', tmpPath], {
+      const { stderr, code } = await runCommand(process.execPath, ['--check', tmpPath], {
         timeout: API_TIMEOUTS.NODE_SYNTAX_CHECK_TIMEOUT,
       });
 
-      // Parse node --check output (errors go to stderr)
-      if (stderr) {
-        const error = this.parseNodeError(stderr);
-        if (error) {
-          errors.push(error);
-        }
+      if (code !== 0) {
+        const issue = /SyntaxError:/.test(stderr) && this.parseNodeError(stderr);
+        if (!issue) throw new Error(stderr.split('\n').find(line => line.includes('Error')) || 'Node syntax check failed');
+        errors.push(issue);
       }
     } catch (error) {
-      logger.warn(`[JavaScriptChecker] Check failed for ${filePath}:`, error);
+      return {
+        checker: this.name, passed: false, errors: [], warnings: [],
+        skipped: (error instanceof Error ? error.message : String(error)).slice(0, 400),
+        checkTimeMs: performance.now() - start,
+      };
     } finally {
       // Clean up temporary directory
       await fs.rm(tmpDir, { recursive: true, force: true }).catch((error) => {
@@ -90,24 +78,6 @@ export class JavaScriptChecker implements FileChecker {
       warnings: [],
       checkTimeMs: elapsed,
     };
-  }
-
-  /**
-   * Check if node is available
-   */
-  private async isNodeAvailable(): Promise<boolean> {
-    if (this.nodeAvailable !== null) {
-      return this.nodeAvailable;
-    }
-
-    try {
-      await runCommand('node', ['--version'], { timeout: API_TIMEOUTS.VERSION_CHECK });
-      this.nodeAvailable = true;
-    } catch {
-      this.nodeAvailable = false;
-    }
-
-    return this.nodeAvailable;
   }
 
   /**

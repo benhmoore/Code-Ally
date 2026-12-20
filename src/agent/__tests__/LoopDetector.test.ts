@@ -155,6 +155,15 @@ describe('LoopDetector', () => {
         expect(detector.detectCycles([toolCall]).has(toolCall.id)).toBe(false);
       });
 
+      it('tracks failed edits across tool switches and clears them after success', () => {
+        const create = createToolCall('write', { file_path: './core.ts', content: 'new' });
+        const edit = createToolCall('apply-patch', { file_path: 'core.ts', patch: 'hunk' });
+        detector.recordToolCalls([create, edit], [{ success: false }, { success: false }]);
+        expect(detector.detectCycles([edit]).get(edit.id)?.issueType).toBe('repeated_failure');
+        detector.recordToolCalls([edit], [{ success: true }]);
+        expect(detector.detectCycles([create]).size).toBe(0);
+      });
+
       it('detects varied failed operations against the same semantic target', () => {
         const first = createToolCall('apply-patch', {
           file_path: '/repo/core.ts',
