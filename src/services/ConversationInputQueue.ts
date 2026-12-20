@@ -8,6 +8,7 @@ export interface PendingConversationInput {
 
 interface PendingOperation {
   input: PendingConversationInput;
+  internal: boolean;
   execute: (text: string, signal: AbortSignal) => Promise<void>;
   settle: (error?: unknown) => void;
 }
@@ -25,6 +26,8 @@ export class ConversationInputQueue {
   private activeStarted = false;
 
   constructor(private readonly isBusy: () => boolean) {}
+
+  hasPending(): boolean { return this.pending.length > 0; }
 
   isExecuting(): boolean { return this.active || this.held; }
 
@@ -60,12 +63,12 @@ export class ConversationInputQueue {
     return () => { this.listeners.delete(listener); };
   };
 
-  enqueue(text: string, execute: (text: string, signal: AbortSignal) => Promise<void>): Promise<void> {
+  enqueue(text: string, execute: (text: string, signal: AbortSignal) => Promise<void>, internal = false): Promise<void> {
     if (this.closed) return Promise.reject(new Error('Conversation is closed'));
     if (!text.trim()) return Promise.resolve();
     const completion = new Promise<void>((resolve, reject) => {
       this.pending.push({
-        input: { id: generateMessageId(), text }, execute,
+        input: { id: generateMessageId(), text }, execute, internal,
         settle: error => error === undefined ? resolve() : reject(error),
       });
     });
@@ -142,13 +145,14 @@ export class ConversationInputQueue {
     this.activeController?.abort();
     const undelivered = this.pending.splice(0);
     if (this.activeOperation && !this.activeStarted) undelivered.unshift(this.activeOperation);
-    this.snapshot = undelivered.map(operation => ({ ...operation.input, status: 'not_sent' }));
+    this.snapshot = undelivered.filter(operation => !operation.internal).map(operation => ({ ...operation.input, status: 'not_sent' }));
     undelivered.forEach(operation => operation.settle());
     this.listeners.forEach(listener => listener());
   }
 
   private publish(): void {
-    this.snapshot = this.pending.map(operation => operation.input);
+    // Only human follow-ups belong in the editable queue.
+    this.snapshot = this.pending.filter(operation => !operation.internal).map(operation => operation.input);
     this.listeners.forEach(listener => listener());
   }
 }

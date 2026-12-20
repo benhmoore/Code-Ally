@@ -228,7 +228,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // Get input handler functions. The immutable route is captured per submit,
   // so navigation cannot redirect an already-running operation.
-  const { handleInput, handleInterjection, handleFollowUp, handleBackgroundAndSubmit } = useInputHandlers(
+  const { handleInput, handleTaskWake, handleInterjection, handleFollowUp, handleBackgroundAndSubmit } = useInputHandlers(
     commandHandler,
     conversationRoute,
     actions,
@@ -237,7 +237,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // Auto-wake the idle main agent when a watched task completes.
   const primaryThinking = useConversationSelector(primaryAgent.getSession(), selectThinking);
-  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: handleInput });
+  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: handleTaskWake });
 
   const { isThinking: displayedIsThinking, isCompacting: displayedIsCompacting } =
     useConversationSelector(conversationSource, selectActivity, shallowEqual);

@@ -184,6 +184,23 @@ describe('Agent - Interruption Handling', () => {
     });
   });
 
+  it('delivers watch output to the model without echoing it as a prompt, including on resume', async () => {
+    const report = '[Background watch] completed task with private output';
+    await agent.sendMessage(report, { taskWake: true });
+    expect((mockModelClient as any).capturedMessages[0]).toContainEqual(expect.objectContaining({ content: report }));
+    expect(agent.getMessages()).toContainEqual(expect.objectContaining({
+      content: report, metadata: expect.objectContaining({ backgroundTaskResult: true, taskWake: true }),
+    }));
+    const visible = () => agent.getSession().getSnapshot().messages.map(message => message.content);
+    expect(visible()).not.toContain(report);
+    expect(visible()).toContain('Mock response');
+    const restored = structuredClone([...agent.getMessages()]);
+    agent.getSession().resume({ messages: restored, transcript: restored });
+    expect(visible()).not.toContain(report);
+    await agent.sendMessage(report);
+    expect(visible().filter(text => text === report)).toHaveLength(1);
+  });
+
   it('keeps hook context in model history while displaying the original user submission', async () => {
     const registry = ServiceRegistry.getInstance();
     const previous = registry.get('hook_runner');

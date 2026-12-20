@@ -121,6 +121,7 @@ export interface AgentMessageSource { messageId: string; sender: string; }
 
 export interface AgentExecutionContext {
   agentMessage?: AgentMessageSource;
+  taskWake?: boolean;
   onMessageAdmitted?: () => void;
   parentCallId?: string;
   maxDuration?: number;
@@ -1055,7 +1056,8 @@ export class Agent {
       // UserPromptSubmit belongs to the session, so only the root agent fires
       // it. A block answers the user directly, with no model call.
       const hookRunner = ServiceRegistry.getInstance().get('hook_runner');
-      if (!this.config.isDelegatedAgent && hookRunner?.hasHooks('UserPromptSubmit')) {
+      if (!this.config.isDelegatedAgent && !executionContext?.taskWake && !executionContext?.agentMessage
+        && hookRunner?.hasHooks('UserPromptSubmit')) {
         const verdict = await hookRunner.run('UserPromptSubmit', { prompt: message });
         if (verdict.kind === 'block') {
           // No run starts, so the supervisor has no outcome to report for this
@@ -1104,7 +1106,7 @@ export class Agent {
     this.activeExecutionContext = { parentCallId, maxDuration, thoroughness };
     let objectiveReminder: Message | undefined;
 
-    if (!this.config.isDelegatedAgent) {
+    if (!this.config.isDelegatedAgent && !executionContext?.taskWake && !executionContext?.agentMessage) {
       const registry = ServiceRegistry.getInstance();
       const policyManager = registry.get('run_policy_manager');
       const supervisor = registry.get('run_supervisor');
@@ -1184,7 +1186,11 @@ export class Agent {
         content: message,
         timestamp: Date.now(),
         images,
-        metadata: { ...(submittedContent === message ? {} : { submittedContent }), ...(executionContext?.agentMessage ? { agentMessage: executionContext.agentMessage, source: 'agent' } : {}) },
+        metadata: {
+          ...(submittedContent === message ? {} : { submittedContent }),
+          ...(executionContext?.agentMessage ? { agentMessage: executionContext.agentMessage, source: 'agent' } : {}),
+          ...(executionContext?.taskWake ? { taskWake: true, backgroundTaskResult: true } : {}),
+        },
       };
       this.addMessage(userMessage);
       executionContext?.onMessageAdmitted?.();
@@ -1471,7 +1477,7 @@ export class Agent {
     let acknowledge!: (accepted: boolean) => void;
     const admitted = new Promise<boolean>(resolve => { acknowledge = resolve; });
     const completion = this.getSession().submit(message, {
-      mode: 'follow_up', execute: text => this.sendMessage(text, {
+      mode: 'internal', execute: text => this.sendMessage(text, {
         agentMessage: source, onMessageAdmitted: () => acknowledge(true),
       }),
     });

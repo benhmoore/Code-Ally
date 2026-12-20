@@ -59,6 +59,26 @@ describe('SessionRuntime', () => {
     expect(execute).toHaveBeenCalledExactlyOnceWith('edited', undefined);
   });
 
+  it('serializes internal deliveries without exposing them for recall or as unsent drafts', async () => {
+    const { runtime, setBusy, input, execute, steer } = setup();
+    setBusy(true);
+    const delivery = runtime.submit('private report', { mode: 'internal' });
+    expect(runtime.getSnapshot().pendingInputs).toEqual([]);
+    expect(steer).not.toHaveBeenCalled();
+    setBusy(false);
+    expect(() => runtime.resume({ messages: [] })).toThrow(/queued work/);
+    input.drain();
+    await delivery;
+    expect(execute).toHaveBeenCalledWith('private report', undefined);
+    await runtime.whenIdle();
+    setBusy(true);
+    const hidden = runtime.submit('private report', { mode: 'internal' });
+    const draft = runtime.submit('human draft', { mode: 'follow_up' });
+    input.close();
+    await Promise.all([hidden, draft]);
+    expect(runtime.getSnapshot().pendingInputs.map(item => item.text)).toEqual(['human draft']);
+  });
+
   it('queues image submissions behind active work without steering away their attachments', async () => {
     const { runtime, setBusy, input, execute, steer } = setup();
     setBusy(true);

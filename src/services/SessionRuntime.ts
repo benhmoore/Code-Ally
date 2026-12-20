@@ -69,7 +69,7 @@ export class SessionRuntime {
 
   /** A frontend may include preparation and result publication in the owned turn. */
   async submit<T = string>(text: string, options: {
-    mode?: 'auto' | 'follow_up';
+    mode?: 'auto' | 'follow_up' | 'internal';
     images?: string[];
     execute?: (text: string, signal: AbortSignal) => Promise<T>;
   } = {}): Promise<SubmissionResult<T>> {
@@ -79,7 +79,7 @@ export class SessionRuntime {
     // follow-up so active-turn admission cannot silently discard them.
     const images = options.images?.slice();
     const execute = options.execute;
-    if (!this.idleMutation && options.mode !== 'follow_up' && !images?.length && this.deps.steer(text)) return { kind: 'steered' };
+    if (!this.idleMutation && (!options.mode || options.mode === 'auto') && !images?.length && this.deps.steer(text)) return { kind: 'steered' };
     let result: SubmissionResult<T> = { kind: 'not_sent' };
     await this.deps.input.enqueue(text, async (input, signal) => {
       if (signal.aborted) return;
@@ -87,7 +87,7 @@ export class SessionRuntime {
         ? await execute(input, signal)
         : await this.deps.execute(input, images) as T;
       result = { kind: 'completed', value };
-    });
+    }, options.mode === 'internal');
     return result;
   }
 
@@ -102,7 +102,7 @@ export class SessionRuntime {
 
   resume(state: SessionResumeState): void {
     if (this.closed) throw new Error('Session is closed');
-    if (this.deps.isProcessing() || this.deps.input.isExecuting() || this.deps.input.getSnapshot().length) {
+    if (this.deps.isProcessing() || this.deps.input.isExecuting() || this.deps.input.hasPending()) {
       throw new Error('Wait for active and queued work to finish before resuming another conversation');
     }
     this.deps.resume(structuredClone(state));

@@ -288,6 +288,7 @@ export class SessionsTool extends BaseTool {
         const thoroughness = 'quick';
         const response = await analysisAgent.sendMessage(`Execute this session analysis task: ${task}`, {
           parentCallId: callId,
+          agentMessage: { messageId: callId, sender: 'parent' },
           maxDuration,
           thoroughness,
         });

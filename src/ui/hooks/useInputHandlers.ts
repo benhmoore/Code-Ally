@@ -40,6 +40,7 @@ import { redactSensitiveConfigCommand, redactSensitiveConfigCommandsInText } fro
 export interface InputHandlers {
   /** Handle regular user input (messages, commands, bash shortcuts) */
   handleInput: (input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }) => Promise<void>;
+  handleTaskWake: (input: string) => Promise<void>;
   /** Handle user interjection (submitting message mid-response) */
   handleInterjection: (message: string) => Promise<void>;
   handleBackgroundAndSubmit: InputHandlers['handleInput'];
@@ -100,7 +101,7 @@ export const useInputHandlers = (
   /**
    * Handle user input (messages, commands, bash shortcuts)
    */
-  const executeInput = useCallback(async function executeInput(input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }, signal?: AbortSignal, confirmed = false): Promise<void> {
+  const executeInput = useCallback(async function executeInput(input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }, signal?: AbortSignal, { confirmed = false, taskWake = false } = {}): Promise<void> {
     if (signal?.aborted) return;
     if (!ensureRouteAvailable()) return;
     const serviceRegistry = ServiceRegistry.getInstance();
@@ -163,7 +164,7 @@ export const useInputHandlers = (
           confirmCommand(result.confirm, async () => {
             if (accepted) return;
             accepted = true;
-            await executeInput(trimmed, mentions, signal, true);
+            await executeInput(trimmed, mentions, signal, { confirmed: true });
           });
           return;
         }
@@ -319,7 +320,7 @@ export const useInputHandlers = (
       let requestReturned = false;
       try {
         logger.debug('[INPUT_HANDLER]', 'Sending message to agent:', agent.getInstanceId());
-        const response = await agent.sendMessage(trimmed, undefined, base64Images);
+        const response = await agent.sendMessage(trimmed, taskWake ? { taskWake: true } : undefined, base64Images);
         requestReturned = true;
         logger.debug('[INPUT_HANDLER]', 'Received response (length:', response?.length || 0, ')');
 
@@ -395,6 +396,13 @@ export const useInputHandlers = (
     }
   }, [addDisplayMessage, commandHandler, ensureRouteAvailable, route, actions, confirmCommand]);
 
+  const handleTaskWake = useCallback((input: string) => {
+    return route.agent.getSession().submit(input, {
+      mode: 'internal',
+      execute: (text, signal) => executeInput(text, undefined, signal, { taskWake: true }),
+    }).then(() => undefined);
+  }, [route, executeInput]);
+
   const handleFollowUp = useCallback((input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }) => {
     if (!ensureRouteAvailable()) return Promise.resolve();
     return route.agent.getSession().submit(input, { mode: 'follow_up', execute: (text, signal) => executeInput(text, mentions, signal) }).then(() => undefined);
@@ -446,6 +454,7 @@ export const useInputHandlers = (
 
   return {
     handleInput,
+    handleTaskWake,
     handleBackgroundAndSubmit,
     handleInterjection,
     handleFollowUp,

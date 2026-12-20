@@ -54,9 +54,11 @@ export function isModelOnlyMessage(message: Message): boolean {
   if (message.role === 'system' || message.role === 'tool' || isAgentMessage(message)) return true;
   const meta = message.metadata;
   if (meta?.isConversationCheckpoint || meta?.deferredToolCatalogue || meta?.todoStateReminder) return true;
-  if (message.role !== 'user' || !meta || meta.submittedContent !== undefined) return false;
+  if (message.role !== 'user' || !meta) return false;
+  if (meta.taskWake || meta.ephemeral || meta.promptContextUpdate) return true;
+  if (meta.submittedContent !== undefined) return false;
   if (meta.visionObservation || meta.tool_result || meta.tool_status) return true;
-  if (!meta.backgroundTaskResult && !meta.ephemeral && !meta.persistent) return false;
+  if (!meta.backgroundTaskResult && !meta.persistent) return false;
   return message.content.startsWith('Deferred tool result for ')
     || message.content.startsWith('<system-reminder>')
     || message.content.startsWith('<system-reminder ')

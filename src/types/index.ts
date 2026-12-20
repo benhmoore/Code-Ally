@@ -87,6 +87,8 @@ export interface MessageMetadata {
   todoStateReminder?: boolean;
   /** Durable evidence delivered from a completed background agent. */
   backgroundTaskResult?: boolean;
+  /** Automatic continuation containing raw watched task output. */
+  taskWake?: boolean;
   /** Retain the original attachment locally, use separate observations for model input. */
   visionRouted?: boolean;
   /** Internal observations from the image inspection model. */

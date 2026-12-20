@@ -49,6 +49,11 @@ describe('live conversation bounds', () => {
     expect(call.output).toBe('Private report');
   });
 
+  it('hides automatic resume instructions while preserving identical human text', () => {
+    const user: Message = { role: 'user', content: 'Continue from where you left off. The previous turn was interrupted.' };
+    expect(boundVisibleMessages([{ ...user, metadata: { ephemeral: true } }, user])).toEqual([user]);
+  });
+
   it('keeps independent background updates alongside real user messages', () => {
     const messages: Message[] = [
       { role: 'user', content: 'Deferred tool result for example' },

@@ -56,7 +56,7 @@ function mount(stream = false) {
   const instance = render(<Harness/>, { stdout: stdout as unknown as NodeJS.WriteStream,
     debug: true, patchConsole: false, exitOnCtrlC: false });
   cleanups.push(() => instance.unmount());
-  return { agent, stdout, submit: (text: string) => handlers.handleInput(text), frontend: () => frontend };
+  return { agent, stdout, wake: (text: string) => handlers.handleTaskWake(text), submit: (text: string) => handlers.handleInput(text), frontend: () => frontend };
 }
 function brokenStream() {
   let delivered = false;
@@ -69,6 +69,18 @@ function brokenStream() {
 }
 
 describe('one owner presents terminal failures', () => {
+  it('shows a failed wake error without flashing the internal report in any frame', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Fixture request rejected' }), { status: 400 })));
+    const ui = mount();
+    const report = '[Background watch] private shell output';
+    await ui.wake(report);
+    await vi.waitFor(() => expect(plain(ui.stdout.frames.at(-1) ?? '')).toContain('Fixture request rejected'));
+    expect(ui.agent.getContextMessages().some(message => message.content === report)).toBe(true);
+    expect(plain(ui.stdout.frames.join(''))).not.toContain('[Background watch]');
+    expect(plain(ui.stdout.frames.join(''))).not.toContain('private shell output');
+  });
+
   it.each(['http400', 'partial'] as const)('renders one canonical error audit for %s through the input hook', async kind => {
     const fetch = vi.fn();
     if (kind === 'http400') fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Fixture request rejected' }), { status: 400 }));
