@@ -4,6 +4,8 @@
  * Executes bash commands with timeout, streaming output, and security validation.
  */
 
+import { rgPath } from '@vscode/ripgrep';
+import path from 'node:path';
 import { consumeAutoReadCommand, spawnReadCommand, type ReadCommandPlan } from '../security/ReadCommandPlan.js';
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
@@ -204,12 +206,12 @@ export class BashTool extends BaseTool {
           suggestion: 'Example: timeout=30 (30 seconds)',
         };
       }
-      if (timeout > 600) {
+      if (timeout > TIMEOUT_LIMITS.MAX / 1000) {
         return {
           valid: false,
-          error: 'timeout cannot exceed 600 seconds (10 minutes)',
+          error: `timeout cannot exceed ${TIMEOUT_LIMITS.MAX / 1000} seconds`,
           error_type: 'validation_error',
-          suggestion: 'Maximum timeout is 600 seconds',
+          suggestion: 'Use run_in_background for longer commands.',
         };
       }
     }
@@ -252,7 +254,9 @@ export class BashTool extends BaseTool {
           properties: {
             command: {
               type: 'string',
-              description: 'Shell command. Use non-interactive flags; stdin is closed.',
+              description: 'Bash with pipefail and bundled rg. Use non-interactive flags, stdin is closed. '
+                + (process.platform === 'darwin' ? 'macOS BSD grep lacks -P. ' : '')
+                + 'Check project dependencies first (e.g. python3 -c "import PIL" for Pillow).',
             },
             timeout: {
               type: 'integer',
@@ -361,6 +365,9 @@ export class BashTool extends BaseTool {
     // of opening an askpass helper, editor, pager, or credential prompt.
     Object.assign(safeEnv, {
       CI: '1',
+      NO_COLOR: '1',
+      FORCE_COLOR: '0',
+      PATH: [safeEnv.PATH, path.dirname(rgPath)].filter(Boolean).join(path.delimiter),
       GIT_TERMINAL_PROMPT: '0',
       GCM_INTERACTIVE: 'Never',
       SSH_ASKPASS_REQUIRE: 'never',

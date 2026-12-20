@@ -1,5 +1,6 @@
 import { CANCEL_APPROVAL, cancelApprovalDefinition } from './ApprovalQueue.js';
 import { VisionInspector } from './VisionInspector.js';
+import { attachDeferredResults } from './deferredResults.js';
 import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
@@ -1890,7 +1891,7 @@ export class Agent {
       // tool call during entirely ordinary use.
       this.conversationManager.reconcileToolCalls();
 
-      let sentMessages = withoutRoutedImages(this.conversationManager.getMessages());
+      let sentMessages = withoutRoutedImages(attachDeferredResults(this.conversationManager.getMessages()));
       const estimatedRequestTokens = this.tokenManager.estimateMessagesTokens(sentMessages)
         + this.tokenManager.estimateTokens(JSON.stringify(functions))
         + this.tokenManager.getCalibrationOverhead();
@@ -1910,7 +1911,7 @@ export class Agent {
         );
         budgetWarning.metadata = { ...(budgetWarning.metadata ?? {}), ephemeral: true };
         this.conversationManager.addMessage(budgetWarning);
-        sentMessages = withoutRoutedImages(this.conversationManager.getMessages());
+        sentMessages = withoutRoutedImages(attachDeferredResults(this.conversationManager.getMessages()));
         dynamicMaxTokens = requestOutputLimit(
           this.tokenManager.getContextSize(),
           this.tokenManager.estimateMessagesTokens(sentMessages)

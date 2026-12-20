@@ -167,7 +167,7 @@ describe('ApplyPatchTool', () => {
     expect(await fs.readFile(file, 'utf8')).toBe(original);
   });
 
-  it('validates the actual context location rather than trusting a stale line hint', async () => {
+  it('accepts unique exact context despite a stale line hint', async () => {
     const file = await fixture('prefix\ntarget\nold\n');
     reads.trackRead(file, 1, 1);
 
@@ -176,8 +176,14 @@ describe('ApplyPatchTool', () => {
       patch: '@@ -1,2 +1,2 @@\n target\n-old\n+new',
     });
 
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('unread lines 2-3');
+    expect(result.success).toBe(true);
+    expect(await fs.readFile(file, 'utf8')).toBe('prefix\ntarget\nnew\n');
+  });
+
+  it('still requires a read when only the line number disambiguates', async () => {
+    const file = await fixture('target\nold\ntarget\nold\n');
+    const result = await tool.execute({ file_path: file, patch: '@@ -1,2 +1,2 @@\n target\n-old\n+new' });
+    expect(result.error).toContain('unread lines 1-2');
   });
 
   it('preserves file bytes and read evidence after rejecting inexact whitespace', async () => {

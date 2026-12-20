@@ -22,7 +22,7 @@ function result(id: string, content: string, overrides: Partial<Message> = {}): 
   };
 }
 
-const bigPayload = 'line of file content\n'.repeat(100); // ~525 tokens
+const bigPayload = 'line of file content\n'.repeat(220); // ~1155 tokens
 
 describe('evictStaleToolOutputs', () => {
   it('evicts old large successful results and protects the recent working set', () => {
@@ -54,6 +54,21 @@ describe('evictStaleToolOutputs', () => {
     // Input messages were not mutated.
     expect(messages[1]!.content).toContain('line of file content');
     expect(messages[1]!.metadata?.contentEvicted).toBeUndefined();
+  });
+
+  it('scales observation retention with the context window and stops after sufficient savings', () => {
+    const messages = [result('large', 'x'.repeat(24000)), ...Array.from({ length: 15 }, (_, i) => result(String(i), bigPayload))];
+    expect(evictStaleToolOutputs(messages, estimate, undefined, 524288).evictedCount).toBe(1);
+    const limited = evictStaleToolOutputs(messages, estimate, undefined, 32768, 5000);
+    expect(limited.evictedCount).toBe(1);
+    expect(limited.messages[0]?.metadata?.contentEvicted).toBe(true);
+  });
+
+  it('protects modest reads across batches until they become stale', () => {
+    const messages = Array.from({ length: 9 }, (_, i) => result(String(i), 'x'.repeat(3200)));
+    const reclaimed = evictStaleToolOutputs(messages, estimate);
+    expect(reclaimed.evictedCount).toBe(1);
+    expect(reclaimed.messages[0]?.metadata?.contentEvicted).toBe(true);
   });
 
   it('never evicts errors, small results, or already-evicted stubs', () => {

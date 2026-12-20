@@ -5,6 +5,7 @@
  */
 
 import { BackgroundAgentManager, BackgroundAgentStatus, type BackgroundAgentTask } from '../services/BackgroundAgentManager.js';
+import { agentProgress } from '../services/agentProgress.js';
 import { Agent } from '../agent/Agent.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
 import { ActivityStream } from '../services/ActivityStream.js';
@@ -68,6 +69,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     throw error;
   }
 
+  task.previousMessageId = p.subAgent.getMessages?.().at(-1)?.id;
   // Defer execution until the complete settlement promise has been installed.
   const execute = async () => { task.result = await p.run(); };
   const execution = task.inputQueue
@@ -97,6 +99,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     if (task.cancellationRequested) status = 'cancelled';
     // Freeze the completed conversation before a pooled agent can be reused.
     // Pending follow-ups remain visible as unsent and can be recalled by the user.
+    const report = agentProgress(p.subAgent.getMessages?.() ?? [], task.previousMessageId).summary;
     const view = p.subAgent.getConversationView?.().getSnapshot();
     if (view) task.completedView = structuredClone(view);
     task.completedModel = p.subAgent.getModelClient?.().modelName;
@@ -110,6 +113,10 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     }
     if (cleanupFailures.length) {
       task.finalizationError = new AggregateError(cleanupFailures, 'Delegation cleanup failed');
+    }
+    if (report) {
+      if (task.error) task.error += '\n' + report;
+      else task.result = [task.result, report].filter(Boolean).join('\n');
     }
     task.status = status;
     task.endTime = Date.now();

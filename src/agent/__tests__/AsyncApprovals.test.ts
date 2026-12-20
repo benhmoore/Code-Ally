@@ -122,7 +122,7 @@ it('continues with reads, sleeps on idle, and resumes the frozen request exactly
   expect(f.ended.filter(id => id === 'a')).toHaveLength(1);
   const history = f.requests.at(-1)!;
   expect(history.filter(m => m.tool_call_id === 'a')).toHaveLength(1);
-  expect(history.some(m => m.metadata?.backgroundTaskResult && m.content.includes('evidence-a'))).toBe(true);
+  expect(history.some(m => m.role === 'tool' && m.tool_call_id === 'a' && m.content.includes('evidence-a'))).toBe(true);
   expect(permissionTask(history)).toBe('Work on separate files.');
   expect(reconstructToolCallsFromMessages(history, { get: () => null }).find(t => t.id === 'a')?.status).toBe(
     'success'
@@ -179,6 +179,16 @@ it('queues each Roughform call in Auto and preserves execution order across out-
   f.answer(0);
   await f.turn;
   expect(f.executed).toEqual(['inspect', ...remoteNames]);
+});
+
+it('allows a verified shell read while a separate request is pending', async () => {
+  const f = fixture([[remoteCalls[0]!], [{
+    id: 'list', type: 'function', function: { name: 'bash', arguments: { command: 'ls' } },
+  }]], 'auto');
+  await vi.waitFor(() => expect(f.executed).toEqual(['list']));
+  expect(f.prompts).toHaveLength(1);
+  f.answer(0);
+  await f.turn;
 });
 
 it('queues distinct shell prompts and releases an approved call after an earlier denial', async () => {

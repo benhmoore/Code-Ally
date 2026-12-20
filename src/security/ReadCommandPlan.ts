@@ -109,6 +109,11 @@ export function authorizeAutoReadCommand(args: Readonly<Record<string, unknown>>
   admissions.set(args, { plan: structuredClone(plan), argumentDigest });
 }
 
+// Scheduling hint only. Execution still consumes and revalidates the bound plan.
+export function hasAutoReadCommand(args: object): boolean {
+  return admissions.has(args);
+}
+
 export type ReadCommandAdmission = { kind: 'none' } | { kind: 'rejected'; reason: string } | { kind: 'approved'; plan: ReadCommandPlan };
 
 /** Consume, compare and revalidate approval; changed requests never fall back to Bash. */

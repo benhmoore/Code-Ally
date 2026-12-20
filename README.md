@@ -384,7 +384,7 @@ to the original connection. Changing a destination clears its fallback approvals
 | `provider` | `ollama` | `ollama`, `rapid-mlx`, `openai-compat`, `openai-responses`, or `anthropic` |
 | `endpoint` | `http://localhost:11434` | Provider base URL |
 | `api_key` | (none) | Bearer token for authenticated endpoints; Anthropic falls back to `ANTHROPIC_API_KEY` |
-| `context_size` | `32768` | Context window tokens; normal minimum target |
+| `context_size` | `32768` | Context window in tokens. Presets range from 32K to 512K (524288) where supported |
 | `temperature` | (model default) | Optional generation temperature override |
 | `max_tokens` | `16384` | Max tokens per response |
 | `reasoning_effort` | `low` | Default reasoning level (low/medium/high/xhigh/max) for models without a saved choice |
@@ -394,7 +394,7 @@ to the original connection. Changing a destination clears its fallback approvals
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `bash_timeout` | `120` | Command timeout (seconds) |
+| `bash_timeout` | `120` | Foreground wait in seconds (maximum 1200 per call) |
 | `permission_mode` | `auto` | Selective review by the primary model |
 | `reviewer_shadow` | `false` | Record reviewer recommendations while retaining manual approval |
 | `parallel_tools` | `true` | Enable parallel tool execution |
@@ -564,6 +564,17 @@ same reply. Prompts also show the exact command for inspection. Only the user
 can approve an open prompt.
 Privileged and other high-impact commands still require explicit approval.
 Run policies and execution restrictions still apply.
+
+While a prompt is open, verified workspace reads and commands independently
+approved as read-only can proceed. Keep reads separate from cleanup or builds.
+For example, combining a listing with `rm` makes the whole invocation a
+potential write. Converting a file with `sips` can also write outside the workspace,
+even when the destination is temporary.
+
+Bash starts with `NO_COLOR=1` and `FORCE_COLOR=0` and provides the bundled
+`rg` as a PATH fallback. On macOS use `rg` or `grep -E` for regular expressions
+instead of BSD grep's unsupported `-P`. For Python image scripts check
+`python3 -c "import PIL"` using the project's interpreter before rendering.
 
 Auto grep disables ripgrep configuration and inherited preprocessing settings.
 Auto uses the same isolated review for bounded new-file writes and contextual

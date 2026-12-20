@@ -389,63 +389,10 @@ describe('TodoManager', () => {
   });
 
 
-  describe('validation', () => {
-    describe('validateAtMostOneInProgress', () => {
-      it('should pass when zero in_progress', () => {
-        const todos = [todoManager.createTodoItem('Task', 'pending')];
-
-        const error = todoManager.validateAtMostOneInProgress(todos);
-
-        expect(error).toBeNull();
-      });
-
-      it('should pass when one in_progress', () => {
-        const todos = [
-          todoManager.createTodoItem('Task 1', 'in_progress'),
-          todoManager.createTodoItem('Task 2', 'pending'),
-        ];
-
-        const error = todoManager.validateAtMostOneInProgress(todos);
-
-        expect(error).toBeNull();
-      });
-
-      it('should fail when multiple in_progress', () => {
-        const todos = [
-          todoManager.createTodoItem('Task 1', 'in_progress'),
-          todoManager.createTodoItem('Task 2', 'in_progress'),
-        ];
-
-        const error = todoManager.validateAtMostOneInProgress(todos);
-
-        expect(error).toContain('Only ONE task can be "in_progress"');
-      });
-    });
-
-    describe('validateAllRules', () => {
-      it('should pass when all rules satisfied', () => {
-        const todos = [
-          todoManager.createTodoItem('Task 1', 'in_progress'),
-          todoManager.createTodoItem('Task 2', 'pending'),
-        ];
-
-        const error = todoManager.validateAllRules(todos);
-
-        expect(error).toBeNull();
-      });
-
-      it('should return error when multiple in_progress', () => {
-        const todos = [
-          todoManager.createTodoItem('Task 1', 'in_progress'),
-          todoManager.createTodoItem('Task 2', 'in_progress'),
-        ];
-
-        const error = todoManager.validateAllRules(todos);
-
-        expect(error).not.toBeNull();
-        expect(error).toContain('Only ONE task');
-      });
-    });
+  it('includes all parallel tasks in the active context', () => {
+    todoManager.setTodos(['A', 'B'].map(task => todoManager.createTodoItem(task, 'in_progress')));
+    expect(todoManager.generateActiveContext()).toContain('[ACTIVE] A');
+    expect(todoManager.generateActiveContext()).toContain('[ACTIVE] B');
   });
 
   describe('generateActiveContext', () => {

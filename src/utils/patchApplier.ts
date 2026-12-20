@@ -25,6 +25,7 @@ export interface PatchResult {
 
 export interface AppliedModelPatch extends PatchResult {
   /** Original-file line ranges whose exact text anchors the patch. */
+  contextualMatches?: number[];
   readRanges?: Array<{ start: number; end: number }>;
   /** Old-to-new line mappings for each applied hunk, in source order. */
   editRanges?: Array<{
@@ -212,6 +213,7 @@ function applyModelPatchExact(
 
   const normalizedSource = currentContent.replace(/\r\n/g, '\n');
   const sourceLines = normalizedSource.split('\n');
+  const contextualMatches: number[] = [];
   const readRanges: Array<{ start: number; end: number }> = [];
   const editRanges: NonNullable<AppliedModelPatch['editRanges']> = [];
   let precedingLineDelta = 0;
@@ -316,6 +318,10 @@ function applyModelPatchExact(
       );
     }
     previousSourceEnd = actualStart + oldLines.length;
+    // A numeric hint alone never establishes that the model knows this region.
+    if (candidates.length === 1 && hunk.lines.some(line => line.startsWith(' ') && line.trim())) {
+      contextualMatches.push(actualStart + 1);
+    }
     readRanges.push({
       start: actualStart + 1,
       end: actualStart + oldLines.length,
@@ -349,6 +355,7 @@ function applyModelPatchExact(
   return {
     success: true,
     content: result,
+    contextualMatches,
     readRanges,
     editRanges,
     hunkCount: patch.hunks.length,

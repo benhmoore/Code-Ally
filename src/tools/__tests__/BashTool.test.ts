@@ -130,6 +130,12 @@ describe('BashTool', () => {
       expect(properties.timeout?.description).toContain('default 120');
     });
 
+    it('defaults to plain output and provides rg even without a system copy', async () => {
+      const result = await bashTool.execute({ command: 'echo "$NO_COLOR:$FORCE_COLOR" && rg --version' });
+      expect(result.content).toContain('1:0');
+      expect(result.content).toContain('ripgrep');
+    });
+
     it('uses a noninteractive environment', async () => {
       const result = await bashTool.execute({ command: 'printf "%s:%s:%s" "$CI" "$GIT_TERMINAL_PROMPT" "$PAGER"' });
       expect(result.content).toBe('1:0:cat');

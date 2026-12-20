@@ -1,3 +1,4 @@
+import { agentProgress } from './agentProgress.js';
 import type { ConversationViewSnapshot } from './ConversationViewStore.js';
 import type { ConversationInputQueue } from './ConversationInputQueue.js';
 /**
@@ -60,6 +61,7 @@ export interface BackgroundAgentTask {
   promise: Promise<void>;
   /** The sub-agent instance — used for cancellation, transcript + token reads */
   subAgent: Agent;
+  previousMessageId?: string;
   completedView?: ConversationViewSnapshot;
   completedModel?: string;
   completedTokens?: number;
@@ -258,8 +260,11 @@ export class BackgroundAgentManager {
       const label = `${task.agentType} — "${summarizeTask(task)}"`;
 
       if (task.status === 'running') {
+        const messages = task.subAgent.getMessages?.() ?? [];
+        const { latest } = agentProgress(messages.slice(-12), task.previousMessageId);
         reminders.push(
           `Background agent ${task.id} [running]: ${label} (${elapsed}). ` +
+          (latest ? `Latest: ${latest}. ` : '') +
           `Reports automatically when done; cancel-agent(agent_id="${task.id}") stops it.`
         );
       } else if (!task.consumed && task.endTime && task.endTime >= recentCutoff) {

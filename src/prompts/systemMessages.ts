@@ -34,7 +34,7 @@ const DELEGATION_DIRECTIVES = `- Use agent for self-contained work. Set read_onl
 function behavioralDirectives(allowDelegation: boolean): string {
   return `Tool rules:
 - Choose the narrowest tool that directly matches the operation.
-- Read a file before editing it.
+- Read edit targets first unless a patch includes unique, exact unchanged context.
 - When scope is unknown, search or list first; when the target is known, read only the required ranges.
 - Batch related reads only when their combined output will fit the available budget. Do not reread whole files merely to orient.
 - After a checkpoint, trust its carried state and query only a specific missing fact needed by the next action.

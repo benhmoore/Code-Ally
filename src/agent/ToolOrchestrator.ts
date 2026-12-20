@@ -1,3 +1,4 @@
+import { hasAutoReadCommand } from '../security/ReadCommandPlan.js';
 import { ApprovalQueue, ApprovalWithdrawn, CANCEL_APPROVAL, type ApprovalGate } from './ApprovalQueue.js';
 /**
  * ToolOrchestrator - Handles concurrent and sequential tool execution
@@ -1173,8 +1174,13 @@ export class ToolOrchestrator {
 
       // Distinct elevated calls can all prompt. Keep the execution guard
       // for calls that were allowed without a prompt.
+      const decision = this.permissionDecisions.get(id);
+      const reviewedRead = decision?.verdict === 'allow' && decision.source === 'reviewer'
+        && typeof decision.explanation === 'object' && decision.explanation.mayMakeChanges === false;
+      const independentRead = tool?.effectFor(args) === 'read_only'
+        || (toolName === 'bash' && (hasAutoReadCommand(args) || reviewedRead));
       if (!gate.deferred && this.approvals.size &&
-        !this.approvals.independent(toolCall, args, tool?.effectFor(args) === 'read_only')) {
+        !this.approvals.independent(toolCall, args, independentRead)) {
         result = this.approvals.blocked(toolCall);
         return result;
       }

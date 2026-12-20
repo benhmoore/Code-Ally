@@ -37,7 +37,7 @@ describe('applyRuntimeConfigUpdates', () => {
       ...DEFAULT_CONFIG,
       model: 'main-model',
       service_model: null,
-      context_size: 262144,
+      context_size: 524288,
     };
     registry.registerInstance('config_manager', {
       getConfig: () => ({ ...config }),
@@ -62,10 +62,10 @@ describe('applyRuntimeConfigUpdates', () => {
 
     registry.registerInstance('agent', activeAgent);
 
-    applyRuntimeConfigUpdates(registry, { context_size: 262144 });
+    applyRuntimeConfigUpdates(registry, { context_size: 524288 });
 
-    expect(activeAgent.applyConfigUpdates).toHaveBeenCalledWith({ context_size: 262144 });
-    expect(tokenManager.getContextSize()).toBe(262144);
+    expect(activeAgent.applyConfigUpdates).toHaveBeenCalledWith({ context_size: 524288 });
+    expect(tokenManager.getContextSize()).toBe(524288);
     expect(registry.get('token_manager')).toBe(tokenManager);
   });
 
@@ -101,7 +101,7 @@ describe('applyRuntimeConfigUpdates', () => {
     applyRuntimeConfigUpdates(registry, {
       model: 'new-main-model',
       endpoint: 'http://localhost:9999',
-      context_size: 262144,
+      context_size: 524288,
     });
 
     expect(mainClient.setModelName).toHaveBeenCalledWith('new-main-model');
@@ -110,7 +110,7 @@ describe('applyRuntimeConfigUpdates', () => {
     expect(serviceClient.setSupportsImages).toHaveBeenCalledWith(false);
     expect(mainClient.setEndpoint).toHaveBeenCalledWith('http://localhost:9999');
     expect(serviceClient.setEndpoint).toHaveBeenCalledWith('http://localhost:9999');
-    expect(mainClient.setContextSize).toHaveBeenCalledWith(262144);
-    expect(serviceClient.setContextSize).toHaveBeenCalledWith(262144);
+    expect(mainClient.setContextSize).toHaveBeenCalledWith(524288);
+    expect(serviceClient.setContextSize).toHaveBeenCalledWith(524288);
   });
 });

@@ -135,14 +135,18 @@ describe('ToolValidator', () => {
       expect(result.error).toContain('timeout must be a positive number');
     });
 
-    it('should reject timeout > 600 seconds', () => {
+    it('accepts the advertised maximum wait', () => {
+      expect(validator.validateArguments(bashTool, bashFunctionDef, { command: 'ls', timeout: 1200 }).valid).toBe(true);
+    });
+
+    it('should reject timeout > 1200 seconds', () => {
       const result = validator.validateArguments(bashTool, bashFunctionDef, {
         command: 'ls',
-        timeout: 700,
+        timeout: 1201,
       });
 
       expect(result.valid).toBe(false);
-      expect(result.error).toContain('timeout cannot exceed 600 seconds');
+      expect(result.error).toContain('timeout cannot exceed 1200 seconds');
     });
 
     it('should reject empty command', () => {

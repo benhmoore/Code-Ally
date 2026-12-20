@@ -81,6 +81,7 @@ export class SetupWizard {
       { value: CONTEXT_SIZES.LARGE, label: '64K · More working context' },
       { value: CONTEXT_SIZES.XLARGE, label: '128K · Requires more memory' },
       { value: CONTEXT_SIZES.XXLARGE, label: '256K · Requires more memory' },
+      { value: CONTEXT_SIZES.XXXLARGE, label: '512K · Requires model support and more memory' },
     ];
     if (savedSize && !options.some(option => option.value === savedSize))
       options.push({ value: savedSize, label: `${savedSize.toLocaleString()} tokens · Saved setting` });

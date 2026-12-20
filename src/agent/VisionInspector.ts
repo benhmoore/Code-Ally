@@ -71,6 +71,7 @@ export class VisionInspector {
           const reference = source + ', image ' + (index + 1) + '/' + images.length;
           let evidence: string;
           let rejected = false;
+          let failure = 'the vision request failed';
           try {
             const result = await client.send(
               [
@@ -89,14 +90,13 @@ export class VisionInspector {
               }
             );
             if (signal.aborted) return;
-            if (
-              result.interrupted ||
-              result.error ||
-              result.partial ||
-              result.tool_calls?.length ||
-              !result.content?.trim()
-            )
-              throw new Error('No visual evidence');
+            if (result.interrupted) failure = 'inspection was interrupted';
+            else if (result.error) failure = 'the provider returned an error';
+            else if (result.partial) failure = 'the response was incomplete';
+            else if (result.tool_calls?.length) failure = 'unexpected tool request';
+            else if (!result.content?.trim()) failure = 'empty response';
+            else failure = '';
+            if (rejected || failure) throw new Error('No visual evidence');
             evidence =
               'Image analysis from ' +
               label +
@@ -111,11 +111,11 @@ export class VisionInspector {
               reference +
               ' with ' +
               label +
-              '. No visual evidence is available for this image.';
+              ' (' + (rejected ? 'image rejected' : failure) + '). Check /model vision. No visual evidence is available for this image.';
             status(
               rejected
                 ? label + ' cannot accept this image. Check /model vision.'
-                : 'Could not inspect image with ' + label + '. Check /model vision.', 'warning'
+                : 'Could not inspect image with ' + label + ' (' + failure + '). Check /model vision.', 'warning'
             );
           }
           append({ role: 'user', content: evidence, metadata: { backgroundTaskResult: true, persistent: true, visionObservation: true } });

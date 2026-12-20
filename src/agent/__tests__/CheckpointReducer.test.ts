@@ -145,10 +145,8 @@ describe('extractSemanticCheckpoint', () => {
       { id: 'u3', role: 'user', content: 'Continue through verification.', timestamp: 3 },
     ]);
 
-    expect(state.durableFacts).toEqual([{
-      text: 'Preserve this additional constraint.',
-      sourceMessageIds: ['u2'],
-    }]);
+    expect(state.durableFacts).toEqual([]);
+    expect(state.userDirections?.map(item => item.text)).toContain('Preserve this additional constraint.');
   });
 
   it('retains completed background-agent findings as durable evidence', () => {
@@ -183,28 +181,33 @@ describe('extractSemanticCheckpoint', () => {
     const state = extractSemanticCheckpoint(messages);
 
     expect(state.blockers).toHaveLength(0);
-    expect(state.completedWork).toHaveLength(1);
-    expect(state.completedWork[0]!.text).toContain('/repo/src/World.js');
+    expect(state.completedWork).toEqual([]);
   });
 
-  it('summarizes read results to a file inventory instead of embedding payloads', () => {
-    const bigBody = ['/repo/a.ts', '/repo/b.ts', '/repo/c.ts']
-      .map(file => `=== ${file} ===\n${'line of source code\n'.repeat(200)}`)
-      .join('\n');
-    const messages: Message[] = [toolResult({
-      id: 't1',
-      content: envelopeContent('call-t1', {
-        success: true, error: '', content: bigBody, files_read: 3, total_lines: 600,
-      }),
-    })];
+  it('retains a failing assertion after a long build log without todo validation noise', () => {
+    const state = extractSemanticCheckpoint([
+      toolResult({ id: 'todo', name: 'todo', is_error: true, content: 'invalid status' }),
+      toolResult({ id: 'test', name: 'bash', content: envelopeContent('test', {
+        success: false, error_type: 'command_failed', error: 'Command exited with code 1',
+        content: 'building\n'.repeat(300) + 'AssertionError: expected 8472 to be below 8200',
+      }) }),
+    ]);
+    expect(state.blockers).toHaveLength(1);
+    expect(state.blockers[0]?.text).toContain('expected 8472 to be below 8200');
+  });
 
-    const state = extractSemanticCheckpoint(messages);
-
-    const summary = state.completedWork[0]!.text;
-    expect(summary).toContain('Read 3 file(s)');
-    expect(summary).toContain('/repo/a.ts');
-    expect(summary).toContain('/repo/c.ts');
-    expect(summary.length).toBeLessThan(600);
+  it('keeps long intentions intact and retains measurements without transport noise', () => {
+    const intent = "I'll check " + 'component '.repeat(55) + 'then reduce the mesh.';
+    const state = extractSemanticCheckpoint([
+      { id: 'a', role: 'assistant', content: intent },
+      { id: 'v', role: 'user', content: 'Image analysis failed', metadata: { backgroundTaskResult: true, visionObservation: true } },
+      { id: 'd', role: 'user', content: 'Deferred tool result for bash (z).\n{}', metadata: { backgroundTaskResult: true } },
+      toolResult({ id: 'm', name: 'bash', content: envelopeContent('m', { success: true, content: 'machine: 8472 tris' }) }),
+    ]);
+    expect(state.durableFacts).toEqual([]);
+    expect(state.activeWork[0]?.text).toContain(intent);
+    expect(state.nextActions[0]?.text).toContain(intent);
+    expect(state.completedWork[0]?.text).toContain('8472 tris');
   });
 
   it('summarizes envelopes that carry a trailing system-reminder block', () => {

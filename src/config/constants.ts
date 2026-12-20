@@ -652,6 +652,9 @@ export const CONTEXT_SIZES = {
 
   /** Double extra large context window (256K tokens) */
   XXLARGE: 262144,
+
+  /** Largest setup preset (512K tokens) */
+  XXXLARGE: 524288,
 } as const;
 
 // ===========================================

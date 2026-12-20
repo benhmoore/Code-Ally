@@ -292,13 +292,13 @@ export class TodoManager {
     }
 
     const lines: string[] = [];
-    const inProgress = this.getInProgressTodo();
+    const inProgress = this.todos.filter(todo => todo.status === 'in_progress');
     const pending = this.todos.filter(t => t.status === 'pending');
     const completed = this.getCompletedTodos();
 
     // Show in-progress task
-    if (inProgress) {
-      lines.push(`  [ACTIVE] ${inProgress.task}`);
+    for (const todo of inProgress) {
+      lines.push(`  [ACTIVE] ${todo.task}`);
     }
 
     // Show pending tasks
@@ -338,33 +338,4 @@ export class TodoManager {
   }
 
 
-  /**
-   * Validate "at most ONE in_progress" rule
-   *
-   * Allows 0 or 1 in_progress todos to prevent confusion.
-   * Only blocks when multiple todos are marked in_progress simultaneously.
-   */
-  validateAtMostOneInProgress(todos: TodoItem[]): string | null {
-    const inProgressTodos = todos.filter(t => t.status === 'in_progress');
-    const inProgressCount = inProgressTodos.length;
-
-    // Allow 0 or 1 in_progress - only block when >1 (ambiguous state)
-    if (inProgressCount > 1) {
-      const taskDetails = inProgressTodos
-        .map(t => `"${t.task}" (id: ${t.id})`)
-        .join(', ');
-      return `Only ONE task can be "in_progress" at a time. Found ${inProgressCount} in_progress tasks: ${taskDetails}. Use the todo tool to mark all but one as pending.`;
-    }
-
-    return null;
-  }
-
-  /**
-   * Validate all todo rules in a single method
-   * Returns the first validation error encountered, or null if all validations pass
-   */
-  validateAllRules(todos: TodoItem[]): string | null {
-    // Validate "at most ONE in_progress" rule
-    return this.validateAtMostOneInProgress(todos);
-  }
 }

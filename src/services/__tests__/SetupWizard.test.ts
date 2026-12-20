@@ -10,6 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('essential setup services', () => {
   it('recommends 32K while retaining a previously saved context option', () => {
     const choices = new SetupWizard(manager).getContextSizeOptions(16384);
+    expect(choices.find(option => option.value === 524288)?.label).toContain('512K');
     expect(choices[0]?.value).toBe(32768);
     expect(choices.some(option => option.value === 16384)).toBe(true);
   });

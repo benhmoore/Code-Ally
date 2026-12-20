@@ -11,6 +11,27 @@ function fixture(): FleetDelegationParams {
 }
 
 describe('delegation settlement ownership', () => {
+  it('reports live progress and hands off confirmed edits and checks on cancellation', async () => {
+    const params = fixture();
+    const messages: import('../../types/index.js').Message[] = [];
+    params.subAgent.getMessages = () => messages;
+    params.run = async () => {
+      messages.push({ role: 'assistant', content: '', tool_calls: [
+        { id: 'a', type: 'function', function: { name: 'apply-patch', arguments: { file_path: 'mesh.ts' } } },
+        { id: 'b', type: 'function', function: { name: 'bash', arguments: { command: 'npm test' } } },
+      ] }, { role: 'tool', content: '', metadata: { tool_status: { a: 'success', b: 'error' } } });
+      expect(params.manager.getStatusReminders().join()).toContain('bash error npm test');
+      params.manager.cancelTask(params.manager.listTasks()[0]!.id);
+      return 'stopping';
+    };
+    const { taskId } = await runFleetDelegation(params);
+    const task = params.manager.getTask(taskId)!;
+    await task.promise;
+    expect(task.status).toBe('cancelled');
+    expect(task.result).toContain('Recorded edits: mesh.ts');
+    expect(task.result).toContain('Recent check commands: error npm test');
+  });
+
   it('returns immediately while retaining ownership through slow cleanup', async () => {
     vi.useFakeTimers();
     const params = fixture();

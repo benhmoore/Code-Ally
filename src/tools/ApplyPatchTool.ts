@@ -5,7 +5,7 @@ import { assertTextEditContent } from '../utils/textEditContent.js';
 import { applyModelPatch } from '../utils/patchApplier.js';
 export class ApplyPatchTool extends PreparedTextEditTool {
   readonly description =
-    'Modify one existing text file with contextual unified-diff hunks. Read each target region first. Use write only to create new files.';
+    'Modify one existing text file with contextual unified-diff hunks. Read targets first unless each hunk includes unchanged context and matches uniquely. Use write only to create new files.';
   getFunctionDefinition(): FunctionDefinition {
     return {
       type: 'function',
@@ -59,6 +59,10 @@ export class ApplyPatchTool extends PreparedTextEditTool {
   }
   protected transformSource(args: Readonly<Record<string, unknown>>, source: string) {
     const applied = applyModelPatch(args.patch as string, source);
+    if (applied.success && applied.contextualMatches?.length) {
+      const matched = new Set(applied.contextualMatches);
+      applied.readRanges = applied.readRanges?.filter(range => !matched.has(range.start));
+    }
     // An existing empty file still requires observation in this agent's scope.
     if (source === '' && applied.success) applied.readRanges = [{ start: 1, end: 1 }];
     return applied;

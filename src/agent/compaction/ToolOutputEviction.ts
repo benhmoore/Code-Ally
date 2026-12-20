@@ -57,8 +57,12 @@ export function evictStaleToolOutputs(
   messages: readonly Message[],
   estimateMessageTokens: (message: Message) => number,
   argumentPolicyFor: (toolName: string) => ToolArgumentCompactionPolicy | undefined = () => undefined,
+  contextWindow = 32768,
+  reclaimTarget = Infinity,
 ): EvictionResult {
-  const evictableIndexes: number[] = [];
+  const candidates: { index: number; savings: number }[] = [];
+  const recentLimit = Math.min(64, Math.max(8, Math.floor(contextWindow / 4096)));
+  const modestSize = Math.min(4096, Math.max(1024, Math.floor(contextWindow / 32)));
   const successfulOldCallIds = new Set<string>();
   let recentResultsSeen = 0;
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -68,12 +72,27 @@ export function evictStaleToolOutputs(
     recentResultsSeen++;
     if (recentResultsSeen <= PROTECTED_RECENT_RESULTS) continue;
     if (message.is_error || message.metadata?.isError) continue;
+    if (message.tool_call_id && message.metadata?.tool_result?.[message.tool_call_id]?.error_type) continue;
     if (message.tool_call_id) successfulOldCallIds.add(message.tool_call_id);
     if (message.metadata?.contentEvicted) continue;
-    if (estimateMessageTokens(message) < MIN_EVICTABLE_TOKENS) continue;
-    evictableIndexes.push(index);
+    const size = estimateMessageTokens(message);
+    if (size < MIN_EVICTABLE_TOKENS) continue;
+    // Keep modest observations across several parallel batches. Mutation
+    // receipts remain cheap to reconstruct from their argument summaries.
+    if (recentResultsSeen <= recentLimit && size < modestSize && !['write', 'apply-patch', 'edit'].includes(message.name ?? '')) continue;
+    const stub = { ...message, content: evictionStub(message, size) };
+    const savings = size - estimateMessageTokens(stub);
+    if (savings > 0) candidates.push({ index, savings });
   }
-  const evictable = new Set(evictableIndexes);
+  // Reclaim the largest results first, oldest first on ties. Stop once
+  // the caller's target includes enough headroom for the next batch.
+  const evictable = new Set<number>();
+  let reclaimed = 0;
+  for (const { index, savings } of candidates.sort((a, b) => b.savings - a.savings || a.index - b.index)) {
+    if (reclaimed >= reclaimTarget) break;
+    evictable.add(index);
+    reclaimed += savings;
+  }
   let evictedCount = evictable.size;
   const summaries = new Map<string, string>();
   const compactedCalls = messages.map((message) => {

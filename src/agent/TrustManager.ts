@@ -223,7 +223,7 @@ export class TrustManager {
       const parked = this.findParked(permissionSignature(toolName, args));
       if (parked) return this.promptForPermission(toolName, args, path, parked.reason, context?.signal);
     }
-    let reason: string | undefined;
+    let reason = mode === 'manual' && toolName === 'bash' ? 'Manual mode requires approval for shell commands.' : undefined;
     let explanation: PermissionDecision['explanation'];
     if ((mode === 'auto' || (mode === 'allow-all' && interactiveShell)) && this.permissionPolicy) {
       const startedInManual = this.permissionPolicy.getSnapshot().effectiveMode === 'manual';
@@ -261,7 +261,7 @@ export class TrustManager {
           'Choose an action consistent with the task or request explicit approval in Manual mode',
         ]);
       reason = result.reason;
-      if (interactiveShell && !reviewShell) reason = 'This command needs your explicit approval.';
+      if (interactiveShell && !reviewShell) reason = 'Privileged or high-impact shell operations require explicit approval.';
       explanation = result.explanation;
       // Manual fallback preserves ordinary read-only behavior, but a live Auto
       // policy's explicit ask must not be bypassed by tool capability metadata.

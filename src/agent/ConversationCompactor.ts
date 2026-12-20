@@ -9,6 +9,7 @@ import { logger } from '../services/Logger.js';
 import { isPersistentMessage } from '../utils/messagePersistence.js';
 import { findSafeSplitIndex } from '../utils/conversationRecovery.js';
 import { ContextBudgetPlanner, type ContextBudgetSnapshot } from './context/ContextBudget.js';
+import { attachDeferredResults } from './deferredResults.js';
 import { evictStaleToolOutputs } from './compaction/ToolOutputEviction.js';
 import {
   checkpointSourceDigest,
@@ -211,6 +212,10 @@ export class ConversationCompactor {
       this.conversationManager.getMessages(),
       message => this.tokenManager.estimateMessageTokens(message),
       this.argumentPolicyFor,
+      budget.contextWindow,
+      budget.contextWindow < 32768 ? Infinity :
+        (budget.exactInput ?? budget.estimatedInput) - budget.triggerBudget
+          + Math.ceil(budget.usableBudget * EVICTION_SKIP_HEADROOM_RATIO),
     );
     if (eviction.evictedCount > 0) {
       this.conversationManager.replaceActiveMessages(eviction.messages);
@@ -850,7 +855,7 @@ export class ConversationCompactor {
     const chunks: Message[][] = [];
     let chunk: Message[] = [];
     let used = 0;
-    for (const message of delta) {
+    for (const message of attachDeferredResults(delta)) {
       const tokens = this.tokenManager.estimateMessageTokens(message);
       if (tokens > maxTokens) {
         throw new Error('A checkpoint source message exceeds the reducer input budget');
@@ -870,7 +875,7 @@ export class ConversationCompactor {
       const currentChunk = chunks[chunkIndex]!;
       const transcript = currentChunk.map(message => JSON.stringify({
         id: message.id,
-        role: message.role,
+        role: message.metadata?.backgroundTaskResult ? 'background' : message.role,
         content: message.content,
         tool_call_id: message.tool_call_id,
         tool_calls: message.tool_calls,
@@ -884,6 +889,7 @@ export class ConversationCompactor {
             'Return a proposal with two objects: additions and frontier. This is not a full checkpoint. The harness owns objective and currentRequest; they are not output fields.',
             'In additions, return only new or revised userConstraints, decisions, completedWork, durableFacts, and artifacts. Existing records are retained without being regenerated. Return empty arrays for unchanged sections.',
             'In frontier, return the complete current activeWork, blockers, nextActions, and unresolvedQuestions because those sections replace their prior values.',
+            'Record outcomes, measurements and failing assertions. Omit routine reads, resolved errors, withdrawn operations, and tool transport messages. User directions belong in the existing archive, not durableFacts.',
             'For blockers, cite the original failed tool message IDs. The harness attaches literal diagnostics from that evidence; do not emit exactError or transcribe diagnostic whitespace into instructions.',
             'Do not include private reasoning. Every fact must cite one or more supplied message IDs.',
             'Keep the checkpoint concise: use one-sentence facts and never copy source bodies or raw tool output.',

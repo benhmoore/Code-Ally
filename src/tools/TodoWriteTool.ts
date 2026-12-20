@@ -31,7 +31,7 @@ interface TodoInput {
 export class TodoWriteTool extends BaseTool {
   readonly name = 'todo-write';
   readonly description =
-    'Replace the todo list. Each item needs content and status; [] clears it. Use at most one in_progress item.';
+    'Replace the todo list. Each item needs content and status; [] clears it. Use in_progress for each active parallel task.';
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
   readonly visibleInChat = false; // Todos shown in status bar, not as tool call entries
   readonly hideOutput = true; // Todo updates shown in status bar, not chat
@@ -75,7 +75,7 @@ export class TodoWriteTool extends BaseTool {
                   status: {
                     type: 'string',
                     enum: ['pending', 'in_progress', 'completed'],
-                    description: 'Task state; at most one item may be in_progress.',
+                    description: 'Task state.',
                   },
                 },
                 required: ['content', 'status'],
@@ -204,12 +204,6 @@ export class TodoWriteTool extends BaseTool {
       todoManager.createTodoItem(todo.content, todo.status)
     );
 
-    // Validate business rules (e.g., at most one in_progress)
-    const validationError = todoManager.validateAllRules(todoItems);
-    if (validationError) {
-      return this.formatErrorResponse(validationError, 'validation_error');
-    }
-
     // Replace the todo list
     todoManager.setTodos(todoItems);
 
@@ -229,9 +223,9 @@ export class TodoWriteTool extends BaseTool {
       message +=
         '\n\n✓ All todos completed! Next steps:\n  1. Add more todos if there\'s more work, OR\n  2. End your turn and respond to the user';
     } else if (incompleteCount > 0) {
-      const inProgressTodo = todoManager.getInProgressTodo();
-      if (inProgressTodo) {
-        message += `\n\n→ Currently working on: "${inProgressTodo.task}"`;
+      if (inProgressCount) {
+        const active = todoItems.filter(todo => todo.status === 'in_progress');
+        message += `\n\n→ Currently working on: ${active.map(todo => JSON.stringify(todo.task)).join(', ')}`;
       } else {
         const nextTodo = todoManager.getNextPendingTodo();
         if (nextTodo) {

@@ -1,3 +1,4 @@
+import { attachDeferredResults } from '../deferredResults.js';
 import { isApprovalDelay } from '../../utils/toolStatus.js';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -163,7 +164,14 @@ function assistantIntent(text: string): string {
   const compact = oneLine(text);
   const markers = [...compact.matchAll(/\b(?:let me|I['’]ll|I will|next\s*[:,]|now\s+(?:let me|I['’]ll|I will))\b/gi)];
   const lastMarker = markers.at(-1);
-  return (lastMarker ? compact.slice(lastMarker.index) : compact).slice(0, 400);
+  return boundedIntent(lastMarker ? compact.slice(lastMarker.index) : compact, 1600);
+}
+
+function boundedIntent(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const prefix = text.slice(0, limit - 2);
+  const boundary = [...prefix.matchAll(/[.!?](?=\s)/g)].at(-1)?.index;
+  return boundary !== undefined ? prefix.slice(0, boundary + 1) : prefix.replace(/\s+\S*$/, '') + ' …';
 }
 
 /** Structured error signals only. Prose that merely mentions "error" is not a blocker. */
@@ -185,7 +193,13 @@ function toolErrorText(payload: string, envelope: Record<string, unknown> | null
     : payload;
   // Diagnostics may quote whitespace-sensitive source. Bound the retained
   // excerpt without rewriting tabs, line breaks, or repeated spaces.
-  return envelopeError.slice(0, TOOL_ERROR_MAX_CHARS);
+  const diagnostics = envelope?.error_type === 'command_failed'
+    ? [envelope.stderr, envelope.content].filter(value => typeof value === 'string').join('\n').trim()
+    : '';
+  // Long build banners can otherwise displace the assertion entirely.
+  const assertion = diagnostics.search(/^(?:.*?\b(?:AssertionError|Expected|Received|FAIL)\b)/im);
+  const excerpt = assertion > 300 ? diagnostics.slice(assertion) : diagnostics;
+  return [envelopeError, excerpt].filter(Boolean).join('\n').slice(0, TOOL_ERROR_MAX_CHARS);
 }
 
 const CALL_SUBJECT_MAX_CHARS = 200;
@@ -238,14 +252,11 @@ function summarizeToolResult(
 ): string {
   const body = typeof envelope?.content === 'string' ? envelope.content : payload;
   const label = name || 'tool';
-  if (label === 'read') {
-    const files = [...body.matchAll(/^=== (.+?) ===$/gm)].map(match => match[1]!);
-    if (files.length > 0) {
-      const lineInfo = typeof envelope?.total_lines === 'number' ? ` (${envelope.total_lines} lines)` : '';
-      const listed = files.slice(0, 8).join(', ');
-      const suffix = files.length > 8 ? `, +${files.length - 8} more` : '';
-      return `${label}: Read ${files.length} file(s)${lineInfo}: ${listed}${suffix}`;
-    }
+  if (label === 'bash') {
+    const output = typeof envelope?.output === 'string' ? envelope.output : body;
+    const findings = output.split(/\r?\n/).map(oneLine).filter(line =>
+      line.length <= 220 && /\d/.test(line) && /\b(?:tests?|passed|failed|budget|tris|triangles|vertices|expected|received|limit|errors?|warnings?)\b/i.test(line));
+    if (findings.length) return `${toolLabel(label, subject)} succeeded: ${findings.slice(-3).join(' | ')}`;
   }
   if (subject) return `${toolLabel(label, subject)} succeeded`;
   const firstLine = body.split(/\r?\n/).map(oneLine).find(line => line.length > 0) ?? '';
@@ -281,6 +292,7 @@ export function extractSemanticCheckpoint(
   messages: readonly Message[],
   previous?: SemanticCheckpointStateV1 | null,
 ): SemanticCheckpointStateV1 {
+  messages = attachDeferredResults(messages);
   const state = previous ? structuredClone(previous) : emptySemanticCheckpoint();
   const outcomes = new Map(messages.filter(message => message.role === 'tool' && message.tool_call_id)
     .map(message => [message.tool_call_id!, message]));
@@ -306,10 +318,11 @@ export function extractSemanticCheckpoint(
     if (!id) continue;
     const content = message.content.trim();
 
-    if (isActualUserMessage(message) && content) {
-      state.durableFacts.push(fact((message.metadata?.submittedContent ?? content).slice(0, 1200), id));
+    if (message.metadata?.visionObservation && content.startsWith('Image analysis from ')) {
+      state.durableFacts.push(fact(content.slice(0, 4000), id));
     }
-    if (message.metadata?.backgroundTaskResult && content) {
+    if (message.metadata?.backgroundTaskResult && !message.metadata.visionObservation
+      && content.startsWith('Background agent ')) {
       state.durableFacts.push(fact(content.slice(0, 4000), id));
     }
     // Assistant prose is a claim, not evidence that work completed. Completion
@@ -319,10 +332,14 @@ export function extractSemanticCheckpoint(
     if (message.role === 'tool' && content) {
       if (message.tool_call_id && isApprovalDelay(message.metadata?.tool_result?.[message.tool_call_id]?.error_type)) continue;
       const toolName = message.name || 'tool';
+      if (['todo', 'todo-write', 'cancel-approval'].includes(toolName)
+        || message.metadata?.tool_result?.[message.tool_call_id ?? '']?.error_type === 'approval_cancelled') continue;
       const subject = callSubject(message.tool_call_id ? calls.get(message.tool_call_id) : undefined);
       const label = toolLabel(toolName, subject);
       const { payload, errorWrapped } = toolResultPayload(content);
       const envelope = parseToolEnvelope(payload);
+      // Keep only the latest outcome for each exact command or target.
+      if (subject) state.blockers = state.blockers.filter(blocker => !blocker.text.startsWith(blockerPrefix(label)));
       if (toolResultFailed(message, envelope, errorWrapped)) {
         const errorText = toolErrorText(payload, envelope);
         state.blockers.push({
@@ -330,12 +347,7 @@ export function extractSemanticCheckpoint(
           exactError: errorText,
         });
       } else {
-        // A later success of the same call (same tool, same command or
-        // target) resolves its earlier failures; they are no longer blockers.
-        if (subject) {
-          state.blockers = state.blockers.filter(blocker => !blocker.text.startsWith(blockerPrefix(label)));
-        }
-        if (!message.metadata?.contentEvicted) {
+        if (!message.metadata?.contentEvicted && !['read', 'glob', 'grep'].includes(toolName)) {
           // Evicted stubs carry no outcome worth summarizing; the artifact
           // records from their tool calls preserve what was touched.
           state.completedWork.push(fact(summarizeToolResult(message.name, payload, envelope, subject), id));
@@ -384,22 +396,6 @@ export function extractSemanticCheckpoint(
     const limit = key === 'userConstraints' ? Infinity : key === 'completedWork' || key === 'durableFacts' ? 12 : 6;
     state[key] = uniqueFacts(state[key] as any, limit) as any;
   }
-  // The authoritative fields already retain the first and latest user
-  // messages exactly. Keep durableFacts for intervening user input and derived
-  // facts, but do not spend checkpoint budget storing those requests twice.
-  const redundantUserFacts = new Map<string, string>();
-  for (const authoritative of [state.objective, state.currentRequest]) {
-    if (authoritative?.sourceMessageIds.length === 1) {
-      redundantUserFacts.set(
-        authoritative.sourceMessageIds[0]!,
-        authoritative.text.slice(0, 1200).trim(),
-      );
-    }
-  }
-  state.durableFacts = state.durableFacts.filter((entry) => {
-    if (entry.sourceMessageIds.length !== 1) return true;
-    return redundantUserFacts.get(entry.sourceMessageIds[0]!) !== entry.text;
-  });
   state.artifacts = dedupeArtifacts(state.artifacts);
   return state;
 }
@@ -685,11 +681,14 @@ export function fitSemanticCheckpointToTokenBudget(
     // summaries. Losing their tail silently drops acceptance criteria. If the
     // exact requests cannot coexist with the minimum checkpoint, the caller
     // must reclaim more tail or fail compaction explicitly.
-    for (const key of STATE_ARRAY_KEYS) fitted[key].forEach(trimFact as any);
+    for (const key of STATE_ARRAY_KEYS) {
+      if (key === 'activeWork' || key === 'nextActions') continue;
+      fitted[key].forEach(trimFact as any);
+    }
     fitted.artifacts.forEach(artifact => { artifact.reason = artifact.reason.slice(0, Math.max(80, limit / 2)); });
   };
 
-  truncate(800);
+  if (measure() > maxTokens) truncate(800);
   if (measure() > maxTokens) truncate(400);
   while (measure() > maxTokens && fitted.artifacts.length > 24) fitted.artifacts.shift();
 
@@ -698,6 +697,9 @@ export function fitSemanticCheckpointToTokenBudget(
     for (const key of removalOrder) fitted[key] = fitted[key].slice(-1) as any;
     fitted.artifacts = fitted.artifacts.slice(-12);
     truncate(240);
+    if (measure() > maxTokens) {
+      for (const item of [...fitted.activeWork, ...fitted.nextActions]) item.text = boundedIntent(item.text, 240);
+    }
   }
   // Absolute floor, preserving the historical worst-case convergence bound.
   while (measure() > maxTokens && fitted.artifacts.length > 3) fitted.artifacts.shift();

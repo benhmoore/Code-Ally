@@ -187,7 +187,9 @@ export class PermissionPolicyService {
         answer.decision === 'allow'
           ? 'The primary model approved this action.'
           : shell
-            ? 'This command needs your approval.'
+            ? answer.effect === 'may_change_state'
+              ? 'The reviewer flagged possible changes to files or system state.'
+              : 'The reviewer could not confirm this command is authorized by the task.'
             : answer.summary;
       return finish(
         shadow ? 'ask' : answer.decision,
