@@ -3,6 +3,7 @@ import { EventEmitter } from 'events';
 import { Box, render } from 'ink';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Message, ToolCallState } from '@shared/index.js';
+import { reconstructToolCallsFromMessages } from '@services/conversationTools.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { ConversationView } from '../ConversationView.js';
@@ -58,6 +59,33 @@ describe('ConversationView terminal stability', () => {
     instance.rerender(view(true));
     await vi.waitFor(() => expect(frame()).toContain('raw-detail'));
     expect(frame()).not.toContain('lookups');
+  });
+
+  test('keeps a deferred shell warning visible between routine commands after resume', async () => {
+    const stdout = new FakeStdout();
+    stdout.rows = 32;
+    const messages: Message[] = [
+      { role: 'assistant', timestamp: 1, content: '', tool_calls: [
+        { id: 'b', type: 'function', function: { name: 'bash', arguments: { command: 'false; true' } } },
+      ] },
+      { role: 'tool', tool_call_id: 'b', content: 'waiting', metadata: {
+        tool_result: { b: { error_type: 'permission_pending' } },
+      } },
+      { role: 'user', content: 'Deferred tool result for bash (b).\nPrivate trace', metadata: {
+        backgroundTaskResult: true, tool_status: { b: 'success' },
+        tool_result: { b: { warning: 'Earlier step returned nonzero', content: 'Private trace' } },
+      } },
+    ];
+    const calls = reconstructToolCallsFromMessages(messages, { get: () => null });
+    mounted.push(render(<ConversationView messages={messages} activeToolCalls={[
+      { id: 'a', toolName: 'bash', arguments: {}, status: 'success', startTime: 0 },
+      ...calls,
+      { id: 'c', toolName: 'bash', arguments: {}, status: 'success', startTime: 3 },
+    ]} staticRemountKey={0} isThinking/>, { stdout: stdout as unknown as NodeJS.WriteStream,
+      debug: true, exitOnCtrlC: false, patchConsole: false }));
+    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain('Earlier step returned nonzero'));
+    expect(stdout.frames.at(-1)).toContain('⚠');
+    expect(stdout.frames.at(-1)).not.toContain('Private trace');
   });
 
   test('keeps the same blank row before a running command when it finishes', async () => {

@@ -153,6 +153,9 @@ function boundTool(call: ToolCallState): ToolCallState {
       ...(call.mcp && { mcp: call.mcp }),
     };
   }
+  if (call.toolName === 'bash' && call.result?.warning && !result.result?.warning) {
+    result = { ...result, result: { ...result.result!, warning: call.result.warning } };
+  }
   if (call.result?.file_check?.passed === false && result.result?.file_check?.passed !== false) {
     result = { ...result, result: { ...result.result!, file_check: { passed: false, ...(call.result.file_check.skipped && { skipped: call.result.file_check.skipped }) } } };
   }

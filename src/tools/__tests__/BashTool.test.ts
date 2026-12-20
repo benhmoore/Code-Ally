@@ -43,6 +43,24 @@ describe('BashTool', () => {
       expect(result.return_code).toBe(0);
     });
 
+    it('flags a failed && chain masked by cleanup without skipping cleanup or changing the status', async () => {
+      const result = await bashTool.execute({
+        command: 'true && (exit 7) && echo skipped; echo cleanup-status=$?',
+      });
+      expect(result).toMatchObject({ success: true, return_code: 0, content: 'cleanup-status=7\n', stderr: '' });
+      expect(result.warning).toContain('earlier step returned nonzero');
+      expect(bashTool.getResultPreview(result)[0]).toContain('⚠');
+    });
+
+    it('leaves successful stderr and explicitly preserved failure statuses alone', async () => {
+      const ok = await bashTool.execute({ command: 'echo progress >&2; echo done' });
+      expect(ok.warning).toBeUndefined();
+      expect(ok.stderr).toBe('progress\n');
+      const failure = await bashTool.execute({ command: "trap 'echo cleanup' EXIT; false | true" });
+      expect(failure).toMatchObject({ success: false, return_code: 1, content: 'cleanup\n' });
+      expect(failure.warning).toBeUndefined();
+    });
+
     it('should handle command with non-zero exit code', async () => {
       const args = { command: 'exit 1' };
       const result = await bashTool.execute({

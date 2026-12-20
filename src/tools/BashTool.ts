@@ -135,6 +135,7 @@ export class BashTool extends BaseTool {
     'Execute shell commands. Use for running scripts, system operations, building/testing code';
   readonly usageGuidance = `**When to use bash:**
 - Use shell commands to run builds, tests, package managers, scripts, and processes.
+- Preserve the exit status of checks. Use && for dependent steps and an EXIT trap for cleanup so a successful cleanup cannot mask a failed check.
 - Do not create, delete, overwrite, or rewrite project source files through shell commands. Use write for new files and apply-patch for every existing text-file change.
 - Never terminate a process merely because it occupies a desired port. Stop only a process handle or PID created and recorded by the current session; otherwise choose another free endpoint.
 - For a server or watcher, set run_in_background=true and leave shell background operators such as & out of the command; the tool owns the process lifecycle.
@@ -497,9 +498,12 @@ export class BashTool extends BaseTool {
         detached: process.platform !== 'win32',
         env: this.getSafeEnvironment(),
       };
+      let intermediateNonzero = false;
       const child: ChildProcess = readPlan
         ? spawnReadCommand(readPlan, spawnOptions)
-        : spawnBashCommand(command, spawnOptions);
+        : spawnBashCommand(command, spawnOptions, initiallyBackground ? undefined : () => {
+            intermediateNonzero = true;
+          });
 
       const cancellation = new AbortController();
       const abortHandler = () => cancellation.abort();
@@ -694,6 +698,9 @@ export class BashTool extends BaseTool {
               content, // Human-readable output for LLM (formatted based on mode)
               stderr: stderr, // Warnings/info that appeared on stderr
               return_code: returnCode ?? 0,
+              ...(intermediateNonzero && {
+                warning: 'An earlier step returned nonzero before Bash exited 0. Verify which steps ran.',
+              }),
             })
           );
         }
@@ -793,7 +800,7 @@ export class BashTool extends BaseTool {
 
     // Show return code
     const returnCode = result.return_code ?? -1;
-    const status = returnCode === 0 ? '✓' : '✗';
+    const status = result.warning ? '⚠' : returnCode === 0 ? '✓' : '✗';
     lines.push(`${status} Exit code: ${returnCode}`);
 
     // Show first few lines of stdout

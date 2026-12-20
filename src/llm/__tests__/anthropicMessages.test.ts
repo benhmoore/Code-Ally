@@ -13,6 +13,7 @@ import {
   withCacheBreakpoints,
   type WireMessage,
 } from '../anthropicMessages.js';
+import { attachDeferredResults } from '../../agent/deferredResults.js';
 import { persistentMessage } from '../../utils/messagePersistence.js';
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
@@ -31,6 +32,34 @@ const state = (overrides: Partial<Extract<ProviderCheckpointState, { kind: 'anth
 });
 
 describe('prepareConversation', () => {
+  it('resumes a closed permission request after a discarded assistant draft without rewriting the prefix', () => {
+    const history: Message[] = [
+      { id: 'receipt', role: 'tool', tool_call_id: 'a', name: 'bash', content: 'Waiting',
+        metadata: { tool_result: { a: { error_type: 'permission_pending' } } } },
+      { id: 'completed', role: 'user', content: 'Deferred tool result for bash (a).\nActual output',
+        metadata: { backgroundTaskResult: true, tool_status: { a: 'success' } } },
+    ];
+    const prefix = [
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'bash', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'Waiting' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Waiting for approval' }] },
+    ];
+    const checkpoint = state({ messages: structuredClone(prefix), coveredMessageIds: ['receipt'],
+      pendingAssistant: { content: 'Waiting for approval', toolCallIds: [] } });
+    const prepared = prepareConversation(attachDeferredResults(history, checkpoint), checkpoint, { includeEphemeral: true });
+    const wire = requestMessages(prepared);
+    expect(wire.slice(0, -1)).toEqual(prefix);
+    expect(wire.at(-1)).toEqual({ role: 'user', content: [{ type: 'text', text: history[1]!.content }] });
+    const next = state({ messages: wire, coveredMessageIds: prepared.coveredMessageIds });
+    expect(prepareConversation(attachDeferredResults(history, next), next, { includeEphemeral: true }).appended).toEqual([]);
+    expect(attachDeferredResults(history, { kind: 'openai-responses', items: [], coveredMessageIds: ['receipt'] })).toEqual(history);
+    for (const fresh of [state(), { kind: 'chat' } as const]) {
+      expect(attachDeferredResults(history, fresh)).toMatchObject([
+        { role: 'tool', tool_call_id: 'a', content: 'Actual output' },
+      ]);
+    }
+  });
+
   it('lifts leading durable system messages into system and sends later ones as user text', () => {
     const prepared = prepare([
       { id: 's1', role: 'system', content: 'Rules.' },

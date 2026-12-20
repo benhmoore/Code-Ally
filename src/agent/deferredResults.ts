@@ -1,14 +1,22 @@
 import type { Message } from '../types/index.js';
+import type { ProviderCheckpointState } from './compaction/types.js';
 
 /** Keep the durable transcript chronological. On the wire replace the pending
- * receipt only while the original tool pair is still in the active window. */
-export function attachDeferredResults(messages: readonly Message[]): readonly Message[] {
+ * receipt only while the original tool pair is still in the active window
+ * and the provider has not already accepted that receipt. Replaying a second
+ * tool result for a closed call loses it during provider deduplication. */
+export function attachDeferredResults(
+  messages: readonly Message[],
+  state?: ProviderCheckpointState,
+): readonly Message[] {
+  const covered = state && state.kind !== 'chat' ? new Set(state.coveredMessageIds) : undefined;
   const pending = new Map<string, number>();
   const output: Message[] = [];
   for (const message of messages) {
     const id = message.tool_call_id;
     if (message.role === 'tool' && id) {
-      if (message.metadata?.tool_result?.[id]?.error_type === 'permission_pending') pending.set(id, output.length);
+      if (message.metadata?.tool_result?.[id]?.error_type === 'permission_pending'
+          && !(message.id && covered?.has(message.id))) pending.set(id, output.length);
       else pending.delete(id);
     }
     if (message.metadata?.backgroundTaskResult && message.content.startsWith('Deferred tool result for ')) {

@@ -10,11 +10,31 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
  * completed successfully unless the command explicitly handles a failure.
  * Profiles are disabled so user startup files cannot change automation.
  */
-export function spawnBashCommand(command: string, options: SpawnOptions): ChildProcess {
-  return spawn('bash', ['--noprofile', '--norc', '-o', 'pipefail', '-c', command], {
+export function spawnBashCommand(
+  command: string,
+  options: SpawnOptions,
+  onIntermediateNonzero?: () => void,
+): ChildProcess {
+  // ERR and errexit both miss a failed non-final member of an && list.
+  // DEBUG sees the previous status before the next top-level command runs.
+  // Observe once, without changing cleanup, interpreting stderr, or replacing
+  // the caller's EXIT trap. Node supplies a Unix socket for the extra pipe.
+  const observe = onIntermediateNonzero && process.platform !== 'win32' &&
+    Array.isArray(options.stdio) && options.stdio.length === 3;
+  const script = observe
+    ? "trap 'case $? in 0) ;; *) if [[ -S /dev/fd/3 ]]; then builtin printf x >&3; fi; trap - DEBUG ;; esac' DEBUG; " + command
+    : command;
+  const child = spawn('bash', ['--noprofile', '--norc', '-o', 'pipefail', '-c', script], {
     ...options,
+    ...(observe && Array.isArray(options.stdio) && { stdio: [...options.stdio, 'pipe'] }),
     shell: false,
   });
+  if (observe) {
+    const channel = child.stdio[3];
+    channel?.once('data', onIntermediateNonzero!);
+    channel?.on('error', () => { /* Diagnostic only, e.g. a user-closed descriptor. */ });
+  }
+  return child;
 }
 
 /** Hand off ownership only after spawn succeeds; failed spawn settles on close. */

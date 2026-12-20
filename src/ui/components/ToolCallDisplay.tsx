@@ -323,12 +323,13 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   // Custom tool branding must not hide permission or failure states.
   const outcome = getOutcomeLabel(toolCall);
   const standardStatus = toolCall.status === 'error' || !!outcome;
-  const statusColor = standardStatus
+  const shellWarning = toolCall.toolName === 'bash' && toolCall.status === 'success' && toolCall.result?.warning;
+  const statusColor = shellWarning ? UI_COLORS.WARNING : standardStatus
     ? getStatusColor(toolCall.status)
     : (toolCall.displayColor || getStatusColor(toolCall.status));
   const statusIcon = getStatusIcon(toolCall.status);
 
-  const prefixIcon = standardStatus
+  const prefixIcon = shellWarning ? '⚠' : standardStatus
     ? statusIcon
     : toolCall.displayIcon
       ? toolCall.displayIcon
@@ -403,6 +404,12 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
           <Text dimColor> · {durationStr}</Text>
         )}
       </Clickable>
+
+      {shellWarning && (
+        <Box paddingLeft={indent.length + 2}>
+          <Text color={UI_COLORS.WARNING} wrap="truncate-end">{stripAnsi(String(shellWarning)).replace(/\s+/g, ' ')}</Text>
+        </Box>
+      )}
 
       {toolCall.mcp?.warning && (
         <Box paddingLeft={indent.length + 2}>

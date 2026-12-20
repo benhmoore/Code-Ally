@@ -1912,7 +1912,11 @@ export class Agent {
       // tool call during entirely ordinary use.
       this.conversationManager.reconcileToolCalls();
 
-      let sentMessages = withoutRoutedImages(attachDeferredResults(this.conversationManager.getMessages()));
+      const providerState = this.conversationManager.getProviderState();
+      const requestMessages = () => withoutRoutedImages(
+        attachDeferredResults(this.conversationManager.getMessages(), providerState)
+      );
+      let sentMessages = requestMessages();
       const estimatedRequestTokens = this.tokenManager.estimateMessagesTokens(sentMessages)
         + this.tokenManager.estimateTokens(JSON.stringify(functions))
         + this.tokenManager.getCalibrationOverhead();
@@ -1932,7 +1936,7 @@ export class Agent {
         );
         budgetWarning.metadata = { ...(budgetWarning.metadata ?? {}), ephemeral: true };
         this.conversationManager.addMessage(budgetWarning);
-        sentMessages = withoutRoutedImages(attachDeferredResults(this.conversationManager.getMessages()));
+        sentMessages = requestMessages();
         dynamicMaxTokens = requestOutputLimit(
           this.tokenManager.getContextSize(),
           this.tokenManager.estimateMessagesTokens(sentMessages)
@@ -1971,7 +1975,7 @@ export class Agent {
         dynamicMaxTokens,
         signal: this.interruptionManager.beginRequest(),
         retryPolicy: 'foreground',
-        providerState: this.conversationManager.getProviderState(),
+        providerState,
       };
       try {
         this.lastRequestPreview = this.modelClient.previewRequest(sentMessages, requestOptions);
