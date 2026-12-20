@@ -141,10 +141,17 @@ export class PromptCacheKeeper {
       return;
     }
     const startedAt = Date.now();
+    // Timers can run late after laptop sleep or a change to the live setting.
+    if (startedAt >= this.anchor + this.ttlMs() ||
+        startedAt - this.lastRealStart > this.host.keepAliveMinutes() * 60_000) {
+      this.disarm();
+      return;
+    }
+    let refreshed: void | false = undefined;
     const controller = new AbortController();
     this.inFlight = controller;
     try {
-      await client.refreshPromptCache(snapshot.messages, {
+      refreshed = await client.refreshPromptCache(snapshot.messages, {
         ...structuredClone(snapshot.options),
         signal: controller.signal,
         activityStream: this.host.activityStream(),
@@ -157,6 +164,10 @@ export class PromptCacheKeeper {
     }
     // Disarmed or re-armed with a newer snapshot while the refresh ran.
     if (this.snapshot !== snapshot || controller.signal.aborted) return;
+    if (refreshed === false && this.anchor <= startedAt) {
+      this.disarm();
+      return;
+    }
     this.anchor = Math.max(this.anchor, startedAt);
     this.schedule();
   }

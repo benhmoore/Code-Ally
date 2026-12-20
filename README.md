@@ -203,6 +203,12 @@ or modifyOtherKeys; otherwise use Ctrl+B followed by Enter.
 
 ## Delegation
 
+Ally handles straightforward requests directly. Delegate when independent work
+can run in parallel or a large investigation benefits from a separate context.
+Research and planning default to `medium` (three minutes, up to 6,000 tokens
+per response). Implementation defaults to `uncapped`. Explicit depth choices
+override these defaults within the configured output limit.
+
 Use `agent(task_prompt="Trace the request path", read_only=true)` for investigation, web research or planning. Read-only tasks can inspect files, use web tools and exchange internal messages. Plan mode further limits new tasks to local inspection. Omit `read_only` for implementation. Delegates cannot spawn more tasks. The separate `sessions` tool searches past conversations with restricted read access.
 
 Delegated agents always run in the background. Ally receives task IDs immediately
@@ -397,6 +403,7 @@ to the original connection. Changing a destination clears its fallback approvals
 | `bash_timeout` | `120` | Foreground wait in seconds (maximum 1200 per call) |
 | `permission_mode` | `auto` | Selective review by the primary model |
 | `reviewer_shadow` | `false` | Record reviewer recommendations while retaining manual approval |
+| `reviewer_effort` | `inherit` | Reasoning effort for automatic reviews on supported models. Set independently of the main task with `/config set reviewer_effort=low`, or use `inherit` to follow the model setting. |
 | `parallel_tools` | `true` | Enable parallel tool execution |
 | `stream_responses` | `true` | Stream model responses independently of tool parallelism |
 
@@ -477,26 +484,30 @@ window costs more per request once it fills. Around `context_size=200000` and
 Below a 62,500-token window, compaction runs only when Ally asks for it, not
 also automatically on the server. Choose the reasoning effort with the model;
 the global `reasoning_effort` default of `low` applies to models without a
-saved choice. The status line shows the session's cost and what prompt
-caching saved.
+saved choice. The status line shows estimated session cost and net cache
+savings. Ally subtracts cache write premiums and the full cost of idle
+refreshes. If those costs outweigh read discounts, it shows the extra cost.
+Previously saved sessions retain their historical savings estimates.
 
 Anthropic's prompt cache entry lapses five minutes after the request that last
 read it, so an idle gap (stepping away, a long command, a pending permission
 prompt) would otherwise re-bill the whole context at the cache-write rate. For
 `prompt_cache_keepalive_minutes` (default 30, `0` disables) after your last
 request, Ally replays the cached prefix with a no-output request about every
-4.5 minutes. It bills only a cache read, which counts toward the session cost.
+4.5 minutes. Temporary tool output after the last cache marker is omitted.
+Ally skips expired entries and stops refreshing after a cache miss or failed
+refresh until another successful request. A miss can incur a new write charge.
+Set the window to `0` to avoid idle requests entirely.
 
-Providers that cache the request prefix (Anthropic and OpenAI Responses) re-bill
-the whole conversation whenever the tool list or the system prompt changes.
-`prompt_stability` (`auto`, the default, `stable` or `adaptive`) controls this: in `stable` mode, which
-`auto` selects for those providers, every eligible tool that fits the schema
-budget is sent from the first request, in a fixed order, and the list only grows
-until the conversation is compacted or you switch model. Deferring tools behind
-`tool-search` exists for local models with small contexts; with a large context
-everything usually fits, so nothing has to be loaded later. Tools that depend on
-state (background shells, agents, plan mode, approvals) are therefore present
-throughout, and calling one when it does not apply returns an error. The system prompt is likewise
+Changing tool definitions or system instructions can invalidate the cached
+prefix on Anthropic and OpenAI Responses. With `prompt_stability=auto` (the
+default), Ally loads built-in tools that fit the schema budget up front on
+these providers. It advertises plugin and MCP tools through `tool-search` and
+loads their schemas when requested. Required tools stay available. Loading a
+schema may cause a cache miss, so loaded tools remain available until
+compaction or a model switch, subject to permissions and registration.
+For frequent use of many extensions, `prompt_stability=stable` loads all
+eligible tools that fit up front. In either mode the system prompt is
 written once per checkpoint and model. If the git branch, an instruction file,
 the memory index, the additional directories or the reasoning effort change
 afterwards, Ally appends a short reminder with the changed values instead of

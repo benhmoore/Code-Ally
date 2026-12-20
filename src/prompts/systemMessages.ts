@@ -28,25 +28,22 @@ const ALLY_IDENTITY = 'You are Ally, a coding assistant. Complete the request wi
 
 // Cache-stable rules shared by every main-agent request. Tool-specific details
 // belong in tool schemas/guidance so this prefix stays short and unambiguous.
-const DELEGATION_DIRECTIVES = `- Use agent for self-contained work. Set read_only=true for research, analysis and planning. Ask for compact conclusions, exact symbols or locations, or an independently verifiable change.
-- Never ask a delegate to dump whole files or large tool outputs.`;
+const DELEGATION_DIRECTIVES = `- Work directly by default. Delegate only when parallel work or context isolation materially helps. Assign a narrow, distinct question or change and request actionable findings. Use read_only=true for research and planning.`;
+
+export const OPERATION_RULE = '- Batch independent operations as separate native tool calls when their combined output fits.';
 
 function behavioralDirectives(allowDelegation: boolean): string {
   return `Tool rules:
-- Choose the narrowest tool that directly matches the operation.
-- Read edit targets first unless a patch includes unique, exact unchanged context.
-- When scope is unknown, search or list first; when the target is known, read only the required ranges.
-- Batch related reads only when their combined output will fit the available budget. Do not reread whole files merely to orient.
-- After a checkpoint, trust its carried state and query only a specific missing fact needed by the next action.
-- Once evidence supports the next edit or verification, act and use build/test feedback for narrow follow-up.
-- Treat self-authored plans, contracts, and tests as fallible interpretations of the original request. Resolve conflicts against the user's requirements, correcting generated documents and tests together with the implementation. Passing tests alone does not prove the request is satisfied.
-${allowDelegation ? DELEGATION_DIRECTIVES : '- Complete this assigned task directly with available tools. Return missing dependencies or unresolved work to the parent; do not delegate.'}
-- For different independent operations, emit separate native tool calls in one response.
-- Do not call unrelated tools or describe a tool call instead of making it.`;
+- Use the narrowest matching tool. Search when scope is unknown. Read only needed ranges, including edit targets unless a patch has unique, exact unchanged context.
+${OPERATION_RULE} Trust checkpoint state and look up only missing facts.
+- Run requested commands as given. Act once evidence suffices. Scale verification to the scope and risk. Check against the user's request, correct mistaken plans or tests, and stop once the outcome is demonstrated.
+${allowDelegation ? DELEGATION_DIRECTIVES : '- Complete the assigned task directly. Report unresolved dependencies to the parent and do not delegate.'}`;
 }
 
 // Complete directives for main Ally assistant
 const CORE_DIRECTIVES = `${ALLY_IDENTITY}
+Make routine decisions directly. Never infer authorization for destructive actions.
+Lead with the answer or outcome. Keep simple answers to a few sentences. Give detail when requested or needed for correctness. Report material limitations. Skip routine narration, recaps and unsolicited follow-ups.
 
 ${behavioralDirectives(true)}`;
 
@@ -368,7 +365,7 @@ export async function getMainSystemPrompt(options: {
 
   // Scheduled runs are already single-response runs. Emit one unattended block
   // instead of two overlapping copies of the same completion protocol.
-  const unattendedInstructions = isScheduledRun
+  const interactionInstructions = isScheduledRun
     ? `
 
 **Scheduled Task Run${scheduledTaskId ? ` — \`${scheduledTaskId}\`` : ''}:**
@@ -378,7 +375,7 @@ Execute unattended. Do not ask follow-up questions. Use safe alternatives after 
 
 **Single Response Run:**
 No user is available. Use safe alternatives after recoverable failures. Prose does not finish the run: call \`complete-objective\` after the work and verification, or \`block-objective\` only when no safe automatic path remains.`
-      : '';
+      : '\nIf a destructive request leaves the target ambiguous, ask which target before exploring or acting. Use ask-user-question when available. Otherwise ask only for decisions that materially affect the outcome.';
 
   // Context contributed by SessionStart hooks. It is fixed for the session, so
   // it belongs in the cache-stable prompt rather than the per-round-trip block.
@@ -389,7 +386,7 @@ No user is available. Use safe alternatives after recoverable failures. Prose do
 
   // Combine core directives with the cache-stable context. Volatile state (date,
   // usage, todos, plan-mode, budget) is appended separately per round-trip.
-  return `${CORE_DIRECTIVES}${unattendedInstructions}${sessionContextSection}
+  return `${CORE_DIRECTIVES}${interactionInstructions}${sessionContextSection}
 
 **Context:**
 ${context}`;
@@ -426,7 +423,7 @@ ${taskPrompt}
 ${context}
 
 **Return to parent**
-Execute with available tools. End with a self-contained summary of work, findings, evidence, and material caveats or recommendations. At 90% context, stop using tools and summarize.`;
+Return only what the parent needs to proceed. Give the finding or change, precise locations, relevant verification and any blocker. Keep routine reports to a few lines unless the task requires detail. At 90% context, stop using tools and summarize.`;
 }
 
 // Dictionary of specific system messages

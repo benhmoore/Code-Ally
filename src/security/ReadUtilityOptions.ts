@@ -15,11 +15,11 @@ export function parseReadUtility(words: readonly string[], inputFromPipe: boolea
     if (!operands && word === '--') { operands = true; continue; }
     if (!operands && word.startsWith('-') && word !== '-') {
       if (program === 'head' || program === 'tail') {
-        const count = word === '-n' ? words[++index] : /^-n\d+$/.test(word) ? word.slice(2) : undefined;
+        const count = word === '-n' ? words[++index] : /^-n?(\d+)$/.exec(word)?.[1];
         if (!count || !/^\d+$/.test(count) || Number(count) < 1 || Number(count) > 10000 || flags.length) return null;
         flags.push('-n', String(Number(count)));
       } else {
-        const allowed = program === 'pwd' ? /^-P$/ : program === 'ls' ? /^-[laAh1dFptrS]+$/ : program === 'cat' ? /^-[nbsevt]+$/ : /^-[lwc]+$/;
+        const allowed = program === 'pwd' ? /^-P$/ : program === 'ls' ? /^-[laAh1dFptrS]+$/ : program === 'cat' ? /^-[nbsevt]+$/ : /^-[lwcm]+$/;
         if (!allowed.test(word)) return null;
         flags.push(word);
       }

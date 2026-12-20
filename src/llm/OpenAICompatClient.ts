@@ -10,6 +10,7 @@
  * tool-call arguments are JSON *strings* (not objects) in both directions.
  */
 
+import { cacheTokens, emitOpenAIUsage } from './openAIUsage.js';
 import { clampEffort } from '../config/reasoningEffort.js';
 import {
   ModelClient,
@@ -59,7 +60,7 @@ function openAIUsage(u: any): LLMResponse['usage'] | undefined {
   const promptTokens = typeof u.prompt_tokens === 'number' ? u.prompt_tokens : undefined;
   const completionTokens = typeof u.completion_tokens === 'number' ? u.completion_tokens : undefined;
   if (promptTokens === undefined && completionTokens === undefined) return undefined;
-  return { promptTokens, completionTokens };
+  return { promptTokens, completionTokens, ...cacheTokens(u.prompt_tokens_details) };
 }
 
 export class OpenAICompatClient extends ModelClient {
@@ -150,7 +151,7 @@ export class OpenAICompatClient extends ModelClient {
     const eventStream: ActivityStream | undefined = options.activityStream ?? this.activityStream;
 
     const requestId = `req-${Date.now()}-${Math.random().toString(ID_GENERATION.RANDOM_STRING_RADIX).substring(ID_GENERATION.RANDOM_STRING_SUBSTRING_START, ID_GENERATION.RANDOM_STRING_SUBSTRING_START + ID_GENERATION.RANDOM_STRING_LENGTH_LONG)}`;
-    let payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, options.responseSchema);
+    let payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, options.responseSchema, options.reasoningEffort);
     let requestContainsImages = payload.messages.some(message =>
       Array.isArray(message.content)
       && message.content.some((part: any) => part?.type === 'image_url')
@@ -159,7 +160,7 @@ export class OpenAICompatClient extends ModelClient {
     let usedImageFallback = false;
 
     try {
-      return await runWithRetries<LLMResponse>({
+      const result = await runWithRetries<LLMResponse>({
         allowFailover: options.allowFailover,
         signal,
         maxFailures: options.retryPolicy === 'foreground' ? RETRY_CONFIG.MAX_CONSECUTIVE_FAILURES : 3,
@@ -191,12 +192,14 @@ export class OpenAICompatClient extends ModelClient {
             imageInputUnavailable(messages, this.modelName, options, this.activityStream, true);
             this._supportsImages = false;
             usedImageFallback = true;
-            payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, options.responseSchema);
+            payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, options.responseSchema, options.reasoningEffort);
             requestContainsImages = false;
             return execute();
           }
         },
       });
+      emitOpenAIUsage(eventStream, requestId, parentId, 'openai-compatible', this.modelName, result.usage);
+      return result;
     } finally {
       this.activeRequests.delete(requestId);
     }
@@ -214,6 +217,7 @@ export class OpenAICompatClient extends ModelClient {
         temperature,
         dynamicMaxTokens,
         options.responseSchema,
+        options.reasoningEffort,
       ) as unknown as Record<string, unknown>,
     };
   }
@@ -226,6 +230,7 @@ export class OpenAICompatClient extends ModelClient {
     temperature?: number,
     dynamicMaxTokens?: number,
     responseSchema?: SendOptions['responseSchema'],
+    reasoningEffort = this._reasoningEffort,
   ): OpenAIPayload {
     const payload: OpenAIPayload = {
       model: this._modelName,
@@ -259,11 +264,11 @@ export class OpenAICompatClient extends ModelClient {
     // reasoning_effort over the /v1 API; the `think` boolean is Ollama-native and
     // has no /v1 equivalent, so it is omitted.
     const profile = resolveModelProfile(this._modelName);
-    const reasoning = reasoningRequestFields(profile, clampEffort(this._reasoningEffort, 'high'));
+    const reasoning = reasoningRequestFields(profile, clampEffort(reasoningEffort, 'high'));
     if (reasoning.reasoning_effort) {
       payload.reasoning_effort = reasoning.reasoning_effort;
-    } else if (profile.reasoningControl?.openAIReasoningEffort && this._reasoningEffort) {
-      payload.reasoning_effort = clampEffort(this._reasoningEffort, 'high');
+    } else if (profile.reasoningControl?.openAIReasoningEffort && reasoningEffort) {
+      payload.reasoning_effort = clampEffort(reasoningEffort, 'high');
     }
 
     if (functions && functions.length > 0) {

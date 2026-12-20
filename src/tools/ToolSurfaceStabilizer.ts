@@ -77,12 +77,14 @@ export interface ToolSurfaceStabilizerInput {
   /** State-dependent tools to include from the epoch's first request. */
   early: readonly string[];
   /**
-   * Schema token budget for the epoch's first surface. Every universe tool that
+   * Schema token budget for the epoch's first surface. Every eagerly loaded tool that
    * fits is sent from the start: loading one later through tool-search would
    * change the surface and re-bill the whole cached prefix, while sending it
-   * early costs only cached reads. Only what does not fit stays discoverable.
+   * early costs only cached reads. Optional on-demand tools stay discoverable.
    */
   schemaBudget?: number;
+  /** Optional schemas to leave discoverable until activated. Core, pinned and requested tools always win. */
+  deferUntilRequested?: (name: string) => boolean;
   disallowed?: readonly string[];
   estimateTokens: (text: string) => number;
 }
@@ -122,7 +124,7 @@ export class ToolSurfaceStabilizer {
       if (name !== TOOL_SEARCH_TOOL_NAME && universe.has(name)) this.sent.add(name);
     }
     for (const name of input.early) if (universe.has(name)) this.sent.add(name);
-    if (seeding && input.schemaBudget !== undefined) this.seed(universe, input.schemaBudget, input.estimateTokens);
+    if (seeding && input.schemaBudget !== undefined) this.seed(universe, input.schemaBudget, input.estimateTokens, input.deferUntilRequested);
     // tool-search joins once something is left to discover and then stays for
     // the epoch; removing it would change the surface as much as adding it.
     const undiscovered = [...universe.keys()].some(name => name !== TOOL_SEARCH_TOOL_NAME && !this.sent.has(name));
@@ -149,12 +151,15 @@ export class ToolSurfaceStabilizer {
     universe: ReadonlyMap<string, FunctionDefinition>,
     budget: number,
     estimateTokens: (text: string) => number,
+    deferUntilRequested?: (name: string) => boolean,
   ): void {
     const tokens = (name: string) => estimateTokens(JSON.stringify(universe.get(name)));
     let used = [...this.sent].filter(name => name !== TOOL_SEARCH_TOOL_NAME)
       .reduce((sum, name) => sum + tokens(name), 0);
+    const canDiscover = universe.has(TOOL_SEARCH_TOOL_NAME);
     const rest = [...universe.keys()]
       .filter(name => name !== TOOL_SEARCH_TOOL_NAME && !this.sent.has(name))
+      .filter(name => !canDiscover || !deferUntilRequested?.(name))
       .map(name => ({ name, cost: tokens(name) }))
       .sort((a, b) => a.cost - b.cost || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const { name, cost } of rest) {

@@ -22,7 +22,7 @@ import {
   normalizeProviderToolDefinitions,
 } from './runtimeToolProfiles.js';
 
-const SUITE = { id: 'code-ally-harness-ablation', version: 17 } as const;
+const SUITE = { id: 'code-ally-harness-ablation', version: 18 } as const;
 const FIXTURE_NOW = new Date('2026-08-17T14:08:36.000Z');
 const FIXTURE_TIME_ZONE = 'America/Chicago';
 
@@ -37,6 +37,7 @@ interface Options {
   output: string;
   resume: boolean;
   requestSnapshot?: string;
+  baselineReport?: string;
   promptVariants?: string[];
   sections: EvalRecord['section'][];
 }
@@ -202,6 +203,7 @@ function parseArgs(argv: string[]): Options {
     output: resolve(values.get('--output') ?? `model-eval-results/harness-ablation-${timestamp}.json`),
     resume,
     requestSnapshot: values.has('--request-snapshot') ? resolve(values.get('--request-snapshot')!) : undefined,
+    baselineReport: values.has('--baseline-report') ? resolve(values.get('--baseline-report')!) : undefined,
     promptVariants: values.has('--prompt-variants')
       ? values.get('--prompt-variants')!.split(',').map(value => value.trim()).filter(Boolean)
       : undefined,
@@ -1010,6 +1012,13 @@ async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const capturedRuntimeTools = await loadCapturedTools(options.requestSnapshot);
   const runtimeEvaluationTools = capturedRuntimeTools ?? runtimeCoreTools(options);
+  // These scenarios score the choice to clarify or delegate. Both choices
+  // need to be callable even on the small-context discovery profile.
+  const behaviorTools = capturedRuntimeTools ?? createRuntimeCoreToolDefinitionsForContext(
+    { planModeActive: false },
+    { ...DEFAULT_CONFIG, context_size: options.contextSize, max_tokens: options.maxTokens },
+    ['ask-user-question', 'agent'],
+  );
   const promptToolDensities = [
     'lean',
     'synthetic',
@@ -1017,7 +1026,7 @@ async function main(): Promise<void> {
     ...(capturedRuntimeTools ? ['captured_runtime'] : []),
   ] as Array<'lean' | 'synthetic' | 'runtime_core' | 'captured_runtime'>;
   const currentPrompt = await getMainSystemPrompt({ reasoningEffort: 'low' });
-  const promptCatalog = {
+  const promptCatalog: Record<string, string> = {
     minimal: MINIMAL_PROMPT,
     current_core: currentPrompt,
     concise: CONCISE_PROMPT,
@@ -1025,6 +1034,14 @@ async function main(): Promise<void> {
     decision_candidate: DECISION_CANDIDATE_PROMPT,
     ship_candidate: SHIP_CANDIDATE_PROMPT,
   };
+  if (options.baselineReport) {
+    const prior = JSON.parse(await readFile(options.baselineReport, 'utf8'));
+    const core = prior.prompts?.current_core;
+    if (prior.suite?.id !== SUITE.id || typeof core?.content !== 'string' || hash(core.content) !== core.sha256) {
+      throw new Error('Expected a harness report with an intact current_core prompt');
+    }
+    promptCatalog.prior_core = core.content;
+  }
   const promptNames = options.promptVariants ?? Object.keys(promptCatalog);
   const unknownPromptNames = promptNames.filter(name => !(name in promptCatalog));
   if (unknownPromptNames.length > 0) {
@@ -1045,6 +1062,7 @@ async function main(): Promise<void> {
   });
   const requestFixtures = createRequestFixtures(options, currentPrompt, dynamicContext, runtimeEvaluationTools);
   const toolProfiles = {
+    behavior: describeToolProfile(behaviorTools),
     synthetic: describeToolProfile(FULL_TOOLS),
     runtimeCore: describeToolProfile(runtimeCoreTools(options)),
     ...(capturedRuntimeTools ? { capturedRuntime: describeToolProfile(capturedRuntimeTools) } : {}),
@@ -1158,7 +1176,7 @@ async function main(): Promise<void> {
             const system = prompts[variant]!;
             for (const scenario of rotate(BEHAVIOR_SCENARIOS, orderOffset)) {
               if (!isCompleted(records, { section: 'behavior', model, repetition, variant, scenario })) {
-                await add(behaviorCase(client, model, repetition, variant, system, scenario, runtimeEvaluationTools, options));
+                await add(behaviorCase(client, model, repetition, variant, system, scenario, behaviorTools, options));
               }
             }
           }

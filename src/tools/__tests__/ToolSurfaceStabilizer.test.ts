@@ -22,7 +22,7 @@ function run(
   opts: {
     context?: RuntimeToolSelectionContext; activated?: string[]; requested?: string[]; budget?: number;
     pinned?: string[]; epoch?: string; disallowed?: string[]; universe?: FunctionDefinition[];
-    early?: string[]; seedBudget?: number;
+    early?: string[]; seedBudget?: number; deferUntilRequested?: (name: string) => boolean;
   } = {},
 ) {
   const defs = opts.universe ?? universe;
@@ -32,6 +32,7 @@ function run(
     disallowed: opts.disallowed, estimateTokens: estimate,
   });
   const result = stabilizer.stabilize({
+    deferUntilRequested: opts.deferUntilRequested,
     epoch: opts.epoch ?? 'p/m/none', universe: defs, fresh,
     early: opts.early ?? earlySurfaceTools({ delegated: false, interactive: true }),
     disallowed: opts.disallowed, estimateTokens: estimate,
@@ -136,6 +137,22 @@ describe('ToolSurfaceStabilizer', () => {
     expect(afterCompaction.names).not.toContain('mcp_a');
     run(s, { epoch: 'p/m/ckpt-1', requested: ['mcp_b'] });
     expect(run(s, { epoch: 'p/other-model/ckpt-1' }).names).not.toContain('mcp_b');
+  });
+
+  it('preserves access to extensions, pinned tools and already loaded schemas', () => {
+    const opts = {
+      seedBudget: 1_000_000, pinned: ['mcp_b'], deferUntilRequested: (name: string) => name.startsWith('mcp_'),
+    };
+    const s = new ToolSurfaceStabilizer();
+    const first = run(s, opts);
+    expect(first.names).toContain('mcp_b');
+    expect(first.result.deferred.map(t => t.name)).toContain('mcp_a');
+    const loaded = run(s, { ...opts, requested: ['mcp_a'] });
+    expect(loaded.names).toContain('mcp_a');
+    expect(run(s, opts).names).toEqual(loaded.names);
+    const fallback = run(new ToolSurfaceStabilizer(), { ...opts, disallowed: [TOOL_SEARCH_TOOL_NAME] });
+    expect(fallback.names).toContain('mcp_a');
+    expect(fallback.names).not.toContain(TOOL_SEARCH_TOOL_NAME);
   });
 
   it('seeds every tool that fits the budget, so nothing needs loading and tool-search is not sent', () => {

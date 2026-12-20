@@ -83,6 +83,8 @@ export type ProviderCheckpointState =
        * prefix and the prompt cache keeps matching.
        */
       messages: unknown[];
+      /** Last task context already present in the append-only stream. */
+      lastDynamicContext?: string;
       coveredMessageIds: string[];
       pendingAssistant?: { content: string; toolCallIds: string[] };
       /** Beta features the replayed history depends on (e.g. signed compaction blocks). */

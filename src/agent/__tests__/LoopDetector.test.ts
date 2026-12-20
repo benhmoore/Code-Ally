@@ -291,19 +291,15 @@ describe('LoopDetector', () => {
     });
 
     describe('Repeated File Access Detection', () => {
-      it('should detect repeated reads of same file', () => {
-        const readCall = createToolCall('Read', { file_path: '/test/file.ts' });
-
-        // Read same file 5 times (at threshold)
-        for (let i = 0; i < 5; i++) {
-          detector.recordToolCalls([readCall]);
+      it('allows distinct ranges in a single file and still flags repeated reads', () => {
+        for (let offset = 0; offset < 100; offset += 10) {
+          const read = createToolCall('read', { file_path: '/test/file.ts', offset, limit: 10 });
+          expect(detector.detectCycles([read]).size).toBe(0);
+          detector.recordToolCalls([read]);
         }
-
-        // 6th read should trigger repeated file warning
-        const cycles = detector.detectCycles([readCall]);
-
-        // May trigger exact_duplicate first, but should also track file access
-        expect(detector.getToolHistorySize()).toBe(5);
+        const duplicate = createToolCall('read', { file_path: '/test/file.ts', offset: 90, limit: 10 });
+        detector.recordToolCalls([duplicate]);
+        expect(detector.detectCycles([duplicate]).get(duplicate.id)?.issueType).toBe('exact_duplicate');
       });
 
       it('should track different files separately', () => {
@@ -326,30 +322,13 @@ describe('LoopDetector', () => {
     });
 
     describe('Similar Call Detection', () => {
-      it('should detect similar but not identical calls', () => {
-        // Configure detector with lower similar call threshold for testing
-        const testDetector = new LoopDetector({
-          instanceId: 'similar-test',
-          cycleThreshold: 10, // High threshold to avoid exact match
-        });
-
-        // Similar grep calls with slight variations
-        const call1 = createToolCall('Grep', { pattern: 'function foo', path: '/src', type: 'ts' });
-        const call2 = createToolCall('Grep', { pattern: 'function bar', path: '/src', type: 'ts' });
-        const call3 = createToolCall('Grep', { pattern: 'function baz', path: '/src', type: 'ts' });
-
-        testDetector.recordToolCalls([call1]);
-        testDetector.recordToolCalls([call2]);
-        testDetector.recordToolCalls([call3]);
-
-        // These share 2/3 parameters - should be similar at 60% threshold
-        const call4 = createToolCall('Grep', { pattern: 'function qux', path: '/src', type: 'ts' });
-        const cycles = testDetector.detectCycles([call4]);
-
-        // At 60% similarity, these should match (path and type are same)
-        if (cycles.size > 0) {
-          expect(cycles.get(call4.id)?.issueType).toBe('similar_calls');
+      it('accepts related searches with fresh evidence and clears empty-search guidance on a hit', () => {
+        for (let index = 0; index < 8; index++) {
+          const call = createToolCall('grep', { pattern: 'query' + index, path: '/src', type: 'ts', limit: 30, context: 2 });
+          detector.recordToolCalls([call], [{ success: true, total_matches: index < 7 ? 0 : 1 }]);
         }
+        const next = createToolCall('grep', { pattern: 'next', path: '/src', type: 'ts', limit: 30, context: 2 });
+        expect(detector.detectCycles([next]).size).toBe(0);
       });
     });
 

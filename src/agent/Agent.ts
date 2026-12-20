@@ -874,7 +874,7 @@ export class Agent {
    * Clears:
    * - Conversation history (messages, checkpoint tracking, token count)
    * - Nested delegation contexts (prevents routing to stale agent instances)
-   * - Per-invocation state (timeouts, exploratory streaks, cleanup queue)
+   * - Per-invocation state (timeouts, cleanup queue)
    * - Loop detectors (thinking and response loop detection)
    * - Interruption state
    *
@@ -905,7 +905,6 @@ export class Agent {
     // Reset every per-invocation field (counters, cleanup queue, request flags)
     this.invocationState.reset();
     this.turnAdmissionActive = false;
-    this.toolOrchestrator.resetExploratoryStreak();
 
     // Reset ALL loop detection (text patterns + tool cycle history)
     this.loopDetector.reset();
@@ -1157,9 +1156,6 @@ export class Agent {
       this.captureTodoBaseline();
 
       this.turnController.start();
-
-      // Reset exploratory tool streak on new user input
-      this.toolOrchestrator.resetExploratoryStreak();
 
       // Reset cleanup queue on new user input
       this.invocationState.pendingCleanupIds = [];
@@ -1636,6 +1632,10 @@ export class Agent {
       fresh: exposure,
       early: earlySurfaceTools({ delegated: !!this.config.isDelegatedAgent, interactive: exposure.stable.interactive }),
       disallowed: exposure.stable.disallowed,
+      // Automatic mode keeps built-ins warm and loads extension schemas on demand.
+      // Explicit stable mode retains eager loading for integration-heavy workflows.
+      deferUntilRequested: this.appConfig.prompt_stability === 'stable' ? undefined
+        : name => Boolean(this.toolManager.getTool(name)?.pluginName),
       schemaBudget: toolSchemaBudget(this.tokenManager.getContextSize(), this.appConfig.max_tokens),
       estimateTokens: text => this.tokenManager.estimateTokens(text),
     });
@@ -1831,12 +1831,12 @@ export class Agent {
     // ensureDeferredToolCatalogueMessage() for the cache rationale.
     this.ensureDeferredToolCatalogueMessage();
 
-    // Orchestrator guidance from the last tool batch (exploratory streaks,
-    // runtime status, checkpoint, time, cycle, focus) rides the same trailing
+    // Orchestrator guidance from the last tool batch (runtime status, checkpoint, time, cycle) rides the same trailing
     // ephemeral reminder as the volatile context: same round-trip the model
     // always saw it in, but as tail content whose strip never edits history
     // mid-sequence.
-    const dynamicContext = [baseDynamicContext, ...this.toolOrchestrator.drainBatchReminders()]
+    const guidance = this.toolOrchestrator.drainBatchReminders().filter(Boolean).join('\n\n');
+    const dynamicContext = [baseDynamicContext, guidance]
       .filter(part => part && part.length > 0)
       .join('\n\n');
 
@@ -1889,7 +1889,10 @@ export class Agent {
       // system reminders to user continuations for strict model templates.
       if (dynamicContext) {
         const dynamicReminder = createSystemReminder(dynamicContext, false);
-        dynamicReminder.metadata = { ...(dynamicReminder.metadata ?? {}), ephemeral: true };
+        dynamicReminder.metadata = {
+          ...dynamicReminder.metadata,
+          dynamicReminder: { context: baseDynamicContext, guidance },
+        };
         this.conversationManager.addMessage(dynamicReminder);
       }
 
@@ -1987,7 +1990,11 @@ export class Agent {
       // ephemeral reminders are stripped below and with the providerState that was sent).
       if (!response.interrupted && !response.error && !response.nativeCompaction) {
         const { signal: _signal, activityStream: _stream, ...cacheable } = requestOptions;
-        this.promptCacheKeeper.arm(sentMessages, cacheable, requestStartedAt);
+        if (response.usage?.cacheReadTokens === 0 && response.usage.cacheWriteTokens === 0) {
+          this.promptCacheKeeper.disarm();
+        } else {
+          this.promptCacheKeeper.arm(sentMessages, cacheable, requestStartedAt);
+        }
       }
 
       if (response.providerState) {

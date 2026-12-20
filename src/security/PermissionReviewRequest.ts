@@ -1,4 +1,4 @@
-import type { ModelClient } from '../llm/ModelClient.js';
+import type { ModelClient, ModelClientCapabilities } from '../llm/ModelClient.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { MAX_PERMISSION_REVIEW_BYTES } from './PermissionReviewLimits.js';
@@ -34,11 +34,19 @@ const ROLE = [
   'Use effect "may_change_state" for potential writes, deletions, uploads or services, "read_only" for inspection, or "unclear" for unknown effects.',
 ].join(' ');
 
-export function createPermissionReviewRequest(humanTask: string, tool: string, args: Record<string, unknown>) {
-  const messages = [
-    { role: 'system' as const, content: ROLE },
-    { role: 'user' as const, content: JSON.stringify({ humanTask, tool, operation: args }) },
-  ];
+export function createPermissionReviewRequest(
+  humanTask: string,
+  tool: string,
+  args: Record<string, unknown>,
+  capabilities?: Pick<ModelClientCapabilities, 'uncachedUserTail'>,
+) {
+  const task = { humanTask };
+  const action = { tool, operation: args };
+  const user = (data: object) => ({ role: 'user' as const, content: JSON.stringify(data) });
+  const input = capabilities?.uncachedUserTail
+    ? [user(task), { ...user(action), metadata: { uncachedTail: true } }]
+    : [user({ ...task, ...action })];
+  const messages = [{ role: 'system' as const, content: ROLE }, ...input];
   if (!humanTask.trim() || Buffer.byteLength(JSON.stringify(messages)) > MAX_PERMISSION_REVIEW_BYTES) return;
   return messages;
 }
@@ -46,7 +54,8 @@ export function createPermissionReviewRequest(humanTask: string, tool: string, a
 export async function reviewAction(
   model: Pick<ModelClient, 'send'>,
   messages: NonNullable<ReturnType<typeof createPermissionReviewRequest>>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  reasoningEffort?: string,
 ): Promise<ActionReview | { failure: string }> {
   const unavailable = { failure: 'The review request failed.' };
   const invalid = { failure: 'The reviewer returned an invalid decision.' };
@@ -65,6 +74,7 @@ export async function reviewAction(
         signal,
         stream: false,
         suppressThinking: true,
+        reasoningEffort,
         retryPolicy: 'auxiliary',
         responseSchema: REVIEW_RESPONSE,
         // Reasoning tokens can consume most of the output allowance before JSON begins.

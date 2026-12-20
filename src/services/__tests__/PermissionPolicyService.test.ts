@@ -70,6 +70,30 @@ describe('primary model permission review', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('limits an effort override to reviews and follows configuration changes', async () => {
+    const { service, action, send } = fixture({ reviewer_effort: 'low' });
+    await service.evaluate(action);
+    expect(send.mock.calls[0]![1].reasoningEffort).toBe('low');
+    service.configure(DEFAULT_CONFIG);
+    await service.evaluate(action);
+    expect(send.mock.calls[1]![1].reasoningEffort).toBeUndefined();
+  });
+
+  it('uses an uncached action only when supported and always submits the exact operation', async () => {
+    const { service, action, send } = fixture();
+    for (const uncachedUserTail of [true, false]) {
+      const capabilities = { nativeCompaction: false, exactInputTokens: false, opaqueReasoningReplay: false, uncachedUserTail };
+      await service.evaluate({ ...action, reviewModel: { ...action.reviewModel, capabilities } });
+      const [messages] = send.mock.calls.at(-1)!;
+      expect(messages).toHaveLength(uncachedUserTail ? 3 : 2);
+      expect(Boolean(messages.at(-1)?.metadata?.uncachedTail)).toBe(uncachedUserTail);
+      expect(Object.assign({}, ...messages.slice(1).map(m => JSON.parse(m.content)))).toEqual({
+        humanTask: action.task, tool: action.toolName,
+        operation: { command: action.args.command, working_dir: join(process.cwd(), 'src') },
+      });
+    }
+  });
+
   it('measures the full serialized messages and preserves complete authority at the limit', async () => {
     const { service, send, action } = fixture();
     await service.evaluate(action);

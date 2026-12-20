@@ -30,7 +30,7 @@ export interface SystemReminderConfig {
  * - REQUIREMENTS: Required tool calls and requirements system
  * - INTERRUPTIONS: User interruptions and activity timeouts
  * - PROGRESS: Checkpoint reminders
- * - GUIDANCE: Exploratory tool warnings, time reminders, focus reminders
+ * - GUIDANCE: Time reminders
  * - CYCLE_DETECTION: Repeated tool calls and patterns
  * - CONTEXT: Context usage warnings
  * - TOOL_SPECIFIC: Reminders injected by specific tools
@@ -184,29 +184,6 @@ otherwise continue directly.`,
   },
 
   // ===========================================
-  // GUIDANCE - EXPLORATORY TOOLS (Ephemeral)
-  // ===========================================
-  EXPLORATORY: {
-    /** Gentle warning - suggest agent(read_only=true) for efficiency */
-    // PERSIST: false - Ephemeral: Temporary coaching about agent(read_only=true) efficiency
-    // Cleaned up after turn since agent should apply pattern, not keep re-reading
-    GENTLE_WARNING: {
-      text: (consecutiveCount: number) =>
-        `You've made ${consecutiveCount} exploratory calls since the last concrete implementation step. Decide whether the evidence already supports the next edit. If it does, act now and let focused build/test feedback guide narrow follow-up. If the investigation is still genuinely broad, use cleanup-call and delegate it via agent(read_only=true) with a focused task_prompt.`,
-      persist: false,
-    },
-
-    /** Stern warning - agent wasting significant context */
-    // PERSIST: false - Ephemeral: Urgent coaching to stop wasting context budget
-    // Cleaned up after turn since agent should immediately switch to agent(read_only=true)
-    STERN_WARNING: {
-      text: (consecutiveCount: number) =>
-        `⚠️ CRITICAL: ${consecutiveCount} exploratory calls without an implementation step are consuming the working context. Diagnostic test/build calls do not by themselves resolve this loop. STOP manual exploration. Your next step must either execute the concrete edit already supported by evidence, or use cleanup-call and delegate a still-broad investigation via agent(read_only=true) with a focused task_prompt. Do not perform another read/search merely for reassurance.`,
-      persist: false,
-    },
-  },
-
-  // ===========================================
   // GUIDANCE - TIME REMINDERS (Ephemeral)
   // ===========================================
   TIME: {
@@ -242,22 +219,6 @@ otherwise continue directly.`,
     // Cleaned up after turn since time state is dynamic and updated each turn
     EXCEEDED_100: {
       text: '⏰ TIME EXCEEDED! You have surpassed your allotted time. Wrap up your work immediately and summarize what is left, if any.',
-      persist: false,
-    },
-  },
-
-  // ===========================================
-  // GUIDANCE - FOCUS REMINDER (Ephemeral)
-  // ===========================================
-  FOCUS: {
-    /** Focus reminder based on in_progress todo */
-    // PERSIST: false - Ephemeral: Temporary focus reminder based on current todo
-    // Cleaned up after turn since todo state is dynamic and updated each turn
-    TODO_FOCUS: {
-      text: (todoTask: string, toolCallSummary: string) =>
-        `Stay focused. You're working on: ${todoTask}.${toolCallSummary}
-
-Stay on task. Use todo-write to update status and mark todos as complete when finished.`,
       persist: false,
     },
   },
@@ -354,7 +315,7 @@ Stay on task. Use todo-write to update status and mark todos as complete when fi
     // PERSIST: false - Volatile state rendered at the request tail. Keeping an
     // old todo snapshot in durable history contradicts later mutations.
     EMPTY_LIST: {
-      text: 'Todo list empty. For multi-step tasks, use todo-write to track progress.',
+      text: 'Todo list empty. Use todo-write when tracking several tasks would help. Skip it for straightforward work.',
       persist: false,
     },
   },

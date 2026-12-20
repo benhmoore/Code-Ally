@@ -11,16 +11,18 @@ import { ToolSearchTool } from '../../tools/ToolSearchTool.js';
 import { WebFetchTool } from '../../tools/WebFetchTool.js';
 import type { Config } from '@shared/index.js';
 
-function makeAgent(opts: { stablePromptPrefix?: boolean; setting?: Config['prompt_stability']; model?: string }) {
+function makeAgent(opts: { stablePromptPrefix?: boolean; setting?: Config['prompt_stability']; model?: string; extension?: boolean }) {
   const stream = new ActivityStream();
   const client = {
     send: vi.fn(), close: vi.fn(), cancel: vi.fn(), setModelName: vi.fn(),
     providerId: 'prov', modelName: opts.model ?? 'm1',
     capabilities: { stablePromptPrefix: opts.stablePromptPrefix },
   } as any;
+  const extension = new WebFetchTool(stream);
+  if (opts.extension) Object.assign(extension, { pluginName: 'example' });
   const tools = new ToolManager([
     new ReadTool(stream), new WaitTool(stream), new BashOutputTool(stream), new KillShellTool(stream),
-    new ToolSearchTool(stream), new WebFetchTool(stream),
+    new ToolSearchTool(stream), extension,
   ]);
   const agent = new Agent(client, tools, stream, {
     config: { model: 'm1', endpoint: 'http://x', context_size: 8192, max_tokens: 1024,
@@ -47,6 +49,13 @@ describe('Agent tool surface mode', () => {
     expect(makeAgent({ stablePromptPrefix: true }).surface()).toContain('wait');
     expect(makeAgent({ stablePromptPrefix: true, setting: 'adaptive' }).surface()).not.toContain('wait');
     expect(makeAgent({ stablePromptPrefix: false, setting: 'stable' }).surface()).toContain('wait');
+  });
+
+  it('defers extensions by registration metadata only in automatic mode', () => {
+    const options = { stablePromptPrefix: true, extension: true };
+    expect(makeAgent(options).surface()).not.toContain('web-fetch');
+    expect(makeAgent(options).surface()).toContain('tool-search');
+    expect(makeAgent({ ...options, setting: 'stable' }).surface()).toContain('web-fetch');
   });
 
   it('stable surface is identical across background-task state flips and resets on model switch', () => {

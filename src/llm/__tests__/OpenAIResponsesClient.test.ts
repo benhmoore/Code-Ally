@@ -25,9 +25,10 @@ describe('OpenAIResponsesClient stateless replay', () => {
     const result = transport.toResult({
       output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Hi' }] }],
       output_text: 'Hi',
-      usage: { input_tokens: 10, output_tokens: 2 },
+      usage: { input_tokens: 10, output_tokens: 2, input_tokens_details: { cached_tokens: 7, cache_write_tokens: 2 } },
     }, prepared);
 
+    expect(result.usage).toMatchObject({ promptTokens: 10, cacheReadTokens: 7, cacheWriteTokens: 2 });
     const next = transport.prepareInput([
       ...first,
       { id: 'assistant-1', role: 'assistant', content: 'Hi' },

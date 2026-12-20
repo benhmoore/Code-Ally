@@ -25,7 +25,7 @@ export interface PermissionEvaluation {
   /** Original human instructions, never tool output or an agent's justification. */
   task?: string;
   signal?: AbortSignal;
-  reviewModel?: Pick<ModelClient, 'send' | 'modelName'>;
+  reviewModel?: Pick<ModelClient, 'send' | 'modelName'> & Partial<Pick<ModelClient, 'capabilities'>>;
 }
 // Verified reads already have a complete local plan. Describe it without
 // sending file paths to the model or delaying execution for another request.
@@ -74,6 +74,7 @@ export class PermissionPolicyService {
   private readonly listeners = new Set<() => void>();
   private controller = new AbortController();
   private shadow = false;
+  private reviewerEffort?: string;
   private generation = 0;
   private activeReviews = 0;
   private closed = false;
@@ -96,6 +97,7 @@ export class PermissionPolicyService {
     this.controller = new AbortController();
     this.generation++;
     this.activeReviews = 0;
+    this.reviewerEffort = config.reviewer_effort === 'inherit' ? undefined : config.reviewer_effort;
     this.shadow = config.reviewer_shadow && config.permission_mode !== 'manual';
     this.publish({
       requestedMode: config.permission_mode,
@@ -154,7 +156,8 @@ export class PermissionPolicyService {
     const messages = createPermissionReviewRequest(
       input.task,
       input.toolName,
-      shell ? { ...input.args, working_dir: policy.review?.workingDirectory } : input.args
+      shell ? { ...input.args, working_dir: policy.review?.workingDirectory } : input.args,
+      input.reviewModel.capabilities
     );
     if (!messages)
       return finish('ask', 'The action and task exceed the 64 KiB automatic review limit.', 'policy', 'unavailable');
@@ -167,7 +170,7 @@ export class PermissionPolicyService {
     this.activeReviews++;
     this.publish({ reviewing: true });
     try {
-      const answer = await reviewAction(input.reviewModel, messages, signal);
+      const answer = await reviewAction(input.reviewModel, messages, signal, this.reviewerEffort);
       if (stale()) return finish('ask', 'Automatic review was cancelled.', 'policy', 'unavailable');
       if (deadline.aborted)
         return finish('ask', 'Automatic review timed out after ' + API_TIMEOUTS.PERMISSION_REVIEW_TIMEOUT / 1000 + ' seconds.', 'policy', 'unavailable');

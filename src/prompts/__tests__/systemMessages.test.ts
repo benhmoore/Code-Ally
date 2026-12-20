@@ -10,6 +10,7 @@ describe('systemMessages', () => {
       thoroughness,
     });
     expect(prompt).toContain('do not delegate');
+    expect(prompt).toContain('Keep routine reports to a few lines');
     expect(prompt).not.toContain('**Delegation**');
     expect(prompt).not.toContain('explore()');
     expect(prompt).not.toContain('delegate details');
@@ -20,6 +21,8 @@ describe('systemMessages', () => {
     const interactive = await getMainSystemPrompt();
     const unattended = await getMainSystemPrompt({ isOnceMode: true, reasoningEffort: 'high' });
     expect(interactive).not.toContain('Single Response Run');
+    expect(interactive).toContain('Use ask-user-question when available');
+    expect(unattended).not.toContain('Use ask-user-question when available');
     expect(unattended).toContain('Single Response Run');
     expect(unattended).not.toContain('Scheduled Task Run');
     expect(unattended).toContain('- Reasoning: high');
@@ -53,23 +56,17 @@ describe('systemMessages', () => {
     expect(prompt).not.toContain('alert()');
   });
 
-  it('uses the ablation-selected stable prompt prefix', async () => {
-    const prompt = await getMainSystemPrompt({ reasoningEffort: 'low' });
-
-    expect(prompt.startsWith(`You are Ally, a coding assistant. Complete the request with the fewest correct operations.
-
-Tool rules:
-- Choose the narrowest tool that directly matches the operation.
-- Read edit targets first unless a patch includes unique, exact unchanged context.
-- When scope is unknown, search or list first; when the target is known, read only the required ranges.
-- Batch related reads only when their combined output will fit the available budget. Do not reread whole files merely to orient.
-- After a checkpoint, trust its carried state and query only a specific missing fact needed by the next action.
-- Once evidence supports the next edit or verification, act and use build/test feedback for narrow follow-up.
-- Treat self-authored plans, contracts, and tests as fallible interpretations of the original request. Resolve conflicts against the user's requirements, correcting generated documents and tests together with the implementation. Passing tests alone does not prove the request is satisfied.
-- Use agent for self-contained work. Set read_only=true for research, analysis and planning. Ask for compact conclusions, exact symbols or locations, or an independently verifiable change.
-- Never ask a delegate to dump whole files or large tool outputs.
-- For different independent operations, emit separate native tool calls in one response.
-- Do not call unrelated tools or describe a tool call instead of making it.`)).toBe(true);
+  it('keeps scope, autonomy and delegation guidance in the stable prompt', async () => {
+    const prompt = await getMainSystemPrompt({ contextSections: [] });
+    expect(prompt).toContain('fewest correct operations');
+    expect(prompt).toContain('Make routine decisions');
+    expect(prompt).toContain('Lead with the answer or outcome');
+    expect(prompt).toContain('Scale verification to the scope and risk');
+    expect(prompt).toContain('Work directly by default');
+    expect(prompt).toContain('read_only=true');
+    expect(prompt).toContain('narrow, distinct question or change');
+    expect(prompt).toContain('separate native tool calls');
+    expect(prompt).toContain('unique, exact unchanged context');
   });
 
   it('renders volatile context deterministically with an injected clock and zone', async () => {

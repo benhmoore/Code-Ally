@@ -301,7 +301,7 @@ export class OllamaClient extends ModelClient {
     logger.debug('[OLLAMA_CLIENT] Starting request:', requestId);
 
     // Prepare payload
-    let payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, responseSchema?.schema);
+    let payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, responseSchema?.schema, options.reasoningEffort);
     let requestContainsImages = payload.messages.some(message => (message.images?.length ?? 0) > 0);
     if (this._supportsImages === false) imageInputUnavailable(messages, this.modelName, options, this.activityStream);
     let usedImageFallback = false;
@@ -354,7 +354,7 @@ export class OllamaClient extends ModelClient {
             imageInputUnavailable(messages, this.modelName, options, this.activityStream, true);
             this._supportsImages = false;
             usedImageFallback = true;
-            payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, responseSchema?.schema);
+            payload = this.preparePayload(messages, functions, stream, temperature, dynamicMaxTokens, responseSchema?.schema, options.reasoningEffort);
             requestContainsImages = false;
             return execute();
           }
@@ -379,6 +379,7 @@ export class OllamaClient extends ModelClient {
         temperature,
         dynamicMaxTokens,
         responseSchema?.schema,
+        options.reasoningEffort,
       ) as unknown as Record<string, unknown>,
     };
   }
@@ -399,6 +400,7 @@ export class OllamaClient extends ModelClient {
     temperature?: number,
     dynamicMaxTokens?: number,
     responseSchema?: Record<string, unknown>,
+    reasoningEffort = this._reasoningEffort,
   ): OllamaPayload {
     const payload: OllamaPayload = {
       model: this._modelName,
@@ -437,7 +439,7 @@ export class OllamaClient extends ModelClient {
     // The profile owns the wire shape (boolean vs graded `think`, or
     // `reasoning_effort`) so clients do not grow model-name conditionals.
     const profile = resolveModelProfile(this._modelName);
-    Object.assign(payload, reasoningRequestFields(profile, clampEffort(this._reasoningEffort, 'high'), !responseSchema));
+    Object.assign(payload, reasoningRequestFields(profile, clampEffort(reasoningEffort, 'high'), !responseSchema));
 
     // Add function definitions if provided
     if (functions && functions.length > 0) {

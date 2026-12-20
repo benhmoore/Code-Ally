@@ -129,7 +129,7 @@ export function applyRuntimeConfigUpdates(
     messageHistory?.setMaxTokens(fullConfig.context_size);
   }
 
-  if (['permission_mode', 'model', 'reviewer_shadow', 'provider', 'endpoint', 'api_key'].some(key => hasUpdate(updates, key as keyof Config))) {
+  if (['permission_mode', 'model', 'reviewer_shadow', 'reviewer_effort', 'provider', 'endpoint', 'api_key'].some(key => hasUpdate(updates, key as keyof Config))) {
     serviceRegistry.get('permission_policy')?.configure(fullConfig);
     serviceRegistry.get('trust_manager')?.setPermissionMode(fullConfig.permission_mode);
     serviceRegistry.get('run_policy_manager')?.setTerminalAutoAllow(fullConfig.permission_mode === 'allow-all');

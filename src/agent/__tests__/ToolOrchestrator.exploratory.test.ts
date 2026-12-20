@@ -1,17 +1,10 @@
-/**
- * Tests for ToolOrchestrator exploratory tool tracking
- *
- * Validates that the exploratory reminder injection logic (migrated from Agent.ts)
- * correctly tracks consecutive exploratory tool calls and injects warnings.
- */
-
+// Exploratory results, runtime reminders and execution boundaries.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ToolOrchestrator, IAgentForOrchestrator } from '../ToolOrchestrator.js';
 import { ToolManager } from '../../tools/ToolManager.js';
 import { reconstructToolCallsFromMessages } from '../../services/conversationTools.js';
 import { boundToolCalls } from '../../services/conversationBounds.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
-import { TOOL_GUIDANCE } from '../../config/constants.js';
 import type { AgentConfig } from '../../types/index.js';
 import type { ToolCall } from '../../types/index.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
@@ -50,11 +43,10 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
   });
 
   // Create a mock non-exploratory tool
-  const createMockNonExploratoryTool = (name: string, breaksStreak = true) => ({
+  const createMockNonExploratoryTool = (name: string) => ({
     name,
     description: `Mock ${name} tool`,
     isExploratoryTool: false,
-    breaksExploratoryStreak: breaksStreak,
     execute: vi.fn().mockResolvedValue({ success: true, output: 'mock result' }),
   });
 
@@ -77,7 +69,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       createMockExploratoryTool('glob') as any,
       createMockNonExploratoryTool('write') as any,
       createMockNonExploratoryTool('edit') as any,
-      createMockNonExploratoryTool('task', false) as any, // Preserves streak
+      createMockNonExploratoryTool('task') as any,
     ]);
 
     // Mock agent interface
@@ -140,138 +132,34 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
     );
   });
 
-  describe('Streak tracking', () => {
-    it.each(['executeSequential', 'executeConcurrent'])(
-      '%s uses actual outcomes when updating exploration guidance', async (method) => {
-        const startingStreak = TOOL_GUIDANCE.EXPLORATORY_TOOL_THRESHOLD;
-        (orchestrator as any).currentExploratoryStreak = startingStreak;
-        vi.spyOn(orchestrator as any, 'executeSingleTool').mockImplementation(async (call: any) => (
-          call.function.name === 'write'
-            ? { success: false, error: 'Rejected before mutation' }
-            : { success: true, content: 'Observation' }
-        ));
-        vi.spyOn(orchestrator as any, 'processToolResult').mockResolvedValue(undefined);
-        await (orchestrator as any)[method]([
-          createToolCall('write', 'rejected-write'),
-          createToolCall('read', 'observation'),
-        ]);
-        expect((orchestrator as any).currentExploratoryStreak).toBe(startingStreak + 1);
-        expect((orchestrator as any).drainBatchReminders().length).toBeGreaterThan(0);
-      },
-    );
+  it.each(['executeSequential', 'executeConcurrent'])(
+    '%s permits productive exploration without pushing edits or delegation', async method => {
+      const calls = Array.from({ length: 10 }, (_, i) => ({
+        ...createToolCall('read', 'read-' + i),
+        function: { name: 'read', arguments: { file_path: 'file-' + i } },
+      }));
+      vi.spyOn(orchestrator as any, 'executeSingleTool').mockImplementation(async (call: any) => ({
+        success: true, content: call.id,
+      }));
+      const process = vi.spyOn(orchestrator as any, 'processToolResult').mockResolvedValue(undefined);
+      await (orchestrator as any)[method](calls);
+      expect(process).toHaveBeenCalledTimes(calls.length);
+      expect(orchestrator.drainBatchReminders()).toEqual([]);
+    },
+  );
 
-    it('preserves exploration evidence when a state-changing tool fails', () => {
-      (orchestrator as any).currentExploratoryStreak = TOOL_GUIDANCE.EXPLORATORY_TOOL_THRESHOLD;
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('write'), {
-        success: false, error: 'Validation rejected the operation',
-      });
-      expect((orchestrator as any).currentExploratoryStreak).toBe(TOOL_GUIDANCE.EXPLORATORY_TOOL_THRESHOLD);
-    });
-
-    it('should start with streak at zero', () => {
-      expect((orchestrator as any).currentExploratoryStreak).toBe(0);
-    });
-
-    it('should increment streak on exploratory tool call', () => {
-      const toolCall = createToolCall('read');
-      const result = { success: true, output: 'file contents' };
-
-      (orchestrator as any).maybeInjectExploratoryReminder(toolCall, { success: true });
-
-      expect((orchestrator as any).currentExploratoryStreak).toBe(1);
-    });
-
-    it('should accumulate streak across consecutive exploratory calls', () => {
-      const result = { success: true, output: 'result' };
-
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('grep'), { success: true });
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('glob'), { success: true });
-
-      expect((orchestrator as any).currentExploratoryStreak).toBe(3);
-    });
-
-    it('should reset streak on non-exploratory tool call', () => {
-      const result = { success: true, output: 'result' };
-
-      // Build up a streak
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('grep'), { success: true });
-      expect((orchestrator as any).currentExploratoryStreak).toBe(2);
-
-      // Non-exploratory tool resets it
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('write'), { success: true });
-      expect((orchestrator as any).currentExploratoryStreak).toBe(0);
-    });
-
-    it('should preserve streak for tools with breaksExploratoryStreak: false', () => {
-      const result = { success: true, output: 'result' };
-
-      // Build up a streak
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('grep'), { success: true });
-      expect((orchestrator as any).currentExploratoryStreak).toBe(2);
-
-      // Tool with breaksExploratoryStreak: false should NOT reset streak
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('task'), { success: true });
-      expect((orchestrator as any).currentExploratoryStreak).toBe(2);
-
-      // Continue exploratory calls - streak continues from 2
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('glob'), { success: true });
-      expect((orchestrator as any).currentExploratoryStreak).toBe(3);
-    });
-
-    it('should reset streak via public method', () => {
-      const result = { success: true, output: 'result' };
-
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
-      (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('grep'), { success: true });
-      expect((orchestrator as any).currentExploratoryStreak).toBe(2);
-
-      orchestrator.resetExploratoryStreak();
-      expect((orchestrator as any).currentExploratoryStreak).toBe(0);
-    });
-  });
-
-  describe('Warning injection', () => {
-    it('should not queue warning before threshold', () => {
-      // Call up to threshold - 1
-      for (let i = 0; i < TOOL_GUIDANCE.EXPLORATORY_TOOL_THRESHOLD - 1; i++) {
-        (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
-      }
-
-      expect((orchestrator as any).drainBatchReminders()).toEqual([]);
-    });
-
-    it('should queue gentle warning at threshold', () => {
-      // Call exactly to threshold
-      for (let i = 0; i < TOOL_GUIDANCE.EXPLORATORY_TOOL_THRESHOLD; i++) {
-        (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
-      }
-
-      // Warning rides the next request's trailing reminder, not the tool result
-      const reminders = (orchestrator as any).drainBatchReminders();
-      expect(reminders.length).toBeGreaterThan(0);
-      const warning = reminders.join('\n\n');
-      expect(warning).toContain('since the last concrete implementation step');
-      expect(warning).toContain('exploratory');
-    });
-
-    it('should queue stern warning at stern threshold', () => {
-      // Call to stern threshold
-      for (let i = 0; i < TOOL_GUIDANCE.EXPLORATORY_TOOL_STERN_THRESHOLD; i++) {
-        (orchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
-      }
-
-      // Stern warning should be more emphatic
-      const warning = (orchestrator as any).drainBatchReminders().join('\n\n');
-      expect(warning).toContain(String(TOOL_GUIDANCE.EXPLORATORY_TOOL_STERN_THRESHOLD));
-      expect(warning).toContain('next step must either execute');
-      expect(warning).toContain('Do not perform another read/search merely for reassurance');
-
-      // Drain clears the queue
-      expect((orchestrator as any).drainBatchReminders()).toEqual([]);
-    });
+  it.each([
+    { names: ['read'], counts: [0], warn: false },
+    { names: ['grep'], counts: [0], warn: true },
+    { names: ['grep', 'glob'], counts: [0, 2], warn: false },
+  ])('checks search guidance against current results for $names', async ({ names, counts, warn }) => {
+    const results = counts.map(total_matches => ({ success: true, total_matches }));
+    vi.spyOn(orchestrator as any, 'executeSequential').mockResolvedValue(results);
+    vi.spyOn(orchestrator as any, 'executeConcurrent').mockResolvedValue(results);
+    const warning = { toolName: 'Search', count: 3, isValidRepeat: false, customMessage: 'Try another query' };
+    await orchestrator.executeToolCalls(names.map(name => createToolCall(name, name)),
+      new Map([['global-pattern-detection', warning]]));
+    expect(orchestrator.drainBatchReminders()).toEqual(warn ? [warning.customMessage] : []);
   });
 
   describe('Runtime status', () => {
@@ -506,32 +394,6 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       );
 
       expect(tokenManager.trackToolResult).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Delegated agent handling', () => {
-    it('should skip injection for delegated agents', () => {
-      // Create orchestrator with delegated agent config
-      const specializedConfig: AgentConfig = {
-        ...agentConfig,
-        isDelegatedAgent: true,
-        agentType: 'task',
-      };
-
-      const specializedOrchestrator = new ToolOrchestrator(
-        toolManager,
-        activityStream,
-        mockAgent,
-        specializedConfig
-      );
-
-      // Make many exploratory calls
-      for (let i = 0; i < TOOL_GUIDANCE.EXPLORATORY_TOOL_STERN_THRESHOLD + 5; i++) {
-        (specializedOrchestrator as any).maybeInjectExploratoryReminder(createToolCall('read'), { success: true });
-      }
-
-      // Nothing queued (delegated agents are supposed to explore)
-      expect((specializedOrchestrator as any).drainBatchReminders()).toEqual([]);
     });
   });
 

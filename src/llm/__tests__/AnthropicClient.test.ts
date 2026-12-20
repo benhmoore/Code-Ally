@@ -140,6 +140,15 @@ describe('AnthropicClient request shape', () => {
     expect(payload.betas ?? []).not.toContain('thinking-binding-controls-2026-08-01');
   });
 
+  it('isolates per-request effort from the main model setting', async () => {
+    const { client, queue, stream } = setup(modelInfo(), { reasoningEffort: 'high' });
+    queue.push(reply([]), reply([]));
+    const messages = [{ role: 'user' as const, content: 'Test' }];
+    await client.send(messages, { ...base, reasoningEffort: 'low' });
+    await client.send(messages, base);
+    expect(stream.mock.calls.map(([request]) => request.output_config.effort)).toEqual(['low', 'high']);
+  });
+
   it('caps max_tokens at the model limit and honors dynamicMaxTokens and responseSchema', async () => {
     const { client, queue, stream } = setup(modelInfo(), { maxTokens: 200_000 });
     queue.push(reply([]), reply([]));
@@ -191,7 +200,40 @@ describe('AnthropicClient request shape', () => {
     expect(small.stream.mock.calls[0]![0]).not.toHaveProperty('context_management');
   });
 
-  it('places cache breakpoints on system end, persisted prefix end and request end', async () => {
+  it('reuses the human task while leaving each proposed operation outside the cache', async () => {
+    const { client, queue, stream } = setup();
+    const { createPermissionReviewRequest, reviewAction } = await import('../../security/PermissionReviewRequest.js');
+    for (const command of ['npm test', 'npm run lint']) {
+      queue.push(reply([{ type: 'text', text: '{"decision":"ask","summary":"Run checks","effect":"unclear"}' }]));
+      const request = createPermissionReviewRequest('Check project', 'bash', { command }, client.capabilities)!;
+      expect(await reviewAction(client, request, signal())).toMatchObject({ decision: 'ask' });
+      const payload = stream.mock.calls.at(-1)![0];
+      expect(markers(payload.messages)).toEqual(['0.0:text']);
+      const [task, action] = payload.messages[0].content;
+      expect(JSON.parse(task.text)).toEqual({ humanTask: 'Check project' });
+      expect(JSON.parse(action.text)).toEqual({ tool: 'bash', operation: { command } });
+    }
+  });
+
+  it('replays unchanged task context once and still sends new guidance and changed tasks', async () => {
+    const { client, queue, stream } = setup();
+    let providerState;
+    const { createSystemReminder } = await import('../../utils/messageUtils.js');
+    for (const [i, context] of ['Tasks A', 'Tasks A', 'Tasks A', 'Tasks B'].entries()) {
+      const guidance = i === 2 ? 'Review results' : '';
+      const reminder = createSystemReminder([context, guidance].filter(Boolean).join('\n\n'));
+      reminder.metadata!.dynamicReminder = { context, guidance };
+      queue.push(reply([{ type: 'text', text: 'ok' }]));
+      const result = await client.send([{ role: 'user', content: 'next' }, reminder], { ...base, providerState });
+      providerState = result.providerState;
+    }
+    const wire = JSON.stringify(stream.mock.calls.at(-1)![0].messages);
+    expect(wire.match(/Tasks A/g)).toHaveLength(1);
+    expect(wire.match(/Review results/g)).toHaveLength(1);
+    expect(wire.match(/Tasks B/g)).toHaveLength(1);
+  });
+
+  it('places cache breakpoints on system end, previous input and request end', async () => {
     const { client, queue, stream } = setup();
     queue.push(reply([{ type: 'thinking', thinking: 's', signature: 'sig' }, { type: 'text', text: 'one' }]), reply([]));
     const first = await client.send([
@@ -206,7 +248,7 @@ describe('AnthropicClient request shape', () => {
     ], { ...base, providerState: first.providerState });
     const second = stream.mock.calls[1]![0];
     expect(second.system.at(-1).cache_control).toEqual({ type: 'ephemeral' });
-    expect(markers(second.messages)).toEqual(['1.1:text', '2.0:text']);
+    expect(markers(second.messages)).toEqual(['0.0:text', '2.0:text']);
     expect(JSON.stringify(first.providerState)).not.toContain('cache_control');
   });
 });
@@ -677,6 +719,7 @@ describe('AnthropicClient auxiliary surface', () => {
       exactInputTokens: true,
       opaqueReasoningReplay: true,
       stablePromptPrefix: true,
+      uncachedUserTail: true,
       promptCacheTtlMs: 300_000,
     });
     expect(setup().client.providerId).toBe('anthropic');
@@ -737,24 +780,43 @@ describe('AnthropicClient prompt cache refresh', () => {
     expect(stream).toHaveBeenCalledTimes(1);
   });
 
+  it('refreshes only the cached receipt and stops after a miss', async () => {
+    const { client, create } = withCreate(modelInfo(), vi.fn(async () => reply([], {
+      usage: { cache_read_input_tokens: 0, cache_creation_input_tokens: 1024 },
+    })));
+    const messages: Message[] = [
+      { role: 'user', content: 'Read' },
+      { role: 'assistant', content: '', tool_calls: [{ type: 'function', id: 't', function: { name: 'read', arguments: {} } }] },
+      { role: 'tool', tool_call_id: 't', content: 'secret temporary output', metadata: { ephemeral: true } },
+    ];
+    expect(await client.refreshPromptCache(messages, base)).toBe(false);
+    const payload = create.mock.calls[0]![0] as Wire;
+    expect(markers(payload.messages)).toContain('2.0:tool_result');
+    expect(JSON.stringify(payload.messages)).not.toContain('secret temporary output');
+  });
+
   it('emits MODEL_USAGE for the refresh and passes the abort signal', async () => {
     const events: Wire[] = [];
     const { client, create } = withCreate();
     const controller = new AbortController();
     await client.refreshPromptCache(history, { signal: controller.signal, activityStream: { emit: (e: Wire) => events.push(e) } as any });
     expect(events.filter(e => e.type === ActivityEventType.MODEL_USAGE)).toHaveLength(1);
+    const usage = events.find(e => e.type === ActivityEventType.MODEL_USAGE)!.data;
+    expect(usage.cacheRefreshCostUsd).toBeGreaterThan(0);
+    expect(usage.cacheRefreshCostUsd).toBe(usage.costUsd);
+    expect(usage.cacheSavingsUsd).toBe(-usage.costUsd);
     expect((create.mock.calls[0] as any[])[1].signal).toBe(controller.signal);
   });
 
   it('swallows failures, and stops retrying a model whose API rejects max_tokens 0', async () => {
     const create = vi.fn(async () => { throw new Anthropic.BadRequestError(400, { type: 'error' }, 'bad', new Headers()); });
     const { client } = withCreate(modelInfo(), create);
-    await expect(client.refreshPromptCache(history, base)).resolves.toBeUndefined();
+    await expect(client.refreshPromptCache(history, base)).resolves.toBe(false);
     await client.refreshPromptCache(history, base);
     expect(create).toHaveBeenCalledTimes(1);
 
     const transient = withCreate(modelInfo(), vi.fn(async () => { throw new Error('network'); }));
-    await expect(transient.client.refreshPromptCache(history, base)).resolves.toBeUndefined();
+    await expect(transient.client.refreshPromptCache(history, base)).resolves.toBe(false);
     await transient.client.refreshPromptCache(history, base);
     expect(transient.create).toHaveBeenCalledTimes(2);
   });

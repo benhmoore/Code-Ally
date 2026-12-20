@@ -185,7 +185,7 @@ describe.runIf(process.platform === 'darwin' || process.platform === 'linux')('l
     'git log -n 2 --oneline', 'git log --oneline --max-count=2', 'git log --max-count 2 --oneline',
     'git log --graph --all --oneline -2', 'git remote --verbose', 'git remote',
     'git branch', 'git branch --list --all', 'git branch --show-current', 'git branch -a -vv',
-    'git diff', 'git diff --patch', 'git diff --cached', 'git diff --stat', 'git diff --name-status --cached', 'git diff --staged --name-only',
+    'git diff', 'git diff --check', 'git diff --cached --check', 'git diff --patch', 'git diff --cached', 'git diff --stat', 'git diff --name-status --cached', 'git diff --staged --name-only',
   ])('supports validated read-only Git option families: %s', async command => {
     await repository();
     const result = await run(command);

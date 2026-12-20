@@ -123,6 +123,25 @@ describe('PromptCacheKeeper', () => {
     expect(t.calls).toHaveLength(0);
   });
 
+  it('does not re-bill an expired prefix after a suspended timer wakes up', async () => {
+    const t = setup();
+    await t.realRequest();
+    vi.setSystemTime(TTL);
+    await vi.advanceTimersByTimeAsync(DUE);
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it('stops on a cold refresh and re-arms on the next real request', async () => {
+    const t = setup();
+    vi.mocked(t.client.refreshPromptCache).mockResolvedValueOnce(false);
+    await t.realRequest();
+    await vi.advanceTimersByTimeAsync(3 * DUE);
+    expect(t.client.refreshPromptCache).toHaveBeenCalledTimes(1);
+    await t.realRequest();
+    await vi.advanceTimersByTimeAsync(DUE);
+    expect(t.client.refreshPromptCache).toHaveBeenCalledTimes(2);
+  });
+
   it('disarm cancels the timer and aborts a refresh in flight', async () => {
     const t = setup();
     await t.realRequest(0);

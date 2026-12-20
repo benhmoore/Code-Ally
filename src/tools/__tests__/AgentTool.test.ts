@@ -271,6 +271,16 @@ describe('AgentTool', () => {
   });
 
   describe('execution', () => {
+    it.each([
+      { read_only: true, requested: undefined, expected: 'medium' },
+      { read_only: true, requested: 'quick', expected: 'quick' },
+      { read_only: false, requested: undefined, expected: 'uncapped' },
+    ])('selects the appropriate depth for $expected', async ({ read_only, requested, expected }) => {
+      const execute = vi.spyOn(tool as any, 'executeSingleAgent').mockResolvedValue({ success: true });
+      await tool.execute({ task_prompt: 'Test', read_only, thoroughness: requested }, 'task');
+      expect(execute).toHaveBeenCalledWith(expect.objectContaining({ thoroughness: expected }));
+    });
+
     it('should execute single agent delegation', async () => {
       const result = await tool.execute({
         task_prompt: 'Test task for agent',

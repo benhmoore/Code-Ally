@@ -10,6 +10,7 @@
 
 import type { FunctionDefinition, Message, ToolCall } from '../types/index.js';
 import type { ProviderCheckpointState } from '../agent/compaction/types.js';
+import { createSystemReminder } from '../utils/messageUtils.js';
 import { ephemeralToolPayload, persistentMessage } from '../utils/messagePersistence.js';
 import { parseToolCallArguments } from './FunctionCalling.js';
 import { prepareMessageImages, withoutRoutedImages } from './messageImages.js';
@@ -44,11 +45,12 @@ export interface PreparedConversation {
   /** Wire messages converted from Ally messages the stream has not covered. */
   appended: WireMessage[];
   /**
-   * Request-only user content (ephemeral tool payloads and their images). It
+   * Request-only user content (uncached suffixes and ephemeral tool payloads). It
    * rides on this request after `appended` and is never persisted: the stream
    * keeps only the paired receipt of each ephemeral result.
    */
   tail: WireBlock[];
+  lastDynamicContext?: string;
   coveredMessageIds: string[];
   pendingAssistant?: PendingAssistant;
 }
@@ -196,6 +198,7 @@ export function prepareConversation(
   const activeIds = new Set(messages.map(message => message.id).filter((id): id is string => Boolean(id)));
   const covered = new Set((state?.coveredMessageIds ?? []).filter(id => activeIds.has(id)));
   let pending = state?.pendingAssistant;
+  let lastDynamicContext = state?.lastDynamicContext;
   // Results are appended only while their call is open, and each call is answered
   // once: a re-sent, duplicated or displaced result would be rejected as orphaned.
   let open = openToolUses(state?.messages as WireMessage[] | undefined);
@@ -205,7 +208,14 @@ export function prepareConversation(
   const tail: WireBlock[] = [];
   let leading = true;
 
-  for (const message of messages) {
+  // Only a contiguous suffix may move outside the reusable stream. A hint
+  // earlier in history must never reorder the conversation.
+  const lastPersistent = messages.findLastIndex(m => m.role !== 'user' || !m.metadata?.uncachedTail);
+  for (const [index, message] of messages.entries()) {
+    if (index > lastPersistent) {
+      if (options.includeEphemeral) tail.push(...convert(message, false)?.blocks ?? []);
+      continue;
+    }
     const ephemeral = Boolean(message.metadata?.ephemeral);
     // An ephemeral tool result is still the answer to its call. Its receipt is
     // the persisted, covered answer (Ally swaps the message for the same receipt
@@ -226,7 +236,17 @@ export function prepareConversation(
       continue;
     }
 
-    const receipt = ephemeralResult ? persistentMessage(message) : message;
+    // Never edit a prior signed prefix. Omit only a repeated snapshot,
+    // preserving one-shot tool guidance even when the task list is unchanged.
+    const reminder = ephemeral && message.role === 'system' ? message.metadata?.dynamicReminder : undefined;
+    let receipt = ephemeralResult ? persistentMessage(message) : message;
+    if (reminder) {
+      if (reminder.context === lastDynamicContext) {
+        if (!reminder.guidance) continue;
+        receipt = createSystemReminder(reminder.guidance);
+      }
+      lastDynamicContext = reminder.context;
+    }
     const converted = receipt ? convert(receipt, message.role === 'system') : undefined;
     if ((!ephemeral || isToolResult) && message.id) covered.add(message.id);
     if (!converted) continue;
@@ -271,6 +291,7 @@ export function prepareConversation(
     appended,
     tail,
     coveredMessageIds: [...covered],
+    lastDynamicContext,
     ...(pending ? { pendingAssistant: pending } : {}),
   };
 }
@@ -325,8 +346,7 @@ function lastCacheable(messages: readonly WireMessage[], end: number): { message
 
 /**
  * Add the prompt-cache breakpoints to a deep copy: end of system, end of the
- * persisted prefix (where the previous request ended, so a guaranteed read hit
- * however many blocks follow) and end of the request (written for the next one).
+ * previous input (before the generated reply) and end of the request (written for the next one).
  * Persisted history never carries markers.
  */
 export function withCacheBreakpoints(
@@ -339,7 +359,10 @@ export function withCacheBreakpoints(
   const lastSystem = markedSystem?.at(-1);
   if (lastSystem) lastSystem.cache_control = CACHE_MARKER;
 
-  for (const end of new Set([persistedCount, messages.length])) {
+  // A persisted assistant reply was generated *after* the preceding cache write.
+  // Point directly at that write even when the reply spans 20+ blocks.
+  const previousEnd = messages[persistedCount - 1]?.role === 'assistant' ? persistedCount - 1 : persistedCount;
+  for (const end of new Set([previousEnd, messages.length])) {
     const at = lastCacheable(marked, end);
     if (at) (marked[at.message]!.content as Array<{ cache_control?: unknown }>)[at.block]!.cache_control = CACHE_MARKER;
   }

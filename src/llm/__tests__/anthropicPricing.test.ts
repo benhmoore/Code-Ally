@@ -10,7 +10,7 @@ describe('anthropic pricing', () => {
       cache_creation_input_tokens: 4000,
     });
     expect(cost?.costUsd).toBeCloseTo((1000 * 2 + 500 * 10 + 2000 * 0.1 + 4000 * 2.5) / 1e6, 10);
-    expect(cost?.cacheSavingsUsd).toBeCloseTo(2000 * (2 - 0.1) / 1e6, 10);
+    expect(cost?.cacheSavingsUsd).toBeCloseTo((2000 * (2 - 0.1) - 4000 * 0.5) / 1e6, 10);
   });
 
   it('bills one-hour cache writes at their own rate when the TTL split is reported', () => {
@@ -21,6 +21,7 @@ describe('anthropic pricing', () => {
       cache_creation: { ephemeral_5m_input_tokens: 1000, ephemeral_1h_input_tokens: 2000 },
     });
     expect(cost?.costUsd).toBeCloseTo((1000 * 5 + 2000 * 8) / 1e6, 10);
+    expect(cost?.cacheSavingsUsd).toBeCloseTo(-(1000 * 1 + 2000 * 4) / 1e6, 10);
   });
 
   it('sums every iteration, including compaction, at the serving model price', () => {

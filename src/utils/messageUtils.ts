@@ -250,26 +250,6 @@ export function createCheckpointReminder(
 }
 
 // ===========================================
-// EXPLORATORY TOOL REMINDERS
-// ===========================================
-
-/**
- * Create gentle exploratory tool warning
- */
-export function createExploratoryGentleWarning(consecutiveCount: number): string {
-  const config = SYSTEM_REMINDERS.EXPLORATORY.GENTLE_WARNING;
-  return resolveReminderText(config, consecutiveCount);
-}
-
-/**
- * Create stern exploratory tool warning
- */
-export function createExploratorySternWarning(consecutiveCount: number): string {
-  const config = SYSTEM_REMINDERS.EXPLORATORY.STERN_WARNING;
-  return resolveReminderText(config, consecutiveCount);
-}
-
-// ===========================================
 // TIME REMINDERS
 // ===========================================
 
@@ -303,21 +283,6 @@ export function createTimeReminder(
   }
 
   return null;
-}
-
-// ===========================================
-// FOCUS REMINDERS
-// ===========================================
-
-/**
- * Create focus reminder based on current in_progress todo
- */
-export function createFocusReminder(
-  todoTask: string,
-  toolCallSummary: string
-): string {
-  const config = SYSTEM_REMINDERS.FOCUS.TODO_FOCUS;
-  return resolveReminderText(config, todoTask, toolCallSummary);
 }
 
 // ===========================================

@@ -44,7 +44,7 @@ interface AgentExecutionParams {
 export class AgentTool extends BaseTool {
   readonly name = 'agent';
   readonly description =
-    'Delegate independent work in parallel. Set read_only for investigation, research or planning';
+    'Delegate a distinct task when parallel work or context isolation saves effort. Set read_only for research or planning';
   /** Delegates; the child agent's own tool calls are gated individually. */
   readonly capabilities = [] as const;
   readonly suppressExecutionAnimation = true; // Agent manages its own display
@@ -123,7 +123,7 @@ Continue independent work after launching an agent; use wait only when you need 
             thoroughness: {
               type: 'string',
               enum: ['quick', 'medium', 'very thorough', 'uncapped'],
-              description: 'Effort level (default: uncapped).',
+              description: 'Depth. Use quick for lookups. Research and planning default to medium, implementation to uncapped.',
             },
             context_files: {
               type: 'array',
@@ -164,7 +164,7 @@ Continue independent work after launching an agent; use wait only when you need 
     }
     const taskPrompt = args.task_prompt;
     const description = typeof args.description === 'string' ? args.description.trim() : undefined;
-    const thoroughness = args.thoroughness ?? THOROUGHNESS_LEVELS.UNCAPPED;
+    const thoroughness = args.thoroughness;
     const contextFiles = args.context_files;
     const contextImages = args.context_images;
     // Auto-wake on completion is opt-in for model-chosen background runs.
@@ -195,11 +195,11 @@ Continue independent work after launching an agent; use wait only when you need 
     }
 
     // Validate thoroughness parameter
-    if (!VALID_THOROUGHNESS.includes(thoroughness)) {
+    if (thoroughness !== undefined && !VALID_THOROUGHNESS.includes(thoroughness)) {
       return this.formatErrorResponse(
         `thoroughness must be one of: ${VALID_THOROUGHNESS.join(', ')}`,
         'validation_error',
-        'Example: agent(task_prompt="...", thoroughness="uncapped")'
+        'Example: agent(task_prompt="...", thoroughness="medium")'
       );
     }
 
@@ -376,12 +376,13 @@ Continue independent work after launching an agent; use wait only when you need 
       }
     }
 
+    const access = planMode ? 'plan' : args.read_only ? 'read-only' : 'standard';
     return await this.executeSingleAgent({
-      access: planMode ? 'plan' : args.read_only ? 'read-only' : 'standard',
+      access,
       agentType,
       taskPrompt,
       description,
-      thoroughness,
+      thoroughness: thoroughness ?? (access === 'standard' ? THOROUGHNESS_LEVELS.UNCAPPED : THOROUGHNESS_LEVELS.MEDIUM),
       callId,
       depth: newDepth,
       initialMessages,
@@ -599,7 +600,7 @@ Continue independent work after launching an agent; use wait only when you need 
 
     // Determine target model and create model client
     const targetModel = config.model;
-    const maxTokens = getThoroughnessMaxTokens(thoroughness as any, config.max_tokens);
+    const maxTokens = Math.min(config.max_tokens, getThoroughnessMaxTokens(thoroughness as any, config.max_tokens));
     logger.debug(`[AGENT_TOOL] Set maxTokens to ${maxTokens} for thoroughness: ${thoroughness}`);
 
     const modelClient = maxTokens === config.max_tokens ? mainModelClient : await createModelClient({
@@ -621,7 +622,7 @@ Continue independent work after launching an agent; use wait only when you need 
     const agentConfig: AgentConfig = {
       agentType,
       taskPrompt,
-      config,
+      config: { ...config, max_tokens: maxTokens },
       agentDepth: depth,
       initialMessages,
       isDelegatedAgent: true,

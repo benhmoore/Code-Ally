@@ -9,7 +9,7 @@ const FLAGS: Record<GitReadOperation['family'], ReadonlySet<string>> = {
   log: new Set(['--oneline', '--graph', '--all', '--no-merges', '--merges', '--first-parent', '--reverse', '--no-decorate']),
   status: new Set(['--short', '--branch', '--long', '--porcelain', '--ahead-behind', '--no-ahead-behind', '--show-stash', '--untracked-files', '-u']),
   remote: new Set(['-v', '--verbose']),
-  diff: new Set(['--patch', '-p', '--stat', '--shortstat', '--numstat', '--name-only', '--name-status', '--summary', '--cached', '--staged', '--exit-code', '--quiet']),
+  diff: new Set(['--patch', '-p', '--stat', '--shortstat', '--numstat', '--name-only', '--name-status', '--summary', '--cached', '--staged', '--check', '--exit-code', '--quiet']),
   branch: new Set(['--list', '--all', '--remotes', '--show-current', '--verbose', '-v', '-vv']),
 };
 const MAX_LOG_COUNT = 9999;

@@ -86,11 +86,17 @@ describe('OpenAICompatClient', () => {
   it('flushes a final SSE event without a trailing newline', async () => {
     mockFetch.mockResolvedValueOnce(new Response(new ReadableStream({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"complete"},"finish_reason":"length"}],"usage":{"prompt_tokens":42}}'));
+        controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"complete"},"finish_reason":"length"}],"usage":{"prompt_tokens":42,"prompt_tokens_details":{"cached_tokens":20}}}'));
         controller.close();
       },
     })));
-    const result = await client.send([{ role: 'user', content: 'go' }], { stream: true, signal: signal() });
+    const emit = vi.fn();
+    const result = await client.send([{ role: 'user', content: 'go' }], {
+      stream: true, signal: signal(), activityStream: { emit } as any,
+    });
+    expect(emit.mock.calls.filter(([event]) => event.type === 'model_usage')).toEqual([
+      [expect.objectContaining({ data: expect.objectContaining({ inputTokens: 42, cacheReadTokens: 20 }) })],
+    ]);
     expect(result.content).toBe('complete');
     expect(result.finishReason).toBe('length');
     expect(result.usage?.promptTokens).toBe(42);

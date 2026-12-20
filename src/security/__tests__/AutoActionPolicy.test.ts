@@ -39,6 +39,9 @@ describe('selective Auto deterministic envelope', () => {
         'head -n 2 source.ts',
         'tail -n1 source.ts',
         'wc -l source.ts',
+        'wc -m source.ts',
+        'head -10 source.ts',
+        'tail -20 source.ts',
       ]) {
         const decision = await classify('bash', { command });
         expect(decision.kind, command).toBe('allow');
@@ -75,6 +78,9 @@ describe('selective Auto deterministic envelope', () => {
     './cat source.ts',
     'ls -L',
     'tail -f source.ts',
+    'head -10001 source.ts',
+    'tail -10f source.ts',
+    'wc --files0-from=source.ts',
     'head -n -1 source.ts',
   ])('asks rather than interpreting unknown shell effects: %s', async command => {
     expect((await classify('bash', { command })).kind).toBe('ask');

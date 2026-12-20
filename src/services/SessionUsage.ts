@@ -21,12 +21,16 @@ export interface SessionUsageTotals {
   /** Sum over requests whose transport reported a cost. */
   costUsd: number;
   cacheSavingsUsd: number;
+  cacheRefreshCostUsd: number;
 }
 
 export const ZERO_USAGE: SessionUsageTotals = Object.freeze({
   requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
-  costUsd: 0, cacheSavingsUsd: 0,
+  costUsd: 0, cacheSavingsUsd: 0, cacheRefreshCostUsd: 0,
 });
+
+const signedAmount = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 0;
 
 const amount = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -40,7 +44,8 @@ export function addUsage(totals: SessionUsageTotals, data: Partial<ModelUsageAct
     cacheReadTokens: totals.cacheReadTokens + amount(data.cacheReadTokens),
     cacheWriteTokens: totals.cacheWriteTokens + amount(data.cacheWriteTokens),
     costUsd: totals.costUsd + amount(data.costUsd),
-    cacheSavingsUsd: totals.cacheSavingsUsd + amount(data.cacheSavingsUsd),
+    cacheSavingsUsd: totals.cacheSavingsUsd + signedAmount(data.cacheSavingsUsd),
+    cacheRefreshCostUsd: totals.cacheRefreshCostUsd + amount(data.cacheRefreshCostUsd),
   };
 }
 
@@ -55,7 +60,8 @@ export function normalizeUsage(value: unknown): SessionUsageTotals | undefined {
     cacheReadTokens: amount(raw.cacheReadTokens),
     cacheWriteTokens: amount(raw.cacheWriteTokens),
     costUsd: amount(raw.costUsd),
-    cacheSavingsUsd: amount(raw.cacheSavingsUsd),
+    cacheSavingsUsd: signedAmount(raw.cacheSavingsUsd),
+    cacheRefreshCostUsd: amount(raw.cacheRefreshCostUsd),
   };
   return Object.values(totals).some(v => v > 0) ? totals : undefined;
 }
@@ -68,6 +74,7 @@ function formatMoney(value: number): string {
 export function formatSessionCost(totals: SessionUsageTotals): string | null {
   if (!(totals.costUsd > 0)) return null;
   const cost = formatMoney(totals.costUsd);
+  if (totals.cacheSavingsUsd <= -0.005) return cost + ' (cache added ' + formatMoney(-totals.cacheSavingsUsd) + ')';
   return totals.cacheSavingsUsd >= 0.005 ? `${cost} (cache saved ${formatMoney(totals.cacheSavingsUsd)})` : cost;
 }
 

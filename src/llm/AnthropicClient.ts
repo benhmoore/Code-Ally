@@ -172,6 +172,7 @@ export class AnthropicClient extends ModelClient {
       exactInputTokens: true,
       opaqueReasoningReplay: true,
       stablePromptPrefix: true,
+      uncachedUserTail: true,
       // Default `cache_control` TTL; every read restarts it.
       promptCacheTtlMs: 5 * 60 * 1000,
     };
@@ -336,25 +337,29 @@ export class AnthropicClient extends ModelClient {
    * edit adds tokens to the cached prefix), so dropping it would miss the entry this
    * refresh exists to keep. Only `max_tokens: 0` (prefill only), non-streaming, and no
    * `output_config.format` (rejected with `max_tokens: 0`; agent-loop requests never
-   * carry one) differ. The request is below its compaction trigger, so nothing
+   * carry one) and omission of the uncached tool payload tail differ.
+   * The request is below its compaction trigger, so nothing
    * compacts. Never touches provider state; failures are logged, never thrown,
    * because a refresh is only an optimization.
    */
-  override async refreshPromptCache(messages: readonly Message[], options: SendOptions): Promise<void> {
-    if (this.refreshRejected.has(this._modelName)) return;
+  override async refreshPromptCache(messages: readonly Message[], options: SendOptions): Promise<void | false> {
+    if (this.refreshRejected.has(this._modelName)) return false;
     try {
       const profile = await this.profile(options.signal);
       const prepared = this.prepare(messages, options, profile, 'send');
-      const payload = this.payload(prepared, { ...options, responseSchema: undefined }, profile, 'send');
+      const payload = this.payload({ ...prepared, tail: [] }, { ...options, responseSchema: undefined }, profile, 'send');
       const message = await this.client.beta.messages.create(
         { ...payload, max_tokens: 0, stream: false },
         { signal: options.signal, timeout: 60_000 },
       );
-      this.emitUsage(message, options);
+      this.emitUsage(message, options, true);
+      // A cold replay already incurred a new write. Do not keep speculating.
+      if (!usageIterations(message.model, message.usage).some(i => i.cacheReadTokens > 0)) return false;
     } catch (error) {
-      if (options.signal.aborted) return;
+      if (options.signal.aborted) return false;
       if (error instanceof Anthropic.BadRequestError) this.refreshRejected.add(this._modelName);
       logger.warn(`[ANTHROPIC] Prompt cache refresh failed for ${this._modelName}:`, error);
+      return false;
     }
   }
 
@@ -431,7 +436,7 @@ export class AnthropicClient extends ModelClient {
       tools: toolDefinitions(options.functions),
       thinking,
       betas: this.betasFor(options.providerState, thinking ? [BETA_THINKING_BINDING] : []),
-      effort: clampEffort(this._reasoningEffort, profile.efforts),
+      effort: clampEffort(options.reasoningEffort ?? this._reasoningEffort, profile.efforts),
     };
   }
 
@@ -533,7 +538,7 @@ export class AnthropicClient extends ModelClient {
   }
 
   /** One event per billed request, including compaction passes and fallback attempts. */
-  private emitUsage(message: Wire.BetaMessage, options: SendOptions): void {
+  private emitUsage(message: Wire.BetaMessage, options: SendOptions, refresh = false): void {
     const iterations = usageIterations(message.model, message.usage);
     const sum = (pick: (iteration: (typeof iterations)[number]) => number) =>
       iterations.reduce((total, iteration) => total + pick(iteration), 0);
@@ -551,6 +556,8 @@ export class AnthropicClient extends ModelClient {
         cacheReadTokens: sum(i => i.cacheReadTokens),
         cacheWriteTokens: sum(i => i.cacheWrite5mTokens + i.cacheWrite1hTokens),
         ...(cost ?? {}),
+        // An idle prefill wouldn't exist without caching. Its entire bill is overhead.
+        ...(refresh && cost ? { cacheRefreshCostUsd: cost.costUsd, cacheSavingsUsd: -cost.costUsd } : {}),
       },
     });
   }
@@ -637,6 +644,7 @@ export class AnthropicClient extends ModelClient {
           ? assistant
           : [...prepared.persisted, ...prepared.appended, ...assistant],
         coveredMessageIds: prepared.coveredMessageIds,
+        ...(!compacted && prepared.lastDynamicContext ? { lastDynamicContext: prepared.lastDynamicContext } : {}),
         ...(assistant.length ? {
           pendingAssistant: { content: text, toolCallIds: toolCalls.map(call => call.id) },
         } : {}),

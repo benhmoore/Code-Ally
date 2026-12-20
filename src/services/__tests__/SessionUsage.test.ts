@@ -37,11 +37,20 @@ describe('SessionUsageLedger', () => {
     ledger.record(usage());
     expect(ledger.getSnapshot()).toEqual({
       requests: 2, inputTokens: 200, outputTokens: 20, cacheReadTokens: 40, cacheWriteTokens: 5,
-      costUsd: 0.5, cacheSavingsUsd: 1,
+      costUsd: 0.5, cacheSavingsUsd: 1, cacheRefreshCostUsd: 0,
     });
     const local = new SessionUsageLedger();
     local.record(usage());
     expect(formatSessionCost(local.getSnapshot())).toBeNull();
+  });
+
+  it('persists net overhead and tracks idle costs separately without adding them twice', () => {
+    const ledger = new SessionUsageLedger();
+    ledger.record(usage({ costUsd: 1, cacheSavingsUsd: -0.1 }));
+    ledger.record(usage({ costUsd: 0.05, cacheRefreshCostUsd: 0.05, cacheSavingsUsd: -0.05 }));
+    const restored = normalizeUsage(ledger.getSnapshot())!;
+    expect(restored.cacheRefreshCostUsd).toBe(0.05);
+    expect(formatSessionCost(restored)).toBe('$1.05 (cache added $0.15)');
   });
 
   it('keeps sessions separate and adopts pre-session spend on creation', () => {

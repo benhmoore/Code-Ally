@@ -50,6 +50,7 @@ export const DEFAULT_CONFIG: Config = {
   // ==========================================
   bash_timeout: TIMEOUT_LIMITS.DEFAULT / 1000, // Bash command timeout in seconds
   permission_mode: 'auto',
+  reviewer_effort: 'inherit',
   reviewer_shadow: false, // Observe review decisions while keeping manual approval
   parallel_tools: true, // Enable parallel tool execution
   stream_responses: true, // Stream main-agent responses independently of tool parallelism
@@ -162,6 +163,7 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   // Execution Settings
   bash_timeout: 'number',
   permission_mode: 'string',
+  reviewer_effort: 'string',
   reviewer_shadow: 'boolean',
   parallel_tools: 'boolean',
   stream_responses: 'boolean',

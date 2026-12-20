@@ -35,7 +35,6 @@ export class TodoWriteTool extends BaseTool {
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
   readonly visibleInChat = false; // Todos shown in status bar, not as tool call entries
   readonly hideOutput = true; // Todo updates shown in status bar, not chat
-  readonly breaksExploratoryStreak = false; // Task management, not productive work
 
   // Custom display
   readonly displayName = 'Update Todos';

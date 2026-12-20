@@ -124,6 +124,19 @@ describe('prepareConversation', () => {
     expect(prepared.pendingAssistant).toBeUndefined();
   });
 
+  it('keeps arbitrary prefix blocks in order and excludes only the marked suffix from replay', () => {
+    const user = (content: string, uncachedTail = false): Message => ({
+      role: 'user', content, metadata: { uncachedTail },
+    });
+    const messages = [user('one'), user('two', true), user('three'), user('four', true), user('five', true)];
+    const result = prepare(messages);
+    const text = (value: string) => ({ type: 'text', text: value });
+    expect(result.appended[0]!.content).toEqual(['one', 'two', 'three'].map(text));
+    expect(result.tail).toEqual(['four', 'five'].map(text));
+    expect(requestMessages(result)[0]!.content).toEqual(messages.map(m => text(m.content)));
+    expect(prepare(messages, undefined, false).tail).toEqual([]);
+  });
+
   it('never covers ephemeral messages and can exclude them', () => {
     const messages: Message[] = [
       { id: 'u1', role: 'user', content: 'Go' },
@@ -323,11 +336,19 @@ describe('withCacheBreakpoints', () => {
     { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'r' }, { type: 'text', text: 'note' }] },
   ];
 
-  it('marks system end, persisted prefix end and request end, skipping thinking', () => {
+  it('targets the previous input even beyond the 20-block lookback', () => {
+    const longReply: WireMessage = {
+      role: 'assistant', content: Array.from({ length: 25 }, () => ({ type: 'text' as const, text: 'ok' })),
+    };
+    const result = withCacheBreakpoints(undefined, [messages[0]!, longReply, messages[2]!], 2);
+    expect(marked(result.messages)).toEqual(['[0].content[0]', '[2].content[1]']);
+  });
+
+  it('marks system end, previous input and request end, skipping thinking', () => {
     const system = [{ type: 'text' as const, text: 'sys' }];
     const result = withCacheBreakpoints(system, messages, 2);
     expect(marked(result.system)).toEqual(['[0]']);
-    expect(marked(result.messages)).toEqual(['[1].content[1]', '[2].content[1]']);
+    expect(marked(result.messages)).toEqual(['[0].content[0]', '[2].content[1]']);
     expect(JSON.stringify(result.messages)).not.toMatch(/"thinking"[^}]*cache_control/);
   });
 

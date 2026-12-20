@@ -242,7 +242,6 @@ interface ToolCallHistoryEntry {
 export type IssueType =
   | 'exact_duplicate'
   | 'repeated_failure'
-  | 'repeated_file'
   | 'similar_calls'
   | 'low_hit_rate'
   | 'empty_streak';
@@ -268,12 +267,20 @@ export interface CycleInfo {
     consecutiveEmpty?: number;
     searchTotal?: number;
     searchHits?: number;
-    fileAccessCount?: number;
     priorFailureCount?: number;
     failureCount?: number;
     failureThreshold?: number;
     [key: string]: any;
   };
+}
+
+/** Only completed searches contribute evidence about search quality. */
+export function searchOutcome(name: string, result?: { success: boolean; [key: string]: any }): 'hit' | 'empty' | undefined {
+  if (!result?.success || !['grep', 'glob'].includes(name.toLowerCase())) return undefined;
+  const found = result.matches?.length > 0 || result.files?.length > 0 ||
+    result.count > 0 || result.total_matches > 0 || result.total_files > 0 ||
+    (typeof result.output === 'string' && result.output.trim().length > 0);
+  return found ? 'hit' : 'empty';
 }
 
 /**
@@ -285,7 +292,6 @@ export interface CycleInfo {
 class ToolCycleDetector {
   private instanceId: string;
   private toolCallHistory: ToolCallHistoryEntry[] = [];
-  private fileAccessCount: Map<string, number> = new Map();
   private searchHits: number = 0;
   private searchTotal: number = 0;
   private consecutiveEmpty: number = 0;
@@ -477,36 +483,6 @@ class ToolCycleDetector {
     return false;
   }
 
-  private detectRepeatedFileAccess(toolCall: {
-    function: { name: string; arguments: Record<string, any> };
-  }): CycleInfo | null {
-    if (toolCall.function.name !== 'Read' && toolCall.function.name !== 'read') {
-      return null;
-    }
-
-    const filePath = this.getReadFilePaths(toolCall.function.arguments)[0];
-    if (!filePath) return null;
-
-    const count = this.fileAccessCount.get(filePath) || 0;
-
-    if (count >= AGENT_CONFIG.REPEATED_FILE_THRESHOLD) {
-      return {
-        toolName: toolCall.function.name,
-        count: count + 1,
-        isValidRepeat: false,
-        issueType: 'repeated_file',
-        severity: 'medium',
-        customMessage: `File ${filePath} has been read ${count + 1} times. Consider if this information is already available in context.`,
-        metadata: {
-          filePath,
-          fileAccessCount: count + 1,
-        },
-      };
-    }
-
-    return null;
-  }
-
   private parseSignature(signature: string): { toolName: string; params: Set<string> } {
     const parts = signature.split('|');
     const toolName = parts[0] || '';
@@ -554,7 +530,7 @@ class ToolCycleDetector {
   }
 
   private detectLowHitRate(): CycleInfo | null {
-    if (this.searchTotal < AGENT_CONFIG.MIN_SEARCHES_FOR_HIT_RATE) {
+    if (!this.consecutiveEmpty || this.searchTotal < AGENT_CONFIG.MIN_SEARCHES_FOR_HIT_RATE) {
       return null;
     }
 
@@ -634,17 +610,9 @@ class ToolCycleDetector {
         }
       }
 
-      // 2. Repeated file access detection
-      if (!cycles.has(toolCall.id)) {
-        const repeatedFile = this.detectRepeatedFileAccess(toolCall);
-        if (repeatedFile) {
-          cycles.set(toolCall.id, repeatedFile);
-          logger.debug('[TOOL_CYCLE_DETECTOR]', this.instanceId, `Detected repeated file access: ${repeatedFile.metadata?.filePath}`);
-        }
-      }
-
-      // 3. Similar calls detection
-      if (!cycles.has(toolCall.id)) {
+      // Different ranges in one file and related search queries are normal
+      // exploration. Exact duplicates, failures and empty results are tracked separately.
+      if (!cycles.has(toolCall.id) && !['read', 'grep', 'glob'].includes(toolCall.function.name.toLowerCase())) {
         const similarCalls = this.detectSimilarCalls(toolCall);
         if (similarCalls) {
           cycles.set(toolCall.id, similarCalls);
@@ -706,34 +674,14 @@ class ToolCycleDetector {
     toolCall: { function: { name: string; arguments: Record<string, any> } },
     result?: { success: boolean; [key: string]: any }
   ): void {
-    const toolName = toolCall.function.name;
-
-    // Track file access counts
-    if (toolName === 'Read' || toolName === 'read') {
-      const filePath = this.getReadFilePaths(toolCall.function.arguments)[0];
-      if (filePath) {
-        const currentCount = this.fileAccessCount.get(filePath) || 0;
-        this.fileAccessCount.set(filePath, currentCount + 1);
-      }
-    }
-
-    // Track search hits/misses
-    if (result && (toolName === 'Grep' || toolName === 'grep' || toolName === 'Glob' || toolName === 'glob')) {
-      this.searchTotal++;
-
-      const hasResults =
-        result.success &&
-        (result.matches?.length > 0 ||
-          result.files?.length > 0 ||
-          result.count > 0 ||
-          (typeof result.output === 'string' && result.output.trim().length > 0));
-
-      if (hasResults) {
-        this.searchHits++;
-        this.consecutiveEmpty = 0;
-      } else {
-        this.consecutiveEmpty++;
-      }
+    const outcome = searchOutcome(toolCall.function.name, result);
+    if (!outcome) return;
+    this.searchTotal++;
+    if (outcome === 'hit') {
+      this.searchHits++;
+      this.consecutiveEmpty = 0;
+    } else {
+      this.consecutiveEmpty++;
     }
   }
 
@@ -801,7 +749,6 @@ class ToolCycleDetector {
 
   clearHistory(): void {
     this.toolCallHistory = [];
-    this.fileAccessCount.clear();
     this.searchHits = 0;
     this.searchTotal = 0;
     this.consecutiveEmpty = 0;

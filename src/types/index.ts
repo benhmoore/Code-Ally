@@ -68,6 +68,10 @@ export interface MessageMetadata {
   isError?: boolean;
   /** Whether this message should be removed after the current turn */
   ephemeral?: boolean;
+  /** A trailing user message for this request only, outside the reusable prefix. */
+  uncachedTail?: boolean;
+  /** Repeated task context and one-shot guidance in the agent's trailing reminder. */
+  dynamicReminder?: { context: string; guidance: string };
   /**
    * Durable deferred-tool catalogue advertisement. Re-emitted only when the
    * catalogue content changes so the request prefix stays append-only for
@@ -402,7 +406,9 @@ export interface ModelUsageActivityData {
   cacheWriteTokens?: number;
   /** Absent when the transport does not know the provider's pricing. */
   costUsd?: number;
+  /** Net savings versus ordinary uncached requests, including write premiums and idle refresh costs. */
   cacheSavingsUsd?: number;
+  cacheRefreshCostUsd?: number;
 }
 
 export type ActivityEventData<T extends ActivityEventType> =
@@ -575,6 +581,7 @@ export interface Config {
   bash_timeout: number;
   permission_mode: PermissionMode;
   reviewer_shadow: boolean;
+  reviewer_effort?: string; // Per-request effort for automatic reviews. Inherit the main model by default.
   parallel_tools: boolean;
   stream_responses: boolean;
   tool_call_activity_timeout: number; // Timeout in seconds for any agent without a tool call

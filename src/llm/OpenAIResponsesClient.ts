@@ -1,3 +1,4 @@
+import { cacheTokens, emitOpenAIUsage } from './openAIUsage.js';
 import { clampEffort, RESPONSES_REASONING_MODEL } from '../config/reasoningEffort.js';
 import OpenAI from 'openai';
 import {
@@ -139,7 +140,10 @@ export class OpenAIResponsesClient extends ModelClient {
           const response = options.stream
             ? await this.streamResponse(payload, options)
             : await this.client.responses.create(payload as any, { signal: options.signal });
-          return this.toResult(response as any, prepared);
+          const result = this.toResult(response as any, prepared);
+          emitOpenAIUsage(options.activityStream ?? this.activityStream, requestId, options.parentId,
+            this.providerId, this.modelName, result.usage);
+          return result;
         };
 
         try {
@@ -246,8 +250,8 @@ export class OpenAIResponsesClient extends ModelClient {
           },
         },
       } : {}),
-      ...(reasoningModel && this._reasoningEffort ? {
-        reasoning: { effort: clampEffort(this._reasoningEffort, 'xhigh'), context: 'all_turns' },
+      ...(reasoningModel && (options.reasoningEffort ?? this._reasoningEffort) ? {
+        reasoning: { effort: clampEffort(options.reasoningEffort ?? this._reasoningEffort, 'xhigh'), context: 'all_turns' },
       } : {}),
       // Reasoning models reject temperature. Conventional models receive it
       // only when explicitly configured, preserving the provider default.
@@ -437,6 +441,7 @@ export class OpenAIResponsesClient extends ModelClient {
       ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
       ...(reasoning ? { thinking: reasoning } : {}),
       usage: {
+        ...cacheTokens(response.usage?.input_tokens_details),
         promptTokens: response.usage?.input_tokens,
         completionTokens: response.usage?.output_tokens,
       },

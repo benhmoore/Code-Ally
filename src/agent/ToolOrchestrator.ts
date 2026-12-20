@@ -32,13 +32,13 @@ import {
 } from '../security/PathSecurity.js';
 import { evaluateRunAuthorization } from '../security/RunAuthorizationPolicy.js';
 import { STRUCTURED_OUTPUT_TOOL } from '../tools/StructuredOutputTool.js';
+import { searchOutcome, type CycleInfo } from './LoopDetector.js';
 import { logger } from '../services/Logger.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError, createStructuredError, classifyToolError } from '../utils/errorUtils.js';
 import { formatMinutesSeconds } from '../ui/utils/timeUtils.js';
-import { ID_GENERATION, SYSTEM_REMINDER, TOOL_GUIDANCE } from '../config/constants.js';
-import { createExploratoryGentleWarning, createExploratorySternWarning } from '../utils/messageUtils.js';
-import { createTimeReminder, createFocusReminder, createCycleWarning } from '../utils/messageUtils.js';
+import { ID_GENERATION, SYSTEM_REMINDER } from '../config/constants.js';
+import { createTimeReminder, createCycleWarning } from '../utils/messageUtils.js';
 import { TOOL_NAMES } from '../config/toolDefaults.js';
 import { createToolResultMessage } from '../llm/FunctionCalling.js';
 import { resolveDisplayContent, toModelToolResult } from '../utils/toolResultContent.js';
@@ -124,13 +124,11 @@ export class ToolOrchestrator {
     import('../security/PermissionDecision.js').PermissionDecision
   >();
   private parentCallId?: string; // Parent context for nested agents
-  private cycleDetectionResults: Map<string, import('./LoopDetector.js').CycleInfo> = new Map();
+  private cycleDetectionResults: Map<string, CycleInfo> = new Map();
 
-  // Exploratory tool tracking - counts consecutive streak of exploratory tool calls
-  private currentExploratoryStreak: number = 0;
   /**
-   * Orchestrator-originated guidance (exploratory streaks, runtime status,
-   * checkpoint, time, cycle, focus) collected during a tool batch and
+   * Orchestrator-originated guidance (runtime status,
+   * checkpoint, time, cycle) collected during a tool batch and
    * delivered in the next request's trailing ephemeral reminder instead of
    * being embedded in tool-result content. Embedding puts an ephemeral tag
    * inside a durable tool message, and its later strip is a mid-sequence edit
@@ -201,14 +199,6 @@ export class ToolOrchestrator {
   }
 
   /**
-   * Reset the exploratory tool streak counter
-   * Called at turn start and when agent is reset for reuse
-   */
-  resetExploratoryStreak(): void {
-    this.currentExploratoryStreak = 0;
-  }
-
-  /**
    * Get tool display properties with caching
    *
    * @param toolName - Name of the tool
@@ -236,47 +226,6 @@ export class ToolOrchestrator {
       this.toolPropsCache.set(toolName, props);
     }
     return props;
-  }
-
-  /**
-   * Maybe queue an exploratory tool reminder for the next request
-   * Counts exploration until a successful streak-breaking operation completes.
-   */
-  private maybeInjectExploratoryReminder(toolCall: ToolCall, result: ToolResult): void {
-    // Skip for delegated agents - they're supposed to explore
-    if (this.config.isDelegatedAgent) {
-      return;
-    }
-
-    const toolName = toolCall.function.name;
-    const tool = this.toolManager.getTool(toolName);
-
-    if (tool?.isExploratoryTool) {
-      this.currentExploratoryStreak++;
-
-      const threshold = TOOL_GUIDANCE.EXPLORATORY_TOOL_THRESHOLD;
-      const sternThreshold = TOOL_GUIDANCE.EXPLORATORY_TOOL_STERN_THRESHOLD;
-
-      if (this.currentExploratoryStreak >= sternThreshold) {
-        this.queueBatchReminder(createExploratorySternWarning(this.currentExploratoryStreak));
-        logger.debug(
-          '[TOOL_ORCHESTRATOR_EXPLORATORY]',
-          `Stern warning after ${this.currentExploratoryStreak} consecutive exploratory calls`
-        );
-      } else if (this.currentExploratoryStreak >= threshold) {
-        this.queueBatchReminder(createExploratoryGentleWarning(this.currentExploratoryStreak));
-        logger.debug(
-          '[TOOL_ORCHESTRATOR_EXPLORATORY]',
-          `Gentle reminder after ${this.currentExploratoryStreak} consecutive exploratory calls`
-        );
-      }
-    } else {
-      // Failed attempts do not erase the preceding exploration evidence.
-      if (result.success === true && tool?.breaksExploratoryStreak !== false && this.currentExploratoryStreak > 0) {
-        logger.debug('[TOOL_ORCHESTRATOR_EXPLORATORY]', `Streak reset after ${toolName}`);
-        this.currentExploratoryStreak = 0;
-      }
-    }
   }
 
   /**
@@ -336,7 +285,7 @@ export class ToolOrchestrator {
    */
   async executeToolCalls(
     toolCalls: ToolCall[],
-    cycles?: Map<string, import('./LoopDetector.js').CycleInfo>
+    cycles?: Map<string, CycleInfo>
   ): Promise<ToolResult[]> {
     logger.debug('[TOOL_ORCHESTRATOR] executeToolCalls called with', toolCalls.length, 'tool calls');
 
@@ -353,6 +302,15 @@ export class ToolOrchestrator {
       const results = toolCalls.length > 1 && this.canRunConcurrently(toolCalls) && this.config.config.parallel_tools
         ? await this.executeConcurrent(toolCalls, outputBudget)
         : await this.executeSequential(toolCalls, outputBudget);
+      // Search warnings are predicted before execution. A hit anywhere in
+      // this batch supersedes the warning, even for concurrent searches.
+      const warning = cycles?.get('global-pattern-detection');
+      if (warning && (!warning.isValidRepeat || warning.severity === 'high')) {
+        const outcomes = toolCalls.map((call, i) => searchOutcome(call.function.name, results[i]));
+        if (outcomes.includes('empty') && !outcomes.includes('hit')) {
+          this.queueBatchReminder(warning.customMessage || `Pattern detected: ${warning.issueType}`);
+        }
+      }
       this.approvals.afterBatch(results);
       return results;
     } finally {
@@ -627,9 +585,6 @@ export class ToolOrchestrator {
         const toolCall = toolCalls[i];
         const result = successfulResults[i];
         if (toolCall && result) {
-          // Queue exploratory tool guidance before processing result
-          this.maybeInjectExploratoryReminder(toolCall, result);
-
           await this.processToolResult(toolCall, result, outputBudget);
         }
       }
@@ -699,9 +654,6 @@ export class ToolOrchestrator {
 
     for (const toolCall of toolCalls) {
       const result = await this.executeSingleTool(toolCall, undefined, true, outputBudget);
-
-      // Queue exploratory tool guidance before processing result
-      this.maybeInjectExploratoryReminder(toolCall, result);
 
       await this.processToolResult(toolCall, result, outputBudget);
       results.push(result);
@@ -1727,32 +1679,6 @@ export class ToolOrchestrator {
       }
     }
 
-    // Also check for global pattern detections (empty_streak, low_hit_rate)
-    // These apply to the entire execution, not specific tool calls
-    if (this.cycleDetectionResults.has('global-pattern-detection')) {
-      const globalInfo = this.cycleDetectionResults.get('global-pattern-detection')!;
-
-      // Global patterns are always high severity
-      const shouldWarn = !globalInfo.isValidRepeat || globalInfo.severity === 'high';
-
-      if (shouldWarn) {
-        const message = globalInfo.customMessage || `Pattern detected: ${globalInfo.issueType}`;
-
-        this.queueBatchReminder(message);
-        logger.debug('[SYSTEM_REMINDER]', `${globalInfo.issueType || 'Pattern detection'} queued`);
-      }
-    }
-
-    // Queue focus reminder when there's an active todo (main agent only). The
-    // queue deduplicates, so the model sees it once per request rather than
-    // once per tool result.
-    if (!this.config.isDelegatedAgent) {
-      const focusReminder = this.generateFocusReminder();
-      if (focusReminder) {
-        this.queueBatchReminder(focusReminder);
-      }
-    }
-
     return resultStr;
   }
 
@@ -1774,35 +1700,6 @@ export class ToolOrchestrator {
     const remainingMinutes = maxDuration - currentDuration;
     const remaining = formatMinutesSeconds(remainingMinutes);
     return createTimeReminder(percentUsed, remaining);
-  }
-
-  /**
-   * Generate a focus reminder based on current in_progress todo
-   *
-   * @returns Focus reminder string or null if no reminder needed
-   */
-  private generateFocusReminder(): string | null {
-    try {
-      const registry = ServiceRegistry.getInstance();
-      const todoManager = registry.get('todo_manager');
-
-      if (!todoManager) {
-        return null;
-      }
-
-      const todos = todoManager.getTodos();
-      const inProgressTodo = todos.find((t: any) => t.status === 'in_progress');
-
-      if (!inProgressTodo) {
-        return null;
-      }
-
-      // Tool call summary removed in simplified todo system
-      return createFocusReminder(inProgressTodo.task, '');
-    } catch (error) {
-      logger.warn('[TOOL_ORCHESTRATOR] Failed to generate focus reminder:', formatError(error));
-      return null;
-    }
   }
 
   /**

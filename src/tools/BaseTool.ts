@@ -260,26 +260,9 @@ export abstract class BaseTool {
    * Exploratory tools are used for investigating codebases through reading and searching.
    * Examples: read, grep, glob, ls, tree
    *
-   * When set to true, the agent will be reminded to consider using agent(read_only=true) instead
-   * if many exploratory tool calls are made in a single turn, as agent(read_only=true) delegates
-   * to a delegated agent with its own context budget.
-   *
    * Default: false
    */
   readonly isExploratoryTool: boolean = false;
-
-  /**
-   * Whether this tool breaks the exploratory tool streak
-   *
-   * Most tools break the streak when called (they represent productive work).
-   * However, meta/housekeeping tools like cleanup-call should NOT break the streak
-   * since they're part of the prescribed workflow (cleanup and delegation).
-   *
-   * Setting this to false means the tool neither increments nor resets the streak.
-   *
-   * Default: true (most tools break the streak)
-   */
-  readonly breaksExploratoryStreak: boolean = true;
 
   /**
    * Whether this tool supports interactive forms

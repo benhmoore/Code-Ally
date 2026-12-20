@@ -471,23 +471,6 @@ export const IMAGE_PROCESSING = {
  */
 export const TOOL_GUIDANCE = {
   /**
-   * Number of exploratory tool calls in current turn before suggesting read-only delegation
-   *
-   * Exploratory tools: read, grep, glob, ls, tree
-   * When threshold is exceeded, agent receives a system reminder suggesting
-   * the use of read-only delegation for better context management.
-   */
-  EXPLORATORY_TOOL_THRESHOLD: 4,
-
-  /**
-   * Number of exploratory tool calls before issuing a stern warning
-   *
-   * If the agent continues past this threshold, they receive a more urgent
-   * warning about context waste and inefficiency.
-   */
-  EXPLORATORY_TOOL_STERN_THRESHOLD: 6,
-
-  /**
    * Checkpoint reminder interval (number of tool calls)
    *
    * After this many successful tool calls, the agent receives a progress
@@ -840,9 +823,6 @@ export const AGENT_CONFIG = {
 
   /** Number of identical tool calls that trigger cycle detection */
   CYCLE_THRESHOLD: 3,
-
-  /** Number of accesses to the same file before warning about repeated reads */
-  REPEATED_FILE_THRESHOLD: 5,
 
   /** Minimum search success rate (30%) before warning about low hit rate */
   HIT_RATE_THRESHOLD: 0.3,

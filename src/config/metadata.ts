@@ -26,6 +26,7 @@ export const CONFIG_CHOICES: Partial<Record<keyof Config, readonly string[]>> = 
   permission_mode: PERMISSION_MODES,
   provider: MODEL_PROVIDERS.map(provider => provider.value),
   reasoning_effort: REASONING_EFFORT_API_VALUES,
+  reviewer_effort: ['inherit', ...REASONING_EFFORT_API_VALUES],
   search_provider: ['none', 'brave', 'serper'],
   theme: ['default', 'dark', 'light', 'minimal'],
   diff_display_theme: ['auto', 'dark', 'light', 'minimal'],
@@ -84,6 +85,7 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'bash_timeout',
     'permission_mode',
     'reviewer_shadow',
+    'reviewer_effort',
     'parallel_tools',
     'stream_responses',
     'tool_call_activity_timeout',
@@ -151,10 +153,11 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // Execution Settings
   bash_timeout: 'Bash command timeout (seconds)',
   permission_mode: 'manual asks for approval; auto selectively reviews actions; allow-all admits ordinary non-shell work. Interactive shell review runs in auto and allow-all.',
+  reviewer_effort: 'Automatic permission review effort on supported models. Inherit uses the current model setting.',
   reviewer_shadow: 'Observe primary model recommendations while keeping manual approval.',
   parallel_tools: 'Enable parallel tool execution',
   tool_call_activity_timeout: 'Agent no-tool activity timeout (seconds)',
-  prompt_stability: 'Tool schemas and system prompt sent per request: stable sends every tool that fits from the start, only grows the tool list, and holds the system prompt fixed within a conversation checkpoint (later context changes arrive as a short reminder) so provider prompt caches stay valid; adaptive re-budgets tools and regenerates the system prompt every request for small local contexts; auto picks stable for providers that cache the request prefix',
+  prompt_stability: 'Tool schemas and system prompt sent per request: stable sends every tool that fits from the start, only grows the tool list, and holds the system prompt fixed within a conversation checkpoint (later context changes arrive as a short reminder) so provider prompt caches stay valid; adaptive re-budgets tools and regenerates the system prompt every request for small local contexts; auto keeps a stable prefix on caching providers and discovers extension tools on demand',
   prompt_cache_keepalive_minutes: 'Minutes after the last model request to keep a provider prompt cache warm with cheap cache-read refreshes (0 disables; only providers with an expiring cache, such as Anthropic)',
 
   // UI Preferences

@@ -154,7 +154,11 @@ export function computeUsageCost(
       + iteration.cacheWrite5mTokens * price.cacheWrite5m
       + iteration.cacheWrite1hTokens * price.cacheWrite1h
     ) / 1e6;
-    savings += iteration.cacheReadTokens * (price.input - price.cacheRead) / 1e6;
+    savings += (
+      iteration.cacheReadTokens * (price.input - price.cacheRead)
+      - iteration.cacheWrite5mTokens * (price.cacheWrite5m - price.input)
+      - iteration.cacheWrite1hTokens * (price.cacheWrite1h - price.input)
+    ) / 1e6;
   }
   return { costUsd: cost, cacheSavingsUsd: savings };
 }

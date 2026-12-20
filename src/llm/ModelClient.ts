@@ -76,6 +76,8 @@ export interface SendOptions {
    * Every caller must supply one — there is no global "cancel everything" path.
    */
   signal: AbortSignal;
+  /** Override reasoning for this request only, without mutating the shared model. */
+  reasoningEffort?: string;
   /** Foreground objectives retry transient transport failures until cancelled. */
   retryPolicy?: 'foreground' | 'auxiliary';
   /** Provider-owned stateless conversation items from the active checkpoint. */
@@ -266,10 +268,10 @@ export abstract class ModelClient {
   /**
    * Re-read the cached prefix of a previous request without generating, so its
    * cache entry outlives an idle gap. `messages` and `options` must be exactly
-   * those of that request. Bills a cache read. No-op unless the capabilities
-   * declare `promptCacheTtlMs`.
+   * those of that request. Return false to stop refreshing this snapshot after
+   * a miss or failure. No-op unless the capabilities declare `promptCacheTtlMs`.
    */
-  async refreshPromptCache(_messages: readonly Message[], _options: SendOptions): Promise<void> {}
+  async refreshPromptCache(_messages: readonly Message[], _options: SendOptions): Promise<void | false> {}
 
   /** Provider-native stateless compaction, when supported. */
   async compactProviderState(
@@ -329,6 +331,8 @@ export interface ModelClientCapabilities {
    * context window.
    */
   stablePromptPrefix?: boolean;
+  /** Can send a request-only user suffix after the cached conversation prefix. */
+  uncachedUserTail?: boolean;
   /**
    * Lifetime of a provider prompt-cache entry, measured from the start of the
    * request that wrote or last read it. Present only when `refreshPromptCache`
