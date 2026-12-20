@@ -65,13 +65,14 @@ describe('OpenAICompatClient', () => {
     expect(res.content).toBe('hello there');
   });
 
-  it('sends the same structured-output schema in previews and requests', async () => {
+  it.each([true, undefined])('matches schema previews and requests with strict=%s', async strict => {
     const messages: Message[] = [{ role: 'user', content: 'Summarize' }];
     const options = {
       signal: signal(),
       responseSchema: {
         name: 'checkpoint_proposal',
-        schema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
+        ...(strict && { strict }),
+        schema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'], additionalProperties: false },
       },
     };
     mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: '{"summary":"done"}' } }] }));

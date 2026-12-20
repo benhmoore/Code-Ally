@@ -339,7 +339,10 @@ export class OllamaClient extends ModelClient {
         attempt: async (attempt) => {
           const execute = async (): Promise<LLMResponse> => {
             const result = await this.executeRequestWithCancellation(requestId, payload, stream, attempt, signal, parentId, suppressThinking, eventStream);
-            if (responseSchema && result.content) result.content = normalizeStructuredJson(result.content);
+            // Extracting an embedded object could turn an ambiguous reply into an approval.
+            if (responseSchema && !responseSchema.strict && result.content) {
+              result.content = normalizeStructuredJson(result.content);
+            }
             return validateToolCalls(result);
           };
 

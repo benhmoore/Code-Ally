@@ -130,6 +130,7 @@ export interface AgentExecutionContext {
 const MODEL_TEXT_STREAM_COMPLETION_EVENTS = [
   ActivityEventType.TOOL_CALL_START,
   ActivityEventType.ASSISTANT_MESSAGE_COMPLETE,
+  ActivityEventType.ASSISTANT_MESSAGE_DISCARDED,
   ActivityEventType.AGENT_END,
 ] as const;
 
@@ -1642,6 +1643,17 @@ export class Agent {
 
   private async resumeApprovals(wait: boolean): Promise<boolean> {
     if (!this.toolOrchestrator.hasPendingApprovals || this.interruptionManager.isInterrupted()) return false;
+    // A text-only draft is superseded by the deferred result. Clear it before
+    // the tool leaves awaiting_user, even if the decision is already queued.
+    if (wait) {
+      this.emitEvent({
+        id: this.generateId(),
+        type: ActivityEventType.ASSISTANT_MESSAGE_DISCARDED,
+        timestamp: Date.now(),
+        parentId: this.activeExecutionContext?.parentCallId,
+        data: { reason: 'pending_approval' },
+      });
+    }
     this.pauseActivityMonitoring();
     try {
       return await this.toolOrchestrator.resumeApprovals(wait, this.getTurnInterruptionSignal(), (call, result) => {

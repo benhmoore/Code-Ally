@@ -1085,6 +1085,20 @@ describe('OllamaClient', () => {
       },
     );
 
+    it('preserves surrounding text for strict schema validation', async () => {
+      const content = 'Ask first.\n```json\n{"decision":"allow"}\n```';
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ message: { role: 'assistant', content } }),
+      });
+      const result = await client.send([{ role: 'user', content: 'Review' }], {
+        stream: false,
+        signal: new AbortController().signal,
+        responseSchema: { name: 'review', strict: true, schema: { type: 'object' } },
+      });
+      expect(result.content).toBe(content);
+    });
+
     it('disables model-declared reasoning for constrained schema output', async () => {
       const reasoningClient = new OllamaClient({
         endpoint: 'http://localhost:11434',

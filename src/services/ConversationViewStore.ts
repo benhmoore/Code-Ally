@@ -275,6 +275,7 @@ export class ConversationViewStore {
           this.publish({ streamingContent: undefined, generationRate: undefined });
         }
         break;
+      case ActivityEventType.ASSISTANT_MESSAGE_DISCARDED:
       case ActivityEventType.ASSISTANT_MESSAGE_COMPLETE:
         if (own) {
           this.publish({ streamingContent: undefined });

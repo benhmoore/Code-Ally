@@ -81,7 +81,12 @@ export interface SendOptions {
   /** Provider-owned stateless conversation items from the active checkpoint. */
   providerState?: ProviderCheckpointState;
   /** Strict structured-output contract for providers that support JSON Schema. */
-  responseSchema?: { name: string; schema: Record<string, unknown> };
+  responseSchema?: {
+    name: string;
+    schema: Record<string, unknown>;
+    /** Require exact schema output and preserve malformed replies for caller validation. */
+    strict?: boolean;
+  };
 }
 
 /** Provider-ready request captured before transport headers are applied. */

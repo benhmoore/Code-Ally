@@ -101,8 +101,26 @@ function fixture(batches: Batch[], mode: 'auto' | 'manual' = 'manual') {
     trust.cleanup();
     await agent.cleanup();
   });
-  return { requests, schemas, agent, answer, turn, prompts, dismissed, executed, ended };
+  return { requests, schemas, agent, answer, turn, prompts, dismissed, executed, ended, stream };
 }
+
+it('discards a streamed waiting draft before the approved tool resumes', async () => {
+  const f = fixture([[write('a')], () => {
+    f.stream.emit({
+      id: 'waiting-draft', type: E.ASSISTANT_CHUNK, timestamp: Date.now(),
+      data: { chunk: 'This command needs your approval.' },
+    });
+    expect(f.agent.getConversationView().getSnapshot().streamingContent).toContain('needs your approval');
+    return [];
+  }]);
+  await vi.waitFor(() => {
+    expect(f.requests).toHaveLength(2);
+    expect(f.agent.getConversationView().getSnapshot().streamingContent).toBeUndefined();
+  });
+  f.answer(0);
+  expect(await f.turn).toBe('finished-3');
+  expect(f.executed).toEqual(['a']);
+});
 
 it('continues with reads, sleeps on idle, and resumes the frozen request exactly once', async () => {
   const f = fixture([[write('a')], [read]]);

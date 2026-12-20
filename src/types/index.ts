@@ -283,6 +283,8 @@ export enum ActivityEventType {
   THOUGHT_COMPLETE = 'thought_complete',
   ASSISTANT_CHUNK = 'assistant_chunk',
   ASSISTANT_MESSAGE_COMPLETE = 'assistant_message_complete',
+  /** Drop a streamed draft that won't become a transcript message. */
+  ASSISTANT_MESSAGE_DISCARDED = 'assistant_message_discarded',
   /** A durable message was appended to an Agent's own transcript. */
   CONVERSATION_MESSAGE_ADDED = 'conversation_message_added',
   /** Route-local presentation message that must not enter model context. */
@@ -412,6 +414,7 @@ export type ActivityEventData<T extends ActivityEventType> =
   T extends ActivityEventType.TOOL_OUTPUT_CHUNK ? { chunk: string; toolName?: string } :
   T extends ActivityEventType.ASSISTANT_CHUNK ? { chunk: string } :
   T extends ActivityEventType.ASSISTANT_MESSAGE_COMPLETE ? { content: string } :
+  T extends ActivityEventType.ASSISTANT_MESSAGE_DISCARDED ? { reason: 'pending_approval' } :
   T extends ActivityEventType.CONVERSATION_MESSAGE_ADDED ? { message: Message } :
   T extends ActivityEventType.CONVERSATION_DISPLAY_MESSAGE ? { message: Message } :
   T extends ActivityEventType.MODEL_REQUEST_START ? Record<string, never> :

@@ -49,7 +49,7 @@ interface OpenAIPayload {
   tool_choice?: string;
   response_format?: {
     type: 'json_schema';
-    json_schema: { name: string; schema: Record<string, unknown> };
+    json_schema: NonNullable<SendOptions['responseSchema']>;
   };
 }
 

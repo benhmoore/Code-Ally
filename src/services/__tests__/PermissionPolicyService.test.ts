@@ -81,8 +81,30 @@ describe('primary model permission review', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it('constrains the reviewer output and honors a valid request for consent', async () => {
+    const { service, send, action } = fixture();
+    send.mockResolvedValueOnce({ ...allowed, content: '{"decision":"ask","summary":"Run tests","effect":"unclear"}' });
+    expect(await service.evaluate(action)).toMatchObject({ verdict: 'ask', source: 'reviewer' });
+    expect(send.mock.calls[0]?.[1]?.responseSchema).toEqual({
+      name: 'permission_review',
+      strict: true,
+      schema: {
+        type: 'object',
+        properties: {
+          decision: { type: 'string', enum: ['allow', 'ask'] },
+          summary: { type: 'string' },
+          effect: { type: 'string', enum: ['read_only', 'may_change_state', 'unclear'] },
+        },
+        required: ['decision', 'summary', 'effect'],
+        additionalProperties: false,
+      },
+    });
+  });
+
   it.each([
     { content: 'APPROVE' },
+    { content: 'Do not proceed.\n```json\n' + allowed.content + '\n```' },
+    { content: '{"decision":"allow","summary":"Test","effect":"read_only","extra":"ignored"}' },
     { content: '{"decision":"deny"}' },
     { content: '{"decision":"ask"}' },
     { content: '{"decision":"allow","summary":"extra"}' },
