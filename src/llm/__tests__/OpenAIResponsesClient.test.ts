@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setDownloadedPrices } from '../modelPricing.js';
+import { ActivityStream } from '../../services/ActivityStream.js';
+import { ActivityEventType } from '../../types/index.js';
 import { OpenAIResponsesClient } from '../OpenAIResponsesClient.js';
 import type { Message } from '../../types/index.js';
 
@@ -144,5 +147,28 @@ describe('OpenAIResponsesClient stateless replay', () => {
     expect(create.mock.calls[0][0].input[0].content[1].type).toBe('input_image');
     expect(create.mock.calls[1][0].input[0].content).toContain('does not support image input');
     expect(messages[0]?.images).toEqual(['data:image/png;base64,aW1hZ2U=']);
+  });
+});
+
+describe('OpenAI Responses cost', () => {
+  const price = { input: 2, output: 8, cacheRead: 0.2, cacheWrite5m: 2, cacheWrite1h: 2 };
+  const response = (service_tier: string) => ({
+    id: 'r', status: 'completed', service_tier, output: [], output_text: 'ok',
+    usage: { input_tokens: 1_000_000, output_tokens: 0, input_tokens_details: { cached_tokens: 500_000 } },
+  });
+  afterEach(() => setDownloadedPrices(undefined));
+
+  it.each([['default', 1.1], ['priority', undefined]])('reports list-price cost for the %s tier', async (tier, expected) => {
+    setDownloadedPrices({ anthropic: {}, 'openai-responses': { 'gpt-next': { base: price, tiers: [] } } });
+    const stream = new ActivityStream();
+    const usage = vi.fn();
+    stream.subscribe(ActivityEventType.MODEL_USAGE, event => usage(event.data));
+    const client = new OpenAIResponsesClient({
+      endpoint: 'https://api.openai.com', modelName: 'gpt-next', maxTokens: 64, contextSize: 16_384, apiKey: 'k', activityStream: stream,
+    });
+    vi.spyOn(client as any, 'client', 'get').mockReturnValue({ responses: { create: async () => response(tier) } });
+    const result = await client.send([{ role: 'user', content: 'hi' }], { signal: new AbortController().signal });
+    expect(result.usage?.costUsd).toBe(expected);
+    expect(usage.mock.calls[0]![0].costUsd).toBe(expected);
   });
 });

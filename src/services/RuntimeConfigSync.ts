@@ -140,6 +140,8 @@ export function applyRuntimeConfigUpdates(
     serviceRegistry.get('tool_manager')?.clearDefinitionsCache();
   }
 
+  void serviceRegistry.get('model_prices')?.configure(fullConfig);
+
   const toolManager = serviceRegistry.get('tool_manager');
   setIfAvailable(toolManager?.getTool('bash'), 'setConfig', fullConfig);
 

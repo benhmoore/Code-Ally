@@ -90,6 +90,7 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'stream_responses',
     'tool_call_activity_timeout',
     'prompt_cache_keepalive_minutes',
+    'refresh_model_prices',
     'prompt_stability',
   ],
   'File System Settings': ['temp_directory'],
@@ -159,6 +160,8 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   tool_call_activity_timeout: 'Agent no-tool activity timeout (seconds)',
   prompt_stability: 'Tool schemas and system prompt sent per request: stable sends every tool that fits from the start, only grows the tool list, and holds the system prompt fixed within a conversation checkpoint (later context changes arrive as a short reminder) so provider prompt caches stay valid; adaptive re-budgets tools and regenerates the system prompt every request for small local contexts; auto keeps a stable prefix on caching providers and discovers extension tools on demand',
   prompt_cache_keepalive_minutes: 'Minutes after the last model request to keep a provider prompt cache warm with cheap cache-read refreshes (0 disables; only providers with an expiring cache, such as Anthropic)',
+
+  refresh_model_prices: 'Download public list prices daily for the session cost; only while an Anthropic or OpenAI Responses connection is enabled',
 
   // UI Preferences
   theme: 'UI theme name',

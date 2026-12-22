@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `connection`; the model is checked before the task starts, stays fixed when
   the primary model changes, and is named in the tool result. Without them a
   task uses the current model as before.
+- Session cost uses current list prices, downloaded daily while an Anthropic or
+  OpenAI Responses connection is enabled, and now covers OpenAI Responses.
+  `refresh_model_prices` (default on) turns the download off; built-in
+  Anthropic prices remain the fallback.
 - Stable prompt prefix (`prompt_stability`: `auto` (default), `stable`, `adaptive`).
   For providers that cache the request prefix (Anthropic, OpenAI Responses),
   `auto` keeps the transmitted tool schemas grow-only and sorted by name within

@@ -6,14 +6,9 @@
  * counted exactly once at the price of the model that served it.
  */
 
-/** USD per million tokens. */
-interface ModelPrice {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite5m: number;
-  cacheWrite1h: number;
-}
+import {
+  downloadedPrice, tokenCost, withoutSnapshot, type BilledTokens, type ModelPrice, type UsageCost,
+} from './modelPricing.js';
 
 /** Cache prices follow the 0.1x read / 1.25x 5-minute write / 2x 1-hour write multipliers. */
 function derivedPrice(input: number, output: number): ModelPrice {
@@ -26,6 +21,7 @@ function derivedPrice(input: number, output: number): ModelPrice {
   };
 }
 
+/** Built-in prices, used when no downloaded price is available. */
 const PRICES: Readonly<Record<string, ModelPrice>> = {
   'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16 },
   'claude-mythos-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16 },
@@ -51,14 +47,14 @@ const HAIKU_5_5_TIER_PROMPT_TOKENS = 100_000;
 const HAIKU_5_5_SHORT = derivedPrice(0.1, 0.5);
 const HAIKU_5_5_LONG = derivedPrice(0.5, 2.5);
 
-const SNAPSHOT_SUFFIX = /-\d{8}$/;
-
 /**
  * Prices for a model id. Only exact ids and their `-YYYYMMDD` snapshots match, so
  * an unrecognized sibling is reported as unpriced rather than billed at a neighbour's rate.
  */
 function priceFor(model: string, promptTokens: number): ModelPrice | undefined {
-  const id = model.replace(SNAPSHOT_SUFFIX, '');
+  const current = downloadedPrice('anthropic', model, promptTokens);
+  if (current) return current;
+  const id = withoutSnapshot(model);
   if (id === 'claude-haiku-5-5') {
     return promptTokens > HAIKU_5_5_TIER_PROMPT_TOKENS ? HAIKU_5_5_LONG : HAIKU_5_5_SHORT;
   }
@@ -66,14 +62,9 @@ function priceFor(model: string, promptTokens: number): ModelPrice | undefined {
 }
 
 /** Token counts of one billed model call. */
-export interface UsageIteration {
+export interface UsageIteration extends BilledTokens {
   type: string;
   model: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWrite5mTokens: number;
-  cacheWrite1hTokens: number;
 }
 
 interface CacheCreationLike {
@@ -129,11 +120,6 @@ export function isConversationIteration(iteration: UsageIteration): boolean {
   return iteration.type === 'message' || iteration.type === 'fallback_message';
 }
 
-export interface UsageCost {
-  costUsd: number;
-  cacheSavingsUsd: number;
-}
-
 /**
  * Billed cost and prompt-caching savings of a response, or undefined when any
  * iteration ran on a model without a known price (a partial sum would understate spend).
@@ -142,25 +128,15 @@ export function computeUsageCost(
   responseModel: string,
   usage: AnthropicUsageLike,
 ): UsageCost | undefined {
-  let cost = 0;
-  let savings = 0;
+  const total: UsageCost = { costUsd: 0, cacheSavingsUsd: 0 };
   for (const iteration of usageIterations(responseModel, usage)) {
     const prompt = iteration.inputTokens + iteration.cacheReadTokens
       + iteration.cacheWrite5mTokens + iteration.cacheWrite1hTokens;
     const price = priceFor(iteration.model, prompt);
     if (!price) return undefined;
-    cost += (
-      iteration.inputTokens * price.input
-      + iteration.outputTokens * price.output
-      + iteration.cacheReadTokens * price.cacheRead
-      + iteration.cacheWrite5mTokens * price.cacheWrite5m
-      + iteration.cacheWrite1hTokens * price.cacheWrite1h
-    ) / 1e6;
-    savings += (
-      iteration.cacheReadTokens * (price.input - price.cacheRead)
-      - iteration.cacheWrite5mTokens * (price.cacheWrite5m - price.input)
-      - iteration.cacheWrite1hTokens * (price.cacheWrite1h - price.input)
-    ) / 1e6;
+    const cost = tokenCost(price, iteration);
+    total.costUsd += cost.costUsd;
+    total.cacheSavingsUsd += cost.cacheSavingsUsd;
   }
-  return { costUsd: cost, cacheSavingsUsd: savings };
+  return total;
 }

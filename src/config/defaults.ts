@@ -56,6 +56,7 @@ export const DEFAULT_CONFIG: Config = {
   stream_responses: true, // Stream main-agent responses independently of tool parallelism
   tool_call_activity_timeout: 120, // Timeout for agents without tool call activity (seconds)
   prompt_cache_keepalive_minutes: 30, // Keep provider prompt caches warm this long after the last request (0 disables)
+  refresh_model_prices: true, // Download list prices daily while an Anthropic or OpenAI Responses connection is enabled
   prompt_stability: 'auto', // auto = stable for cache-prefix providers, adaptive for local models
 
   // ==========================================
@@ -169,6 +170,7 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   stream_responses: 'boolean',
   tool_call_activity_timeout: 'number',
   prompt_cache_keepalive_minutes: 'number',
+  refresh_model_prices: 'boolean',
   prompt_stability: 'string',
 
   // UI Preferences

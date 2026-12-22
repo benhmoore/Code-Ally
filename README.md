@@ -495,6 +495,14 @@ savings. Ally subtracts cache write premiums and the full cost of idle
 refreshes. If those costs outweigh read discounts, it shows the extra cost.
 Previously saved sessions retain their historical savings estimates.
 
+While an Anthropic or OpenAI Responses connection is enabled, Ally downloads
+public list prices once a day from LiteLLM's
+[price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json)
+on GitHub and keeps a copy in `~/.ally/model-prices.json`. The request carries
+no session or account data. Set `refresh_model_prices` to `false` to turn it
+off. Without the list, Ally uses built-in Anthropic prices and shows no cost for
+OpenAI. Other providers are never priced and trigger no download.
+
 Anthropic's prompt cache entry lapses five minutes after the request that last
 read it, so an idle gap (stepping away, a long command, a pending permission
 prompt) would otherwise re-bill the whole context at the cache-write rate. For

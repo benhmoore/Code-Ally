@@ -46,6 +46,7 @@ import type { IdleMessageGenerator } from './IdleMessageGenerator.js';
 import type { IdleTaskCoordinator } from './IdleTaskCoordinator.js';
 import type { IntegrationStore } from './IntegrationStore.js';
 import type { MemoryService } from './MemoryService.js';
+import type { ModelPriceService } from './ModelPriceService.js';
 import type { PatchManager } from './PatchManager.js';
 import type { PathResolver } from './PathResolver.js';
 import type { PlanModeManager } from './PlanModeManager.js';
@@ -83,6 +84,7 @@ export interface ServiceMap {
   /** Cheaper/background model for titles, idle messages, cleanup. */
   service_model_client: ModelClient;
   message_history: MessageHistory;
+  model_prices: ModelPriceService;
 
   // --- Configuration & profiles ---
   config_manager: ConfigManager;

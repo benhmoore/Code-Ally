@@ -1222,6 +1222,12 @@ async function main() {
     const serviceModelClient = await createModelClient({ config, slot: 'service', activityStream });
     registry.registerInstance('service_model_client', serviceModelClient);
 
+    // Current list prices for the session cost, refreshed without delaying startup
+    const { ModelPriceService } = await import('./services/ModelPriceService.js');
+    const modelPrices = new ModelPriceService();
+    registry.registerInstance('model_prices', modelPrices);
+    void modelPrices.configure(config);
+
     // Create session title generator for idle task coordination
     const { SessionTitleGenerator } = await import('./services/SessionTitleGenerator.js');
     const sessionTitleGenerator = new SessionTitleGenerator(

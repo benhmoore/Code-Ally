@@ -1,4 +1,4 @@
-import { cacheTokens, emitOpenAIUsage } from './openAIUsage.js';
+import { cacheTokens, emitOpenAIUsage, openAICost } from './openAIUsage.js';
 import { clampEffort, RESPONSES_REASONING_MODEL } from '../config/reasoningEffort.js';
 import OpenAI from 'openai';
 import {
@@ -428,6 +428,11 @@ export class OpenAIResponsesClient extends ModelClient {
 
     const content = response.output_text ?? '';
     const incompleteReason = response.incomplete_details?.reason;
+    const usage = {
+      ...cacheTokens(response.usage?.input_tokens_details),
+      promptTokens: response.usage?.input_tokens,
+      completionTokens: response.usage?.output_tokens,
+    };
     return {
       role: 'assistant',
       content,
@@ -440,11 +445,7 @@ export class OpenAIResponsesClient extends ModelClient {
       } : {}),
       ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
       ...(reasoning ? { thinking: reasoning } : {}),
-      usage: {
-        ...cacheTokens(response.usage?.input_tokens_details),
-        promptTokens: response.usage?.input_tokens,
-        completionTokens: response.usage?.output_tokens,
-      },
+      usage: { ...usage, ...openAICost(this.modelName, usage, response.service_tier) },
       providerState: {
         kind: 'openai-responses',
         provider: 'openai-responses',

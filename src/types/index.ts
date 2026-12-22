@@ -589,6 +589,7 @@ export interface Config {
   stream_responses: boolean;
   tool_call_activity_timeout: number; // Timeout in seconds for any agent without a tool call
   prompt_cache_keepalive_minutes: number; // Minutes to keep a provider prompt cache warm while idle (0 disables)
+  refresh_model_prices: boolean; // Download Anthropic and OpenAI list prices daily for the session cost
   prompt_stability: 'auto' | 'stable' | 'adaptive'; // Tool schemas and system prompt: stable (held fixed per cache epoch), adaptive (recomputed every request), auto (by provider)
 
   // UI Preferences
