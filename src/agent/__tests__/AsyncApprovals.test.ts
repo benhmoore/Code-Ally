@@ -128,7 +128,7 @@ it('continues with reads, sleeps on idle, and resumes the frozen request exactly
   expect(f.executed).toEqual(['inspect']);
   expect(f.prompts).toHaveLength(1);
   expect(f.agent.isProcessing()).toBe(true);
-  expect(f.requests[1]?.some(m => m.content.includes('permission_pending'))).toBe(true);
+  expect(f.requests[1]?.some(m => m.content.includes('Awaiting user approval'))).toBe(true);
   const operation = () => f.agent.getConversationView().getSnapshot().activeToolCalls.find(call => call.id === 'a');
   expect(operation()).toMatchObject({ status: 'awaiting_user', error: undefined, endTime: undefined });
   f.answer(0);

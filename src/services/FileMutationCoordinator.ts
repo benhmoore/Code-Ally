@@ -29,6 +29,13 @@ export class FileMutationCoordinator {
       if (this.queues.get(filePath) === tail) this.queues.delete(filePath);
     }
   }
+
+  /** Hold several files at once. A fixed order keeps two overlapping operations from waiting on each other. */
+  async runAll<T>(filePaths: readonly string[], operation: () => Promise<T>): Promise<T> {
+    const [first, ...rest] = [...new Set(filePaths)].sort();
+    if (first === undefined) return operation();
+    return this.run(first, () => this.runAll(rest, operation));
+  }
 }
 
 export const fileMutationCoordinator = new FileMutationCoordinator();

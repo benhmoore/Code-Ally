@@ -11,7 +11,7 @@
 
 import { TEXT_LIMITS } from '../config/constants.js';
 import { logger } from '../services/Logger.js';
-import { toModelToolResult } from '../utils/toolResultContent.js';
+import { renderToolResult } from '../utils/toolResultContent.js';
 import type { MessageMetadata } from '../types/index.js';
 
 /**
@@ -57,6 +57,15 @@ export function extractToolCallData(toolCall: any): {
 }
 
 /**
+ * Mark failed output so the model can tell it from successful output. This is
+ * the only error signal for Ollama models, which have no protocol-level flag.
+ */
+export function wrapToolError(content: string, errorType?: string): string {
+  const typeAttr = errorType ? ` type="${errorType}"` : '';
+  return `<error${typeAttr}>\n${content}\n</error>`;
+}
+
+/**
  * Create a standardized tool result message
  *
  * @param toolCallId - ID of the tool call
@@ -84,14 +93,9 @@ export function createToolResultMessage(
   // orchestrator. Objects cross it here.
   let content = typeof result === 'string'
     ? result
-    : JSON.stringify(toModelToolResult(result), null, 2);
+    : renderToolResult(result);
 
-  // Wrap error content in XML tags so the model can distinguish errors from successful output.
-  // This is the primary error signal for Ollama-hosted models (which don't support is_error at protocol level).
-  if (isError) {
-    const typeAttr = errorType ? ` type="${errorType}"` : '';
-    content = `<error${typeAttr}>\n${content}\n</error>`;
-  }
+  if (isError) content = wrapToolError(content, errorType);
 
   // Prepend tool call ID to content so model can reference it with cleanup-call
   // (outside error tags — it's metadata, not error content)

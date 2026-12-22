@@ -127,6 +127,22 @@ function toolResultsFirst(blocks: WireBlock[]): WireBlock[] {
   ];
 }
 
+/**
+ * Join separate Ally messages into one user turn. The model reads adjacent text
+ * blocks as continuous text, so without a break one message runs into the next.
+ * Only `added` is changed: earlier blocks may already be part of a sent prefix.
+ */
+function joinTurn(blocks: readonly WireBlock[], added: readonly WireBlock[]): WireBlock[] {
+  const joined = [...blocks];
+  for (const block of added) {
+    const previous = joined.at(-1);
+    joined.push(block.type === 'text' && previous?.type === 'text' && !/\n\n$/.test(previous.text) && !block.text.startsWith('\n\n')
+      ? { ...block, text: '\n\n' + block.text }
+      : block);
+  }
+  return joined;
+}
+
 function blocksOf(message: WireMessage): Array<{ type: string; id?: string; tool_use_id?: string }> {
   return Array.isArray(message.content) ? message.content as Array<{ type: string; id?: string; tool_use_id?: string }> : [];
 }
@@ -279,10 +295,18 @@ export function prepareConversation(
     const last = appended.at(-1);
     // Merge only into messages produced in this call; persisted messages are never touched.
     if (converted.role === 'user' && last?.role === 'user') {
-      last.content = toolResultsFirst([...last.content as WireBlock[], ...converted.blocks]);
+      last.content = joinTurn([], toolResultsFirst([...last.content as WireBlock[], ...converted.blocks]));
     } else {
       appended.push({ role: converted.role, content: converted.blocks });
     }
+  }
+
+  // Consecutive user messages are one turn to the API, so the sent stream's last text needs the same break.
+  const sent = state?.messages.at(-1) as WireMessage | undefined;
+  const next = appended[0];
+  if (sent?.role === 'user' && next?.role === 'user') {
+    const before = typeof sent.content === 'string' ? textBlock(sent.content) : sent.content.at(-1);
+    if (before) next.content = joinTurn([before], next.content as WireBlock[]).slice(1);
   }
 
   return {
@@ -304,11 +328,11 @@ export function prepareConversation(
 export function withEphemeralTail(messages: readonly WireMessage[], tail: readonly WireBlock[]): WireMessage[] {
   if (!tail.length) return [...messages];
   const last = messages.at(-1);
-  if (last?.role !== 'user') return [...messages, { role: 'user', content: [...tail] }];
+  if (last?.role !== 'user') return [...messages, { role: 'user', content: joinTurn([], tail) }];
   const content: WireBlock[] = typeof last.content === 'string'
     ? [textBlock(last.content)]
     : [...last.content];
-  return [...messages.slice(0, -1), { ...last, content: [...content, ...tail] }];
+  return [...messages.slice(0, -1), { ...last, content: joinTurn(content, tail) }];
 }
 
 /** Everything a request sends, without cache markers (token counting). */

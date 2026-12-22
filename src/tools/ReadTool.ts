@@ -26,7 +26,7 @@ import * as readline from 'readline';
 export class ReadTool extends BaseTool {
   readonly name = 'read';
   readonly description =
-    'Read file text by line and column, or attach a raster image (downscaled to fit image limits).';
+    'Read file text by line and column, or attach a raster image (downscaled to fit image limits). A read larger than the output allowance returns its first lines and where to continue.';
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly isExploratoryTool = true;
   readonly hideOutput = true; // Hide file content from user, show summary in subtext
@@ -259,28 +259,6 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       }
     }
 
-    const estimatedTokens = await this.estimateTokens(filePath, selection);
-
-    // Check if we have enough remaining context for the non-truncatable result
-    // Get remaining context from ServiceRegistry's TokenManager if available
-    const registry = this.getExecutionRegistry(executionContext);
-    const tokenManager = registry.get('token_manager');
-    if (tokenManager) {
-      const remainingTokens = this.getRemainingContext(tokenManager);
-      if (remainingTokens < estimatedTokens) {
-        const examples = this.getNarrowReadExamples(filePath, remainingTokens);
-
-        return this.formatErrorResponse(
-          `Insufficient context available: read would require ${estimatedTokens.toFixed(1)} tokens but only ${remainingTokens.toFixed(1)} remain. ` +
-          `Read results cannot be truncated - you must reduce the read size. ` +
-          `Use limit/offset for targeted reading or search with grep/glob. ` +
-          `Example: ${examples}`,
-          'validation_error',
-          `Read operations require full context space - use limit/offset to read smaller sections`
-        );
-      }
-    }
-
     // Determine max tokens based on read type
     let maxTokens: number;
     if (isContextFile) {
@@ -292,34 +270,16 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
         ? this.getEphemeralMaxTokens(executionContext)
         : this.getMaxTokens(executionContext);
     }
-
-    if (estimatedTokens > maxTokens) {
-      const examples = this.getNarrowReadExamples(filePath, maxTokens);
-
-      const ephemeralHint = !ephemeral && !isUserInitiated && !isContextFile
-        ? ' As a LAST RESORT for one-time inspection only: ephemeral=true (WARNING: content removed after one turn, you will lose access).'
-        : '';
-
-      // Suggest a line budget that actually fits, rather than a fixed 100.
-      // Source averages roughly 12 tokens per line; leave headroom under the cap.
-      const suggestedLimit = Math.max(20, Math.floor((maxTokens * 0.85) / 12));
-      const targeted = `first locate the relevant symbol with grep, then read(file_path="${filePath}", offset=<matching line>, limit=${suggestedLimit})`;
-
-      return this.formatErrorResponse(
-        `File too large: estimated ${estimatedTokens.toFixed(1)} tokens exceeds the ${maxTokens}-token limit for this read. ` +
-        `This is a per-result retention limit derived from the available conversation budget; it does not mean the overall context is exhausted. ` +
-        `Do not page through the file by default: ${targeted}. ` +
-        `Use sequential offset/limit chunks only when the task genuinely requires whole-file inspection. ` +
-        `For an exceptionally long single line, use column_offset and column_limit to inspect a bounded slice. ` +
-        `Alternative: ${examples}.${ephemeralHint}`,
-        'validation_error',
-        `Locate with grep/glob, then read the smallest relevant offset/limit range`
-      );
-    }
+    const batchLimit = this.currentCallId
+      ? executionContext?.outputBudget?.maxResultTokensByCallId.get(this.currentCallId)
+      : undefined;
+    const tokenManager = this.getExecutionRegistry(executionContext).get('token_manager');
+    const allowance = Math.min(maxTokens, batchLimit ?? Infinity,
+      tokenManager ? this.getRemainingContext(tokenManager) : Infinity);
 
     let read: Awaited<ReturnType<ReadTool['readFile']>>;
     try {
-      read = await this.readFile(filePath, selection, executionContext);
+      read = await this.readFile(filePath, selection, allowance, executionContext);
     } catch (error) {
       return this.formatErrorResponse(
         `Failed to read ${filePath}: ${formatError(error)}`,
@@ -327,24 +287,16 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       );
     }
 
-    const response = this.formatSuccessResponse({
+    const result = this.admitCompleteResult(this.formatSuccessResponse({
       content: read.content,
       files_read: 1,
-      files_failed: 0,
-      partial_failure: false,
       total_lines: read.lineCount,
-    });
-
-    const batchLimit = this.currentCallId
-      ? executionContext?.outputBudget?.maxResultTokensByCallId.get(this.currentCallId)
-      : undefined;
-    const allowance = Math.min(maxTokens, batchLimit ?? Infinity);
-    const result = this.admitCompleteResult(response, allowance);
+    }), allowance);
     if (!result) {
       return this.formatErrorResponse(
-        `Formatted read output exceeds this call's ${allowance}-token output allowance.`,
+        `Not even one line fits this call's ${allowance}-token output allowance.`,
         'validation_error',
-        'Read a smaller range or issue fewer reads in this tool batch.'
+        'Read part of the line with column_offset and column_limit, or issue fewer reads in this tool batch.'
       );
     }
     read.accept?.();
@@ -361,58 +313,44 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
   }
 
   /**
-   * Estimate tokens for the requested file range.
+   * Format as many of the selected lines as fit the allowance. A read that is
+   * too large returns its beginning and where to continue, because a refusal
+   * costs the same round trip and shows nothing.
    */
-  private async estimateTokens(
-    filePath: string,
-    selection: ReadSelection,
-  ): Promise<number> {
-    try {
-      const { lineLimit, lineOffset, columnOffset, columnLimit } = selection;
-      if (lineLimit > 0 || columnOffset > 0 || columnLimit > 0) {
-        // Read raw content directly to bypass read cache (cache stubs have wrong token counts)
-        const absolutePath = resolvePath(filePath);
-        const raw = await fs.readFile(absolutePath, 'utf-8');
-        const lines = raw.split('\n');
-        const startLine = lineOffset > 0
-          ? lineOffset - 1
-          : lineOffset < 0
-            ? Math.max(0, lines.length + lineOffset)
-            : 0;
-        const endLine = lineLimit > 0 ? startLine + lineLimit : lines.length;
-        const selected = lines.slice(startLine, endLine);
-        return tokenCounter.count(this.selectColumns(selected, columnOffset, columnLimit).join('\n'));
-      }
-      const stats = await fs.stat(filePath);
-      return Math.ceil(stats.size / this.getBytesPerToken(filePath));
-    } catch {
-      return 0;
-    }
-  }
+  private fitLines(
+    lines: string[], startLine: number, totalLines: number, absolutePath: string,
+    selection: ReadSelection, allowance: number, footer = '',
+  ): { content: string; lineCount: number; selection: ReadSelection } {
+    const format = (count: number) => this.formatLinesWithNumbers(
+      count < lines.length ? lines.slice(0, count) : lines, startLine, totalLines, absolutePath, selection, lines.length);
+    // Source never averages this many characters per token, so longer text is not worth counting.
+    const maxCharacters = allowance * 16;
+    const fits = (text: string) => text.length <= maxCharacters && tokenCounter.count(text) <= allowance;
 
-  private getNarrowReadExamples(filePath: string, tokenBudget: number): string {
-    // Leave ample room for the result envelope, path header, and line number.
-    // The subsequent exact token estimate remains authoritative.
-    const suggestedColumns = Math.max(64, Math.floor(tokenBudget * 0.5));
-    return `read(file_path="${filePath}", limit=100), ` +
-      `read(file_path="${filePath}", offset=-100, limit=100) for the last 100 lines, or ` +
-      `read(file_path="${filePath}", offset=<line>, limit=1, column_offset=0, column_limit=${suggestedColumns}) for one long line`;
+    const complete = format(lines.length) + footer;
+    if (lines.length <= 1 || fits(complete)) return { content: complete, lineCount: lines.length, selection };
+
+    let low = 1;
+    let high = 1;
+    for (let characters = lines[0]!.length; high < lines.length - 1 && characters <= maxCharacters; high++) {
+      characters += lines[high]!.length;
+    }
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (fits(format(middle))) low = middle;
+      else high = middle - 1;
+    }
+    return {
+      content: format(low),
+      lineCount: low,
+      selection: { ...selection, lineOffset: startLine + 1, lineLimit: low },
+    };
   }
 
   private selectColumns(lines: string[], columnOffset: number, columnLimit: number): string[] {
     if (columnOffset === 0 && columnLimit === 0) return lines;
     const end = columnLimit > 0 ? columnOffset + columnLimit : undefined;
     return lines.map(line => [...line].slice(columnOffset, end).join(''));
-  }
-
-  /**
-   * Get bytes-per-token estimate based on file type.
-   * JSON is token-dense (~2 bytes/token due to short keys, braces, colons).
-   * Other files average ~4 bytes/token.
-   */
-  private getBytesPerToken(filePath: string): number {
-    const ext = path.extname(filePath).toLowerCase();
-    return (ext === '.json' || ext === '.jsonl' || ext === '.jsonc') ? 2 : 4;
   }
 
   /**
@@ -436,18 +374,20 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     startLine: number,
     totalLines: number,
     absolutePath: string,
-    offset: number,
-    limit: number,
-    columnOffset: number = 0,
-    columnLimit: number = 0,
+    { lineOffset: offset, lineLimit: limit, columnOffset, columnLimit }: ReadSelection,
+    requestedLines: number,
   ): string {
     const endLine = startLine + selectedLines.length;
+    const omitted = requestedLines - selectedLines.length;
 
     let header = `=== ${absolutePath} ===`;
-    if (offset !== 0 || (limit > 0 && endLine < totalLines)) {
+    if (omitted > 0 || offset !== 0 || (limit > 0 && endLine < totalLines)) {
       header += `\n[Showing lines ${startLine + 1}-${Math.min(endLine, totalLines)} of ${totalLines} total lines]`;
     } else {
       header += `\n[${totalLines} line${totalLines !== 1 ? 's' : ''}]`;
+    }
+    if (omitted > 0) {
+      header += `\n[Stopped at this call's output allowance with ${omitted} requested lines left. Grep for what you need, or continue with offset=${endLine + 1}${limit > 0 ? `, limit=${omitted}` : ''}]`;
     }
     if (columnOffset > 0 || columnLimit > 0) {
       const end = columnLimit > 0 ? columnOffset + columnLimit : 'end';
@@ -630,8 +570,6 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       content: `=== ${absolutePath} ===\n[Image attached: original ${describe(original)}; delivered ${describe(delivered)} (${adjustment})]`,
       images: [image.base64],
       files_read: 1,
-      files_failed: 0,
-      partial_failure: false,
     });
   }
 
@@ -641,6 +579,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
   private async readFile(
     filePath: string,
     selection: ReadSelection,
+    allowance: number,
     executionContext?: ToolExecutionContext
   ): Promise<{ content: string; lineCount: number; accept?: () => void }> {
     const { lineLimit: limit, lineOffset: offset, columnOffset, columnLimit } = selection;
@@ -666,7 +605,8 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     // no way to recover the file. Correctness beats token savings: fall through
     // to a fresh read whenever visibility cannot be confirmed.
     const readCache = registry.get('read_cache');
-    const acceptRead = (startLine: number, lineCount: number, totalLines: number, cache: boolean, snapshot?: string) => {
+    const acceptRead = (startLine: number, lineCount: number, totalLines: number, cache: boolean, snapshot?: string,
+      shown = selection) => {
       const readStateManager = registry.get('read_state_manager');
       if (readStateManager && columnOffset === 0 && columnLimit === 0) {
         readStateManager.trackRead(absolutePath, startLine + 1, startLine + lineCount, readScopeId);
@@ -674,7 +614,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       if (cache && readCache) {
         readCache.record({
           scopeId: readScopeId, filePath: absolutePath, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, snapshot,
-          selection, lineCount, totalLines, lastAccessTime: Date.now(),
+          selection: shown, lineCount, totalLines, lastAccessTime: Date.now(),
           toolCallId: this.currentCallId,
         });
       }
@@ -714,14 +654,12 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
         };
       }
 
-      const selectedLines = this.selectColumns(streamedLines, columnOffset, columnLimit);
-      const formattedContent = this.formatLinesWithNumbers(
-        selectedLines, streamedStart, streamedTotal, absolutePath, offset, limit, columnOffset, columnLimit
-      );
+      const page = this.fitLines(this.selectColumns(streamedLines, columnOffset, columnLimit),
+        streamedStart, streamedTotal, absolutePath, selection, allowance);
 
-      const accept = () => acceptRead(streamedStart, selectedLines.length, streamedTotal, true);
+      const accept = () => acceptRead(streamedStart, page.lineCount, streamedTotal, true, undefined, page.selection);
 
-      return { content: formattedContent, lineCount: selectedLines.length, accept };
+      return { content: page.content, lineCount: page.lineCount, accept };
     }
 
     // Read file content (standard path for files < 10MB)
@@ -773,18 +711,16 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     const endLine = limit > 0 ? startLine + limit : lines.length;
     const selectedLines = this.selectColumns(lines.slice(startLine, endLine), columnOffset, columnLimit);
 
-    // Use shared formatting helper
-    const formattedContent = this.formatLinesWithNumbers(
-      selectedLines, startLine, totalLines, absolutePath, offset, limit, columnOffset, columnLimit
-    );
-
     const snapshot = readCache && startLine === 0 && selectedLines.length === totalLines
       && !columnOffset && !columnLimit ? snapshotId(content) : undefined;
-    const accept = () => acceptRead(startLine, selectedLines.length, totalLines, true, snapshot);
+    const page = this.fitLines(selectedLines, startLine, totalLines, absolutePath, selection, allowance,
+      snapshot ? '\n[Snapshot ' + snapshot + ']' : '');
+    const complete = page.lineCount === selectedLines.length;
+    const accept = () => acceptRead(startLine, page.lineCount, totalLines, true, complete ? snapshot : undefined, page.selection);
 
     return {
-      content: snapshot ? formattedContent + '\n[Snapshot ' + snapshot + ']' : formattedContent,
-      lineCount: selectedLines.length,
+      content: page.content,
+      lineCount: page.lineCount,
       accept,
     };
   }
@@ -856,13 +792,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
 
     const lines: string[] = [];
 
-    // Show warning for partial failures
-    if (result.partial_failure) {
-      const failedCount = result.files_failed ?? 0;
-      lines.push(`⚠️  Read ${result.files_read} file(s), ${failedCount} failed`);
-    } else {
-      lines.push(`Read ${result.files_read} file(s)`);
-    }
+    lines.push(`Read ${result.files_read} file(s)`);
 
     if (result.content) {
       const contentLines = result.content.split('\n').slice(0, maxLines - lines.length);

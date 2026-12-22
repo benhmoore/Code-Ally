@@ -178,7 +178,7 @@ describe('agent message ownership', () => {
     await f.manager.getTask(task.taskId)!.promise;
     await f.main.queue.whenIdle();
     expect(f.main.messages).toHaveLength(1);
-    expect(f.main.messages[0]!.text).toContain(`${task.taskId} done`);
+    expect(f.main.messages[0]!.text).toMatch(new RegExp(`^<agent-result agent="child" task="${task.taskId}" status="done">\\n[^]*\\n</agent-result>$`));
     expect(f.main.messages[0]!.context.agentMessage.sender).toBe('child');
     expect(f.manager.getTask(task.taskId)!.consumed).toBe(true);
     expect(f.manager.drainCompletedResults()).toHaveLength(0);

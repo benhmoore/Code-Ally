@@ -2,6 +2,7 @@ import { API_TIMEOUTS } from '../config/constants.js';
 import path from 'node:path';
 import type { FunctionDefinition, ToolCall, ToolResult } from '../types/index.js';
 import { createStructuredError } from '../utils/errorUtils.js';
+import { editTargets } from '../utils/editTargets.js';
 import { permissionSignature } from './TrustManager.js';
 
 export const CANCEL_APPROVAL = 'cancel-approval';
@@ -37,7 +38,7 @@ function latch<T>() {
 
 export interface ApprovalGate {
   signal: AbortSignal;
-  onPrompt: (requestId: string, args: Record<string, unknown>, readOnly: boolean) => void;
+  onPrompt: (requestId: string, args: Record<string, unknown>, readOnly: boolean, reason?: string) => void;
   beforeExecution: () => Promise<void>;
   deferred: boolean;
 }
@@ -51,19 +52,47 @@ interface Pending {
   approved: boolean;
   readOnly: boolean;
   reminderDue: boolean;
+  /** Files edited while this waited, reported with its result. */
+  editedMeanwhile: Set<string>;
   timer: NodeJS.Timeout;
   resume: () => void;
   outcome: Promise<{ result: ToolResult } | { error: unknown }>;
 }
 
-function fileTarget(name: string, args: Record<string, unknown>) {
-  return ['write', 'apply-patch', 'edit'].includes(name) && typeof args.file_path === 'string'
-    ? path.resolve(args.file_path)
-    : undefined;
+const resolvedTargets = (call: ToolCall, args: Record<string, unknown>) =>
+  editTargets(call.function.name, args).map(target => path.resolve(target));
+
+function shareFile(left: readonly string[], right: readonly string[]) {
+  const names = new Set(left.map(target => target.toLowerCase()));
+  return right.some(target => names.has(target.toLowerCase()));
+}
+
+/**
+ * Whether a waiting call names the file, one of its folders or the workspace,
+ * so that editing the file first would change what was approved. A command such
+ * as a test run uses files without naming them; the edits it then sees are
+ * reported with its result instead.
+ */
+function usesFile(args: Record<string, unknown>, target: string): boolean {
+  const text = Object.values(args).map(value => typeof value === 'string' ? value : JSON.stringify(value) ?? '').join('\n').toLowerCase();
+  // Git acts on the whole working tree without naming files.
+  if (/(?:^|[\s;&|(/])git(?:\s|$)/m.test(text)) return true;
+  const words = new Set(text.split(/[\s'"`;&|<>(){}=,:]+/).map(word => {
+    // A glob stands for the folder it searches.
+    const wildcard = word.search(/[*?[]/);
+    return path.normalize(wildcard < 0 ? word || '\0' : word.slice(0, word.lastIndexOf('/', wildcard) + 1) || '.').replace(/(?<=.)\/$/, '');
+  }));
+  const file = target.toLowerCase();
+  const root = process.cwd().toLowerCase();
+  if (text.includes(path.basename(file))) return true;
+  for (let folder = path.dirname(file); ; folder = path.dirname(folder)) {
+    if (words.has(folder) || words.has(path.relative(root, folder) || '.')) return true;
+    if (folder === path.dirname(folder)) return false;
+  }
 }
 
 const guidance =
-  'Pending calls have not run. Do not repeat or bypass them. Continue independent reads. Withdraw obsolete calls with cancel-approval. Otherwise end the response without tool calls to wait for results.';
+  'Pending calls have not run. Do not repeat or bypass them. Continue reads, task tracking and edits to files the pending calls do not use. Hold edits that a pending command should not include. Withdraw obsolete calls with cancel-approval. Otherwise end the response without tool calls to wait for results.';
 
 /** One per orchestrator. A prompt suspends the original invocation, including
  * its prepared preview and journal lease. Only the owning turn can resume it. */
@@ -108,9 +137,7 @@ export class ApprovalQueue {
         overdue.map(item => item.call.id).join(', ') +
         '. Reconsider whether each outstanding request is still necessary. Withdraw obsolete requests with cancel-approval and consider safe alternatives. '
       : '';
-    const edits = [...this.pending].every(item => fileTarget(item.call.function.name, item.args))
-      ? 'Edits to separate files can proceed.' : 'Edits must wait.';
-    return notice + 'Pending operations: ' + ids.join(', ') + '. ' + edits + ' ' + guidance;
+    return notice + 'Pending operations: ' + ids.join(', ') + '. ' + guidance;
   }
 
   private wake() {
@@ -176,18 +203,15 @@ export class ApprovalQueue {
 
   // A second preview of the same file would be based on stale state.
   hasPendingEdit(call: ToolCall, args: Record<string, unknown>) {
-    const target = fileTarget(call.function.name, args)?.toLowerCase();
-    return (
-      !!target &&
-      [...this.pending].some(
-        item =>
-          !item.controller.signal.aborted && fileTarget(item.call.function.name, item.args)?.toLowerCase() === target
-      )
+    const targets = resolvedTargets(call, args);
+    return targets.length > 0 && [...this.pending].some(item =>
+      !item.controller.signal.aborted && shareFile(targets, resolvedTargets(item.call, item.args))
     );
   }
 
   // Asking for a decision is safe even when execution needs to wait.
-  // Only reads and edits to separate files can overtake older calls.
+  // Only reads, state changes inside Ally and edits to files an older call does
+  // not use can overtake it.
   independent(call: ToolCall, args: Record<string, unknown>, readOnly: boolean, before?: Pending) {
     for (const item of this.pending) {
       if (item === before) break;
@@ -199,9 +223,10 @@ export class ApprovalQueue {
   private canOvertake(call: ToolCall, args: Record<string, unknown>, readOnly: boolean, item: Pending) {
     if (call.function.name === 'agent') return args.read_only === true;
     if (readOnly) return true;
-    const target = fileTarget(call.function.name, args);
-    const other = fileTarget(item.call.function.name, item.args);
-    return !!target && !!other && target.toLowerCase() !== other.toLowerCase();
+    const targets = resolvedTargets(call, args);
+    if (!targets.length) return false;
+    const others = resolvedTargets(item.call, item.args);
+    return others.length ? !shareFile(targets, others) : !targets.some(target => usesFile(item.args, target));
   }
 
   blocked(call: ToolCall) {
@@ -249,7 +274,7 @@ export class ApprovalQueue {
     const gate: ApprovalGate = {
       signal: controller.signal,
       deferred: false,
-      onPrompt: (requestId, args, readOnly) => {
+      onPrompt: (requestId, args, readOnly, reason) => {
         gate.deferred = true;
         this.bySignature.add(permissionSignature(call.function.name, call.function.arguments));
         // Wake an idle turn once. A busy turn consumes the same reminder
@@ -269,11 +294,14 @@ export class ApprovalQueue {
           ready: false,
           approved: false,
           readOnly,
+          editedMeanwhile: new Set(),
           resume: () => resume.resolve(),
           outcome,
         };
         this.pending.add(entry);
-        const result = createStructuredError('Awaiting user approval.', 'permission_pending', call.function.name);
+        const why = reason?.replace(/\s+/g, ' ').trim().slice(0, 500);
+        const result = createStructuredError(
+          'Awaiting user approval.' + (why ? ' Reason: ' + why : ''), 'permission_pending', call.function.name);
         result.approvalRequest = requestId;
         parked.resolve(result);
       },
@@ -290,7 +318,14 @@ export class ApprovalQueue {
     const outcome = Promise.resolve()
       .then(() => execute(gate))
       .then(
-        result => ({ result }),
+        result => {
+          if (result.success) {
+            for (const target of resolvedTargets(call, entry?.args ?? call.function.arguments)) {
+              for (const item of this.pending) item.editedMeanwhile.add(target);
+            }
+          }
+          return { result };
+        },
         error => ({ error })
       );
     const finished = outcome.then(value => {
@@ -334,6 +369,10 @@ export class ApprovalQueue {
         const value = await next.outcome;
         if ('error' in value) throw value.error;
         if (value.result.error_type === 'permission_denied') this.denied.add(signature);
+        if (next.approved && next.editedMeanwhile.size && !editTargets(next.call.function.name, next.args).length) {
+          value.result.warning = [value.result.warning, 'Files edited after this was requested and before it ran: '
+            + [...next.editedMeanwhile].map(target => path.relative(process.cwd(), target) || target).join(', ') + '.'].filter(Boolean).join(' ');
+        }
         await deliver(next.call, value.result);
         delivered = true;
       }

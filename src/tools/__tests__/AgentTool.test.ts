@@ -238,7 +238,18 @@ describe('AgentTool', () => {
       }
     });
 
-    it.each([{ agent_type: 'task' }, { agent_type: 'reviewer' }, { read_only: 'false' }])(
+    it('passes a write scope to the agent and explains it', async () => {
+      const result = await tool.execute({ task_prompt: 'Build it', write_paths: ['src/ui', 'README.md'] }, 'scoped');
+      expect(result.success, result.error).toBe(true);
+      const [config] = vi.mocked(registry.get('agent_pool')!.acquire).mock.calls[0]!;
+      expect(config.writeScope?.describe()).toBe('src/ui, README.md');
+      expect(config.baseAgentPrompt).toContain('Edit only: src/ui, README.md.');
+    });
+
+    it.each([
+      { agent_type: 'task' }, { agent_type: 'reviewer' }, { read_only: 'false' },
+      { write_paths: [] }, { write_paths: 'src' }, { write_paths: ['src/**'] }, { write_paths: ['src'], read_only: true },
+    ])(
       'rejects unsupported parameters %j before starting a task', async args => {
         const result = await tool.execute({ task_prompt: 'Review', ...args }, 'invalid');
         expect(result.error_type).toBe('validation_error');
@@ -389,7 +400,7 @@ describe('AgentTool', () => {
       const props = def.function.parameters.properties as Record<string, any>;
       // The full public parameter surface the consolidation must preserve.
       expect(Object.keys(props).sort()).toEqual(
-        ['read_only', 'model', 'connection', 'context_files', 'context_images', 'description', 'notify_when_done', 'task_prompt', 'thoroughness'].sort()
+        ['read_only', 'write_paths', 'model', 'connection', 'context_files', 'context_images', 'description', 'notify_when_done', 'task_prompt', 'thoroughness'].sort()
       );
       expect(props.task_prompt.type).toBe('string');
       expect(props.read_only.type).toBe('boolean');

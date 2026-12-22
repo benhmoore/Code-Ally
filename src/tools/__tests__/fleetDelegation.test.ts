@@ -35,7 +35,7 @@ describe('delegation settlement ownership', () => {
         { id: 'a', type: 'function', function: { name: 'apply-patch', arguments: { file_path: 'mesh.ts' } } },
         { id: 'b', type: 'function', function: { name: 'bash', arguments: { command: 'npm test' } } },
       ] }, { role: 'tool', content: '', metadata: { tool_status: { a: 'success', b: 'error' } } });
-      expect(params.manager.getStatusReminders().join()).toContain('bash error npm test');
+      expect(params.manager.getStatusReminders()[0]!.text).toContain('bash error npm test');
       params.manager.cancelTask(params.manager.listTasks()[0]!.id);
       return 'stopping';
     };
@@ -43,8 +43,8 @@ describe('delegation settlement ownership', () => {
     const task = params.manager.getTask(taskId)!;
     await task.promise;
     expect(task.status).toBe('cancelled');
-    expect(task.result).toContain('Recorded edits: mesh.ts');
-    expect(task.result).toContain('Recent check commands: error npm test');
+    expect(task.result).toMatch(/Files edited with edit tools:\n- mesh\.ts/);
+    expect(task.result).toMatch(/Latest check commands:\n- error npm test/);
   });
 
   it('returns immediately while retaining ownership through slow cleanup', async () => {

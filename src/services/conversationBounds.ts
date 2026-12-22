@@ -115,9 +115,9 @@ const PREVIEW_BYTES = TOOL_BYTES / 2;
 // Generic truncation destroys filenames and can make two different revisions
 // identical. Retain a complete local patch when full snapshots won't fit.
 export function boundPreview(preview: Preview): Preview | undefined {
-  const { oldContent, newContent, filePath, operationType, editsCount } = preview;
+  const { oldContent, newContent, filePath, fileCount, operationType, editsCount } = preview;
   if (Buffer.byteLength(JSON.stringify(preview)) <= PREVIEW_BYTES) return preview;
-  const base = { oldContent: '', newContent: '', filePath, operationType, editsCount };
+  const base = { oldContent: '', newContent: '', filePath, operationType, editsCount, ...(fileCount && { fileCount }) };
   if (Buffer.byteLength(JSON.stringify(base)) > PREVIEW_BYTES - 128) return undefined;
   // Never re-diff an oversized saved patch against two empty placeholders.
   // For new files a unified diff would only make the contents larger.

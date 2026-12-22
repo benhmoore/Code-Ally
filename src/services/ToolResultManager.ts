@@ -19,6 +19,7 @@ import { ServiceRegistry } from './ServiceRegistry.js';
 import { CONTEXT_THRESHOLDS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { BUFFER_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
+import { renderToolResult } from '../utils/toolResultContent.js';
 
 /** Runtime output policy is separate from the model-visible result payload. */
 export interface ToolResultProcessingOptions {
@@ -128,8 +129,7 @@ export class ToolResultManager {
       return '';
     }
 
-    // Extract string content from object if needed
-    const resultString = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
+    const resultString = typeof rawResult === 'string' ? rawResult : renderToolResult(rawResult);
 
     if (!resultString || resultString.length === 0) {
       return resultString;

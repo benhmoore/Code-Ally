@@ -31,8 +31,8 @@ describe('BashProcessManager lifecycle', () => {
     manager.addProcess(processInfo({ id: 'first-running', ownerId: 'first' }));
     manager.addProcess(processInfo({ id: 'second-exited', ownerId: 'second', status: 'exited', exitCode: 0, exitTime: Date.now() }));
     manager.addProcess(processInfo({ id: 'legacy-unowned' }));
-    expect(manager.getStatusReminders('first')).toEqual([expect.stringContaining('first-running')]);
-    expect(manager.getStatusReminders('second')).toEqual([expect.stringContaining('second-exited')]);
+    expect(manager.getStatusReminders('first').map(line => line.text)).toEqual([expect.stringContaining('first-running')]);
+    expect(manager.getStatusReminders('second').map(line => line.text)).toEqual([expect.stringContaining('second-exited')]);
     expect(manager.getStatusReminders('unknown')).toEqual([]);
     expect(manager.getStatusReminders()).toHaveLength(3);
   });
@@ -132,14 +132,14 @@ describe('BashProcessManager lifecycle', () => {
     expect(manager.killProcess(info.id, 'SIGKILL')).toBe(true);
     expect(info.status).toBe('stopping');
     expect(info.terminationSignal).toBe('SIGKILL');
-    expect(manager.getStatusReminders().some((line) => line.includes('[running]'))).toBe(false);
+    expect(manager.getStatusReminders().some((line) => line.text.includes('[running]'))).toBe(false);
   });
 
   it('tells the model that ordinary long-running servers do not block completion', () => {
     const manager = new BashProcessManager();
     manager.addProcess(processInfo());
 
-    expect(manager.getStatusReminders()).toEqual([
+    expect(manager.getStatusReminders().map(line => line.text)).toEqual([
       expect.stringContaining('non-blocking and does not prevent objective completion'),
     ]);
   });
@@ -154,7 +154,7 @@ describe('BashProcessManager lifecycle', () => {
       exitTime: Date.now(),
     }));
 
-    expect(manager.getStatusReminders()).toEqual([
+    expect(manager.getStatusReminders().map(line => line.text)).toEqual([
       expect.stringContaining('[exited(SIGKILL)]'),
     ]);
   });
@@ -169,6 +169,6 @@ describe('BashProcessManager lifecycle', () => {
 
     expect(manager.killProcess(info.id, 'SIGTERM')).toBe(true);
     expect(info.status).toBe('exited');
-    expect(manager.getStatusReminders().some((line) => line.includes('[running]'))).toBe(false);
+    expect(manager.getStatusReminders().some((line) => line.text.includes('[running]'))).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import type { BackgroundAgentManager, BackgroundAgentTask } from './BackgroundAg
 import type { ActivityStream } from './ActivityStream.js';
 import { runFleetDelegation } from '../tools/fleetDelegation.js';
 import { logger } from './Logger.js';
+import { fenceText } from '../utils/messageFence.js';
 import { randomUUID } from 'node:crypto';
 
 export interface AgentMessageReceipt {
@@ -71,7 +72,7 @@ export class AgentMessagingService {
     if (target.agent === sender) throw new Error('Choose another agent; self-messaging is not supported.');
     const messageId = randomUUID();
     const source = { messageId, sender: this.addressOf(sender) };
-    const text = `[Agent ${source.sender}]\n${message}`;
+    const text = fenceText('agent-message', { from: source.sender }, message);
     const receipt: AgentMessageReceipt = { message_id: messageId, recipient_id: target.address, status: 'queued' };
     const delivery: AgentMessageDelivery = { receipt, status: 'queued' };
     this.deliveries.set(messageId, delivery);
@@ -118,7 +119,8 @@ export class AgentMessagingService {
     task.deliveryPending = true;
     const sender = this.addressOf(task.subAgent);
     const source = { messageId: `result:${task.id}`, sender };
-    const text = `[Agent ${sender}; ${task.id} ${task.status}]\n${task.error ?? task.result ?? '(no output)'}`;
+    const text = fenceText('agent-result', { agent: sender, task: task.id, status: task.status },
+      task.error ?? task.result ?? '(no output)');
     let retryAfterSettlement = false;
     const operation = (async () => {
       const route = this.resolve(task.subAgent, this.addressOf(owner));

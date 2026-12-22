@@ -42,6 +42,7 @@ import { resolvePromptStabilityMode } from '../config/promptStability.js';
 import { SystemPromptLatch } from '../prompts/SystemPromptLatch.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { RepositoryTracker } from '../services/RepositoryTracker.js';
+import { WorkingFileTracker } from '../services/WorkingFileTracker.js';
 import { ServiceRegistry, type ScopedServiceRegistryProxy } from '../services/ServiceRegistry.js';
 import { ToolOrchestrator } from './ToolOrchestrator.js';
 import { TokenManager } from './TokenManager.js';
@@ -62,6 +63,7 @@ import { PromptCacheKeeper } from './PromptCacheKeeper.js';
 import { ToolResultManager } from '../services/ToolResultManager.js';
 import { ConfigManager } from '../services/ConfigManager.js';
 import { PermissionManager } from '../security/PermissionManager.js';
+import type { WriteScope } from '../security/WriteScope.js';
 import { permissionTask } from '../security/permissionTask.js';
 import { isPermissionDeniedError } from '../security/PathSecurity.js';
 import { ResponseProcessor, ResponseContext } from './ResponseProcessor.js';
@@ -172,6 +174,8 @@ export interface AgentConfig {
   focusDirectory?: string;
   /** Files to exclude from agent access (absolute paths) */
   excludeFiles?: string[];
+  /** The only files and folders this delegated agent may edit. */
+  writeScope?: WriteScope;
   /** Initial messages to add to agent's conversation history (optional) */
   initialMessages?: Message[];
   /** Agent type identifier (e.g., 'ally', 'task', 'sessions') */
@@ -294,6 +298,8 @@ export class Agent {
   private readonly toolSurfaceStabilizer = new ToolSurfaceStabilizer();
   private readonly systemPromptLatch = new SystemPromptLatch();
   private readonly repositoryTracker = new RepositoryTracker();
+  private readonly workingFiles = new WorkingFileTracker(
+    () => ServiceRegistry.getInstance().get('session_manager')?.getCurrentSession() ?? null);
   private lastRequestPreview: ModelRequestPreview | null = null;
 
   // Checkpoint reminder tracking - monitors tool calls to inject progress reminders
@@ -568,6 +574,14 @@ export class Agent {
    */
   public getInstanceId(): string {
     return this.instanceId;
+  }
+
+  public getWriteScope(): WriteScope | undefined {
+    return this.config.writeScope;
+  }
+
+  public observeFiles(filePaths: readonly string[]): Promise<void> {
+    return this.workingFiles.observe(filePaths);
   }
 
   /**
@@ -1397,6 +1411,7 @@ export class Agent {
   private async cleanupRequestState(): Promise<void> {
     this.vision.clear();
     await this.toolOrchestrator?.cancelApprovals();
+    if (!this.config.isDelegatedAgent) ServiceRegistry.getInstance().get('trust_manager')?.endTask();
     this.invocationState.requestInProgress = false;
     this.invocationState.agentEndEmitted = false;
     this.interruptionManager.cleanup();
@@ -1815,6 +1830,11 @@ export class Agent {
       this.conversationManager.addMessage(repositoryChange);
       logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Announced a repository change');
     }
+    const fileChanges = await this.workingFiles.poll();
+    if (fileChanges) {
+      this.conversationManager.addMessage(fileChanges);
+      logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Announced file changes');
+    }
     if (existingSystemMessage?.role === 'system') {
       existingSystemMessage.content = updatedSystemPrompt;
       logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Updated existing system prompt');
@@ -1854,7 +1874,10 @@ export class Agent {
     // ephemeral reminder as the volatile context: same round-trip the model
     // always saw it in, but as tail content whose strip never edits history
     // mid-sequence.
-    const guidance = this.toolOrchestrator.drainBatchReminders().filter(Boolean).join('\n\n');
+    const lastUserMessage = this.conversationManager.getMessages().findLast(isActualUserMessage);
+    const guidance = this.toolOrchestrator.drainBatchReminders(
+      `${lastUserMessage?.id ?? ''}:${this.conversationManager.getCheckpointId() ?? ''}`
+    ).filter(Boolean).join('\n\n');
     const dynamicContext = [baseDynamicContext, guidance]
       .filter(part => part && part.length > 0)
       .join('\n\n');

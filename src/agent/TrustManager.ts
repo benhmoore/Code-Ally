@@ -13,10 +13,12 @@ import { evaluateRunAuthorization, type RunAuthorizationPolicy } from '../securi
 import type { PermissionMode } from '../security/PermissionMode.js';
 import type { PermissionPolicyService, PermissionEvaluation } from '../services/PermissionPolicyService.js';
 import type { PermissionDecision } from '../security/PermissionDecision.js';
+import { editTargets } from '../utils/editTargets.js';
+import { isProtectedWorkspaceWriteTarget, resolveWorkspaceTarget } from '../security/WorkspaceActionPaths.js';
 
 export interface PermissionContext {
   /** Agent-owned continuation. A live waiter retains the exact original call. */
-  onPrompt?: (requestId: string, recheckPolicy: () => void) => void;
+  onPrompt?: (requestId: string, recheckPolicy: () => void, reason?: string) => void;
   toolMetadata?: import('../security/ToolPermissionMetadata.js').ToolPermissionMetadata;
   onDecision?: (decision: PermissionDecision) => void;
   requiresConfirmation: boolean;
@@ -55,7 +57,7 @@ export enum SensitivityTier {
 /**
  * Permission path type (for context-specific trust)
  */
-export type CommandPath = string | { command?: string; path?: string; outside_cwd?: boolean } | null;
+export type CommandPath = string | { command?: string; path?: string; files?: string[]; outside_cwd?: boolean } | null;
 
 /**
  * User permission choice
@@ -64,11 +66,16 @@ export enum PermissionChoice {
   ALLOW = 'Allow',
   DENY = 'Deny',
   ALWAYS_ALLOW = 'Allow This Target',
+  /** The same tool, for ordinary operations, until the current task ends. */
+  ALLOW_TASK = 'Allow This Tool Until The Task Ends',
   INSTRUCT = 'Tell Ally what to do differently',
 }
 
 interface PendingPermission {
   requestId: string;
+  toolName: string;
+  /** Whether a task-wide approval of this tool also answers this prompt. */
+  coveredByTask: () => boolean | Promise<boolean>;
   signature: string;
   createdAt: number;
   /** Why the prompt was raised, as shown to the user. */
@@ -124,6 +131,9 @@ export class TrustManager {
    * Map of tool name -> set of trusted paths/scopes
    */
   private trustedTools: Map<string, Set<string>>;
+
+  /** Tools the user approved for the rest of the current task. */
+  private readonly taskTools = new Set<string>();
 
   /**
    * Activity stream for event-based permission prompts
@@ -204,6 +214,9 @@ export class TrustManager {
     if (context?.signal?.aborted) throw new PermissionDeniedError('Permission request interrupted');
     if (this.authorizationPolicy && this.checkPolicy(toolName, args, path)) return true;
     if (this.isTrusted(toolName, path)) return true;
+    const workspaceRoot = context?.workspaceRoot ?? process.cwd();
+    if (this.taskTools.has(toolName) && await this.isCoveredByTask(toolName, args, path, workspaceRoot)) return true;
+    if (context?.signal?.aborted) throw new PermissionDeniedError('Permission request interrupted');
     const mode = this.currentPermissionMode();
     const interactiveShell = toolName === 'bash' && Boolean(context && this.permissionPolicy && this.activityStream)
       && (this.runPolicyManager?.isPermissionPromptAvailable() ?? true);
@@ -216,12 +229,12 @@ export class TrustManager {
         args,
         path,
         'Allow-all mode still asks before extremely sensitive operations.',
-        context?.signal, undefined, context?.onPrompt
+        context?.signal, undefined, context?.onPrompt, workspaceRoot
       );
     }
     if (!context?.onPrompt && interactiveShell && mode !== 'manual') {
       const parked = this.findParked(permissionSignature(toolName, args));
-      if (parked) return this.promptForPermission(toolName, args, path, parked.reason, context?.signal);
+      if (parked) return this.promptForPermission(toolName, args, path, parked.reason, context?.signal, undefined, undefined, workspaceRoot);
     }
     let reason = mode === 'manual' && toolName === 'bash' ? 'Manual mode requires approval for shell commands.' : undefined;
     let explanation: PermissionDecision['explanation'];
@@ -267,7 +280,55 @@ export class TrustManager {
       // policy's explicit ask must not be bypassed by tool capability metadata.
       if (!interactiveShell && startedInManual && context?.requiresConfirmation === false) return true;
     } else if (context?.requiresConfirmation === false) return true;
-    return this.promptForPermission(toolName, args, path, reason, context?.signal, explanation, context?.onPrompt);
+    return this.promptForPermission(toolName, args, path, reason, context?.signal, explanation, context?.onPrompt, workspaceRoot);
+  }
+
+  /**
+   * Whether a task-wide approval may stand in for this operation's own prompt.
+   * It covers ordinary work in the workspace. Sensitive commands and protected
+   * files always keep their own decision, whatever was approved earlier.
+   */
+  private isTaskGrantable(toolName: string, args: Record<string, unknown>, path: CommandPath | undefined): boolean {
+    if (typeof path === 'object' && path?.command) {
+      return this.getCommandSensitivity(toolName, path) === SensitivityTier.NORMAL
+        && !requiresExplicitShellApproval(path.command);
+    }
+    const targets = editTargets(toolName, args);
+    return targets.length > 0
+      && !targets.some(target => isProtectedWorkspaceWriteTarget({ path: target, relativePath: target }));
+  }
+
+  /** Applying a grant also resolves links, so a file outside the workspace cannot pass as one inside it. */
+  private async isCoveredByTask(
+    toolName: string, args: Record<string, unknown>, path: CommandPath | undefined, workspaceRoot: string
+  ): Promise<boolean> {
+    if (!this.isTaskGrantable(toolName, args, path)) return false;
+    for (const target of editTargets(toolName, args)) {
+      const resolved = await resolveWorkspaceTarget(target, workspaceRoot, workspaceRoot);
+      if (!resolved || isProtectedWorkspaceWriteTarget(resolved)) return false;
+    }
+    return true;
+  }
+
+  private async grantForTask(toolName: string): Promise<void> {
+    this.taskTools.add(toolName);
+    for (const entry of [...this.pendingPermissions.values()]) {
+      if (entry.toolName !== toolName || entry.answered !== undefined || !await entry.coveredByTask()) continue;
+      // The prompt may have been answered or withdrawn, or the task ended, during the check.
+      if (this.pendingPermissions.get(entry.requestId) !== entry || !this.taskTools.has(toolName)) continue;
+      this.signalPrompt(ActivityEventType.PERMISSION_DISMISSED, entry.requestId, {});
+      if (!entry.waiter) {
+        entry.answered = PermissionChoice.ALLOW;
+        continue;
+      }
+      this.pendingPermissions.delete(entry.requestId);
+      entry.waiter.resolve(PermissionChoice.ALLOW);
+    }
+  }
+
+  /** The task the user approved tools for is over; the next one asks again. */
+  endTask(): void {
+    this.taskTools.clear();
   }
 
   private currentPermissionMode(): PermissionMode {
@@ -363,7 +424,8 @@ export class TrustManager {
     decisionReason?: string,
     signal?: AbortSignal,
     explanation?: PermissionDecision['explanation'],
-    onPrompt?: PermissionContext['onPrompt']
+    onPrompt?: PermissionContext['onPrompt'],
+    workspaceRoot = process.cwd()
   ): Promise<boolean> {
     // Detect command sensitivity tier
     const tier = this.getCommandSensitivity(toolName, path);
@@ -391,10 +453,11 @@ export class TrustManager {
     const options =
       tier === SensitivityTier.EXTREMELY_SENSITIVE
         ? [PermissionChoice.ALLOW, instructOption]
-        : [PermissionChoice.ALLOW, PermissionChoice.ALWAYS_ALLOW, instructOption];
+        : [PermissionChoice.ALLOW, PermissionChoice.ALWAYS_ALLOW,
+          ...(this.isTaskGrantable(toolName, args, path) ? [PermissionChoice.ALLOW_TASK] : []), instructOption];
 
     // Get user choice with event-based UI
-    const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal, explanation, onPrompt);
+    const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal, explanation, onPrompt, workspaceRoot);
 
     // Handle user selection
     switch (choice) {
@@ -404,7 +467,11 @@ export class TrustManager {
 
       case PermissionChoice.ALWAYS_ALLOW:
         // Scope trust to this exact file or command for the current session.
-        this.trustTool(toolName, TrustScope.PATH, this.getTrustPath(path));
+        for (const target of this.getTrustPaths(path)) this.trustTool(toolName, TrustScope.PATH, target);
+        return true;
+
+      case PermissionChoice.ALLOW_TASK:
+        await this.grantForTask(toolName);
         return true;
 
       case PermissionChoice.DENY:
@@ -441,8 +508,8 @@ export class TrustManager {
     }
 
     // Check for path-specific trust
-    const trustPath = this.getTrustPath(path);
-    if (trustPath && trustedPaths.has(trustPath)) return true;
+    const targets = this.getTrustPaths(path);
+    if (targets.length && targets.every(target => trustedPaths.has(target))) return true;
 
     return false;
   }
@@ -572,6 +639,7 @@ export class TrustManager {
    */
   reset(): void {
     this.trustedTools.clear();
+    this.taskTools.clear();
   }
 
   /**
@@ -586,7 +654,8 @@ export class TrustManager {
     decisionReason?: string,
     signal?: AbortSignal,
     explanation?: PermissionDecision['explanation'],
-    onPrompt?: PermissionContext['onPrompt']
+    onPrompt?: PermissionContext['onPrompt'],
+    workspaceRoot = process.cwd()
   ): Promise<PermissionChoice> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
@@ -614,13 +683,16 @@ export class TrustManager {
 
       // Unique ID: perm_{timestamp}_{7-char-random} (base-36, skip '0.' prefix)
       const requestId = `perm_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-      const entry: PendingPermission = { requestId, signature, createdAt: Date.now(), reason: decisionReason };
+      const entry: PendingPermission = {
+        requestId, toolName, signature, createdAt: Date.now(), reason: decisionReason,
+        coveredByTask: () => this.isCoveredByTask(toolName, args, path, workspaceRoot),
+      };
       this.pendingPermissions.set(requestId, entry);
       this.attachWaiter(entry, toolName, resolve, reject, signal, !onPrompt);
       onPrompt?.(requestId, () => {
         // A human decision cannot override a run restriction installed later.
         this.checkPolicy(toolName, args, path);
-      });
+      }, decisionReason);
 
       // Extract command string for display if this is a bash operation
       let command: string | undefined;
@@ -793,6 +865,12 @@ export class TrustManager {
 
   private commandDirectory(directory?: string): string {
     return path.resolve(directory ?? process.cwd());
+  }
+
+  /** One entry per target, so approving several files together approves each of them. */
+  private getTrustPaths(path?: CommandPath): string[] {
+    if (path && typeof path === 'object' && path.files) return path.files;
+    return [this.getTrustPath(path)].filter(target => target !== undefined);
   }
 
   private getTrustPath(path?: CommandPath): string | undefined {

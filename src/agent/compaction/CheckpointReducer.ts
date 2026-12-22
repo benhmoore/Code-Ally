@@ -6,6 +6,8 @@ import type { Message, ToolCall } from '../../types/index.js';
 import { parseToolCallArguments } from '../../llm/FunctionCalling.js';
 import { extractSourceOutline } from './ToolCallArgumentCompaction.js';
 import { isActualUserMessage } from '../../utils/messagePersistence.js';
+import { readToolOutcome, type ToolOutcome } from '../../utils/toolOutcome.js';
+import { editTargets } from '../../utils/editTargets.js';
 import {
   emptySemanticCheckpoint,
   type ArtifactReference,
@@ -94,67 +96,6 @@ function collectUserDirections(previous: SemanticCheckpointStateV1 | null | unde
   return directions;
 }
 
-/**
- * Strip the harness framing from a tool result so classification and
- * summarization see the payload: a leading `[Tool Call ID: …]` line and an
- * optional `<error …>` wrapper around error content. The wrapper only counts
- * as an error signal at the start of the payload — file contents may contain
- * literal `<error>` text without the result being a failure.
- */
-function toolResultPayload(content: string): { payload: string; errorWrapped: boolean } {
-  const withoutCallId = content.replace(/^\[Tool Call ID:[^\]]*\]\r?\n?/, '');
-  const errorWrapped = /^<error(\s[^>]*)?>/.test(withoutCallId);
-  const payload = withoutCallId
-    .replace(/^<error[^>]*>\r?\n?/, '')
-    .replace(/\r?\n?<\/error>\s*$/, '')
-    // System reminders are harness-injected turn guidance appended after the
-    // tool payload. They are not tool output: left in, they defeat envelope
-    // parsing and then get embedded verbatim into checkpoint facts.
-    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
-    .trim();
-  return { payload, errorWrapped };
-}
-
-/** Span of the balanced JSON object starting at index 0, or -1. */
-function leadingObjectEnd(text: string): number {
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index]!;
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === '"') inString = false;
-      continue;
-    }
-    if (char === '"') inString = true;
-    else if (char === '{') depth++;
-    else if (char === '}' && --depth === 0) return index + 1;
-  }
-  return -1;
-}
-
-function parseToolEnvelope(payload: string): Record<string, unknown> | null {
-  if (!payload.startsWith('{')) return null;
-  const candidates = [payload];
-  // Tool results may carry trailing harness text after the envelope; parse the
-  // leading object rather than giving up on the whole payload.
-  const end = leadingObjectEnd(payload);
-  if (end > 0 && end < payload.length) candidates.push(payload.slice(0, end));
-  for (const candidate of candidates) {
-    try {
-      const value = JSON.parse(candidate) as unknown;
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value as Record<string, unknown>;
-      }
-    } catch {
-      // Try the next candidate.
-    }
-  }
-  return null;
-}
-
 function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
@@ -174,32 +115,16 @@ function boundedIntent(text: string, limit: number): string {
   return boundary !== undefined ? prefix.slice(0, boundary + 1) : prefix.replace(/\s+\S*$/, '') + ' …';
 }
 
-/** Structured error signals only. Prose that merely mentions "error" is not a blocker. */
-function toolResultFailed(
-  message: Message,
-  envelope: Record<string, unknown> | null,
-  errorWrapped: boolean,
-): boolean {
-  if (message.is_error || message.metadata?.isError) return true;
-  if (errorWrapped) return true;
-  if (envelope?.success === false) return true;
-  if (typeof envelope?.error === 'string' && envelope.error.trim().length > 0) return true;
-  return false;
-}
-
-function toolErrorText(payload: string, envelope: Record<string, unknown> | null): string {
-  const envelopeError = typeof envelope?.error === 'string' && envelope.error.trim().length > 0
-    ? envelope.error
-    : payload;
+function toolErrorText(outcome: ToolOutcome): string {
   // Diagnostics may quote whitespace-sensitive source. Bound the retained
   // excerpt without rewriting tabs, line breaks, or repeated spaces.
-  const diagnostics = envelope?.error_type === 'command_failed'
-    ? [envelope.stderr, envelope.content].filter(value => typeof value === 'string').join('\n').trim()
+  const diagnostics = outcome.errorType === 'command_failed' && outcome.error !== outcome.payload
+    ? outcome.output
     : '';
   // Long build banners can otherwise displace the assertion entirely.
   const assertion = diagnostics.search(/^(?:.*?\b(?:AssertionError|Expected|Received|FAIL)\b)/im);
   const excerpt = assertion > 300 ? diagnostics.slice(assertion) : diagnostics;
-  return [envelopeError, excerpt].filter(Boolean).join('\n').slice(0, TOOL_ERROR_MAX_CHARS);
+  return [outcome.error, excerpt].filter(Boolean).join('\n').slice(0, TOOL_ERROR_MAX_CHARS);
 }
 
 const CALL_SUBJECT_MAX_CHARS = 200;
@@ -213,6 +138,8 @@ const CALL_SUBJECT_KEYS = ['command', 'file_path', 'file_paths', 'path', 'target
 function callSubject(call: ToolCall | undefined): string {
   if (!call) return '';
   const args = parseToolCallArguments(call.function.arguments as any);
+  const edited = editTargets(call.function.name, args);
+  if (edited.length > 1) return edited.join(', ').slice(0, CALL_SUBJECT_MAX_CHARS);
   for (const key of CALL_SUBJECT_KEYS) {
     const value = args[key];
     const text = Array.isArray(value)
@@ -246,15 +173,13 @@ function blockerPrefix(label: string): string {
  */
 function summarizeToolResult(
   name: string | undefined,
-  payload: string,
-  envelope: Record<string, unknown> | null,
+  outcome: ToolOutcome,
   subject: string,
 ): string {
-  const body = typeof envelope?.content === 'string' ? envelope.content : payload;
+  const body = outcome.output;
   const label = name || 'tool';
   if (label === 'bash') {
-    const output = typeof envelope?.output === 'string' ? envelope.output : body;
-    const findings = output.split(/\r?\n/).map(oneLine).filter(line =>
+    const findings = body.split(/\r?\n/).map(oneLine).filter(line =>
       line.length <= 220 && /\d/.test(line) && /\b(?:tests?|passed|failed|budget|tris|triangles|vertices|expected|received|limit|errors?|warnings?)\b/i.test(line));
     if (findings.length) return `${toolLabel(label, subject)} succeeded: ${findings.slice(-3).join(' | ')}`;
   }
@@ -266,15 +191,12 @@ function summarizeToolResult(
 function artifactFromCall(call: ToolCall, sourceId: string, outcome?: Message): ArtifactReference[] {
   const args = parseToolCallArguments(call.function.arguments as any);
   const name = call.function.name;
-  const { payload, errorWrapped } = toolResultPayload(outcome?.content ?? '');
-  const envelope = parseToolEnvelope(payload);
-  const confirmed = outcome !== undefined && envelope?.success === true
-    && !toolResultFailed(outcome, envelope, errorWrapped);
+  const confirmed = outcome !== undefined && readToolOutcome(outcome).succeeded;
   const operation: ArtifactReference['operation'] =
     !confirmed ? 'referenced' : name === 'write' ? 'created' :
       ['apply-patch', 'apply_patch'].includes(name) ? 'modified' :
         name === 'read' ? 'read' : 'referenced';
-  const rawPaths = [args.file_path, args.path, args.file, args.target]
+  const rawPaths = [...new Set([args.file_path, args.path, args.file, args.target, ...editTargets(name, args)])]
     .flatMap(value => Array.isArray(value) ? value : [value])
     .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
 
@@ -336,12 +258,11 @@ export function extractSemanticCheckpoint(
         || message.metadata?.tool_result?.[message.tool_call_id ?? '']?.error_type === 'approval_cancelled') continue;
       const subject = callSubject(message.tool_call_id ? calls.get(message.tool_call_id) : undefined);
       const label = toolLabel(toolName, subject);
-      const { payload, errorWrapped } = toolResultPayload(content);
-      const envelope = parseToolEnvelope(payload);
+      const outcome = readToolOutcome(message);
       // Keep only the latest outcome for each exact command or target.
       if (subject) state.blockers = state.blockers.filter(blocker => !blocker.text.startsWith(blockerPrefix(label)));
-      if (toolResultFailed(message, envelope, errorWrapped)) {
-        const errorText = toolErrorText(payload, envelope);
+      if (outcome.failed) {
+        const errorText = toolErrorText(outcome);
         state.blockers.push({
           ...fact(`${blockerPrefix(label)} ${errorText.slice(0, 400)}`, id),
           exactError: errorText,
@@ -350,7 +271,7 @@ export function extractSemanticCheckpoint(
         if (!message.metadata?.contentEvicted && !['read', 'glob', 'grep'].includes(toolName)) {
           // Evicted stubs carry no outcome worth summarizing; the artifact
           // records from their tool calls preserve what was touched.
-          state.completedWork.push(fact(summarizeToolResult(message.name, payload, envelope, subject), id));
+          state.completedWork.push(fact(summarizeToolResult(message.name, outcome, subject), id));
         }
       }
     } else if ((message.is_error || message.metadata?.isError) && content) {

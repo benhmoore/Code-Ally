@@ -157,6 +157,12 @@ export interface MessageMetadata {
 // Tool Types
 // ===========================
 
+/** One line of live background status. `state` changes only when the line is worth showing again. */
+export interface StatusReminder {
+  state: string;
+  text: string;
+}
+
 export interface ToolCall {
   id: string;
   type: 'function';
@@ -542,6 +548,8 @@ export interface ToolCallState {
     oldContent: string;
     newContent: string;
     filePath: string;
+    /** Files `patch` covers, when more than one. `filePath` is then the first. */
+    fileCount?: number;
     operationType: string;
     editsCount?: number;
   };

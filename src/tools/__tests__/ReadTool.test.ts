@@ -4,6 +4,8 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ReadTool } from '@tools/ReadTool.js';
+import { tokenCounter } from '@services/TokenCounter.js';
+import { renderToolResult } from '../../utils/toolResultContent.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ReadCache } from '@services/ReadCache.js';
@@ -73,7 +75,7 @@ describe('ReadTool', () => {
         { file_path: testFile, offset: 1, limit: 1 }, 'read-1', undefined, false, false, { agentId: 'agent-a' },
       );
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Formatted read output');
+      expect(result.error).toContain('Not even one line fits');
       expect(cache).not.toHaveBeenCalled();
       expect(registry.get('read_state_manager')!.getReadState(testFile, 'agent-a')).toBeNull();
     });
@@ -93,6 +95,32 @@ describe('ReadTool', () => {
       expect(registry.get('read_state_manager')!.validateLinesRead(testFile, 1, 1).success).toBe(false);
       expect((await readTool.execute({ file_path: testFile, offset: 1, limit: 1 })).success).toBe(true);
       expect(registry.get('read_state_manager')!.validateLinesRead(testFile, 1, 1).success).toBe(true);
+    });
+
+    it('returns the lines that fit, credits only those, and says where to continue', async () => {
+      const file = path.join(tempDir, 'long.ts');
+      await fs.writeFile(file, Array.from({ length: 400 }, (_, i) => `export const value${i} = ${i};`).join('\n'));
+      const read = (args: object, callId: string) => readTool.execute({ file_path: file, ...args }, callId, undefined, false, false, {
+        agentId: 'agent-a',
+        outputBudget: { limitTokens: 1_000, maxResultTokensByCallId: new Map([[callId, 500]]) },
+      });
+      const first = await read({}, 'one');
+      expect(first.success).toBe(true);
+      expect(tokenCounter.count(renderToolResult(first))).toBeLessThanOrEqual(500);
+      const shown = first.total_lines as number;
+      expect(shown).toBeGreaterThan(10);
+      expect(first.content).toContain(`continue with offset=${shown + 1}]`);
+      expect(first.content).not.toContain('Snapshot');
+      const state = registry.get('read_state_manager')!;
+      expect(state.validateLinesRead(file, 1, shown, 'agent-a').success).toBe(true);
+      expect(state.validateLinesRead(file, shown + 1, shown + 1, 'agent-a').success).toBe(false);
+
+      // The unseen remainder must not be answered from the cache.
+      const rest = await read({ offset: shown + 1, limit: 300 }, 'two');
+      expect(rest.content).toContain(`export const value${shown} = ${shown};`);
+      expect(rest.content).toContain(`limit=${300 - (rest.total_lines as number)}]`);
+      const again = await read({}, 'three');
+      expect(again.content).toContain('export const value0 = 0;');
     });
 
     it('should read single file', async () => {
@@ -206,12 +234,12 @@ describe('ReadTool', () => {
 
     it('reads an exceptionally long line in bounded column slices', async () => {
       const longLineFile = path.join(tempDir, 'single-line.json');
-      await fs.writeFile(longLineFile, `{"payload":"${'x'.repeat(30_000)}"}`);
+      await fs.writeFile(longLineFile, `{"payload":"${Array.from({ length: 30_000 }, (_, i) => i).join(',')}"}`);
 
       const broad = await readTool.execute({ file_path: longLineFile });
       expect(broad.success).toBe(false);
-      expect(broad.error).toContain('exceptionally long single line');
-      expect(broad.error).toContain('column_offset');
+      expect(broad.error).toContain('Not even one line fits');
+      expect(broad.suggestion).toContain('column_offset');
 
       const firstSlice = await readTool.execute({
         file_path: longLineFile,
@@ -444,17 +472,17 @@ describe('ReadTool', () => {
         maxToolResultTokens: 2_054, shouldCompact: false,
       });
 
-      // The same file is refused with actionable guidance under the tighter
+      // The same line is refused with actionable guidance under the tighter
       // per-agent retained-tail budget.
       const restricted = await readTool.execute(
         { file_path: bigFile }, 'call-2', undefined, false, false, { agentId: 'agent-b' },
       );
       expect(restricted.success).toBe(false);
-      expect(restricted.error).toContain('2054-token limit');
-      expect(restricted.error).toContain('first locate the relevant symbol with grep');
+      expect(restricted.error).toContain('2054-token output allowance');
+      expect(restricted.suggestion).toContain('column_limit');
     });
 
-    it('redirects an oversized broad read to search and a narrow range', async () => {
+    it('shows the start of an oversized broad read and points to search or the next offset', async () => {
       const { ContextBudgetService } = await import('@services/ContextBudgetService.js');
       const budgets = new ContextBudgetService();
       registry.registerInstance('context_budget', budgets);
@@ -476,12 +504,9 @@ describe('ReadTool', () => {
         { file_path: bigFile }, 'call-1', undefined, false, false, { agentId: 'agent-a' },
       );
 
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('per-result retention limit');
-      expect(result.error).toContain('does not mean the overall context is exhausted');
-      expect(result.error).toContain('Do not page through the file by default');
-      expect(result.error).toContain('first locate the relevant symbol with grep');
-      expect(result.suggestion).toContain('smallest relevant offset/limit range');
+      expect(result.success).toBe(true);
+      expect(result.content).toContain('Grep for what you need, or continue with offset=');
+      expect(tokenCounter.count(renderToolResult(result))).toBeLessThanOrEqual(1_738);
     });
 
     it('should track read state in the reading agent scope only', async () => {

@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BackgroundAgentManager, BackgroundAgentTask } from '../BackgroundAgentManager.js';
 import type { Agent } from '../../agent/Agent.js';
+import { WriteScope } from '../../security/WriteScope.js';
 
 /** Minimal fake sub-agent: only the bits the manager touches. */
 function fakeAgent(tokens = 0) {
@@ -93,13 +94,13 @@ describe('BackgroundAgentManager', () => {
     manager.acknowledgeCompletedResults(['t1']);
 
     expect(manager.drainCompletedResults().map((task) => task.id)).toEqual(['t2']);
-    expect(manager.getStatusReminders().some((line) => line.includes('t1'))).toBe(false);
+    expect(manager.getStatusReminders().some((line) => line.text.includes('t1'))).toBe(false);
   });
 
   it('produces running and recently-completed status reminders', () => {
     manager.addTask(makeTask('t1'));
     manager.addTask(makeTask('t2', { status: 'done', endTime: Date.now() }));
-    const reminders = manager.getStatusReminders();
+    const reminders = manager.getStatusReminders().map(line => line.text);
     expect(reminders.some((r) => r.includes('[running]'))).toBe(true);
     expect(reminders.some((r) => r.includes('[done]'))).toBe(true);
   });
@@ -109,7 +110,7 @@ describe('BackgroundAgentManager', () => {
     manager.addTask(makeTask('labelled', { taskPrompt: longPrompt, description: 'Audit parser' }));
     manager.addTask(makeTask('unlabelled', { taskPrompt: longPrompt }));
     manager.addTask(makeTask('one-line', { taskPrompt: 'x'.repeat(500), status: 'done', endTime: Date.now() }));
-    const [labelled, unlabelled, oneLine] = manager.getStatusReminders();
+    const [labelled, unlabelled, oneLine] = manager.getStatusReminders().map(line => line.text) as [string, string, string];
 
     expect(labelled).toContain('labelled [running]: task — "Audit parser"');
     expect(unlabelled).toContain('— "Audit the parser module …"');
@@ -155,12 +156,29 @@ describe('BackgroundAgentManager', () => {
     expect(manager.drainCompletedResults('root')).toEqual([]);
   });
 
+  it('refuses a running agent whose write scope shares files with another', async () => {
+    const scoped = async (id: string, ...paths: string[]) =>
+      makeTask(id, { writeScope: await WriteScope.create(paths) });
+    const first = await scoped('first', 'src/ui', 'README.md');
+    manager.addTask(first);
+    expect(() => manager.addTask(makeTask('unscoped'))).not.toThrow();
+    const nested = await scoped('nested', 'src/ui/components');
+    expect(() => manager.addTask(nested)).toThrow('first may also edit src/ui/components');
+    const parent = await scoped('parent', 'src');
+    expect(() => manager.addTask(parent)).toThrow('src/ui');
+    manager.addTask(await scoped('sibling', 'src/uiless'));
+    first.status = 'done';
+    first.consumed = true;
+    expect(() => manager.addTask(nested)).not.toThrow();
+  });
+
   it('scopes model reminders to the owning parent without leaking sibling tasks', () => {
     manager.addTask(makeTask('root-child', { ownerId: 'root' }));
     manager.addTask(makeTask('nested-child', { ownerId: 'child' }));
-    expect(manager.getStatusReminders('root').join(' ')).toContain('root-child');
-    expect(manager.getStatusReminders('root').join(' ')).not.toContain('nested-child');
-    expect(manager.getStatusReminders('child').join(' ')).not.toContain('root-child');
+    const text = (owner: string) => manager.getStatusReminders(owner).map(line => line.text).join(' ');
+    expect(text('root')).toContain('root-child');
+    expect(text('root')).not.toContain('nested-child');
+    expect(text('child')).not.toContain('root-child');
     expect(manager.getStatusReminders()).toHaveLength(2);
   });
 

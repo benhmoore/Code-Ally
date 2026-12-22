@@ -46,12 +46,11 @@ describe('exact edit candidate', () => {
   });
   it('exposes an isolated exact schema and successful-only payload compaction contract', () => {
     expect(tool.getFunctionDefinition().function.parameters.required).toEqual(['file_path', 'old_text', 'new_text']);
-    expect(new ApplyPatchTool(stream).getFunctionDefinition().function.parameters.required).toEqual([
-      'file_path',
-      'patch',
-    ]);
+    expect(new ApplyPatchTool(stream).getFunctionDefinition().function.parameters.properties).not.toHaveProperty(
+      'old_text'
+    );
     expect(tool.argumentCompaction).toEqual({
-      payloadPaths: [['patch'], ['old_text'], ['new_text']],
+      payloadPaths: [['patch'], ['files', '*', 'patch'], ['old_text'], ['new_text']],
       durableReceipt: 'successful-tool-result',
     });
   });

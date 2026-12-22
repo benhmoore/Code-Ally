@@ -190,6 +190,7 @@ describe('MemoryService', () => {
         'I want the proper, robust architecture, not a shim.',
         'Based on your work in this session, do you have any feedback on the Ally harness itself?',
         'Fix the crash when the app starts',
+        'I would remove Delete from the main listing. We should have app-aligned dialogs, not use browser defaults.',
       ]) expect(await service.getAutoRecallContext(message), message).toBeNull();
       expect((await service.getAutoRecallContext('does roughform export OBJ?'))?.memories[0]?.name).toBe('roughform-app-research');
       expect((await service.getAutoRecallContext('which 3D modeling tools are there?'))?.memories[0]?.name).toBe('roughform-app-research');

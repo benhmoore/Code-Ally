@@ -15,6 +15,7 @@ import { runFleetDelegation, backgroundedMessage } from './fleetDelegation.js';
 import { getThoroughnessDuration, getThoroughnessMaxTokens, formatElapsed } from '../ui/utils/timeUtils.js';
 import { createAgentPersistenceReminder } from '../utils/messageUtils.js';
 import { createModelClient } from '../llm/createModelClient.js';
+import { WriteScope } from '../security/WriteScope.js';
 import { resolveDelegateModel, type DelegateModel } from '../services/delegateModel.js';
 import { extractSummaryFromConversation } from '../utils/agentUtils.js';
 import { tokenCounter } from '../services/TokenCounter.js';
@@ -40,6 +41,8 @@ interface AgentExecutionParams {
   contextImages?: string[];
   /** Model chosen for this task; omitted to use the primary model. */
   delegateModel?: DelegateModel;
+  /** Files this agent may edit; omitted for no limit beyond normal permissions. */
+  writeScope?: WriteScope;
   /** Auto-wake the idle main agent when this background run completes (default false). */
   notifyWhenDone?: boolean;
 }
@@ -115,6 +118,14 @@ Continue independent work after launching an agent; use wait only when you need 
               type: 'boolean',
               description: 'Limit tools to inspection, web lookup and internal messages. Plan mode forces local inspection only.',
             },
+            write_paths: {
+              type: 'array',
+              description: 'The only files and folders this agent may edit. Edits elsewhere are refused, and two running agents cannot share a path. Set it when agents change files in parallel. Shell commands are not checked against it.',
+              items: {
+                type: 'string',
+                format: 'local-path',
+              },
+            },
             task_prompt: {
               type: 'string',
               description: 'Self-contained task, including relevant paths, errors, and constraints.',
@@ -174,6 +185,13 @@ Continue independent work after launching an agent; use wait only when you need 
       return this.formatErrorResponse('read_only must be a boolean', 'validation_error');
     }
     const taskPrompt = args.task_prompt;
+    const writePaths = args.write_paths;
+    if (writePaths !== undefined) {
+      if (!Array.isArray(writePaths) || !writePaths.length || !writePaths.every(value => typeof value === 'string')) {
+        return this.formatErrorResponse('write_paths must list at least one file or folder path', 'validation_error');
+      }
+      if (args.read_only) return this.formatErrorResponse('A read_only agent cannot have write_paths', 'validation_error');
+    }
     const description = typeof args.description === 'string' ? args.description.trim() : undefined;
     const thoroughness = args.thoroughness;
     const contextFiles = args.context_files;
@@ -276,6 +294,14 @@ Continue independent work after launching an agent; use wait only when you need 
     }
 
     const planMode = registry.get('plan_mode_manager')?.isActive();
+    let writeScope: WriteScope | undefined;
+    if (writePaths) {
+      try {
+        writeScope = await WriteScope.create(writePaths);
+      } catch (error) {
+        return this.formatErrorResponse(formatError(error), 'validation_error');
+      }
+    }
     // Execute single agent - pass currentCallId to avoid race conditions
     // IMPORTANT: this.currentCallId is set by BaseTool.execute() before executeImpl is called
     // We capture it here to avoid it being overwritten by concurrent executions
@@ -422,6 +448,7 @@ Continue independent work after launching an agent; use wait only when you need 
       initialMessages,
       contextImages,
       delegateModel,
+      writeScope,
       notifyWhenDone,
     });
   }
@@ -624,7 +651,7 @@ Continue independent work after launching an agent; use wait only when you need 
    * Agents always persist in the agent pool for reuse.
    */
   private async executeAgentTask(params: AgentExecutionParams): Promise<{ result: string; agent_id?: string }> {
-    const { access, agentType, taskPrompt, description, thoroughness, callId, depth, initialMessages, contextImages, delegateModel, notifyWhenDone } = params;
+    const { access, agentType, taskPrompt, description, thoroughness, callId, depth, initialMessages, contextImages, delegateModel, writeScope, notifyWhenDone } = params;
 
     logger.debug('[AGENT_TOOL] executeAgentTask START for callId:', callId, 'thoroughness:', thoroughness);
 
@@ -670,12 +697,14 @@ Continue independent work after launching an agent; use wait only when you need 
       ...(dedicatedClient && { _resourceOwnership: { modelClient: 'owned', activityStream: 'owned' } }),
       _poolKey: JSON.stringify([callId, access, allowedTools]),
       allowedTools,
+      writeScope,
       baseAgentPrompt: [
         'Complete the assigned task within scope. Use supplied evidence and inspect only missing facts. Read narrow ranges and preserve concise findings.',
         'Ground plans in existing code and include verification steps. For web research, verify claims against authoritative sources and cite URLs.',
         permitted
           ? 'Read-only assignment. Return findings or a proposed plan. Do not modify files or ask others to make changes.'
           : 'For implementation, make focused changes and verify them with relevant tests or builds. Report any remaining issues.',
+        ...(writeScope ? [`Edit only: ${writeScope.describe()}. Edits elsewhere are refused. Do not change other files with shell commands; report what they need instead.`] : []),
       ].join('\n'),
     };
     const effectiveToolManager = new ToolManager(tools.filter(tool => allowedTools.includes(tool.name)));

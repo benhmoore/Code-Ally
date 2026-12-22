@@ -153,6 +153,20 @@ describe('canonical unified edit Auto review boundary', () => {
     const args = { file_path: 'source.ts', patch: '@@\n-ordinary source\n+changed source\n' };
     expect((await classify('apply-patch', args)).kind).toBe('review');
   });
+  it('reviews several files together only when every one of them qualifies', async () => {
+    await writeFile(path.join(root, 'second.ts'), 'ordinary source');
+    const files = [{ file_path: 'source.ts', patch }, { file_path: 'second.ts', patch }];
+    const result = await classify('apply-patch', { files });
+    expect(result.kind).toBe('review');
+    expect((result.review?.targets as string[]).map(target => path.basename(target))).toEqual(['source.ts', 'second.ts']);
+    for (const extra of [
+      { file_path: '.env', patch }, { file_path: '../outside.txt', patch }, { file_path: 'missing.ts', patch },
+      { file_path: 'second.ts' }, { file_path: 'second.ts', patch, extra: true }, null,
+    ])
+      expect((await classify('apply-patch', { files: [files[0], extra] })).kind, JSON.stringify(extra)).toBe('ask');
+    for (const args of [{ files: [] }, { files: 'source.ts' }, { files, file_path: 'source.ts' }])
+      expect((await classify('apply-patch', args)).kind).toBe('ask');
+  });
   it('accepts one existing empty-file insertion and rejects changed targets on reclassification', async () => {
     const args = { file_path: 'empty.ts', patch: '@@ -0,0 +1,1 @@\n+export const x = 1;\n' };
     expect((await classify('apply-patch', args)).kind).toBe('ask');

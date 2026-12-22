@@ -10,8 +10,8 @@
  * here:
  *
  *   - {@link resolveDisplayContent} — the sole source of the user-facing string.
- *   - {@link toModelToolResult} — strips UI and runtime-control fields before
- *     the result is serialized for the model.
+ *   - {@link renderToolResult} — the model-facing text, built from the fields
+ *     {@link toModelToolResult} leaves after removing UI and runtime-control ones.
  *
  * A tool opts into a curated user view by setting `display_content`; if it does
  * not, the user simply sees the same `content` the model does. Every display
@@ -33,7 +33,7 @@ export function isModelOnlyToolOutput(name: string): boolean {
  * display and must never be serialized into the model-facing tool result. To add
  * a new display-only channel, add its key here — both gateways pick it up.
  */
-export const DISPLAY_ONLY_RESULT_FIELDS = ['display_content'] as const;
+export const DISPLAY_ONLY_RESULT_FIELDS = ['display_content', 'files_read', 'total_lines'] as const;
 
 /** Minimal shape the display gateway reads — keeps UI call sites free of the full ToolResult type. */
 export interface DisplayableResult {
@@ -73,4 +73,32 @@ export function toModelToolResult<T extends Record<string, any>>(result: T): T {
     else delete clone.error_details;
   }
   return clone as T;
+}
+
+/**
+ * The text the model reads for a tool result: the error, short facts one per
+ * line, then output exactly as produced. JSON would escape every line break
+ * and quote, which costs tokens and makes source and logs harder to read.
+ *
+ * Failure is signalled by the message's error wrapper, so `success` and
+ * `error_type` are not repeated here.
+ */
+export function renderToolResult(result: Record<string, any>): string {
+  const { success: _success, error_type: _errorType, error, suggestion, content, images: _images, ...fields } =
+    toModelToolResult(result);
+  const facts: string[] = [];
+  const blocks: string[] = [];
+  if (typeof error === 'string' && error) facts.push(error);
+  if (typeof suggestion === 'string' && suggestion) facts.push(`suggestion: ${suggestion}`);
+  if (typeof content === 'string') {
+    if (content) blocks.push(content);
+  } else if (content !== undefined && content !== null) {
+    fields.content = content;
+  }
+  for (const [name, value] of Object.entries(fields)) {
+    if (value === undefined || value === '') continue;
+    if (typeof value === 'string' && value.includes('\n')) blocks.push(`${name}:\n${value}`);
+    else facts.push(`${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
+  }
+  return [facts.join('\n'), ...blocks].filter(Boolean).join('\n') || '(no output)';
 }

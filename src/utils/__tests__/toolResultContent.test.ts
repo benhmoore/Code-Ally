@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   resolveDisplayContent,
   toModelToolResult,
+  renderToolResult,
   DISPLAY_ONLY_RESULT_FIELDS,
 } from '../toolResultContent.js';
 import { createToolResultMessage } from '../../llm/FunctionCalling.js';
@@ -67,6 +68,31 @@ describe('toolResultContent — the display/model split', () => {
       const result = { success: true, content: 'keep', display_content: 'drop' };
       toModelToolResult(result);
       expect(result.display_content).toBe('drop');
+    });
+  });
+
+  describe('renderToolResult (model text)', () => {
+    it('keeps output verbatim after short facts', () => {
+      expect(renderToolResult({ success: true, error: '', content: 'a "b"\n\tc\\d', stderr: '', return_code: 0 }))
+        .toBe('return_code: 0\na "b"\n\tc\\d');
+    });
+
+    it('leads a failure with its error and labels extra output', () => {
+      expect(renderToolResult({
+        success: false, error: 'Command exited with code 1', error_type: 'command_failed',
+        content: 'out', stderr: 'one\ntwo', return_code: 1, suggestion: 'Try again',
+      })).toBe('Command exited with code 1\nsuggestion: Try again\nreturn_code: 1\nout\nstderr:\none\ntwo');
+    });
+
+    it('keeps false, null and structured facts, and says when there is nothing', () => {
+      expect(renderToolResult({ success: true, open: false, next: null, file_check: { passed: true } }))
+        .toBe('open: false\nnext: null\nfile_check: {"passed":true}');
+      expect(renderToolResult({ success: true, error: '', content: '' })).toBe('(no output)');
+    });
+
+    it('omits display fields and image bytes', () => {
+      expect(renderToolResult({ success: true, content: 'x', display_content: 'y', total_lines: 3, images: ['b64'], _private: 1 }))
+        .toBe('x');
     });
   });
 

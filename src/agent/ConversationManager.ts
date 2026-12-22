@@ -17,6 +17,7 @@ import { isPersistentMessage, persistentMessage, persistentMessages } from '../u
 import { logger } from '../services/Logger.js';
 import { SYSTEM_REMINDER } from '../config/constants.js';
 import { createToolResultMessage } from '../llm/FunctionCalling.js';
+import { readToolOutcome } from '../utils/toolOutcome.js';
 import { reconcileToolCallPairs } from '../utils/conversationRecovery.js';
 import type { ConversationCheckpointV1, ProviderCheckpointState } from './compaction/types.js';
 
@@ -828,32 +829,7 @@ export class ConversationManager {
           continue;
         }
 
-        // Parse tool result content and check for success
-        try {
-          const content = typeof toolResult.content === 'string' ? toolResult.content : JSON.stringify(toolResult.content);
-          const result = JSON.parse(content);
-
-          if (result.success === true) {
-            logger.debug(
-              '[CONVERSATION_MANAGER]',
-              this.instanceId,
-              'hasSuccessfulReadFor: Found successful read for',
-              filePath
-            );
-            return true;
-          }
-        } catch (error) {
-          // Malformed JSON or content - log and continue
-          logger.debug(
-            '[CONVERSATION_MANAGER]',
-            this.instanceId,
-            'hasSuccessfulReadFor: Failed to parse tool result for',
-            filePath,
-            '-',
-            error instanceof Error ? error.message : 'Unknown error'
-          );
-          continue;
-        }
+        if (readToolOutcome(toolResult).succeeded) return true;
       }
     }
 

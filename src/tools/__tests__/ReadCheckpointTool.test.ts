@@ -3,6 +3,7 @@ import { ReadCheckpointTool } from '../ReadCheckpointTool.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { emptySemanticCheckpoint, type ConversationCheckpointV1 } from '../../agent/compaction/types.js';
 import { tokenCounter } from '../../services/TokenCounter.js';
+import { renderToolResult } from '../../utils/toolResultContent.js';
 import { SessionManager } from '../../services/SessionManager.js';
 import { ConversationManager } from '../../agent/ConversationManager.js';
 import { promises as fs } from 'node:fs';
@@ -77,7 +78,7 @@ describe('ReadCheckpointTool', () => {
       expect(result.success).toBe(true);
       const { _non_truncatable, ...wire } = result;
       expect(_non_truncatable).toBe(true);
-      expect(tokenCounter.count(JSON.stringify(wire))).toBeLessThanOrEqual(300);
+      expect(tokenCounter.count(renderToolResult(wire))).toBeLessThanOrEqual(300);
       content += result.content;
       if (result.next_offset === null) break;
       expect(result.next_offset).toBeGreaterThan(offset);

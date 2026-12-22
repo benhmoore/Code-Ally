@@ -61,10 +61,9 @@ it('resolves actual factory schemas with exactly one factor changed per pair', a
   const actualDefault = createBuiltInTools(new ActivityStream(), DEFAULT_CONFIG).find(
     tool => tool.name === 'apply-patch'
   );
-  expect(actualDefault?.getFunctionDefinition().function.parameters.required).toEqual([
-    'file_path',
-    'patch',
-  ]);
+  expect(Object.keys(actualDefault!.getFunctionDefinition().function.parameters.properties)).toEqual(
+    expect.arrayContaining(['file_path', 'patch', 'files'])
+  );
 });
 
 it('rejects earlier task/verifier protocols even when their labels and resolved factors match', () => {

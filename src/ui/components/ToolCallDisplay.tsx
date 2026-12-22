@@ -307,12 +307,13 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   // We'll handle truncation for completed agents separately in the rendering
   const edit = toolCall.status === 'success' && !visibility.fullOutput && config?.diff_display_enabled !== false
     ? toolCall.diffPreview : undefined;
-  const subtext = compactMcp ? compactMcp.summary : edit ? basename(edit.filePath)
+  const editedFiles = edit?.fileCount ?? 1;
+  const subtext = compactMcp ? compactMcp.summary : edit ? editedFiles > 1 ? `${editedFiles} files` : basename(edit.filePath)
     : toolCall.toolName === 'tool-search' && toolCall.status === 'success' && toolCall.output
       ? '' : extractSubtext(toolCall, toolCall.toolName, isAgentDelegation);
 
   const hyperlinks = terminalHyperlinksEnabled(config);
-  const subtextFilePath = hyperlinks && !compactMcp ? edit?.filePath ?? extractSubtextFilePath(toolCall, toolCall.toolName) : null;
+  const subtextFilePath = hyperlinks && !compactMcp && editedFiles === 1 ? edit?.filePath ?? extractSubtextFilePath(toolCall, toolCall.toolName) : null;
   const linkedSubtext = subtextFilePath ? linkFileNameIn(subtext, subtextFilePath) : subtext;
 
   // Extract thoroughness for agent delegation tools
@@ -458,6 +459,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
             oldContent={toolCall.diffPreview.oldContent}
             newContent={toolCall.diffPreview.newContent}
             filePath={toolCall.diffPreview.filePath}
+            fileCount={toolCall.diffPreview.fileCount}
             maxLinesPerHunk={10}
             editsCount={toolCall.diffPreview.editsCount}
             contextLines={config?.diff_display_context_lines}

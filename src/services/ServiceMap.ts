@@ -38,6 +38,7 @@ import type { AutoToolCleanupService } from './AutoToolCleanupService.js';
 import type { BackgroundAgentManager } from './BackgroundAgentManager.js';
 import type { BackgroundTaskRegistry } from './BackgroundTaskRegistry.js';
 import type { BashProcessManager } from './BashProcessManager.js';
+import type { TerminalSessions } from './TerminalSessions.js';
 import type { ConfigManager } from './ConfigManager.js';
 import type { FileInteractionTracker } from './FileInteractionTracker.js';
 import type { FocusManager } from './FocusManager.js';
@@ -120,6 +121,7 @@ export interface ServiceMap {
   plan_mode_manager: PlanModeManager;
   scheduled_task_manager: ScheduledTaskManager;
   bash_process_manager: BashProcessManager;
+  terminal_sessions: TerminalSessions;
 
   // --- Idle-time work ---
   /** Null when idle messages are disabled in config; RuntimeConfigSync re-registers on toggle. */

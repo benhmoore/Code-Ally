@@ -6,7 +6,7 @@ import { ReadHistoryTool } from '../ReadHistoryTool.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { SessionManager } from '../../services/SessionManager.js';
 import { tokenCounter } from '../../services/TokenCounter.js';
-import { toModelToolResult } from '../../utils/toolResultContent.js';
+import { renderToolResult } from '../../utils/toolResultContent.js';
 import type { Message } from '../../types/index.js';
 
 describe('ReadHistoryTool', () => {
@@ -39,7 +39,7 @@ describe('ReadHistoryTool', () => {
       for (let page = 0; page < 100; page++) {
         const result = await tool.execute(args, 'history-page', undefined, false, false, { registryScope: scope });
         expect(result.success).toBe(true);
-        expect(tokenCounter.count(JSON.stringify(toModelToolResult(result)))).toBeLessThanOrEqual(300);
+        expect(tokenCounter.count(renderToolResult(result))).toBeLessThanOrEqual(300);
         if (result.message_id === 'original') recovered += result.content;
         if (!appended && result.message_id === 'original' && result.next_offset !== null) {
           // New input must not redirect a partially read older message.

@@ -9,11 +9,11 @@ describe('createBuiltInTools', () => {
     const tools = createBuiltInTools(new ActivityStream(), DEFAULT_CONFIG);
 
     expect(tools.map(tool => tool.name)).toEqual([
-      'bash', 'bash-output', 'kill-shell', 'cancel-agent', 'wait', 'watch',
+      'bash', 'bash-output', 'kill-shell', 'terminal', 'cancel-agent', 'wait', 'watch',
       'complete-objective', 'objective-state', 'block-objective', 'reconcile-effect', 'read', 'read-checkpoint', 'read-history', 'write',
       'apply-patch', 'glob', 'grep', 'ls', 'tool-search', 'tree', 'agent',
       'list-models', 'send-message', 'cleanup-call', 'todo-write', 'sessions',
-      'lint', 'format', 'ask-user-question', 'web-fetch', 'web-search',
+      'lint', 'format', 'stage-changes', 'ask-user-question', 'web-fetch', 'web-search',
       'skill', 'memory', 'scheduled-tasks', 'enter-plan-mode', 'exit-plan-mode',
       'write-plan', 'mcp-setup',
     ]);
@@ -25,7 +25,7 @@ describe('createBuiltInTools', () => {
       ['complete-objective', 'objective-state', 'block-objective', 'reconcile-effect'],
     );
 
-    expect(definitions).toHaveLength(34);
+    expect(definitions).toHaveLength(36);
     expect(definitions.map(definition => definition.function.name)).toContain('web-search');
     expect(definitions.map(definition => definition.function.name)).toContain('memory');
     expect(definitions.map(definition => definition.function.name)).toContain('apply-patch');

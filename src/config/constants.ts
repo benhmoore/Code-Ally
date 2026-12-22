@@ -421,8 +421,8 @@ export const BUFFER_SIZES = {
   /** Maximum records in DuplicateDetector */
   DUPLICATE_DETECTOR_MAX_RECORDS: 200,
 
-  /** Maximum patches per session before cleanup */
-  MAX_PATCHES_PER_SESSION: 100,
+  /** Maximum patches per session before cleanup. Undo and stage-changes need the full history; the byte limit bounds disk use. */
+  MAX_PATCHES_PER_SESSION: 2000,
 
   /** Maximum total size of patches in bytes (10 MB) */
   MAX_PATCHES_SIZE_BYTES: 10 * 1024 * 1024,

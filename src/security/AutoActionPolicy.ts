@@ -151,30 +151,6 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
     }
     return ask("Auto could not verify this operation's effects. Review it before allowing.");
   }
-  if (typeof args.file_path !== 'string') return ask('A reviewed edit requires one literal file path.');
-  const target = await resolveWorkspaceTarget(args.file_path, workspaceRoot, workspaceRoot);
-  if (!target) return ask('The edit target resolves outside the workspace or cannot be resolved.');
-  if (
-    isProtectedWorkspaceWriteTarget(target) ||
-    isProtectedWorkspaceWriteTarget({ path: args.file_path, relativePath: args.file_path })
-  )
-    return ask(
-      'Protected credentials, permission metadata and persistent instructions cannot be authorized by model review.'
-    );
-  if (toolName === 'apply-patch') {
-    if (args.replace_snapshot !== undefined)
-      return ask('Full-file replacement requires review of the complete change.');
-    if (
-      Object.keys(args).some(key => !['file_path', 'patch', 'show_updated_context'].includes(key)) ||
-      typeof args.patch !== 'string' ||
-      !args.patch.trim() ||
-      args.patch.includes('\0') ||
-      (args.show_updated_context !== undefined && typeof args.show_updated_context !== 'boolean')
-    )
-      return ask('The unified edit has no complete, unambiguous patch payload to review.');
-  } else if (typeof args.content !== 'string' || args.content.includes('\0')) {
-    return ask('The edit has no complete text payload to review.');
-  }
   let bytes: number;
   try {
     bytes = Buffer.byteLength(JSON.stringify(args));
@@ -183,28 +159,72 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
   }
   if (bytes > MAX_REVIEW_BYTES)
     return ask('The complete edit exceeds the bounded review size. Request permission or split the edit.');
-  try {
-    const information = await stat(target.path);
-    if (!information.isFile()) return ask('The edit target is not a regular file.');
-    if (toolName === 'apply-patch') {
-      assertTextEditContent(args.patch as string);
-      const source = decodeTextEditSource(await readFile(target.path));
-      const applied = applyModelPatch(args.patch as string, source);
-      if (!applied.success || applied.content === undefined)
-        return ask('The unified patch cannot be applied exactly to the existing target.');
-      assertTextEditContent(applied.content);
-    }
-    if (toolName === 'write') return ask('Creating a new file cannot overwrite an existing target.');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || toolName === 'apply-patch')
-      return ask('The existing edit target cannot be verified.');
+
+  const several = toolName === 'apply-patch' && args.files !== undefined;
+  if (several && (!Array.isArray(args.files) || !args.files.length || Object.keys(args).some(key => key !== 'files')))
+    return ask('The edit does not list its files unambiguously.');
+  const targets: string[] = [];
+  for (const edit of several ? args.files as unknown[] : [args]) {
+    if (!edit || typeof edit !== 'object') return ask('The edit does not list its files unambiguously.');
+    const inspected = await inspectEdit(toolName, edit as Record<string, unknown>, workspaceRoot);
+    if ('problem' in inspected) return ask(inspected.problem);
+    targets.push(inspected.target);
   }
   return {
     kind: 'review',
     effect: 'workspace_edit',
-    reason: 'One bounded, ordinary workspace text edit.',
-    review: { toolName, target: target.path, arguments: structuredClone(args), bytes },
+    reason: 'Bounded, ordinary workspace text edits.',
+    review: { toolName, targets, arguments: structuredClone(args), bytes },
   };
+}
+
+/** Whether one file's edit is complete, in the workspace and ordinary enough for model review. */
+async function inspectEdit(
+  toolName: string,
+  edit: Readonly<Record<string, unknown>>,
+  workspaceRoot: string
+): Promise<{ target: string } | { problem: string }> {
+  if (typeof edit.file_path !== 'string') return { problem: 'A reviewed edit requires literal file paths.' };
+  const target = await resolveWorkspaceTarget(edit.file_path, workspaceRoot, workspaceRoot);
+  if (!target) return { problem: 'The edit target resolves outside the workspace or cannot be resolved.' };
+  if (
+    isProtectedWorkspaceWriteTarget(target) ||
+    isProtectedWorkspaceWriteTarget({ path: edit.file_path, relativePath: edit.file_path })
+  )
+    return {
+      problem: 'Protected credentials, permission metadata and persistent instructions cannot be authorized by model review.',
+    };
+  if (toolName === 'apply-patch') {
+    if (edit.replace_snapshot !== undefined)
+      return { problem: 'Full-file replacement requires review of the complete change.' };
+    if (
+      Object.keys(edit).some(key => !['file_path', 'patch', 'show_updated_context'].includes(key)) ||
+      typeof edit.patch !== 'string' ||
+      !edit.patch.trim() ||
+      edit.patch.includes('\0') ||
+      (edit.show_updated_context !== undefined && typeof edit.show_updated_context !== 'boolean')
+    )
+      return { problem: 'The unified edit has no complete, unambiguous patch payload to review.' };
+  } else if (typeof edit.content !== 'string' || edit.content.includes('\0')) {
+    return { problem: 'The edit has no complete text payload to review.' };
+  }
+  try {
+    const information = await stat(target.path);
+    if (!information.isFile()) return { problem: 'The edit target is not a regular file.' };
+    if (toolName === 'apply-patch') {
+      assertTextEditContent(edit.patch as string);
+      const source = decodeTextEditSource(await readFile(target.path));
+      const applied = applyModelPatch(edit.patch as string, source);
+      if (!applied.success || applied.content === undefined)
+        return { problem: 'The unified patch cannot be applied exactly to the existing target.' };
+      assertTextEditContent(applied.content);
+    }
+    if (toolName === 'write') return { problem: 'Creating a new file cannot overwrite an existing target.' };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || toolName === 'apply-patch')
+      return { problem: 'The existing edit target cannot be verified.' };
+  }
+  return { target: target.path };
 }
 
 function ask(reason: string): AutoActionDecision {

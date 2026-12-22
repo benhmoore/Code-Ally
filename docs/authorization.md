@@ -33,6 +33,11 @@ For each tool call, in order:
    were given. Auto-confirm, auto-allow mode, session trust and the
    interactive prompt all still apply.
 
+An answer given at a prompt lasts as long as its option says: **Allow** covers
+one call, **Allow This Target** the same file or command for the session, and
+**Allow This Tool Until The Task Ends** ordinary use of that tool in the
+workspace until Ally finishes responding. None of them overrides steps 1 and 2.
+
 Step 5 has no prompt to fall back on in a headless run, so a tool that
 requires confirmation and is not named by `--allowed-tools` is refused with
 `Automatic run cannot request permission for <tool>`. Name every tool an

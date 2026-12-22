@@ -188,8 +188,10 @@ export class FormatTool extends BaseTool {
         fileResult.changes_made = changesMade;
 
         if (changesMade) {
-          // Write formatted content
-          await fs.writeFile(absPath, formattedContent, 'utf-8');
+          await this.finalizeEdits([{ absolutePath: absPath, originalContent, modifiedContent: formattedContent }], {
+            operationType: 'format',
+            readStateManager: this.getExecutionRegistry().get('read_state_manager'),
+          });
 
           // Re-check file after formatting
           const checkResult = await this.checkFileAfterModification(absPath);

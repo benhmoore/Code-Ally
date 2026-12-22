@@ -7,6 +7,7 @@
 
 import { ChildProcess } from 'child_process';
 import { logger } from './Logger.js';
+import type { StatusReminder } from '../types/index.js';
 import { formatDuration } from '../ui/utils/timeUtils.js';
 import { signalBashProcess, waitForBashClose } from '../utils/bashProcess.js';
 
@@ -330,12 +331,12 @@ export class BashProcessManager {
    * - Running: "Background shell {id} [running]: "{command}" ({elapsed}). Use bash-output(bash_id="{id}") to read or kill-shell(shell_id="{id}") to stop."
    * - Exited: "Background shell {id} [exited({code})]: "{command}" completed ({elapsed}). Use bash-output(bash_id="{id}") to read final output."
    *
-   * @returns Array of reminder strings
+   * @returns One reminder per process
    */
-  getStatusReminders(ownerId?: string): string[] {
+  getStatusReminders(ownerId?: string): StatusReminder[] {
     const now = Date.now();
     const fiveMinutesAgo = now - 5 * 60 * 1000;
-    const reminders: string[] = [];
+    const reminders: StatusReminder[] = [];
 
     for (const info of this.processes.values()) {
       if (ownerId !== undefined && info.ownerId !== ownerId) continue;
@@ -346,17 +347,19 @@ export class BashProcessManager {
         const lifecycleGuidance = info.blocksCompletion
           ? 'This is an explicit completion dependency; wait for it or stop it before completing the objective.'
           : 'This process is non-blocking and does not prevent objective completion; leave long-running servers active unless the user asked to stop them.';
-        reminders.push(
-          `Background shell ${info.id} [running]: "${info.command}" (${elapsed}). ` +
+        reminders.push({
+          state: `${info.id} running ${Boolean(info.blocksCompletion)}`,
+          text: `Background shell ${info.id} [running]: "${info.command}" (${elapsed}). ` +
           `${lifecycleGuidance} Use bash-output(shell_id="${info.id}") to inspect it.`
-        );
+        });
       } else if (info.status === 'exited' && info.exitTime && info.exitTime >= fiveMinutesAgo) {
         // Process exited within last 5 minutes
         const outcome = info.exitSignal ?? info.exitCode ?? 'unknown';
-        reminders.push(
-          `Background shell ${info.id} [exited(${outcome})]: "${info.command}" completed (${elapsed}). ` +
+        reminders.push({
+          state: `${info.id} exited`,
+          text: `Background shell ${info.id} [exited(${outcome})]: "${info.command}" completed (${elapsed}). ` +
           `Use bash-output(shell_id="${info.id}") to read final output.`
-        );
+        });
       }
     }
 

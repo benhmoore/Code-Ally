@@ -1,4 +1,6 @@
 import { agentProgress } from './agentProgress.js';
+import type { StatusReminder } from '../types/index.js';
+import type { WriteScope } from '../security/WriteScope.js';
 import type { ConversationViewSnapshot } from './ConversationViewStore.js';
 import type { ConversationInputQueue } from './ConversationInputQueue.js';
 /**
@@ -61,6 +63,8 @@ export interface BackgroundAgentTask {
   promise: Promise<void>;
   /** The sub-agent instance — used for cancellation, transcript + token reads */
   subAgent: Agent;
+  /** Files this agent may edit. No two running agents may share any. */
+  writeScope?: WriteScope;
   previousMessageId?: string;
   completedView?: ConversationViewSnapshot;
   /** Model most recently routed to, including a failover backup. */
@@ -129,6 +133,7 @@ export class BackgroundAgentManager {
       consumed: false,
       promise: Promise.resolve(),
       subAgent: meta.subAgent,
+      writeScope: meta.subAgent.getWriteScope?.(),
       inputQueue: meta.subAgent.getInputQueue?.(),
       pooledAgent: meta.pooledAgent,
       callId: meta.callId,
@@ -143,6 +148,16 @@ export class BackgroundAgentManager {
         `Background agent limit reached (${this.maxConcurrent} running). ` +
         `Wait for one to finish or cancel it with cancel-agent before starting another.`
       );
+    }
+    for (const other of this.tasks.values()) {
+      const shared = other.status === 'running' && other.subAgent !== task.subAgent
+        && other.writeScope && task.writeScope?.sharedWith(other.writeScope);
+      if (shared) {
+        throw new Error(
+          `Running agent ${other.id} may also edit ${shared}. No agent was started. ` +
+          'Give this agent separate write_paths, or wait for the other to finish.'
+        );
+      }
     }
 
     // Keep the overall map bounded by evicting old, already-consumed completions.
@@ -247,32 +262,32 @@ export class BackgroundAgentManager {
    * Status reminders for the model: running agents + recently completed ones.
    * Mirrors BashProcessManager.getStatusReminders().
    *
-   * These ride every request, so each task is one compact line labelled by its
+   * Each task is one compact line labelled by its
    * description (or the prompt's first line), never the full task prompt; the
    * prompt itself stays in the delegating tool call in the transcript.
    */
-  getStatusReminders(ownerId?: string): string[] {
+  getStatusReminders(ownerId?: string): StatusReminder[] {
     const now = Date.now();
     const recentCutoff = now - BACKGROUND_AGENT.COMPLETED_RETENTION_MS;
-    const reminders: string[] = [];
+    const reminders: StatusReminder[] = [];
 
     for (const task of this.tasks.values()) {
       if (ownerId !== undefined && task.ownerId !== ownerId) continue;
       const elapsed = formatDuration((task.endTime ?? now) - task.startTime);
       const label = `${task.agentType} — "${summarizeTask(task)}"`;
+      const state = `${task.id} ${task.status}`;
 
       if (task.status === 'running') {
         const messages = task.subAgent.getMessages?.() ?? [];
         const { latest } = agentProgress(messages.slice(-12), task.previousMessageId);
-        reminders.push(
-          `Background agent ${task.id} [running]: ${label} (${elapsed}). ` +
+        reminders.push({
+          state,
+          text: `Background agent ${task.id} [running]: ${label} (${elapsed}). ` +
           (latest ? `Latest: ${latest}. ` : '') +
           `Reports automatically when done; cancel-agent(agent_id="${task.id}") stops it.`
-        );
+        });
       } else if (!task.consumed && task.endTime && task.endTime >= recentCutoff) {
-        reminders.push(
-          `Background agent ${task.id} [${task.status}]: ${label} finished (${elapsed}).`
-        );
+        reminders.push({ state, text: `Background agent ${task.id} [${task.status}]: ${label} finished (${elapsed}).` });
       }
     }
 

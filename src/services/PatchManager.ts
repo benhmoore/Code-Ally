@@ -19,6 +19,7 @@ import { PatchFileManager } from './PatchFileManager.js';
 import { PatchIndexManager } from './PatchIndexManager.js';
 import { PatchCleanupManager } from './PatchCleanupManager.js';
 import { BUFFER_SIZES } from '../config/constants.js';
+import type { RecordedFileEdits } from './SessionStaging.js';
 
 /**
  * Metadata for a single patch
@@ -497,6 +498,27 @@ export class PatchManager implements IService {
       logger.error('Failed to get patches since timestamp:', error);
       return [];
     }
+  }
+
+  /** Every edit still recorded for this session, by file, oldest first. */
+  async getRecordedEdits(): Promise<{ files: RecordedFileEdits[]; complete: boolean }> {
+    await this.operationQueue;
+    const patches = this.indexManager.getAllPatches();
+    const files = new Map<string, string[]>();
+    for (const { file_path, patch_file } of patches) {
+      const content = await this.fileManager.readPatchFile(patch_file);
+      if (content === null) throw new Error(`The record of an edit to ${file_path} is missing.`);
+      const diffs = files.get(file_path) ?? [];
+      files.set(file_path, diffs);
+      const diff = extractDiffContent(content);
+      // Creating an empty file has no lines to replay.
+      if (/^@@ /m.test(diff)) diffs.push(diff);
+    }
+    return {
+      files: [...files].map(([file, diffs]) => ({ file, diffs })),
+      // The oldest records are dropped first when a session reaches its limits.
+      complete: !patches.length || patches[0]!.patch_number === 1,
+    };
   }
 
   /**

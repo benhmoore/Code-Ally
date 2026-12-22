@@ -43,6 +43,17 @@ export function createUnifiedDiff(
   return diff;
 }
 
+/** One diff over several files. Labels replace the bare file names, which alone could repeat. */
+export function combineFileDiffs(files: ReadonlyArray<{ label: string; diff: string }>): string {
+  return files.map(({ label, diff }) => {
+    const lines = diff.split('\n');
+    const header = lines.findIndex(line => line.startsWith('--- '));
+    lines[header] = `--- a/${label}`;
+    lines[header + 1] = `+++ b/${label}`;
+    return lines.slice(header).join('\n').replace(/\n+$/, '') + '\n';
+  }).join('');
+}
+
 /**
  * Parse a unified diff string into structured format
  *

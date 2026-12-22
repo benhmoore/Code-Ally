@@ -4,9 +4,12 @@ import { snapshotId } from '../services/ReadCache.js';
 import type { FunctionDefinition, ToolExecutionContext } from '../types/index.js';
 import { assertTextEditContent } from '../utils/textEditContent.js';
 import { applyModelPatch } from '../utils/patchApplier.js';
+
+const MAX_PATCH_LENGTH = 1_000_000;
+
 export class ApplyPatchTool extends PreparedTextEditTool {
   readonly description =
-    'Modify one existing text file. Prefer focused unified-diff hunks. Use replace_snapshot only for a complete rewrite. Read targets first unless each hunk quotes distinctive original lines exactly and matches uniquely. Your own edits do not require a re-read. Use write only to create new files.';
+    'Modify existing text files. Prefer focused unified-diff hunks. Send related changes to several files in one call with files, which applies all of them or none. Use replace_snapshot only for a complete rewrite. Read targets first unless each hunk quotes distinctive original lines exactly and matches uniquely. Your own edits do not require a re-read. Use write only to create new files.';
   protected override readonly unreadAlternative = ', or add unchanged lines around the change so each hunk matches exactly one place';
   getFunctionDefinition(): FunctionDefinition {
     return {
@@ -21,12 +24,25 @@ export class ApplyPatchTool extends PreparedTextEditTool {
             file_path: {
               type: 'string',
               format: 'local-path',
-              description: 'Existing text file to modify.',
+              description: 'Existing text file to modify. Give file_path and patch, or files.',
             },
             patch: {
               type: 'string',
               description:
                 'Unified-diff hunks, for example: @@ -1,3 +1,3 @@\\n unchanged\\n-old\\n+new\\n unchanged. File headers are optional; hunk line counts are derived from the body and line numbers are location hints. A bare @@ header is accepted when the hunk\'s context matches exactly one location.',
+            },
+            files: {
+              type: 'array',
+              description: 'Edits to several files, instead of file_path and patch. One entry per file. If any patch fails, no file changes.',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  file_path: { type: 'string', format: 'local-path', description: 'Existing text file.' },
+                  patch: { type: 'string', description: 'Unified-diff hunks for this file.' },
+                },
+                required: ['file_path', 'patch'],
+              },
             },
             replace_snapshot: {
               type: 'string',
@@ -34,13 +50,16 @@ export class ApplyPatchTool extends PreparedTextEditTool {
             },
             show_updated_context: {
               type: 'boolean',
-              description: 'Return full updated source if it fits the output budget (default false).',
+              description: 'Return full updated source of a single file if it fits the output budget (default false).',
             },
           },
-          required: ['file_path', 'patch'],
         },
       },
     };
+  }
+
+  protected override fileEdits(args: Readonly<Record<string, unknown>>) {
+    return Array.isArray(args.files) ? args.files as Array<Readonly<Record<string, unknown>>> : [args];
   }
 
   protected validateInput(args: Record<string, unknown>): void {
@@ -48,23 +67,42 @@ export class ApplyPatchTool extends PreparedTextEditTool {
       !args ||
       typeof args !== 'object' ||
       Array.isArray(args) ||
-      Object.keys(args).some(key => !['file_path', 'patch', 'replace_snapshot', 'show_updated_context'].includes(key))
+      Object.keys(args).some(key => !['file_path', 'patch', 'files', 'replace_snapshot', 'show_updated_context'].includes(key))
     )
-      throw new TextEditInputError('Use only file_path, patch and optional replace_snapshot or show_updated_context.');
-    if (typeof args.file_path !== 'string' || !args.file_path.trim())
-      throw new TextEditInputError('file_path is required');
+      throw new TextEditInputError('Use only file_path and patch, or files, with optional replace_snapshot or show_updated_context.');
+    if (args.show_updated_context !== undefined && typeof args.show_updated_context !== 'boolean')
+      throw new TextEditInputError('show_updated_context must be a boolean.');
+    if (args.files !== undefined) {
+      if (['file_path', 'patch', 'replace_snapshot'].some(key => args[key] !== undefined) || args.show_updated_context)
+        throw new TextEditInputError('files replaces file_path and patch, and cannot be combined with replace_snapshot or show_updated_context.');
+      if (!Array.isArray(args.files) || !args.files.length)
+        throw new TextEditInputError('files must list at least one file.');
+      let size = 0;
+      for (const file of args.files) {
+        if (!file || typeof file !== 'object' || Object.keys(file).some(key => !['file_path', 'patch'].includes(key)))
+          throw new TextEditInputError('Each files entry must have only file_path and patch.');
+        this.validateFileEdit(file);
+        size += file.patch.length;
+      }
+      if (size > MAX_PATCH_LENGTH) throw new TextEditInputError('The combined patches are too large. Split them into several calls.');
+      return;
+    }
     if (args.replace_snapshot !== undefined &&
         (typeof args.replace_snapshot !== 'string' || !/^[0-9a-f]{24}$/.test(args.replace_snapshot)))
       throw new TextEditInputError('Use the Snapshot ID from a complete read for a full rewrite.');
-    if (typeof args.patch !== 'string' || !args.patch || args.patch.length > 1_000_000)
+    this.validateFileEdit(args);
+  }
+
+  private validateFileEdit(edit: Record<string, unknown>): void {
+    if (typeof edit.file_path !== 'string' || !edit.file_path.trim())
+      throw new TextEditInputError('file_path is required');
+    if (typeof edit.patch !== 'string' || !edit.patch || edit.patch.length > MAX_PATCH_LENGTH)
       throw new TextEditInputError('A nonempty bounded patch is required.');
     try {
-      assertTextEditContent(args.patch);
+      assertTextEditContent(edit.patch);
     } catch (error) {
       throw new TextEditInputError(error instanceof Error ? error.message : String(error));
     }
-    if (args.show_updated_context !== undefined && typeof args.show_updated_context !== 'boolean')
-      throw new TextEditInputError('show_updated_context must be a boolean.');
   }
   protected transformSource(args: Readonly<Record<string, unknown>>, source: string,
     absolutePath: string, context?: ToolExecutionContext) {

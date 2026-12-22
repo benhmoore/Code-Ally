@@ -7,7 +7,7 @@ import { BaseTool } from '@tools/BaseTool.js';
 import { ToolResult, ActivityEvent, ActivityEventType, FunctionDefinition } from '@shared/index.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { tokenCounter } from '@services/TokenCounter.js';
-import { toModelToolResult } from '../../utils/toolResultContent.js';
+import { renderToolResult, toModelToolResult } from '../../utils/toolResultContent.js';
 
 // Mock tool implementation
 class MockTool extends BaseTool {
@@ -131,7 +131,7 @@ describe('BaseTool', () => {
 
   it('admits complete model payloads at the exact budget without counting UI metadata', () => {
     const result: ToolResult = { success: true, content: 'source\n  preserved', display_content: 'UI '.repeat(1000) };
-    const budget = tokenCounter.count(JSON.stringify(toModelToolResult(result)));
+    const budget = tokenCounter.count(renderToolResult(result));
     expect(tool.admit(result, budget - 1)).toBeNull();
     const admitted = tool.admit(result, budget)!;
     expect(admitted._non_truncatable).toBe(true);

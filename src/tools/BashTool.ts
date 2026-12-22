@@ -4,9 +4,8 @@
  * Executes bash commands with timeout, streaming output, and security validation.
  */
 
-import { rgPath } from '@vscode/ripgrep';
-import path from 'node:path';
 import { consumeAutoReadCommand, spawnReadCommand, type ReadCommandPlan } from '../security/ReadCommandPlan.js';
+import { disallowedPattern } from '../security/disallowedCommands.js';
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition, Config, ActivityEventType } from '../types/index.js';
@@ -16,27 +15,7 @@ import { TIMEOUT_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js
 import { formatError } from '../utils/errorUtils.js';
 import { CircularBuffer } from '../services/BashProcessManager.js';
 import { spawnBashCommand, waitForBashClose, waitForBashSpawn } from '../utils/bashProcess.js';
-
-/**
- * Whitelist of safe environment variables to pass to spawned processes.
- * This prevents leaking sensitive data (API keys, tokens) to subprocesses.
- */
-const SAFE_ENV_VARS = [
-  'PATH',
-  'HOME',
-  'USER',
-  'SHELL',
-  'LANG',
-  'LC_ALL',
-  'LC_CTYPE',
-  'TMPDIR',
-  'TMP',
-  'TEMP',
-  'NODE_ENV',
-  'TZ',
-  'PWD',
-  'OLDPWD',
-];
+import { safeShellEnvironment } from '../utils/shellEnvironment.js';
 
 const MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_CHUNK_BYTES = 64 * 1024;
@@ -128,6 +107,9 @@ function hasUnmanagedBackgroundOperator(command: string): boolean {
 
   return false;
 }
+
+/** Linux caps one process argument at 128 KiB. This leaves room for the wrapper around the command. */
+const MAX_COMMAND_BYTES = 120_000;
 
 export class BashTool extends BaseTool {
   readonly name = 'bash';
@@ -222,12 +204,12 @@ export class BashTool extends BaseTool {
           suggestion: 'Example: command="ls -la"',
         };
       }
-      if (args.command.length > 10000) {
+      if (Buffer.byteLength(args.command) > MAX_COMMAND_BYTES) {
         return {
           valid: false,
-          error: 'command is too long (max 10000 characters)',
+          error: `command is too long (max ${MAX_COMMAND_BYTES} bytes)`,
           error_type: 'validation_error',
-          suggestion: 'Consider breaking into smaller commands or using a script file',
+          suggestion: 'Put the script in a file and run it, or split the command.',
         };
       }
     }
@@ -252,7 +234,8 @@ export class BashTool extends BaseTool {
               type: 'string',
               description: 'Bash with pipefail and bundled rg. Use non-interactive flags, stdin is closed. '
                 + (process.platform === 'darwin' ? 'macOS BSD grep lacks -P. ' : '')
-                + 'Check project dependencies first (e.g. python3 -c "import PIL" for Pillow).',
+                + 'Check project dependencies first (e.g. python3 -c "import PIL" for Pillow). '
+                + `Up to ${MAX_COMMAND_BYTES} bytes.`,
             },
             timeout: {
               type: 'integer',
@@ -312,13 +295,12 @@ export class BashTool extends BaseTool {
       );
     }
 
-    // Security validation
-    const securityCheck = this.validateCommand(command);
-    if (!securityCheck.valid) {
+    const disallowed = disallowedPattern(command);
+    if (disallowed) {
       return this.formatErrorResponse(
-        securityCheck.error!,
+        `Command contains disallowed pattern: ${disallowed}`,
         'security_error',
-        securityCheck.suggestion
+        'This command is blocked for safety reasons'
       );
     }
 
@@ -350,20 +332,14 @@ export class BashTool extends BaseTool {
    * Filters environment to only include whitelisted variables
    */
   private getSafeEnvironment(): NodeJS.ProcessEnv {
-    const safeEnv: NodeJS.ProcessEnv = {};
-    for (const key of SAFE_ENV_VARS) {
-      if (process.env[key] !== undefined) {
-        safeEnv[key] = process.env[key];
-      }
-    }
     // Tool-launched commands never receive an interactive terminal. These
     // conventional switches make common CLIs fail or choose defaults instead
     // of opening an askpass helper, editor, pager, or credential prompt.
-    Object.assign(safeEnv, {
+    return {
+      ...safeShellEnvironment(),
       CI: '1',
       NO_COLOR: '1',
       FORCE_COLOR: '0',
-      PATH: [safeEnv.PATH, path.dirname(rgPath)].filter(Boolean).join(path.delimiter),
       GIT_TERMINAL_PROMPT: '0',
       GCM_INTERACTIVE: 'Never',
       SSH_ASKPASS_REQUIRE: 'never',
@@ -372,8 +348,7 @@ export class BashTool extends BaseTool {
       SYSTEMD_PAGER: 'cat',
       EDITOR: 'false',
       VISUAL: 'false',
-    });
-    return safeEnv;
+    };
   }
 
   /**
@@ -399,36 +374,6 @@ export class BashTool extends BaseTool {
     }
 
     return Math.min(timeoutMs, TIMEOUT_LIMITS.MAX);
-  }
-
-  /**
-   * Validate command for security issues
-   */
-  private validateCommand(
-    command: string
-  ): { valid: boolean; error?: string; suggestion?: string } {
-    // Match dangerous command targets, not string prefixes. A substring check
-    // for `rm -rf /` also matches every absolute descendant such as /tmp/x,
-    // turning ordinary isolated-test cleanup into a false security failure.
-    const disallowedCommands: Array<{ label: string; pattern: RegExp }> = [
-      { label: 'rm -rf /', pattern: /\brm\s+-rf\s+\/(?=$|[\s;&|])/ },
-      { label: 'rm -rf /*', pattern: /\brm\s+-rf\s+\/\*(?=$|[\s;&|])/ },
-      { label: 'mkfs', pattern: /\bmkfs(?:\.[a-z0-9_-]+)?\b/i },
-      { label: 'dd if=/dev/zero', pattern: /\bdd\s+[^\n;&|]*\bif=\/dev\/zero\b/ },
-      { label: ':(){:|:&};:', pattern: /:\(\)\{:\|:&\};:/ },
-    ];
-
-    for (const disallowed of disallowedCommands) {
-      if (disallowed.pattern.test(command)) {
-        return {
-          valid: false,
-          error: `Command contains disallowed pattern: ${disallowed.label}`,
-          suggestion: 'This command is blocked for safety reasons',
-        };
-      }
-    }
-
-    return { valid: true };
   }
 
   /**

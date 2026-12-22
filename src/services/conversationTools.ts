@@ -1,4 +1,5 @@
 import { boundPreview, isModelOnlyMessage } from './conversationBounds.js';
+import { editTargets } from '../utils/editTargets.js';
 import { toolEndStatus } from '../utils/toolStatus.js';
 import type { Message, ToolCallAnnotation, ToolCallState } from '../types/index.js';
 import type { ToolManager } from '../tools/ToolManager.js';
@@ -179,10 +180,10 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
         const operationType = tc.function.name;
         const display = result?.metadata?.tool_result?.[tc.id];
         const edited = status === 'success' && (operationType === 'write' || operationType === 'apply-patch');
-        const filePath = parsedArgs?.file_path;
+        const [filePath, ...otherPaths] = editTargets(operationType, parsedArgs);
         let diffPreview: ToolCallState['diffPreview'];
-        if (edited && typeof filePath === 'string' && filePath) {
-          const base = { filePath, operationType, oldContent: '', newContent: '' };
+        if (edited && filePath) {
+          const base = { filePath, operationType, oldContent: '', newContent: '', ...(otherPaths.length && { fileCount: otherPaths.length + 1 }) };
           if (typeof display?.diff === 'string' && display.diff) {
             diffPreview = boundPreview({ ...base, patch: display.diff });
           } else if (display?.diffTooLarge) {

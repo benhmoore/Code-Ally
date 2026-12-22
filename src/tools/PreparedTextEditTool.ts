@@ -6,16 +6,20 @@ import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import type { ToolExecutionContext, ToolResult, FunctionDefinition } from '../types/index.js';
 import type { ActivityStream } from '../services/ActivityStream.js';
-import { resolvePath } from '../utils/pathUtils.js';
+import { getDisplayPath, resolvePath } from '../utils/pathUtils.js';
 import { validateIsFile } from '../utils/pathValidator.js';
 import { type AppliedModelPatch } from '../utils/patchApplier.js';
-import { checkFileAfterModification } from '../utils/fileCheckUtils.js';
+import { checkFilesAfterModification } from '../utils/fileCheckUtils.js';
+import { combineFileDiffs, createUnifiedDiff } from '../utils/diffUtils.js';
+import { editTargets } from '../utils/editTargets.js';
 import { formatError } from '../utils/errorUtils.js';
 import { CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
 import { fileMutationCoordinator } from '../services/FileMutationCoordinator.js';
 
 export interface PreparedTextEdit {
   absolutePath: string;
+  /** Device and inode, so two spellings of one file are recognized. */
+  identity: string;
   originalContent: string;
   modifiedContent: string;
   readRanges: NonNullable<AppliedModelPatch['readRanges']>;
@@ -34,7 +38,7 @@ export class TextEditInputError extends Error {
 
 export abstract class PreparedTextEditTool extends BaseTool {
   override readonly argumentCompaction = {
-    payloadPaths: [['patch'], ['old_text'], ['new_text']],
+    payloadPaths: [['patch'], ['files', '*', 'patch'], ['old_text'], ['new_text']],
     durableReceipt: 'successful-tool-result',
   } as const;
   readonly name = 'apply-patch';
@@ -60,12 +64,16 @@ export abstract class PreparedTextEditTool extends BaseTool {
   }
   protected abstract transformSource(args: Readonly<Record<string, unknown>>, source: string,
     absolutePath: string, context?: ToolExecutionContext): AppliedModelPatch;
+  /** One entry per file, each with its own file_path and edit payload. */
+  protected fileEdits(args: Readonly<Record<string, unknown>>): ReadonlyArray<Readonly<Record<string, unknown>>> {
+    return [args];
+  }
   private readonly prepared = new WeakMap<
     object,
     {
       signature: string;
-      absolutePath: string;
-      value: Promise<Readonly<PreparedTextEdit>>;
+      absolutePaths: string;
+      value: Promise<readonly Readonly<PreparedTextEdit>[]>;
     }
   >();
 
@@ -92,18 +100,24 @@ export abstract class PreparedTextEditTool extends BaseTool {
       if (context?.turnInterruptionSignal?.aborted) throw new Error('Edit preview interrupted');
       const prepared = await this.prepare(args, context);
       if (context?.turnInterruptionSignal?.aborted) throw new Error('Edit preview interrupted');
-      await this.safelyEmitDiffPreview(
-        prepared.absolutePath,
-        async () => ({
-          oldContent: prepared.originalContent,
-          newContent: prepared.modifiedContent,
-        }),
-        'apply-patch',
-        prepared.hunkCount
-      );
+      const [first] = prepared;
+      const hunkCount = prepared.reduce((total, edit) => total + edit.hunkCount, 0);
+      if (prepared.length === 1) {
+        this.emitDiffPreview(first!.originalContent, first!.modifiedContent, first!.absolutePath, 'apply-patch', hunkCount);
+      } else {
+        this.emitDiffPreview('', '', first!.absolutePath, 'apply-patch', hunkCount, {
+          patch: this.combinedDiff(prepared, prepared.map(edit =>
+            createUnifiedDiff(edit.originalContent, edit.modifiedContent, edit.absolutePath))),
+          fileCount: prepared.length,
+        });
+      }
     } catch {
       // Execution returns the actionable validation error.
     }
+  }
+
+  private combinedDiff(edits: readonly Readonly<PreparedTextEdit>[], diffs: readonly string[]): string {
+    return combineFileDiffs(edits.map((edit, index) => ({ label: getDisplayPath(edit.absolutePath), diff: diffs[index]! })));
   }
 
   protected async executeImpl(
@@ -126,31 +140,36 @@ export abstract class PreparedTextEditTool extends BaseTool {
       );
       const abortSignal = signals.length ? AbortSignal.any(signals) : undefined;
       abortSignal?.throwIfAborted();
-      const { patchNumber, diff } = await this.finalizeEdit({
-        absolutePath: prepared.absolutePath,
-        originalContent: prepared.originalContent,
-        modifiedContent: prepared.modifiedContent,
+      const published = await this.finalizeEdits(prepared, {
         operationType: 'apply-patch',
-        editRanges: prepared.editRanges,
         readStateManager,
         executionContext,
         abortSignal,
       });
 
-      const response = this.formatSuccessResponse({
-        content: `Updated ${prepared.absolutePath}`,
-        file_path: prepared.absolutePath,
-        hunks_applied: prepared.hunkCount,
-        diff,
+      const diffs = published.map(edit => edit.diff);
+      const single = prepared.length === 1 ? prepared[0] : undefined;
+      const response = this.formatSuccessResponse(single ? {
+        content: `Updated ${single.absolutePath}`,
+        file_path: single.absolutePath,
+        hunks_applied: single.hunkCount,
+        diff: diffs[0],
+      } : {
+        content: `Updated ${prepared.length} files:\n`
+          + prepared.map(edit => `${edit.absolutePath} (${edit.hunkCount} hunk${edit.hunkCount === 1 ? '' : 's'})`).join('\n'),
+        diff: this.combinedDiff(prepared, diffs),
       });
-      if (patchNumber !== null) response.patch_number = patchNumber;
+      const patchNumbers = published.map(edit => edit.patchNumber).filter(number => number !== null);
+      if (single && patchNumbers.length) response.patch_number = patchNumbers[0];
+      else if (patchNumbers.length) response.patch_numbers = patchNumbers;
 
-      const checkResult = await checkFileAfterModification(prepared.absolutePath, true, prepared.originalContent);
+      // Checked once everything is written, so callers changed along with an API are judged together.
+      const checkResult = await checkFilesAfterModification(prepared);
       if (checkResult) response.file_check = checkResult;
-      if (showUpdatedContext) {
+      if (showUpdatedContext && single) {
         const candidate = {
           ...response,
-          updated_content: prepared.modifiedContent,
+          updated_content: single.modifiedContent,
           system_reminder: 'Returned source is a snapshot; re-read if the file changed.',
         };
         const contextSize = registry.get('token_manager')?.getContextSize() ?? CONTEXT_SIZES.MEDIUM;
@@ -162,11 +181,11 @@ export abstract class PreparedTextEditTool extends BaseTool {
         if (admitted) {
           // Admit the complete response before granting observation credit. A
           // concurrent mutation during file checking must not authorize stale bytes.
-          await fileMutationCoordinator.run(prepared.absolutePath, async () => {
-            const current = await fs.readFile(prepared.absolutePath, 'utf8').catch(() => null);
-            if (current === prepared.modifiedContent) {
+          await fileMutationCoordinator.run(single.absolutePath, async () => {
+            const current = await fs.readFile(single.absolutePath, 'utf8').catch(() => null);
+            if (current === single.modifiedContent) {
               readStateManager?.trackRead(
-                prepared.absolutePath,
+                single.absolutePath,
                 1,
                 current.split('\n').length,
                 this.getReadScopeId(executionContext)
@@ -194,62 +213,55 @@ export abstract class PreparedTextEditTool extends BaseTool {
   private async prepare(
     args: Record<string, unknown>,
     executionContext?: ToolExecutionContext
-  ): Promise<Readonly<PreparedTextEdit>> {
+  ): Promise<readonly Readonly<PreparedTextEdit>[]> {
     this.validateInput(args);
     const signature = JSON.stringify(args);
-    const absolutePath = resolvePath(args.file_path as string);
+    const resolveAll = () => JSON.stringify(this.fileEdits(args).map(edit => resolvePath(edit.file_path as string)));
+    const absolutePaths = resolveAll();
     let entry = this.prepared.get(args);
-    if (entry && (entry.signature !== signature || entry.absolutePath !== absolutePath))
+    if (entry && (entry.signature !== signature || entry.absolutePaths !== absolutePaths))
       throw new TextEditInputError('Edit arguments changed after preparation; submit a new action.');
     if (!entry) {
       const snapshot = Object.freeze(structuredClone(args));
-      const value = (async (): Promise<Readonly<PreparedTextEdit>> => {
-        const validation = await validateIsFile(absolutePath);
-        if (!validation.valid)
-          throw new TextEditInputError(
-            validation.error ?? 'Target is not a regular file.',
-            'Use write to create a new file.'
-          );
-        const originalContent = this.decodeSource(await fs.readFile(absolutePath));
-        const applied = this.transformSource(snapshot, originalContent, absolutePath, executionContext);
-        if (!applied.success || applied.content === undefined)
-          throw new TextEditInputError(applied.error ?? 'The edit makes no changes.');
-        try {
-          assertTextEditContent(applied.content);
-        } catch (error) {
-          throw new TextEditInputError(error instanceof Error ? error.message : String(error));
+      const value = (async () => {
+        const prepared: Readonly<PreparedTextEdit>[] = [];
+        const edits = this.fileEdits(snapshot);
+        for (const edit of edits) {
+          let result: Readonly<PreparedTextEdit>;
+          try {
+            result = await this.prepareFile(edit, executionContext);
+          } catch (error) {
+            if (edits.length === 1 || !(error instanceof TextEditInputError)) throw error;
+            throw new TextEditInputError(`${edit.file_path}: ${error.message} No files were changed.`, error.suggestion);
+          }
+          const duplicate = prepared.find(other => other.identity === result.identity);
+          if (duplicate)
+            throw new TextEditInputError(`${edit.file_path} is listed more than once. Combine its hunks into one entry. No files were changed.`);
+          prepared.push(result);
         }
-        const readRanges = Object.freeze((applied.readRanges ?? []).map(range => Object.freeze({ ...range })));
-        const editRanges = Object.freeze((applied.editRanges ?? []).map(range => Object.freeze({ ...range })));
-        return Object.freeze({
-          absolutePath,
-          originalContent,
-          modifiedContent: applied.content,
-          readRanges,
-          editRanges,
-          hunkCount: applied.hunkCount ?? 0,
-        }) as unknown as Readonly<PreparedTextEdit>;
+        return Object.freeze(prepared);
       })();
-      entry = { signature, absolutePath, value };
+      entry = { signature, absolutePaths, value };
       this.prepared.set(args, entry);
     }
     const prepared = await entry.value;
-    if (JSON.stringify(args) !== entry.signature || resolvePath(args.file_path as string) !== entry.absolutePath)
+    if (JSON.stringify(args) !== entry.signature || resolveAll() !== entry.absolutePaths)
       throw new TextEditInputError('Edit arguments changed during preparation.');
     const readStateManager = this.getExecutionRegistry(executionContext).get('read_state_manager');
     if (readStateManager) {
-      const unread = prepared.readRanges.filter(range =>
+      const unread = prepared.flatMap(({ absolutePath, readRanges }) => readRanges.filter(range =>
         !readStateManager.validateLinesRead(
           absolutePath,
           range.start,
           range.end,
           this.getReadScopeId(executionContext)
         ).success
-      );
+      ).map(range => ({ ...range, absolutePath })));
       if (unread.length) {
-        const ranges = unread.map(range => `${range.start}-${range.end}`).join(', ');
+        const ranges = unread.map(range =>
+          `${range.start}-${range.end}${prepared.length > 1 ? ` of ${getDisplayPath(range.absolutePath)}` : ''}`).join(', ');
         const reads = unread.map(range =>
-          `read(file_path="${absolutePath}", offset=${range.start}, limit=${range.end - range.start + 1})`
+          `read(file_path="${range.absolutePath}", offset=${range.start}, limit=${range.end - range.start + 1})`
         ).join(', ');
         throw new TextEditInputError(
           `Edit targets unread lines ${ranges}. Read ${unread.length === 1 ? 'that region' : 'those regions'} before editing.`,
@@ -259,6 +271,40 @@ export abstract class PreparedTextEditTool extends BaseTool {
     }
     // The immutable source is rechecked exactly once under the finalizer's CAS lock.
     return prepared;
+  }
+
+  private async prepareFile(
+    edit: Readonly<Record<string, unknown>>,
+    executionContext?: ToolExecutionContext
+  ): Promise<Readonly<PreparedTextEdit>> {
+    const absolutePath = resolvePath(edit.file_path as string);
+    const validation = await validateIsFile(absolutePath);
+    if (!validation.valid)
+      throw new TextEditInputError(
+        validation.error ?? 'Target is not a regular file.',
+        'Use write to create a new file.'
+      );
+    const { dev, ino } = await fs.stat(absolutePath);
+    const originalContent = this.decodeSource(await fs.readFile(absolutePath));
+    const applied = this.transformSource(edit, originalContent, absolutePath, executionContext);
+    if (!applied.success || applied.content === undefined)
+      throw new TextEditInputError(applied.error ?? 'The edit makes no changes.');
+    try {
+      assertTextEditContent(applied.content);
+    } catch (error) {
+      throw new TextEditInputError(error instanceof Error ? error.message : String(error));
+    }
+    const readRanges = Object.freeze((applied.readRanges ?? []).map(range => Object.freeze({ ...range })));
+    const editRanges = Object.freeze((applied.editRanges ?? []).map(range => Object.freeze({ ...range })));
+    return Object.freeze({
+      absolutePath,
+      identity: `${dev}:${ino}`,
+      originalContent,
+      modifiedContent: applied.content,
+      readRanges,
+      editRanges,
+      hunkCount: applied.hunkCount ?? 0,
+    }) as unknown as Readonly<PreparedTextEdit>;
   }
 
   private inputError(error: unknown): ToolResult {
@@ -272,11 +318,13 @@ export abstract class PreparedTextEditTool extends BaseTool {
   }
 
   formatSubtext(args: Record<string, unknown>): string | null {
-    const filePath = typeof args.file_path === 'string' ? args.file_path : '';
+    const targets = editTargets(this.name, args);
+    if (targets.length > 1) return `${targets.length} files`;
+    const filePath = targets[0] ?? '';
     return filePath.split('/').pop() || filePath || null;
   }
 
   getSubtextParameters(): string[] {
-    return ['file_path'];
+    return ['file_path', 'files'];
   }
 }

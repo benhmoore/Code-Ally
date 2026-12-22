@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `terminal` runs full-screen and interactive programs in a real terminal. Ally
+  can type, press keys, resize the window, read the screen as text and record
+  each screen drawn, for example to check a terminal app for flicker. Starting a
+  program and typing into it ask for permission like other commands. It needs
+  the optional `node-pty` package.
+- `apply-patch` can change several files in one call (`files`). If any patch
+  fails, none of the files change.
+- Approve a tool until the task ends. Permission prompts for ordinary commands
+  and edits in the workspace offer it. Sensitive commands and protected files
+  still ask each time.
+- Ally is told when a file it read or edited changes some other way, and whether
+  another Ally session or agent made the change when that is recorded.
+- `stage-changes` stages only the edits this session made, even in files that
+  others are changing too. It does not cover changes made by shell commands.
+- Limit which files a delegated agent may edit (`write_paths`). Two running
+  agents cannot be given the same files. Shell commands are not checked.
 - Give Ally an MCP server's URL or documentation link and it connects the server
   and saves it to your profile (`mcp-setup`). `/mcp add <url>` does the same for
   a direct endpoint.
@@ -106,6 +122,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool for the run and reports the validated payload on the `result` event.
 
 ### Changed
+- Tool results reach the model as plain text instead of JSON, and messages from
+  tools and other agents are clearly marked where they begin and end.
+- `read` returns the part of a file that fits and says where to continue,
+  instead of failing when a file is too large.
+- `bash` accepts commands up to 120,000 bytes, and the tool description says so.
+- While a command waits for approval, Ally can edit files the command does not
+  name. Commands that use git still hold every edit. The result of the approved
+  command lists files edited while it waited, and Ally sees why approval was needed.
+- When a delegated agent finishes, its report includes the time taken, context
+  size, lines changed per file, full check commands and, if small, the diff.
+- Reminders about running agents and shells appear when something changes, after
+  a new message and after compaction, not on every request.
+- `format` changes can be undone, and `/undo` keeps up to 2,000 edits per session
+  instead of 100, within the same 10 MB limit.
 - The mouse wheel scrolls the conversation and the prompt stays in place.
   Before, the terminal scrolled its own history over Ally. Drag over the
   conversation to select text; it is copied when you let go, without code
@@ -130,7 +160,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   edited one, directly or through re-exports, when its exported API changed. It
   reports only errors the edit caused. Every check now says what it `covers`.
 - Project memories are recalled only when a message is about them: whole words,
-  and a single shared word counts only if it is the memory's subject. A recalled
+  including the memory's subject or at least half of the topic words. A recalled
   memory stays in the conversation and is not repeated unless it changes.
 - `grep` lists each file once with its lines (`12:match`, `13-context`), uses
   paths relative to the working directory, and reports how many files it

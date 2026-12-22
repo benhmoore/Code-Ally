@@ -32,7 +32,9 @@ import { ReconcileEffectTool } from './ReconcileEffectTool.js';
 import { ScheduledTasksTool } from './ScheduledTasksTool.js';
 import { SessionsTool } from './SessionsTool.js';
 import { SkillTool } from './SkillTool.js';
+import { StageChangesTool } from './StageChangesTool.js';
 import { TodoWriteTool } from './TodoWriteTool.js';
+import { TerminalTool } from './TerminalTool.js';
 import { TreeTool } from './TreeTool.js';
 import { WaitTool } from './WaitTool.js';
 import { WatchTool } from './WatchTool.js';
@@ -57,6 +59,7 @@ export function createBuiltInTools(
     new BashTool(activityStream, config),
     new BashOutputTool(activityStream),
     new KillShellTool(activityStream),
+    new TerminalTool(activityStream),
     new CancelAgentTool(activityStream),
     new WaitTool(activityStream),
     new WatchTool(activityStream),
@@ -84,6 +87,7 @@ export function createBuiltInTools(
     new SessionsTool(activityStream),
     new LintTool(activityStream),
     new FormatTool(activityStream),
+    new StageChangesTool(activityStream),
     new AskUserQuestionTool(activityStream),
     new WebFetchTool(activityStream),
     new WebSearchTool(activityStream),

@@ -311,7 +311,7 @@ describe('ApplyPatchTool', () => {
   it('does not authorize a snapshot superseded during post-write checking', async () => {
     const file = await fixture();
     reads.trackRead(file, 1, 1);
-    vi.spyOn(fileChecks, 'checkFileAfterModification').mockImplementationOnce(async () => {
+    vi.spyOn(fileChecks, 'checkFilesAfterModification').mockImplementationOnce(async () => {
       await fileMutationCoordinator.run(file, async () => {
         await fs.writeFile(file, 'another writer\n');
         reads.clearFile(file);
@@ -363,7 +363,8 @@ describe('ApplyPatchTool', () => {
   it('has one compact existing-file mutation contract', () => {
     const definition = tool.getFunctionDefinition().function;
     expect(tool.name).toBe('apply-patch');
-    expect(definition.parameters.required).toEqual(['file_path', 'patch']);
+    expect(definition.parameters.required).toBeUndefined();
+    expect(definition.parameters.properties.files?.items).toMatchObject({ required: ['file_path', 'patch'] });
     expect(definition.parameters.properties).not.toHaveProperty('edits');
     expect(definition.parameters.properties).not.toHaveProperty('overwrite');
   });

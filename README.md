@@ -200,8 +200,8 @@ The agent has access to these built-in tools:
 **File Operations**
 - `read` — Read file contents (supports offset/limit for large files)
 - `write` — Create new files
-- `edit` — Find-and-replace text editing
-- `line-edit` — Edit by line number (insert, delete, replace)
+- `apply-patch` — Edit one or more existing files; several files change together or not at all
+- `stage-changes` — Stage only this session's edits in git, leaving other changes in the same files alone
 
 **Search & Discovery**
 - `glob` — Find files by pattern (`*.ts`, `**/*.test.js`)
@@ -213,6 +213,7 @@ The agent has access to these built-in tools:
 - `bash` — Run shell commands (with timeout, background support)
 - `bash-output` — Read output from background processes
 - `kill-shell` — Terminate background processes
+- `terminal` — Run full-screen and interactive programs, type into them and read their screen
 
 Press Ctrl+B to background running foreground commands. Ctrl+Enter backgrounds
 the running commands and submits your prompt immediately. The same processes
@@ -258,6 +259,12 @@ and can continue working while they run. Use `send-message` to communicate with
 `main`, `parent`, a task ID, or a persistent agent ID. Messages are delivered
 through the recipient's queue; sending does not wait for a reply. Explicit `wait`
 remains available when results are needed before continuing.
+
+Use `write_paths` to limit which files and folders an agent may edit, which helps
+when several agents change files at once. Edits elsewhere are refused, and two
+running agents cannot share a path. Shell commands are not checked against it,
+and all agents work in the same folder. When an agent finishes, Ally receives its
+answer with the recorded edits, check commands, time and context size.
 
 ## Skills
 
@@ -601,6 +608,10 @@ its parent instructions.
   The legacy `--auto-confirm` flag remains an alias; `--no-auto-confirm` selects
   manual approval. Saved legacy `auto_confirm` values migrate to the matching
   canonical mode, without overriding an explicitly saved `permission_mode`.
+- Prompts for ordinary commands and workspace edits offer **Allow This Tool Until
+  The Task Ends**. It covers later calls of that tool, and ones already waiting,
+  until Ally finishes responding. Sensitive commands, protected files and targets
+  outside the workspace still ask.
 
 Auto permits file reads inside the repository, including instruction files,
 configuration, and credentials. Filename-based protections apply to writes,

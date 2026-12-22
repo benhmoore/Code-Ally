@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ToolOrchestrator, IAgentForOrchestrator } from '../ToolOrchestrator.js';
 import { ToolManager } from '../../tools/ToolManager.js';
+import { WriteScope } from '../../security/WriteScope.js';
 import { reconstructToolCallsFromMessages } from '../../services/conversationTools.js';
 import { boundToolCalls } from '../../services/conversationBounds.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
@@ -29,7 +30,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
     const formatted = await (orchestrator as any).formatToolResult('reserved-output', {
       success: true, content, _non_truncatable: true, _runtime_only: 'private',
     }, 'reserved-call', 120);
-    expect(JSON.parse(formatted).content).toBe(content);
+    expect(formatted).toBe(content);
     expect(formatted).not.toContain('_non_truncatable');
     expect(formatted).not.toContain('_runtime_only');
   });
@@ -163,26 +164,54 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
   });
 
   describe('Runtime status', () => {
-    it('lists live background work on every request, without a preceding tool batch', () => {
+    it('lists live background work when it changes and once per epoch, without a preceding tool batch', () => {
       const agent = { ...mockAgent, getInstanceId: vi.fn().mockReturnValue('owner-1') };
       const local = new ToolOrchestrator(toolManager, activityStream, agent, agentConfig);
-      const statusFor = vi.fn((owner: string) => owner === 'owner-1' ? ['Background agent bg-1 [running, 2m]'] : []);
+      let elapsed = 0;
+      const line = (id: string, status: string) => ({ state: `${id} ${status}`, text: `${id} [${status}, ${++elapsed}m]` });
+      const statusFor = vi.fn((_owner: string) => [line('bg-1', 'running')]);
       const get = vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(((name: string) =>
         name === 'background_agent_manager' ? { getStatusReminders: statusFor } : null) as any);
       try {
         // e.g. the first request after compaction or a new user message: no tools ran.
-        expect((local as any).drainBatchReminders().join('\n')).toContain('bg-1 [running');
-        // Still visible on the next request while the work is live, and not duplicated.
-        const next = (local as any).drainBatchReminders();
-        expect(next.filter((text: string) => text.includes('bg-1'))).toHaveLength(1);
+        expect(local.drainBatchReminders('turn-1').join('\n')).toContain('bg-1 [running');
+        // Elapsed time alone is not news.
+        expect(local.drainBatchReminders('turn-1')).toEqual([]);
         expect(statusFor).toHaveBeenCalledWith('owner-1');
 
+        statusFor.mockImplementation(() => [line('bg-1', 'running'), line('bg-2', 'running')]);
+        const added = local.drainBatchReminders('turn-1').join('\n');
+        expect(added).toContain('bg-2');
+        expect(added).not.toContain('bg-1');
+
+        const fresh = local.drainBatchReminders('turn-2').join('\n');
+        expect(fresh).toContain('bg-1');
+        expect(fresh).toContain('bg-2');
+
         statusFor.mockReturnValue([]);
-        expect((local as any).drainBatchReminders()).toEqual([]);
+        expect(local.drainBatchReminders('turn-2')).toEqual([]);
       } finally {
         get.mockRestore();
       }
     });
+  });
+
+  it('refuses edits outside a delegated agent’s write scope before asking for permission', async () => {
+    const local = new ToolOrchestrator(toolManager, activityStream, mockAgent, {
+      ...agentConfig, isDelegatedAgent: true, writeScope: await WriteScope.create(['src/ui']),
+    });
+    vi.spyOn(toolManager, 'getTool').mockImplementation(name => ({
+      name, isExploratoryTool: false, capabilities: [], capabilitiesFor: () => [], requiresConfirmation: () => false,
+    }) as any);
+    const execute = vi.spyOn(toolManager, 'executeTool').mockResolvedValue({ success: true, content: 'ok', error: '' });
+    const run = async (name: string, args: Record<string, unknown>) =>
+      (await local.executeToolCalls([{ id: name, type: 'function', function: { name, arguments: args } }]))[0]!;
+    const refused = await run('write', { file_path: 'src/ui/../agent/Agent.ts', content: '' });
+    expect(refused).toMatchObject({ success: false, error_type: 'permission_error' });
+    expect(refused.error).toContain('write scope (src/ui)');
+    expect(execute).not.toHaveBeenCalled();
+    for (const [name, file_path] of [['write', 'src/ui/new.ts'], ['read', 'src/agent/Agent.ts']] as const)
+      expect((await run(name, { file_path })).error ?? '').not.toContain('write scope');
   });
 
   describe('Repeated-failure warnings', () => {

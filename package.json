@@ -50,6 +50,7 @@
     "@anthropic-ai/tokenizer": "^0.0.4",
     "@modelcontextprotocol/client": "^2.6.0",
     "@vscode/ripgrep": "^1.18.0",
+    "@xterm/headless": "^6.0.0",
     "chalk": "^6.0.1",
     "cli-highlight": "^2.1.11",
     "commander": "^15.1.0",
@@ -82,5 +83,8 @@
   },
   "engines": {
     "node": ">=22.0.0"
+  },
+  "optionalDependencies": {
+    "node-pty": "^1.1.0"
   }
 }

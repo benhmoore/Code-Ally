@@ -72,7 +72,7 @@ describe('prepareConversation', () => {
       role: 'user',
       content: [
         { type: 'text', text: 'Hi' },
-        { type: 'text', text: '<system-reminder>todo</system-reminder>' },
+        { type: 'text', text: '\n\n<system-reminder>todo</system-reminder>' },
       ],
     }]);
   });
@@ -133,7 +133,7 @@ describe('prepareConversation', () => {
       [{ id: 'u2', role: 'user', content: 'new' }],
       state({ messages: persisted }),
     );
-    expect(prepared.appended).toEqual([{ role: 'user', content: [{ type: 'text', text: 'new' }] }]);
+    expect(prepared.appended).toEqual([{ role: 'user', content: [{ type: 'text', text: '\n\nnew' }] }]);
     expect(prepared.persisted).toBe(persisted);
     expect(JSON.stringify(persisted)).toBe(snapshot);
   });
@@ -148,7 +148,7 @@ describe('prepareConversation', () => {
       coveredMessageIds: ['u1', 'gone'],
       pendingAssistant: { content: 'Done', toolCallIds: [] },
     }));
-    expect(prepared.appended).toEqual([{ role: 'user', content: [{ type: 'text', text: 'new' }] }]);
+    expect(prepared.appended).toEqual([{ role: 'user', content: [{ type: 'text', text: '\n\nnew' }] }]);
     expect(prepared.coveredMessageIds).toEqual(['u1', 'a1', 'u2']);
     expect(prepared.pendingAssistant).toBeUndefined();
   });
@@ -160,9 +160,10 @@ describe('prepareConversation', () => {
     const messages = [user('one'), user('two', true), user('three'), user('four', true), user('five', true)];
     const result = prepare(messages);
     const text = (value: string) => ({ type: 'text', text: value });
-    expect(result.appended[0]!.content).toEqual(['one', 'two', 'three'].map(text));
+    expect(result.appended[0]!.content).toEqual(['one', '\n\ntwo', '\n\nthree'].map(text));
     expect(result.tail).toEqual(['four', 'five'].map(text));
-    expect(requestMessages(result)[0]!.content).toEqual(messages.map(m => text(m.content)));
+    expect(requestMessages(result)[0]!.content)
+      .toEqual(messages.map((m, index) => text((index ? '\n\n' : '') + m.content)));
     expect(prepare(messages, undefined, false).tail).toEqual([]);
   });
 

@@ -57,17 +57,22 @@ export function extractSourceOutline(value: unknown): string {
     .slice(0, MAX_OUTLINE_CHARS);
 }
 
-function valueAtPath(value: unknown, path: readonly string[]): unknown {
-  return path.reduce<unknown>((current, segment) => (
-    current && typeof current === 'object' && !Array.isArray(current)
-      ? (current as Record<string, unknown>)[segment]
-      : undefined
-  ), value);
+/** Whether text exists at the path. A `*` segment covers every entry of a list. */
+function hasPayload(value: unknown, path: readonly string[]): boolean {
+  const [head, ...tail] = path;
+  if (head === undefined) return typeof value === 'string' && value.length > 0;
+  if (Array.isArray(value)) return head === '*' && value.some(entry => hasPayload(entry, tail));
+  return Boolean(value) && typeof value === 'object' && hasPayload((value as Record<string, unknown>)[head], tail);
 }
 
 function omitPayload(value: unknown, path: readonly string[]): unknown {
-  if (path.length === 0 || !value || typeof value !== 'object' || Array.isArray(value)) return value;
+  if (path.length === 0 || !value || typeof value !== 'object') return value;
   const [head, ...tail] = path;
+  if (Array.isArray(value)) {
+    if (head !== '*') return value;
+    const entries = value.map(entry => omitPayload(entry, tail));
+    return entries.some((entry, index) => entry !== value[index]) ? entries : value;
+  }
   if (!head || !(head in value)) return value;
   const record = value as Record<string, unknown>;
   const current = record[head];
@@ -87,10 +92,7 @@ export function toolCallHasCompactablePayload(
 ): boolean {
   if (!policy) return false;
   const args = parseToolCallArguments(call.function.arguments as any);
-  return policy.payloadPaths.some((path) => {
-    const payload = valueAtPath(args, path);
-    return typeof payload === 'string' && payload.length > 0;
-  });
+  return policy.payloadPaths.some(path => hasPayload(args, path));
 }
 
 /** Omit historical bulk; explanations belong in results, never executable payloads. */

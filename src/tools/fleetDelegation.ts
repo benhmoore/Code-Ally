@@ -103,12 +103,13 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     if (task.cancellationRequested) status = 'cancelled';
     // Freeze the completed conversation before a pooled agent can be reused.
     // Pending follow-ups remain visible as unsent and can be recalled by the user.
-    const report = agentProgress(p.subAgent.getMessages?.() ?? [], task.previousMessageId).summary;
+    task.completedTokens = p.subAgent.getTokenManager?.().getCurrentTokenCount();
+    const report = agentProgress(p.subAgent.getMessages?.() ?? [], task.previousMessageId,
+      { durationMs: Date.now() - task.startTime, contextTokens: task.completedTokens }).summary;
     const view = p.subAgent.getConversationView?.().getSnapshot();
     if (view) task.completedView = structuredClone(view);
     stopRouteTracking?.();
     task.completedModel = task.routedModel ?? p.subAgent.getModelClient?.().modelName;
-    task.completedTokens = p.subAgent.getTokenManager?.().getCurrentTokenCount();
     const cleanupFailures: unknown[] = [];
     try { await p.cleanup(); }
     catch (error) {

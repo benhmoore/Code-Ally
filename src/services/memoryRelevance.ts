@@ -3,8 +3,10 @@
  *
  * Recall is unprompted, and the memory index is already in the system prompt, so
  * a miss costs one tool call while a false match costs attention. This therefore
- * favours precision: whole words only, and one shared word is enough only when
- * it is what the memory is about.
+ * favours precision: whole words only, and the message must share either what the
+ * memory is about or half of the topic words on either side. Long messages share
+ * a couple of ordinary words, such as "app" and "browser", with almost any
+ * description.
  */
 
 export interface MemoryText {
@@ -45,8 +47,9 @@ function subjects(memory: MemoryText): Set<string> {
 /** Shared topic words, or 0 when the memory is not about the message. */
 export function topicalRelevance(message: string, memory: MemoryText): number {
   const said = new Set(words(message));
-  const shared = [...new Set(words(`${memory.name} ${memory.description}`))].filter(word => said.has(word));
-  if (shared.length >= 2) return shared.length;
+  const topic = [...new Set(words(`${memory.name} ${memory.description}`))];
+  const shared = topic.filter(word => said.has(word));
   const subject = subjects(memory);
-  return shared.some(word => subject.has(word)) ? 1 : 0;
+  const substantial = shared.length >= 2 && shared.length * 2 >= Math.min(topic.length, said.size);
+  return substantial || shared.some(word => subject.has(word)) ? shared.length : 0;
 }

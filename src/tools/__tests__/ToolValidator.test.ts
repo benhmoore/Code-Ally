@@ -159,12 +159,16 @@ describe('ToolValidator', () => {
     });
 
     it('should reject extremely long commands', () => {
-      const result = validator.validateArguments(bashTool, bashFunctionDef, {
-        command: 'a'.repeat(20000),
-      });
+      const validate = (command: string) => validator.validateArguments(bashTool, bashFunctionDef, { command });
+      expect(validate('a'.repeat(120_000)).valid).toBe(true);
+      // The operating system counts bytes, not characters.
+      const result = validate('é'.repeat(60_001));
 
       expect(result.valid).toBe(false);
-      expect(result.error).toContain('command is too long');
+      expect(result.error).toContain('command is too long (max 120000 bytes)');
+      expect(bashTool.getFunctionDefinition().function.parameters.properties.command?.description).toContain(
+        '120000 bytes'
+      );
     });
 
     it('should accept valid timeout', () => {

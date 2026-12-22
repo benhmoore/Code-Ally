@@ -411,6 +411,8 @@ export class ConversationViewStore {
         this.updateTool(event.id, { diffPreview: {
           oldContent: data.oldContent ?? '', newContent: data.newContent ?? '',
           filePath: data.filePath, operationType: data.operationType, editsCount: data.editsCount,
+          ...(data.patch && { patch: data.patch }),
+          ...(data.fileCount > 1 && { fileCount: data.fileCount }),
         } });
         break;
       case ActivityEventType.ERROR:

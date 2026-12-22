@@ -18,7 +18,7 @@ import { useContentWidth } from '../hooks/useContentWidth.js';
 import { fileHyperlink } from '../utils/fileLinks.js';
 
 export interface DiffLine {
-  type: 'add' | 'remove' | 'context' | 'header' | 'meta';
+  type: 'add' | 'remove' | 'context' | 'header' | 'meta' | 'file';
   content: string;
   highlightedContent?: string;
   lineNumber?: number;
@@ -34,6 +34,8 @@ export interface DiffDisplayProps {
   newContent: string;
   /** File path for display */
   filePath?: string;
+  /** Files the patch covers, when more than one. Each then gets its own heading. */
+  fileCount?: number;
   /** Maximum lines to display per hunk/edit (0 = no limit) */
   maxLinesPerHunk?: number;
   /** Number of edits being applied */
@@ -70,6 +72,8 @@ export interface DiffRow {
 }
 
 export interface DiffHunk {
+  /** Set on the first hunk of each file in a patch over several files. */
+  file?: DiffLine;
   header?: DiffLine;
   lines: DiffLine[];
 }
@@ -86,6 +90,7 @@ interface DiffStyles {
   context: DiffLineStyle;
   header: DiffLineStyle;
   meta: DiffLineStyle;
+  file: DiffLineStyle;
 }
 
 // Line number column width: "     1 │ " = LINE_NUMBER_WIDTH + 3 (space, pipe, space)
@@ -168,6 +173,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   patch,
   tooLarge,
   filePath = 'file',
+  fileCount = 1,
   maxLinesPerHunk = 10,
   editsCount,
   contextLines = DEFAULT_CONTEXT_LINES,
@@ -221,10 +227,11 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   if (!tooLarge && !additions && !deletions) return null;
   const summary = tooLarge ? 'Diff too large to preview' : parts.join(' · ');
   const displayPath = getDisplayPath(filePath);
+  const target = fileCount > 1 ? `${fileCount} files` : hyperlinks ? fileHyperlink(displayPath, filePath) : displayPath;
   return (
     <Box flexDirection="column">
       <Text dimColor wrap="truncate-end">
-        {summary} · {hyperlinks ? fileHyperlink(displayPath, filePath) : displayPath}
+        {summary} · {target}
       </Text>
 
       {/* Render each hunk separately */}
@@ -265,6 +272,7 @@ const DiffHunkDisplay: React.FC<{
 
   return (
     <Box flexDirection="column">
+      {hunk.file && <Text bold wrap="truncate-start">{hunk.file.content}</Text>}
       {showHeader && hunk.header && <DiffLineComponent line={hunk.header} contentWidth={contentWidth} styles={styles} />}
       {layout === 'unified'
         ? displayLines.map((line, idx) => (
@@ -410,17 +418,31 @@ function parseDiffLines(patch: string): DiffLine[] {
   const diffLines: DiffLine[] = [];
   let oldLineNum = 0;
   let newLineNum = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
+  let files = 0;
 
-  for (const line of lines) {
-    // Inside a hunk, +++ and --- can be real source lines.
-    if (!diffLines.length && !line.startsWith('@@')) continue;
+  for (const [index, line] of lines.entries()) {
+    // Inside a hunk, +++ and --- can be real source lines. The hunk's own
+    // line counts say where it ends and another file can begin.
+    const betweenHunks = oldLeft <= 0 && newLeft <= 0;
+    const next = lines[index + 1];
+    if (betweenHunks && line.startsWith('--- ') && next?.startsWith('+++ ')) {
+      files++;
+      diffLines.push({ type: 'file', content: next.slice(4).split('\t')[0]!.replace(/^b\//, '') });
+      continue;
+    }
+    if (betweenHunks && line.startsWith('+++ ') && lines[index - 1]?.startsWith('--- ')) continue;
+    if (!diffLines.some(entry => entry.type !== 'file') && !line.startsWith('@@')) continue;
 
     // Parse chunk header (@@ -1,3 +1,4 @@)
     if (line.startsWith('@@')) {
-      const match = line.match(/@@ -(\d+),?\d* \+(\d+),?\d* @@/);
-      if (match && match[1] && match[2]) {
+      const match = line.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+      if (match && match[1] && match[3]) {
         oldLineNum = parseInt(match[1], 10) - 1;
-        newLineNum = parseInt(match[2], 10) - 1;
+        newLineNum = parseInt(match[3], 10) - 1;
+        oldLeft = match[2] === undefined ? 1 : parseInt(match[2], 10);
+        newLeft = match[4] === undefined ? 1 : parseInt(match[4], 10);
       }
 
       diffLines.push({
@@ -433,6 +455,7 @@ function parseDiffLines(patch: string): DiffLine[] {
     // Added line
     if (line.startsWith('+')) {
       newLineNum++;
+      newLeft--;
       diffLines.push({
         type: 'add',
         content: line.substring(1),
@@ -442,6 +465,7 @@ function parseDiffLines(patch: string): DiffLine[] {
     // Removed line
     else if (line.startsWith('-')) {
       oldLineNum++;
+      oldLeft--;
       diffLines.push({
         type: 'remove',
         content: line.substring(1),
@@ -452,6 +476,8 @@ function parseDiffLines(patch: string): DiffLine[] {
     else if (line.startsWith(' ')) {
       oldLineNum++;
       newLineNum++;
+      oldLeft--;
+      newLeft--;
       diffLines.push({
         type: 'context',
         content: line.substring(1),
@@ -475,7 +501,8 @@ function parseDiffLines(patch: string): DiffLine[] {
     }
   }
 
-  return diffLines;
+  // The heading above the diff already names a single file.
+  return files > 1 ? diffLines : diffLines.filter(line => line.type !== 'file');
 }
 
 /**
@@ -486,12 +513,12 @@ export function groupIntoHunks(diffLines: DiffLine[]): DiffHunk[] {
   let currentHunk: DiffHunk = { lines: [] };
 
   for (const line of diffLines) {
-    if (line.type === 'header') {
-      // Start a new hunk when we hit a header
+    if (line.type === 'header' || line.type === 'file') {
       if (currentHunk.lines.length > 0) {
         hunks.push(currentHunk);
+        currentHunk = { lines: [] };
       }
-      currentHunk = { header: line, lines: [] };
+      currentHunk = { ...currentHunk, [line.type]: line };
     } else {
       // Add non-header lines to current hunk
       currentHunk.lines.push(line);
@@ -597,6 +624,7 @@ function createDiffStyles(addedColor: string, removedColor: string, modifiedColo
     context: {},
     header: parseConfiguredDiffColor(modifiedColor, UI_COLORS.WARNING),
     meta: { contentColor: UI_COLORS.TEXT_DIM, gutterColor: UI_COLORS.TEXT_DIM },
+    file: {},
   };
 }
 

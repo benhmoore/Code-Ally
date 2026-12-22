@@ -122,9 +122,9 @@ describe('offline production behavior worker integration', () => {
     for (const result of [production, historical]) {
       const schema = result.requests[0].payload.tools.find((tool: any) => tool.function.name === 'apply-patch').function
         .parameters;
-      expect(schema.required).toEqual(
-        result.editSurface === 'exact' ? ['file_path', 'old_text', 'new_text'] : ['file_path', 'patch']
-      );
+      expect(schema.properties).toHaveProperty('patch');
+      expect(schema.properties).toHaveProperty('files');
+      expect(schema.properties).not.toHaveProperty('old_text');
     }
   }, 50000);
   it('persists and restores a real checkpoint before continuing with refreshed file state', async () => {

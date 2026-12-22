@@ -24,7 +24,7 @@ import { TEXT_LIMITS } from '../config/constants.js';
 import { logger } from '../services/Logger.js';
 import { FormManager, FormCancelledError } from '../services/FormManager.js';
 import { createUnifiedDiff } from '../utils/diffUtils.js';
-import { toModelToolResult } from '../utils/toolResultContent.js';
+import { renderToolResult, toModelToolResult } from '../utils/toolResultContent.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import { ReadStateManager } from '../services/ReadStateManager.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -514,7 +514,7 @@ export abstract class BaseTool {
 
   /** Grant complete-result retention only after the model-facing payload fits. */
   protected admitCompleteResult<T extends ToolResult>(result: T, maxTokens: number): T | null {
-    if (tokenCounter.count(JSON.stringify(toModelToolResult(result))) > maxTokens) return null;
+    if (tokenCounter.count(renderToolResult(result)) > maxTokens) return null;
     return { ...result, _non_truncatable: true };
   }
 
@@ -579,7 +579,8 @@ export abstract class BaseTool {
     newContent: string,
     filePath: string,
     operationType: 'apply-patch' | 'write' | 'format' = 'apply-patch',
-    editsCount?: number
+    editsCount?: number,
+    combined?: { patch: string; fileCount: number }
   ): void {
     if (!this.currentCallId) {
       logger.warn(`[${this.name}] Cannot emit diff preview: no currentCallId set`);
@@ -597,6 +598,7 @@ export abstract class BaseTool {
         filePath,
         operationType,
         editsCount,
+        ...combined,
       },
     });
   }
@@ -949,66 +951,86 @@ export abstract class BaseTool {
   }
 
   /**
-   * Finalize an existing-file mutation.
+   * Publish edits to existing files together: every file must still hold the
+   * content the edit was prepared from, and a failure part way restores the
+   * files already written.
    *
-   * Writes the file, transforms existing read evidence, captures the patch, and generates a diff.
+   * Writes the files, transforms existing read evidence, captures a patch for each, and generates their diffs.
    */
-  protected async finalizeEdit(options: {
-    absolutePath: string;
-    originalContent: string;
-    modifiedContent: string;
-    operationType: string;
-    editRanges?: Array<{ oldStart: number; oldEnd: number; newStart: number; newEnd: number }>;
-    readStateManager: ReadStateManager | null;
-    executionContext?: ToolExecutionContext;
-    abortSignal?: AbortSignal;
-  }): Promise<{
-    patchNumber: number | null;
-    diff: string;
-  }> {
-    const {
-      absolutePath,
-      originalContent,
-      modifiedContent,
-      operationType,
-      editRanges,
-      readStateManager,
-      executionContext,
-    } = options;
+  protected async finalizeEdits(
+    edits: ReadonlyArray<{
+      absolutePath: string;
+      originalContent: string;
+      modifiedContent: string;
+      editRanges?: Array<{ oldStart: number; oldEnd: number; newStart: number; newEnd: number }>;
+    }>,
+    options: {
+      operationType: string;
+      readStateManager: ReadStateManager | null;
+      executionContext?: ToolExecutionContext;
+      abortSignal?: AbortSignal;
+    }
+  ): Promise<Array<{ patchNumber: number | null; diff: string }>> {
+    const { operationType, readStateManager, executionContext } = options;
     const readScopeId = this.getReadScopeId(executionContext);
     const cacheRegistry = this.getExecutionRegistry(executionContext);
 
-    const patchNumber = await fileMutationCoordinator.run(absolutePath, async () => {
-      const currentContent = await readFile(absolutePath);
-      if (!currentContent.equals(Buffer.from(originalContent, 'utf8'))) {
-        throw new Error(`File changed while ${this.name} was preparing the edit. Re-read ${absolutePath} and retry.`);
-      }
-      options.abortSignal?.throwIfAborted();
-      await atomicWriteFile(absolutePath, modifiedContent);
-      const capturedPatch = await this.captureOperationPatch(
-        operationType,
-        absolutePath,
-        originalContent,
-        modifiedContent
-      );
-
-      // Mutation and evidence/cache publication are one serialized state
-      // transition. A second writer must never observe the new bytes while the
-      // first writer's stale read state is still installed.
-      if (readStateManager) {
-        if (editRanges) {
-          readStateManager.applyEdit(absolutePath, editRanges, readScopeId);
-        } else {
-          readStateManager.clearFile(absolutePath);
+    return fileMutationCoordinator.runAll(edits.map(edit => edit.absolutePath), async () => {
+      for (const { absolutePath, originalContent } of edits) {
+        const currentContent = await readFile(absolutePath);
+        if (!currentContent.equals(Buffer.from(originalContent, 'utf8'))) {
+          throw new Error(`File changed while ${this.name} was preparing the edit. Re-read ${absolutePath} and retry.`);
         }
       }
-      cacheRegistry.get('read_cache')?.invalidate(absolutePath);
-      return capturedPatch;
+      options.abortSignal?.throwIfAborted();
+      await this.writeAllOrRestore(edits);
+
+      const published: Array<{ patchNumber: number | null; diff: string }> = [];
+      for (const { absolutePath, originalContent, modifiedContent, editRanges } of edits) {
+        const patchNumber = await this.captureOperationPatch(
+          operationType,
+          absolutePath,
+          originalContent,
+          modifiedContent
+        );
+
+        // Mutation and evidence/cache publication are one serialized state
+        // transition. A second writer must never observe the new bytes while the
+        // first writer's stale read state is still installed.
+        if (readStateManager) {
+          if (editRanges) {
+            readStateManager.applyEdit(absolutePath, editRanges, readScopeId);
+          } else {
+            readStateManager.clearFile(absolutePath);
+          }
+        }
+        cacheRegistry.get('read_cache')?.invalidate(absolutePath);
+        published.push({ patchNumber, diff: createUnifiedDiff(originalContent, modifiedContent, absolutePath) });
+      }
+      return published;
     });
+  }
 
-    const diff = createUnifiedDiff(originalContent, modifiedContent, absolutePath);
-
-    return { patchNumber, diff };
+  private async writeAllOrRestore(
+    edits: ReadonlyArray<{ absolutePath: string; originalContent: string; modifiedContent: string }>
+  ): Promise<void> {
+    const written: typeof edits[number][] = [];
+    try {
+      for (const edit of edits) {
+        await atomicWriteFile(edit.absolutePath, edit.modifiedContent);
+        written.push(edit);
+      }
+    } catch (error) {
+      const unrestored: string[] = [];
+      for (const { absolutePath, originalContent } of written.reverse()) {
+        await atomicWriteFile(absolutePath, originalContent).catch(() => unrestored.push(absolutePath));
+      }
+      if (!unrestored.length) throw error;
+      throw new Error(
+        `${formatError(error)}. These files were already changed and could not be restored: ${unrestored.join(', ')}`,
+        { cause: error }
+      );
+    }
   }
 }
 

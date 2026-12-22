@@ -75,7 +75,11 @@ function operationDetails(request: PermissionRequest, hasCommand: boolean): { se
       }
     }
     const label = key.replace(/_/g, ' ').replace(/^./, character => character.toUpperCase());
-    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    const text = typeof value === 'string' ? value
+      // Each file's patch reads as a diff, not as an escaped string.
+      : key === 'files' && request.toolName === 'apply-patch' && Array.isArray(value)
+        ? value.map(file => `\n${file?.file_path}\n${file?.patch}`).join('\n')
+        : JSON.stringify(value, null, 2);
     details.push(`${visiblePermissionText(label)}: ${visiblePermissionText(text ?? String(value))}`);
   }
   return { settings: settings.join('  ·  '), details: details.join('\n') };

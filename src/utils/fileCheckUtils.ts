@@ -149,3 +149,31 @@ export async function checkFileAfterModification(
     return null;
   }
 }
+
+/** Check files changed by one edit, after all of them are written, as a single result. */
+export async function checkFilesAfterModification(
+  files: ReadonlyArray<{ absolutePath: string; originalContent: string }>
+): Promise<PostModificationCheckResult | null> {
+  if (files.length === 1) return checkFileAfterModification(files[0]!.absolutePath, true, files[0]!.originalContent);
+  const checks: Array<PostModificationCheckResult & { path: string }> = [];
+  for (const { absolutePath, originalContent } of files) {
+    const check = await checkFileAfterModification(absolutePath, true, originalContent);
+    if (check) checks.push({ ...check, path: absolutePath });
+  }
+  if (!checks.length) return null;
+  const sum = (key: 'additional_errors' | 'pre_existing_errors') => checks.reduce((total, check) => total + (check[key] ?? 0), 0);
+  const each = (key: 'skipped' | 'covers') => checks.flatMap(check => check[key] ? [`${check.path}: ${check[key]}`] : []).join('; ');
+  // Two edited files can report the same broken importer.
+  const errors = [...new Map(checks.flatMap(check => check.errors.map(error => ({ ...error, file: error.file ?? check.path })))
+    .map(error => [JSON.stringify([error.file, error.line, error.column, error.message]), error])).values()];
+  return {
+    checker: [...new Set(checks.map(check => check.checker))].join(', '),
+    passed: checks.every(check => check.passed),
+    ...(each('skipped') && { skipped: each('skipped') }),
+    ...(each('covers') && { covers: each('covers') }),
+    errors,
+    ...(sum('additional_errors') && { additional_errors: sum('additional_errors') }),
+    ...(sum('pre_existing_errors') && { pre_existing_errors: sum('pre_existing_errors') }),
+    ...(!errors.length && sum('pre_existing_errors') && { message: 'This edit introduced no new errors.' }),
+  };
+}

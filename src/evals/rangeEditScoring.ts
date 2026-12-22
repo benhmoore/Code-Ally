@@ -92,9 +92,12 @@ export function scoreRangeFixtureEdit(args: unknown, definition: FunctionDefinit
     required.includes('new_text') &&
     !properties.patch;
   const unified =
-    properties.patch?.type === 'string' && required.includes('patch') && !properties.old_text && !properties.new_text;
-  if ((!exact && !unified) || properties.file_path?.type !== 'string' || !required.includes('file_path')) return false;
+    properties.patch?.type === 'string' && !properties.old_text && !properties.new_text;
+  if ((!exact && !unified) || properties.file_path?.type !== 'string') return false;
+  if (exact && !required.includes('file_path')) return false;
   const allowed = exact ? ['file_path', 'old_text', 'new_text'] : ['file_path', 'patch', 'show_updated_context'];
+  // The production schema also accepts `files`, so it cannot mark these two as required.
+  if (typeof values.file_path !== 'string' || (unified && typeof values.patch !== 'string')) return false;
   if (Object.keys(values).some(key => !allowed.includes(key))) return false;
   if (!new ToolValidator().validateArguments(editTool, definition, values).valid) return false;
   const file = (values.file_path as string).replaceAll('\\', '/');

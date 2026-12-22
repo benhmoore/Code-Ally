@@ -20,6 +20,7 @@ import { WebSearchTool } from '../tools/WebSearchTool.js';
 import type { BaseTool } from '../tools/BaseTool.js';
 import { analyzeShellCommandPaths } from './shellCommandPaths.js';
 import { collectLocalPaths } from '../tools/schemaPaths.js';
+import { editTargets } from '../utils/editTargets.js';
 
 /**
  * PermissionManager class
@@ -109,6 +110,8 @@ export class PermissionManager {
     }
 
     // File operations use path
+    const edited = editTargets(tool.name, args);
+    if (edited.length > 1 || (edited.length && !('file_path' in args))) return { files: edited };
     if ('file_path' in args) {
       return args.file_path as string;
     }

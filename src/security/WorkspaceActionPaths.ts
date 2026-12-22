@@ -7,14 +7,11 @@ export interface WorkspaceTarget {
   relativePath: string;
 }
 
-/** Resolve the nearest existing ancestor so missing write targets cannot hide symlink escapes. */
-export async function resolveWorkspaceTarget(value: string, workingDirectory: string, workspaceRoot: string): Promise<WorkspaceTarget | null> {
-  if (!value || /[\0\r\n]/.test(value) || value.startsWith('~')) return null;
+/** Resolve links in the nearest existing ancestor, so a missing target cannot hide where it really lands. */
+export async function resolveCanonicalPath(absolute: string): Promise<string | null> {
+  const missing: string[] = [];
+  let existing = absolute;
   try {
-    const root = await realpath(workspaceRoot);
-    const absolute = path.resolve(workingDirectory, value);
-    const missing: string[] = [];
-    let existing = absolute;
     while (true) {
       try { await lstat(existing); break; }
       catch (error) {
@@ -25,10 +22,23 @@ export async function resolveWorkspaceTarget(value: string, workingDirectory: st
         existing = parent;
       }
     }
-    const canonical = path.join(await realpath(existing), ...missing);
-    const relativePath = path.relative(root, canonical);
-    if (relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) return null;
-    return { path: canonical, relativePath };
+    return path.join(await realpath(existing), ...missing);
+  } catch { return null; }
+}
+
+/** Whether a canonical path is the root itself or lies below it. */
+export function isWithin(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+export async function resolveWorkspaceTarget(value: string, workingDirectory: string, workspaceRoot: string): Promise<WorkspaceTarget | null> {
+  if (!value || /[\0\r\n]/.test(value) || value.startsWith('~')) return null;
+  try {
+    const root = await realpath(workspaceRoot);
+    const canonical = await resolveCanonicalPath(path.resolve(workingDirectory, value));
+    if (!canonical || !isWithin(root, canonical)) return null;
+    return { path: canonical, relativePath: path.relative(root, canonical) };
   } catch { return null; }
 }
 
