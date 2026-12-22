@@ -18,7 +18,7 @@ import type { MouseEvent, TerminalInputStream } from '@utils/terminalInput.js';
 import { logger } from '@services/Logger.js';
 import { absoluteLayout, hitTest, layoutRoot, liveRegionTop, type LayoutNode } from '../utils/pointer.js';
 
-/** Click tracking is opt-in to preserve ordinary terminal selection. */
+/** `always` also brings the wheel to the transcript; `dialogs` reports only while one is open. */
 export function shouldTrackPointer(mode: MouseSupport | undefined, interactive: boolean): boolean {
   return mode === 'always' || (mode === 'dialogs' && interactive);
 }
@@ -72,7 +72,13 @@ export const PointerProvider: React.FC<PointerProviderProps> = ({
       return;
     }
     write(MOUSE_TRACKING_ENABLE);
-    return () => write(MOUSE_TRACKING_DISABLE);
+    // Resuming a stopped process resets the terminal's modes, this one included.
+    const resume = () => write(MOUSE_TRACKING_ENABLE);
+    process.on('SIGCONT', resume);
+    return () => {
+      process.off('SIGCONT', resume);
+      write(MOUSE_TRACKING_DISABLE);
+    };
   }, [input, tracking, write]);
 
   useEffect(() => {
@@ -96,12 +102,19 @@ export const PointerProvider: React.FC<PointerProviderProps> = ({
       onPress?.();
     };
 
+    // A click ends where it began. Anything else is a text selection.
+    let pressed: MouseEvent | undefined;
     return input.onMouse((event) => {
-      if (event.kind !== 'press' || event.button !== 'left' || resolving.current) {
+      if (event.kind === 'press') pressed = event.button === 'left' ? event : undefined;
+      if (event.kind === 'drag' && pressed && (event.row !== pressed.row || event.column !== pressed.column)) pressed = undefined;
+      if (event.kind !== 'release' || !pressed) return;
+      const click = pressed;
+      pressed = undefined;
+      if (event.row !== click.row || event.column !== click.column || resolving.current) {
         return;
       }
       resolving.current = true;
-      resolveClick(event)
+      resolveClick(click)
         .catch((error) => logger.debug('[POINTER] Click ignored:', error))
         .finally(() => {
           resolving.current = false;

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TerminalInputStream } from '@utils/terminalInput.js';
 import { MOUSE_TRACKING_DISABLE, MOUSE_TRACKING_ENABLE } from '@utils/terminal.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
+import type { MouseSupport } from '@shared/index.js';
 import { PointerProvider, shouldTrackPointer } from '../PointerContext.js';
 import { Clickable } from '../../components/Clickable.js';
 
@@ -64,7 +65,7 @@ function mountRegion(tracking = true) {
   const click = async (row: number, column: number) => {
     await vi.waitFor(() => expect(written).toContain(MOUSE_TRACKING_ENABLE));
     const queries = written.filter(sequence => sequence === '\x1b[6n').length;
-    source.emit('data', `\x1b[<0;${column};${row}M`);
+    source.emit('data', `\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`);
     await vi.waitFor(() => expect(written.filter(sequence => sequence === '\x1b[6n').length).toBe(queries + 1));
     source.emit('data', '\x1b[13;1R');
   };
@@ -73,14 +74,14 @@ function mountRegion(tracking = true) {
 }
 
 describe('PointerProvider', () => {
-  it('keeps native scrolling when an unsolicited dialog appears with default mouse settings', async () => {
+  it('reports the mouse by default, only in dialogs on request, and never when off', async () => {
     const source = new FakeStdin();
     const input = new TerminalInputStream(source as unknown as NodeJS.ReadStream);
     const written: string[] = [];
     const write = (sequence: string) => {
       written.push(sequence);
     };
-    const view = (open: boolean, mode = DEFAULT_CONFIG.mouse_support) => (
+    const view = (open: boolean, mode: MouseSupport = 'off') => (
       <PointerProvider input={input} tracking={shouldTrackPointer(mode, open)} write={write}>
         <Text>{open ? 'Permission approval' : 'Conversation'}</Text>
       </PointerProvider>
@@ -94,7 +95,7 @@ describe('PointerProvider', () => {
     mounted.push(instance);
     instance.rerender(view(true));
     await new Promise<void>(resolve => setImmediate(resolve));
-    expect(DEFAULT_CONFIG.mouse_support).toBe('off');
+    expect(shouldTrackPointer(DEFAULT_CONFIG.mouse_support, false)).toBe(true);
     expect(written).not.toContain(MOUSE_TRACKING_ENABLE);
     expect(shouldTrackPointer(undefined, true)).toBe(false);
     instance.rerender(view(true, 'dialogs'));
@@ -110,6 +111,8 @@ describe('PointerProvider', () => {
   it('turns tracking on while active and off again afterwards', async () => {
     const { written } = mountRegion();
     await vi.waitFor(() => expect(written).toContain(MOUSE_TRACKING_ENABLE));
+    process.emit('SIGCONT');
+    expect(written).toEqual([MOUSE_TRACKING_ENABLE, MOUSE_TRACKING_ENABLE]);
 
     mounted.pop()!.unmount();
     expect(written.at(-1)).toBe(MOUSE_TRACKING_DISABLE);
@@ -130,7 +133,7 @@ describe('PointerProvider', () => {
     const { first, second, click, source, written } = mountRegion();
 
     await click(10, 1);
-    source.emit('data', '\x1b[<2;3;11M');
+    source.emit('data', '\x1b[<2;3;11M\x1b[<2;3;11m');
     await new Promise(resolve => setTimeout(resolve, 20));
 
     expect(first).not.toHaveBeenCalled();
@@ -140,10 +143,19 @@ describe('PointerProvider', () => {
 
   it('never asks for the cursor when tracking is off', async () => {
     const { written, source } = mountRegion(false);
-    source.emit('data', '\x1b[<0;3;11M');
+    source.emit('data', '\x1b[<0;3;11M\x1b[<0;3;11m');
     await new Promise(resolve => setTimeout(resolve, 20));
 
     expect(written).not.toContain(MOUSE_TRACKING_ENABLE);
     expect(written).not.toContain('\x1b[6n');
+  });
+
+  it('leaves a drag that starts on a target to text selection', async () => {
+    const { first, written, source } = mountRegion();
+    await vi.waitFor(() => expect(written).toContain(MOUSE_TRACKING_ENABLE));
+    source.emit('data', '\x1b[<0;3;11M\x1b[<32;8;11M\x1b[<32;3;11M\x1b[<0;3;11m');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(written).not.toContain('\x1b[6n');
+    expect(first).not.toHaveBeenCalled();
   });
 });

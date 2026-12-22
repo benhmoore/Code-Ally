@@ -11,11 +11,19 @@
 import { pathToFileURL } from 'node:url';
 
 /**
- * Report button presses and releases (mode 1000) in the SGR encoding
- * (mode 1006), which has no column limit and distinguishes release events.
+ * Report button presses and releases (mode 1000) and movement while a button
+ * is held (mode 1002) in the SGR encoding (mode 1006), which has no column
+ * limit and distinguishes release events.
  */
-export const MOUSE_TRACKING_ENABLE = '\x1b[?1000h\x1b[?1006h';
-export const MOUSE_TRACKING_DISABLE = '\x1b[?1006l\x1b[?1000l';
+export const MOUSE_TRACKING_ENABLE = '\x1b[?1000h\x1b[?1002h\x1b[?1006h';
+export const MOUSE_TRACKING_DISABLE = '\x1b[?1006l\x1b[?1002l\x1b[?1000l';
+
+/** The key that hands a drag back to the terminal for selection while it reports the mouse. */
+export function nativeSelectionKey(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): string {
+  if (env.TERM_PROGRAM === 'Apple_Terminal') return 'Fn';
+  if (env.TERM_PROGRAM === 'iTerm.app' || (env.TERM_PROGRAM === 'vscode' && platform === 'darwin')) return 'Option';
+  return 'Shift';
+}
 
 /** Device Status Report request; the terminal answers with `ESC [ row ; col R`. */
 export const CURSOR_POSITION_REQUEST = '\x1b[6n';

@@ -80,9 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written to the transcript in whichever state they were left.
 - Mouse clicks. Option rows in permission prompts, selectors and the agent
   fleet answer to a click exactly as they do to Enter. `mouse_support`
-  chooses when the terminal reports clicks: `dialogs` (default) only while
-  such a surface is open, because tracking also takes the scroll wheel away
-  from the terminal; `always`; or `off`.
+  chooses when the terminal reports the mouse: `always` (default), `dialogs`
+  only while such a surface is open, or `off`.
 - File names in tool rows, diff headers and markdown links are clickable in
   terminals that render OSC 8 hyperlinks. `enable_terminal_hyperlinks` turns
   this off; `FORCE_HYPERLINK=1` enables it where the terminal cannot be
@@ -107,6 +106,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool for the run and reports the validated payload on the `result` event.
 
 ### Changed
+- The mouse wheel scrolls the conversation and the prompt stays in place.
+  Before, the terminal scrolled its own history over Ally. Drag over the
+  conversation to select text; it is copied when you let go, without code
+  block frames and with wrapped lines joined. Double-click takes a word or
+  path, triple-click a whole line, and a selection can scroll past the screen.
+  The terminal's own selection now needs a modifier key (Option in iTerm2, Fn
+  in Terminal, Shift in most others); `mouse_support=off` leaves the mouse to
+  the terminal.
+- Clicks act when the button is released, so a drag never triggers one.
+- Scrolling back is faster, keeps up with quick wheel movement, and no longer
+  flashes an unrelated part of the conversation. Typing keeps your place,
+  running tools stay in view, and a note appears when there is new activity below.
 - The conversation stays still while Ally works. Tool calls reuse one reserved
   row, replies stream in their final formatting and do not change when they
   finish, and the steering hint shares the status row. You can scroll back

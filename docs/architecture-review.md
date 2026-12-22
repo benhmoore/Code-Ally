@@ -135,6 +135,9 @@ No session action or automatic redraw clears shell scrollback.
 BottomAlignedLayout reserves the measured footer and gives the transcript the remaining rows.
 TranscriptViewport renders a bounded window of entries and follows the newest output until the
 user pages away. While browsing, it anchors to an entry key and relative row within that entry.
+Text selections use the same kind of position. To read their text, useTranscriptSelection renders the
+selected entries again off screen at the same width, with CopyMarksContext tagging decoration and
+soft-wrapped lines. Components that draw frames or wrap text themselves must apply those marks.
 Search operates on the conversation store's bounded display projection. Active tools and streaming
 share the remaining live budget. See the [terminal regression harness](../scripts/ux-fuzz-resize.py).
 

@@ -101,7 +101,7 @@ describe('ToolCallDisplay expansion', () => {
     await vi.waitFor(() => expect(written).toContain(MOUSE_TRACKING_ENABLE));
 
     // The row is the region's first line; the cursor rests below a 1-line region on row 21.
-    source.emit('data', '\x1b[<0;4;20M');
+    source.emit('data', '\x1b[<0;4;20M\x1b[<0;4;20m');
     await vi.waitFor(() => expect(written).toContain('\x1b[6n'));
     source.emit('data', '\x1b[21;1R');
 

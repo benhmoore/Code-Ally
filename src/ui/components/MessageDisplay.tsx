@@ -8,6 +8,7 @@ import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { UI_COLORS } from '../constants/colors.js';
 import { formatDuration } from '../utils/timeUtils.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
+import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { isActualUserMessage } from '@utils/messagePersistence.js';
 
 interface MessageDisplayProps {
@@ -57,18 +58,19 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
   const showThinking = config?.show_thinking_in_chat ?? false;
   const fallbackWidth = useContentWidth();
   const contentWidth = width ?? fallbackWidth;
+  const marks = useCopyMarks();
 
   // User messages - bold with prompt prefix on a filled block
   if (role === 'user') {
     if (!isActualUserMessage(message)) {
-      return <Box flexDirection="column"><Text dimColor>{`↳ ${content}`}</Text></Box>;
+      return <Box flexDirection="column"><Text dimColor>{marks.line(`↳ ${content}`)}</Text></Box>;
     }
     return (
       <Box width={contentWidth} paddingY={1} flexDirection="column" backgroundColor={UI_COLORS.USER_PROMPT_BACKGROUND}>
         {message.images && <ImageStrip images={message.images} width={contentWidth} paddingLeft={2} marginBottom={1}/>}
         <Box>
-          <Box flexShrink={0}><Text color={UI_COLORS.PRIMARY} bold>&gt; </Text></Box>
-          <Box flexShrink={1}><Text color={UI_COLORS.USER_PROMPT_TEXT} bold>{content}</Text></Box>
+          <Box flexShrink={0}><Text color={UI_COLORS.PRIMARY} bold>{marks.decoration('> ')}</Text></Box>
+          <Box flexShrink={1}><Text color={UI_COLORS.USER_PROMPT_TEXT} bold>{marks.line(content)}</Text></Box>
         </Box>
       </Box>
     );
@@ -101,22 +103,20 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
         {thinking && (showThinking || (message.thinkingStartTime && message.thinkingEndTime)) ? (
           <Box width={contentWidth}>
             <Text dimColor italic wrap="wrap">
-              {showThinking ? (
-                `∴ ${thinking}`
-              ) : (
-                `∴ Thought for ${formatDuration(message.thinkingEndTime! - message.thinkingStartTime!)}`
-              )}
+              {marks.line(showThinking
+                ? `∴ ${thinking}`
+                : `∴ Thought for ${formatDuration(message.thinkingEndTime! - message.thinkingStartTime!)}`)}
             </Text>
           </Box>
         ) : null}
         {safeContent && (
           isError ? (
             <Text color={UI_COLORS.ERROR}>
-              {agentPrefix}{safeContent}
+              {marks.line(agentPrefix + safeContent)}
             </Text>
           ) : isCommandResponse ? (
             <Text color={UI_COLORS.PRIMARY}>
-              {agentPrefix}{safeContent}
+              {marks.line(agentPrefix + safeContent)}
             </Text>
           ) : (
             <>
@@ -137,7 +137,7 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
     return (
       <Box>
         <Text dimColor color={UI_COLORS.TEXT_DIM}>
-          {content}
+          {marks.line(content)}
         </Text>
       </Box>
     );

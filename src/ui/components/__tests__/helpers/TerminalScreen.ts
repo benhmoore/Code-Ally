@@ -16,6 +16,8 @@ export class TerminalScreen extends EventEmitter {
   private x = 0;
   private y = 0;
   private synchronized = false;
+  private inverse = false;
+  private inverted: boolean[][] = [];
 
   constructor(columns = 100, rows = 40) {
     super();
@@ -26,6 +28,11 @@ export class TerminalScreen extends EventEmitter {
 
   get screen(): string[] {
     return this.grid.map((row) => row.join('').replace(/\s+$/, ''));
+  }
+
+  /** Text drawn in inverse video, by row. */
+  get highlighted(): string[] {
+    return this.grid.map((row, y) => row.filter((_, x) => this.inverted[y]?.[x]).join(''));
   }
 
   write = (data: string): boolean => {
@@ -64,6 +71,7 @@ export class TerminalScreen extends EventEmitter {
     const row = this.grid[this.y];
     if (row !== undefined) {
       row[this.x] = text;
+      (this.inverted[this.y] ??= [])[this.x] = this.inverse;
     }
     this.x += 1;
   }
@@ -78,6 +86,8 @@ export class TerminalScreen extends EventEmitter {
 
   private scroll(): void {
     this.grid.shift();
+    this.inverted.shift();
+    this.inverted[this.rows - 1] = [];
     this.grid.push(Array.from({ length: this.columns }, () => ' '));
     this.y = this.rows - 1;
   }
@@ -127,6 +137,12 @@ export class TerminalScreen extends EventEmitter {
       case 'K':
         this.eraseLine(nums[0]);
         break;
+      case 'm':
+        for (const code of nums) {
+          if (code === 7) this.inverse = true;
+          else if (code === 27 || code === 0 || code === undefined) this.inverse = false;
+        }
+        return;
       default:
         // Styling must not disturb the pending wrap after a full-width line.
         return;
@@ -136,6 +152,7 @@ export class TerminalScreen extends EventEmitter {
 
   private eraseDisplay(mode: number | undefined): void {
     if (mode === 2 || mode === 3) {
+      this.inverted = [];
       this.grid = Array.from({ length: this.rows }, () => Array.from({ length: this.columns }, () => ' '));
       return;
     }
@@ -147,6 +164,7 @@ export class TerminalScreen extends EventEmitter {
       for (let x = from; x < this.columns; x += 1) {
         row[x] = ' ';
       }
+      this.inverted[y] = (this.inverted[y] ?? []).slice(0, from);
     }
   }
 
@@ -164,6 +182,7 @@ export class TerminalScreen extends EventEmitter {
       for (let x = this.x; x < this.columns; x += 1) {
         row[x] = ' ';
       }
+      this.inverted[this.y] = (this.inverted[this.y] ?? []).slice(0, this.x);
     }
   }
 

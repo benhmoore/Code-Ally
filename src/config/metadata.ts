@@ -174,7 +174,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   enable_session_title_generation: 'Enable generated session titles',
   enable_terminal_hyperlinks: 'Make file names and links clickable in supporting terminals',
   show_image_previews: 'Preview images in the prompt and conversation in supporting terminals',
-  mouse_support: 'Mouse: off (default, native selection), dialogs or always (includes transcript scrolling)',
+  mouse_support: 'Mouse: always (default, wheel scrolls and drag copies), dialogs, or off (left to the terminal)',
 
   // Tool Call Retry
   tool_call_retry_enabled: 'Enable automatic tool-call retry',

@@ -37,6 +37,7 @@ import { useBackgroundProcesses } from './hooks/useBackgroundProcesses.js';
 import { useFleetNavigation } from './hooks/useFleetNavigation.js';
 import { useAgentDiagnostics } from './hooks/useAgentDiagnostics.js';
 import { useScheduledTaskCount } from './hooks/useScheduledTaskCount.js';
+import { useSelectionNotice } from './hooks/useSelectionNotice.js';
 import { useTaskWake } from './hooks/useTaskWake.js';
 import { useAgentRouting, type AgentRouting } from './hooks/useAgentRouting.js';
 import { useConversationSelector, selectThinking, selectActivity, shallowEqual } from './hooks/useConversationSelector.js';
@@ -341,8 +342,9 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     setDetailsFor(previous => previous === conversationSource ? null : conversationSource);
   }, [conversationSource]);
 
-  // Click tracking is opt-in because the terminal also captures the wheel.
+  // Without reporting, the terminal scrolls its own history over the prompt.
   const pointerTracking = shouldTrackPointer(effectiveConfig.mouse_support, modal.hasOpenModal || fleet.fleetFocused);
+  const { notice: selectionNotice, onSelect } = useSelectionNotice();
 
   // Images belong to the alternate screen, which Ink leaves once the tree has unmounted.
   React.useEffect(() => () => terminalImages?.dispose(), [terminalImages]);
@@ -352,7 +354,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     <TerminalImagesContext.Provider value={effectiveConfig.show_image_previews && terminalImages ? terminalImages : null}>
     <BottomAlignedLayout
       historyKey={state.activeAgentId}
-      wheelInput={pointerTracking && !modal.hasOpenModal && !fleet.fleetFocused ? terminalInput : undefined}
+      mouseInput={pointerTracking ? terminalInput : undefined}
+      onSelect={onSelect}
       footer={
       <>
 
@@ -430,7 +433,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           />
 
           <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={permission.cycle}>
-            {terminalRows >= 9 && !modal.isWaitingForExitConfirmation && (
+            {selectionNotice ? <Text color="cyan" wrap="truncate-end">{selectionNotice}</Text>
+              : terminalRows >= 9 && !modal.isWaitingForExitConfirmation && (
               <Box flexShrink={1} paddingRight={1}>
                 <Text dimColor wrap="truncate-end">
                   {isDebugMode && <Text color={UI_COLORS.PRIMARY}>debug · </Text>}

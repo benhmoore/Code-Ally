@@ -1,8 +1,11 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
+import stringWidth from 'string-width';
 import { useBottomLayout } from './BottomAlignedLayout.js';
 import { FollowingLatest } from './CulledColumn.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
+import { useTranscriptSelection } from '../hooks/useTranscriptSelection.js';
+import type { Span } from '../utils/textSelection.js';
 import { stripAnsi } from '@utils/terminalText.js';
 
 interface Anchor {
@@ -21,18 +24,53 @@ interface Props<T> {
   children: React.ReactNode;
 }
 
-/** Keep only a screen of entries on either side of the reading position.
- * Measure actual Ink boxes so headings, tables and nested tools page exactly
- * like ordinary paragraphs. A null anchor follows the newest output. */
+/** A height holds for the entry object, renderer and width it was measured with. Later it is an estimate. */
+interface Measurement {
+  entry: object;
+  renderItem: unknown;
+  width: number;
+  rows: number;
+}
+
+/** Rows assumed for an entry that has never been on screen. */
+const UNMEASURED_ROWS = 4;
+
+const EntryContent = React.memo(function EntryContent<T>({ entry, renderItem }: {
+  entry: T;
+  renderItem: (entry: T) => React.ReactNode;
+}) {
+  return <>{renderItem(entry)}</>;
+}) as <T>(props: { entry: T; renderItem: (entry: T) => React.ReactNode }) => React.ReactElement;
+
+/** Follow the newest output, or hold a reading position while browsing.
+ * Heights come from the actual Ink boxes, so headings, tables and nested tools
+ * scroll exactly like ordinary paragraphs. While browsing, the first visible
+ * entry is laid out at its row and later ones flow below it. Entries above it
+ * are mounted a page ahead: painted off screen once to measure, then hidden. */
 export function TranscriptViewport<T extends { key: string }>({
   entries, width, renderItem, searchableText, children,
 }: Props<T>) {
   const layout = useBottomLayout();
   const rows = useTerminalRows();
-  const height = Math.max(1, (layout?.liveRows ?? rows) - 1);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
+  // Selecting text holds the latest output still, without the row that browsing uses for its hint.
+  const [held, setHeld] = useState(false);
+  const height = Math.max(1, (layout?.liveRows ?? rows) - Number(!held));
+  const selection = useTranscriptSelection({ input: layout?.mouseInput, width, renderItem, onSelect: layout?.onSelect });
   const [query, setQuery] = useState<string | null>(null);
   const [match, setMatch] = useState(0);
+  const [, remeasured] = useState(0);
+  // Written only after layout, so a render sees the previous frame's facts.
+  const [memory] = useState(() => ({
+    heights: new Map<string, Measurement>(),
+    keys: [] as string[],
+    /** Newest entry when browsing began. */
+    newestKey: undefined as string | undefined,
+    /** Rows still to scroll once the entries in the way have been measured. */
+    carry: 0,
+    /** Follow the latest output again after a selection that did not scroll. */
+    resume: false,
+  }));
   const matches = useMemo(() => {
     const needle = query?.toLowerCase();
     if (!needle) return [];
@@ -43,51 +81,173 @@ export function TranscriptViewport<T extends { key: string }>({
     }).reverse();
   }, [entries, query, searchableText]);
   const selected: Anchor | undefined = matches.length ? matches[match % matches.length] : undefined;
-  const position = selected ?? anchor;
+  const wanted = selected ?? anchor;
+  const position = wanted && survivingAnchor(wanted, entries, memory.keys);
   const index = position ? entries.findIndex(entry => entry.key === position.key) : -1;
   const browsing = index >= 0;
-  const center = browsing ? index : entries.length;
+
+  const knownRows = (entry: T): number | undefined => {
+    const known = memory.heights.get(entry.key);
+    return known?.entry === entry && known.width === width && known.renderItem === renderItem ? known.rows : undefined;
+  };
+  const estimatedRows = (entry: T) => memory.heights.get(entry.key)?.rows ?? UNMEASURED_ROWS;
+
   // Most replies span many rows. Start small and grow only when the actual
   // entries do not cover a viewport plus one page of backward navigation.
   const [windowSize, setWindowSize] = useState(8);
-  const start = Math.max(0, center - (browsing ? rows * 2 : windowSize));
-  const end = Math.min(entries.length, center + rows * 2);
+  let start = Math.max(0, entries.length - windowSize);
+  let end = entries.length;
+  let row = 0;
+  if (browsing && position) {
+    const own = memory.heights.get(position.key)?.rows;
+    row = position.exact?.width === width
+      ? Math.min(position.exact.row, Math.max(0, (own ?? Infinity) - 1))
+      : Math.floor(position.fraction * (own ?? 0) + 1e-8);
+    start = index;
+    for (let above = 0; start > 0 && above < rows; ) above += estimatedRows(entries[--start]!);
+    end = index;
+    // An entry without a known height could be short, so it covers one row.
+    for (let below = -row; end < entries.length && below < height; ) below += knownRows(entries[end++]!) ?? 1;
+  }
+
   const nodes = useRef(new Map<string, DOMElement>());
   const live = useRef<DOMElement>(null);
-  const items = useMemo(() => entries.slice(start, end).map(entry =>
-    <Box flexDirection="column" flexShrink={0} key={entry.key} ref={node => {
-      if (node) nodes.current.set(entry.key, node);
-      else nodes.current.delete(entry.key);
-    }}>{renderItem(entry)}</Box>
-  ), [entries, start, end, renderItem]);
-  const [offset, setOffset] = useState(0);
 
+  // Every render can change a height. State is set only when a measurement
+  // changed or the window has to grow or shrink, so updates settle.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (!layout) return;
-    const heights = entries.slice(start, end).map(entry => {
+    let changed = false;
+    for (const entry of entries.slice(start, end)) {
       const node = nodes.current.get(entry.key);
-      return node ? measureElement(node).height : 0;
-    });
-    const total = heights.reduce((sum, value) => sum + value, 0);
+      // Hidden entries have no height, and are hidden only once it is known.
+      if (!node || node.style.display === 'none') continue;
+      const measured = measureElement(node).height;
+      if (knownRows(entry) !== measured) changed = true;
+      memory.heights.set(entry.key, { entry, renderItem, width, rows: measured });
+    }
+    const active = live.current ? measureElement(live.current).height : 0;
     if (!browsing) {
+      const heights = entries.slice(start).map(entry => knownRows(entry) ?? 0);
+      const total = heights.reduce((sum, value) => sum + value, 0);
       if (start > 0 && total < rows * 2) setWindowSize(size => size * 2);
       else if (windowSize > 8 && heights.slice(-windowSize / 2).reduce((sum, h) => sum + h, 0) >= rows * 2) {
         setWindowSize(size => size / 2);
       }
+      memory.newestKey = entries.at(-1)?.key;
     }
-    const active = live.current ? measureElement(live.current).height : 0;
-    const top = browsing && position
-      ? heights.slice(0, index - start).reduce((sum, value) => sum + value, 0)
-        + (position.exact?.width === width
-          ? Math.min(position.exact.row, Math.max(0, heights[index - start]! - 1))
-          : Math.floor(position.fraction * heights[index - start]! + 1e-8))
-      : Math.max(0, total + active - layout.liveRows);
-    if (browsing) setOffset(top);
+    memory.keys = entries.map(entry => entry.key);
+    if (memory.heights.size > entries.length * 2) {
+      const current = new Set(memory.keys);
+      for (const key of memory.heights.keys()) if (!current.has(key)) memory.heights.delete(key);
+    }
 
-    layout.historyHandler.current = (input, key, lines) => {
-      if (key.escape && (browsing || query !== null)) {
-        setQuery(null);
+    // The first visible row. Several inputs can arrive before the next render.
+    let at = browsing ? { index, row } : null;
+    /** Scroll by `delta` rows. Returns what is left when it reaches an unmeasured entry. */
+    const scroll = (delta: number): number => {
+      let next = at?.index ?? entries.length;
+      let offset = at?.row ?? active - layout.liveRows;
+      const climb = () => {
+        while (offset < 0 && next > 0) {
+          const above = knownRows(entries[next - 1]!);
+          if (above === undefined) break;
+          next--;
+          offset += above;
+        }
+      };
+      if (!at) {
+        climb();
+        // Already at the end, or everything fits.
+        if (delta >= 0 || (next === 0 && offset <= 0)) return 0;
+      }
+      offset += delta;
+      climb();
+      let left = 0;
+      if (offset < 0) {
+        left = next > 0 ? offset : 0;
+        offset = 0;
+      }
+      while (next < entries.length) {
+        const own = knownRows(entries[next]!);
+        if (own === undefined) {
+          left = offset;
+          offset = 0;
+          break;
+        }
+        if (offset < own) break;
+        offset -= own;
+        next++;
+      }
+      if (delta > 0) {
+        let below = active - offset;
+        for (let i = next; i < entries.length && below <= layout.liveRows; i++) below += knownRows(entries[i]!) ?? Infinity;
+        if (below <= layout.liveRows) next = entries.length;
+      }
+      const entry = entries[next];
+      if (!entry) {
+        at = null;
         setAnchor(null);
+        return 0;
+      }
+      at = { index: next, row: offset };
+      setAnchor({ key: entry.key, fraction: offset / Math.max(1, knownRows(entry) ?? 1), exact: { row: offset, width } });
+      return left;
+    };
+
+    if (browsing) {
+      if (position !== wanted && !selected) setAnchor(position);
+      if (changed) remeasured(value => value + 1);
+      if (memory.carry) memory.carry = scroll(memory.carry);
+    } else memory.carry = 0;
+
+    const followLatest = () => {
+      memory.carry = 0;
+      at = null;
+      setQuery(null);
+      setAnchor(null);
+      setHeld(false);
+    };
+    selection.view.current = {
+      entries,
+      visible: entries.slice(browsing ? index : start, end),
+      nodes: nodes.current,
+      rows: browsing ? height : layout.liveRows,
+      scroll: delta => {
+        const before = at;
+        memory.resume = false;
+        memory.carry = scroll(memory.carry + delta);
+        if (!at) setHeld(false);
+        return at?.index !== before?.index || at?.row !== before?.row;
+      },
+      hold: () => {
+        if (at) return;
+        let next = entries.length;
+        let offset = active - layout.liveRows;
+        while (offset < 0 && next > 0) offset += knownRows(entries[--next]!) ?? 0;
+        const entry = entries[next];
+        // When everything fits, new output appears below and moves nothing.
+        if (!entry || offset < 0 || (next === 0 && offset === 0)) return;
+        at = { index: next, row: offset };
+        memory.resume = true;
+        setHeld(true);
+        setAnchor({ key: entry.key, fraction: offset / Math.max(1, knownRows(entry) ?? 1), exact: { row: offset, width } });
+      },
+      release: () => {
+        setHeld(false);
+        if (memory.resume) {
+          at = null;
+          setAnchor(null);
+        }
+        memory.resume = false;
+      },
+    };
+    selection.afterLayout();
+    layout.historyHandler.current = (input, key, lines) => {
+      if (!key.pageUp && !key.pageDown && !(key.ctrl && input === 'o')) selection.clear();
+      if (key.escape && (browsing || query !== null)) {
+        followLatest();
         return true;
       }
       if (key.ctrl && input === 'o') return false;
@@ -97,28 +257,16 @@ export function TranscriptViewport<T extends { key: string }>({
         return true;
       }
       if (key.pageUp || key.pageDown) {
-        if (!browsing && query === null && (key.pageDown || top === 0)) return true;
         const step = lines ?? Math.max(1, height - 1);
-        const next = Math.max(0, top + (key.pageUp ? -step : step));
-        setQuery(null);
-        if (next >= total || (end === entries.length && next >= total - layout.liveRows && key.pageDown)) {
-          setAnchor(null);
-          return true;
-        }
-        let remaining = next;
-        for (const [i, size] of heights.entries()) {
-          if (remaining < size) {
-            setAnchor({ key: entries[start + i]!.key, fraction: remaining / size, exact: { row: remaining, width } });
-            break;
-          }
-          remaining -= size;
-        }
+        // Scrolling from a match continues from there; otherwise search stays open at the end.
+        if (at || key.pageUp) setQuery(null);
+        memory.resume = false;
+        memory.carry = scroll(memory.carry + (key.pageUp ? -step : step));
         return true;
       }
       if (query !== null) {
         if (key.ctrl && input === 'c') {
-          setQuery(null);
-          setAnchor(null);
+          followLatest();
         } else if (key.return || key.upArrow || key.downArrow) {
           if (matches.length) setMatch(value =>
             (value + (key.shift || key.downArrow ? -1 : 1) + matches.length) % matches.length);
@@ -131,27 +279,72 @@ export function TranscriptViewport<T extends { key: string }>({
         }
         return true;
       }
-      if (browsing && (input || key.return)) setAnchor(null);
+      // Drafting a reply keeps the passage it is about in view; sending it does not.
+      if (browsing && !key.shift && (key.return || input === '\r')) followLatest();
       return false;
     };
     return () => { layout.historyHandler.current = null; };
-  }, [layout, entries, start, end, browsing, position, index, query, height, matches.length, rows, windowSize, width, items, children]);
+  });
 
-  return <Box width={width} flexDirection="column" flexShrink={0}>
-    {browsing ? (
-      <Box height={height} overflow="hidden" flexDirection="column">
-        <Box position="absolute" top={-offset} width={width} flexDirection="column">{items}</Box>
+  const items = entries.slice(start, end).map((entry, offset) => {
+    const above = browsing && start + offset < index;
+    // Rows that can be on screen: from the anchor while browsing, the last ones otherwise.
+    const firstRow = browsing ? (start + offset === index ? row : 0) : (knownRows(entry) ?? Infinity) - rows;
+    const spans = above ? undefined : selection.highlights.get(entry.key)
+      ?.filter(span => span.row >= firstRow && span.row < firstRow + rows);
+    return (
+      <Box key={entry.key} flexDirection="column" flexShrink={0} width={width}
+        position={above ? 'absolute' : 'relative'} top={above ? OFF_SCREEN : 0}
+        display={above && knownRows(entry) !== undefined ? 'none' : 'flex'}
+        ref={node => {
+          if (!node) return;
+          nodes.current.set(entry.key, node);
+          return () => { nodes.current.delete(entry.key); };
+        }}>
+        <EntryContent entry={entry} renderItem={renderItem}/>
+        {spans?.map(span => <Highlight key={span.row} span={span}/>)}
       </Box>
-    ) : (
-      <FollowingLatest.Provider value={layout !== null}>
-        {items}
-        <Box ref={live} flexDirection="column" flexShrink={0}>{children}</Box>
-      </FollowingLatest.Provider>
-    )}
+    );
+  });
+  const showLive = !browsing || end === entries.length;
+  const hasNewer = browsing && entries.at(-1)?.key !== memory.newestKey;
+
+  // Both modes share one tree, so entering and leaving history remounts nothing.
+  return <Box width={width} flexDirection="column" flexShrink={0}>
+    <FollowingLatest.Provider value={layout !== null && !browsing}>
+      <Box flexDirection="column" flexShrink={0} height={browsing ? height : 'auto'} overflow={browsing ? 'hidden' : 'visible'}>
+        <Box flexDirection="column" flexShrink={0} width={width} marginTop={-row}>
+          {items}
+          <Box ref={live} flexDirection="column" flexShrink={0} width={width}
+            position={showLive ? 'relative' : 'absolute'} top={showLive ? 0 : OFF_SCREEN}>{children}</Box>
+        </Box>
+      </Box>
+    </FollowingLatest.Provider>
     {query !== null ? (
       <Text wrap="truncate-end" color="cyan">
         Find {query}▏ · {matches.length ? (match % matches.length) + 1 : 0}/{matches.length} · Enter next · Esc close
       </Text>
-    ) : browsing && <Text dimColor wrap="truncate-end">PgUp/PgDn · Esc latest</Text>}
+    ) : browsing && !held && <Text dimColor wrap="truncate-end">
+      {hasNewer && <Text color="cyan">New activity below · </Text>}PgUp/PgDn · Esc latest
+    </Text>}
   </Box>;
+}
+
+/** Far enough above the viewport that no entry reaches it. */
+const OFF_SCREEN = -100_000;
+
+/** Selected text drawn over the entry it belongs to. Inverse is written directly because it has to show without color too. */
+function Highlight({ span }: { span: Span }) {
+  const text = span.text.replaceAll('\t', ' ');
+  return <Box position="absolute" top={span.row} left={span.column} width={stringWidth(text)} flexShrink={0}>
+    <Text>{`\x1b[7m${text}\x1b[27m`}</Text>
+  </Box>;
+}
+
+/** Tool calls merge into one summary when their batch ends. Move to the entry that absorbed the anchor. */
+function survivingAnchor(anchor: Anchor, entries: readonly { key: string }[], previousKeys: readonly string[]): Anchor {
+  if (entries.some(entry => entry.key === anchor.key)) return anchor;
+  const current = new Set(entries.map(entry => entry.key));
+  const key = previousKeys.slice(0, Math.max(0, previousKeys.indexOf(anchor.key))).findLast(candidate => current.has(candidate));
+  return key === undefined ? anchor : { key, fraction: 0 };
 }

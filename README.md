@@ -59,10 +59,13 @@ Resize the window at any point, including while editing a draft or reviewing an 
 | Key | Action |
 | --- | --- |
 | PgUp / PgDn | Browse the current conversation. An open dialog or completion menu uses these keys for its own contents. |
+| Mouse wheel | Browse the conversation, also while a dialog is open. The prompt stays in place. |
+| Drag | Select conversation text and copy it when you let go. Hold the pointer at the top edge or below the conversation to keep scrolling. |
+| Double-click / triple-click | Select and copy a word or path, or a whole line even if it wraps. |
 | Ctrl+O | Show or hide raw tool output, grouped reads, MCP results, loaded tools, and file diffs. Raw output is hidden by default. |
 | Ctrl+F | Find messages and tool results in the loaded conversation, newest first. |
 | Enter / Shift+Enter | Move to the next or previous matching entry while searching. |
-| Esc | Leave history or search and return to the latest output with your draft intact. |
+| Esc | Leave history or search and return to the latest output with your draft intact. Sending a message also returns; typing does not. |
 
 ### Writing a prompt
 
@@ -89,10 +92,18 @@ and keeps failures and approval requests visible. Open an agent in the fleet to
 read its conversation. Internal tool receipts and image observations stay out of chat.
 
 The live view holds up to 500 messages (4 MiB) and 500 completed calls. These limits apply to browsing and search.
-Use normal terminal selection to copy visible text. Mouse reporting is off by default.
-Use \`/config set mouse_support=dialogs\` for clicks in dialogs and focused fleet lists, or
-\`/config set mouse_support=always\` for clicks and mouse-wheel scrolling in the conversation.
-With reporting enabled, your terminal may require a modifier key for selection.
+
+Copied text leaves out code block frames and indentation added for display, and joins lines
+that only the terminal width broke. Over SSH, or without a clipboard program (`wl-copy`, `xclip`
+or `xsel` on Linux), Ally asks the terminal to copy using OSC 52, which some terminals only
+allow after you enable it.
+
+Outside the conversation, such as in the prompt, dialogs and running tools, use your terminal's own
+selection by holding a modifier while dragging: Option in iTerm2, Fn in Terminal, Shift in most
+others. In VS Code on macOS, enable `terminal.integrated.macOptionClickForcesSelection` first.
+`/config set mouse_support=off` leaves the mouse to the terminal, but the wheel may then scroll
+its history over the prompt; use PgUp and PgDn instead. `mouse_support=dialogs` reports the
+mouse only in dialogs and focused fleet lists.
 
 ## Commands
 

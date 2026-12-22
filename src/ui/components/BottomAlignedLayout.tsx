@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useMemo, useRef } from '
 import { Box, useBoxMetrics, type DOMElement, type Key } from 'ink';
 import { useTerminalDimensions } from '../contexts/TerminalContext.js';
 import type { TerminalInputStream } from '@utils/terminalInput.js';
+import type { SelectionHandler } from '../hooks/useTranscriptSelection.js';
 import { LAYOUT } from '@config/constants.js';
 
 type HistoryHandler = (input: string, key: Partial<Key>, lines?: number) => boolean;
@@ -9,17 +10,26 @@ interface BottomLayoutContext {
   liveRows: number;
   historyHandler: React.MutableRefObject<HistoryHandler | null>;
   handleHistoryKey: HistoryHandler;
+  mouseInput?: TerminalInputStream;
+  onSelect?: SelectionHandler;
 }
 const LayoutContext = createContext<BottomLayoutContext | null>(null);
 export const useBottomLayout = () => useContext(LayoutContext);
 
+/** Rows scrolled per wheel report. */
+const WHEEL_ROWS = 3;
+/** Ink's default paint interval. */
+const FRAME_MS = 1000 / 30;
+
 /** Reserve the measured interaction region first. Yoga clips the oldest
  * transcript rows when the remaining space fills, including on local updates. */
-export function BottomAlignedLayout({ children, footer, historyKey, wheelInput }: {
+export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, onSelect }: {
   children: React.ReactNode;
   footer: React.ReactNode;
   historyKey: string | number;
-  wheelInput?: TerminalInputStream;
+  /** Present while the terminal reports the mouse. The wheel scrolls the transcript and a drag selects its text. */
+  mouseInput?: TerminalInputStream;
+  onSelect?: SelectionHandler;
 }) {
   const { rows: rawRows, width } = useTerminalDimensions();
   const rows = Math.max(1, rawRows - 1); // Ink's trailing newline
@@ -29,11 +39,30 @@ export function BottomAlignedLayout({ children, footer, historyKey, wheelInput }
   const historyHandler = useRef<HistoryHandler | null>(null);
   const handleHistoryKey = useCallback<HistoryHandler>((input, key, lines) =>
     historyHandler.current?.(input, key, lines) ?? false, []);
-  React.useEffect(() => wheelInput?.onMouse(event => {
-    if (event.kind === 'wheel') handleHistoryKey('', { pageUp: event.wheel === 'up', pageDown: event.wheel === 'down' }, 3);
-  }), [wheelInput, handleHistoryKey]);
-  const context = useMemo(() => ({ liveRows, historyHandler, handleHistoryKey }),
-    [liveRows, handleHistoryKey]);
+  React.useEffect(() => {
+    if (!mouseInput) return;
+    let pending = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastScroll = 0;
+    const unsubscribe = mouseInput.onMouse(event => {
+      if (event.kind !== 'wheel') return;
+      pending += event.wheel === 'up' ? -WHEEL_ROWS : WHEEL_ROWS;
+      // A trackpad reports far more often than Ink paints, so add up what arrives between frames.
+      timer ??= setTimeout(() => {
+        const delta = pending;
+        timer = undefined;
+        pending = 0;
+        lastScroll = performance.now();
+        if (delta) handleHistoryKey('', { pageUp: delta < 0, pageDown: delta > 0 }, Math.abs(delta));
+      }, Math.max(0, lastScroll + FRAME_MS - performance.now()));
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [mouseInput, handleHistoryKey]);
+  const context = useMemo(() => ({ liveRows, historyHandler, handleHistoryKey, mouseInput, onSelect }),
+    [liveRows, handleHistoryKey, mouseInput, onSelect]);
 
   return (
     <LayoutContext.Provider value={context}>

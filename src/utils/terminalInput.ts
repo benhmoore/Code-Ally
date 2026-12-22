@@ -16,7 +16,8 @@ import { CURSOR_POSITION_REQUEST } from './terminal.js';
 export type MouseButton = 'left' | 'middle' | 'right' | 'none';
 
 export interface MouseEvent {
-  kind: 'press' | 'release' | 'wheel';
+  /** A drag is movement with the button held. */
+  kind: 'press' | 'drag' | 'release' | 'wheel';
   button: MouseButton;
   /** Direction for wheel events. */
   wheel?: 'up' | 'down';
@@ -61,6 +62,7 @@ const BUTTON_MASK = 0b11;
 const SHIFT_FLAG = 4;
 const ALT_FLAG = 8;
 const CTRL_FLAG = 16;
+const MOTION_FLAG = 32;
 const WHEEL_FLAG = 64;
 
 /** Decode one SGR mouse report. */
@@ -79,7 +81,7 @@ export function parseSgrMouseReport(sequence: string): MouseEvent | null {
     return { kind: 'wheel', button: 'none', wheel: (code & BUTTON_MASK) === 0 ? 'up' : 'down', column, row, ...modifiers };
   }
   const button = (['left', 'middle', 'right', 'none'] as const)[code & BUTTON_MASK] ?? 'none';
-  return { kind: released ? 'release' : 'press', button, column, row, ...modifiers };
+  return { kind: released ? 'release' : code & MOTION_FLAG ? 'drag' : 'press', button, column, row, ...modifiers };
 }
 
 /** Decode a cursor position report. */

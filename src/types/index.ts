@@ -566,8 +566,9 @@ export interface ToolCallTreeNode extends ToolCallState {
 // ===========================
 
 /**
- * Mouse reporting is off by default to preserve terminal selection.
- * Always-on reporting also routes wheel events to transcript navigation.
+ * Reporting is on by default so the wheel scrolls the conversation. Otherwise
+ * terminals scroll their own history, which hides the prompt. It also takes
+ * plain selection from the terminal, so Ally selects conversation text itself.
  */
 export const MOUSE_SUPPORT_VALUES = ['off', 'dialogs', 'always'] as const;
 

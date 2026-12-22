@@ -30,6 +30,7 @@ import { defaultSubtextFilePath, type BaseTool } from '@tools/BaseTool.js';
 import { linkFileNameIn, terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { resolveToolVisibility } from '../utils/toolVisibility.js';
 import { Clickable } from './Clickable.js';
+import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
 import { commandSummary, permissionDecisionText } from '../utils/permissionPresentation.js';
 
@@ -272,6 +273,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   onToggle,
 }) => {
   const contentWidth = useContentWidth();
+  const marks = useCopyMarks();
   const isRunning = toolCall.status === 'executing' || toolCall.status === 'pending' || toolCall.status === 'validating';
   const decision = toolCall.permissionDecision;
   const permissionAudit = toolCall.status === 'success' && decision?.verdict === 'ask'
@@ -502,12 +504,12 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
               {isFirst ? (
                 <>
                   <Text>{indent}    </Text>
-                  <Text dimColor>→ </Text>
+                  <Text dimColor>{marks.decoration('→ ')}</Text>
                 </>
               ) : (
-                <Text>{indent}      </Text>
+                <Text>{marks.decoration(`${indent}      `)}</Text>
               )}
-              <Text dimColor>{line}</Text>
+              <Text dimColor>{marks.line(line)}</Text>
             </Box>
           );
         };

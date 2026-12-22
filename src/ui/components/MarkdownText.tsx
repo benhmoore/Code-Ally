@@ -23,6 +23,7 @@ import { hyperlink } from '@utils/terminal.js';
 import { UI_SYMBOLS } from '@config/uiSymbols.js';
 import { UI_COLORS } from '../constants/colors.js';
 import { CulledColumn, culledPrefix, useCullingDistance } from './CulledColumn.js';
+import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { logger } from '@services/Logger.js';
 import { LRUCache } from '@utils/LRUCache.js';
 import { contentHash } from '@utils/contentHash.js';
@@ -326,6 +327,7 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
   streaming,
 }) {
   const renderOptions: TerminalRenderOptions = { hyperlinks };
+  const marks = useCopyMarks();
   if (node.type === 'code') {
     return <CodeBlockRenderer content={node.content || ''} language={node.language} highlighter={highlighter} width={width} streaming={streaming} />;
   }
@@ -334,7 +336,7 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
     return (
       <Box>
         <Text bold color={UI_COLORS.TEXT_DEFAULT}>
-          {renderSegmentsForTerminal(node.segments ?? plainTextToSegments(node.content || ''), renderOptions)}
+          {marks.line(renderSegmentsForTerminal(node.segments ?? plainTextToSegments(node.content || ''), renderOptions))}
         </Text>
       </Box>
     );
@@ -350,9 +352,9 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
 
           return (
             <Box key={idx} flexDirection="column" paddingLeft={2}>
-              <Text>{bullet}{itemLines[0] ?? ''}</Text>
+              <Text>{marks.line(bullet + (itemLines[0] ?? ''))}</Text>
               {itemLines.slice(1).map((line, lineIdx) => (
-                <Text key={lineIdx}>{continuationIndent}{line}</Text>
+                <Text key={lineIdx}>{marks.line(continuationIndent + line)}</Text>
               ))}
               {item.children && item.children.length > 0 && (
                 <Box flexDirection="column" paddingLeft={2}>
@@ -387,7 +389,7 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
     if (lines.length === 1) {
       return (
         <Box>
-          <Text>{lines[0] ?? ''}</Text>
+          <Text>{marks.line(lines[0] ?? '')}</Text>
         </Box>
       );
     }
@@ -398,7 +400,7 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
         {lines.map((line, lineIdx) => {
           return (
             <Box key={lineIdx}>
-              <Text>{line}</Text>
+              <Text>{marks.line(line)}</Text>
             </Box>
           );
         })}
@@ -422,7 +424,7 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
   if (node.type === 'text') {
     return (
       <Box>
-        <Text>{renderSegmentsForTerminal(node.segments ?? plainTextToSegments(node.content || ''), renderOptions)}</Text>
+        <Text>{marks.line(renderSegmentsForTerminal(node.segments ?? plainTextToSegments(node.content || ''), renderOptions))}</Text>
       </Box>
     );
   }
@@ -440,17 +442,18 @@ const BlockquoteRenderer: React.FC<{ content: string; width: number }> = ({ cont
   // Account for the prefix width: "│ " = 2 characters
   const PREFIX_WIDTH = 2;
   const availableWidth = Math.max(1, width - PREFIX_WIDTH);
+  const marks = useCopyMarks();
 
   const wrappedLines = useMemo(
-    () => wrapAnsiText(content, availableWidth),
-    [content, availableWidth]
+    () => content.split('\n').flatMap(line => marks.rows(wrapAnsiText(line, availableWidth), line)),
+    [content, availableWidth, marks]
   );
 
   return (
     <Box flexDirection="column">
       {wrappedLines.map((line, idx) => (
         <Box key={idx}>
-          <Text dimColor>│ </Text>
+          <Text dimColor>{marks.decoration('│ ')}</Text>
           <Text>{line}</Text>
         </Box>
       ))}
@@ -468,6 +471,7 @@ const CodeBlockRenderer: React.FC<{
   content: string; language?: string; highlighter: SyntaxHighlighter; width: number; streaming: boolean;
 }> = ({ content, language, highlighter, width, streaming }) => {
   const framed = width >= 12;
+  const marks = useCopyMarks();
   const [incremental] = useState(() => new IncrementalHighlight());
   const lines = useMemo(
     () => (streaming ? incremental.highlight(content, language, highlighter) : highlighter.highlight(content, { language })).split('\n'),
@@ -490,13 +494,13 @@ const CodeBlockRenderer: React.FC<{
   return (
     <Box flexDirection="column" width={width}>
       {framed && (
-        <Text dimColor>┌─ {label} {rule.repeat(width - 5 - visibleLength(label))}┐</Text>
+        <Text dimColor>{marks.rule(`┌─ ${label} ${rule.repeat(width - 5 - visibleLength(label))}┐`)}</Text>
       )}
       {culled.count > 0 && <Box height={culled.rows} flexShrink={0} />}
       {lines.slice(culled.count).map((line, offset) => (
         <CodeLine key={culled.count + offset} line={line} availableWidth={availableWidth} framed={framed} />
       ))}
-      {framed && <Text dimColor>└{rule.repeat(width - 2)}┘</Text>}
+      {framed && <Text dimColor>{marks.rule(`└${rule.repeat(width - 2)}┘`)}</Text>}
     </Box>
   );
 };
@@ -504,12 +508,13 @@ const CodeBlockRenderer: React.FC<{
 /** One source line. A continuation gutter distinguishes soft wraps from actual
  * newlines without dropping the end of a command. */
 const CodeLine = React.memo(function CodeLine({ line, availableWidth, framed }: { line: string; availableWidth: number; framed: boolean }) {
+  const marks = useCopyMarks();
   return <>
-    {wrapAnsiText(line, availableWidth, { preserveWhitespace: true }).map((part, row) => (
+    {marks.rows(wrapAnsiText(line, availableWidth, { preserveWhitespace: true })).map((part, row) => (
       <Box key={row}>
-        {framed && <Text dimColor>{row ? '┊ ' : '│ '}</Text>}
+        {framed && <Text dimColor>{marks.decoration(row ? '┊ ' : '│ ')}</Text>}
         <Text>{padAnsiToWidth(part, availableWidth)}</Text>
-        {framed && <Text dimColor> │</Text>}
+        {framed && <Text dimColor>{marks.decoration(' │')}</Text>}
       </Box>
     ))}
   </>;
