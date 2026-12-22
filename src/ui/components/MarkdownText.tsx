@@ -203,6 +203,15 @@ function parseSafely(content: string, parse: () => ParsedNode[]): ParsedNode[] {
 }
 
 /**
+ * Inline tokens of a paragraph with the indentation of its later lines.
+ * Marked strips it, as HTML rendering would, but models outline with "  • item".
+ */
+function paragraphTokens(token: any): any[] {
+  const raw = String(token.raw ?? token.text ?? '').trim();
+  return token.tokens && !/\n[ \t]+\S/.test(raw) ? token.tokens : marked.Lexer.lexInline(raw);
+}
+
+/**
  * Parse marked tokens into our simplified node structure
  */
 function parseTokens(tokens: any[]): ParsedNode[] {
@@ -256,7 +265,7 @@ function parseTokens(tokens: any[]): ParsedNode[] {
       nodes.push({
         type: 'paragraph',
         content: token.text,
-        segments: token.tokens ? inlineTokensToSegments(token.tokens) : inlineMarkdownToSegments(token.text || ''),
+        segments: inlineTokensToSegments(paragraphTokens(token)),
       });
     } else if (token.type === 'hr') {
       nodes.push({
