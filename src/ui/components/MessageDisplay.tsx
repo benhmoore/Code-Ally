@@ -29,7 +29,7 @@ interface MessageDisplayProps {
  * Renders individual messages with role-appropriate styling.
  *
  * Message Types:
- * - User: Bold text with "> " prefix (similar to Python version)
+ * - User: Bold text with "> " prefix on a full-width background fill
  * - Assistant: Green markdown-style content (simplified for now)
  * - System: Dim gray text
  * - Tool: Cyan text with indentation
@@ -55,17 +55,15 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
   const fallbackWidth = useContentWidth();
   const contentWidth = width ?? fallbackWidth;
 
-  // User messages - bold with prompt prefix
+  // User messages - bold with prompt prefix on a filled block
   if (role === 'user') {
     if (!isActualUserMessage(message)) {
       return <Box flexDirection="column"><Text dimColor>{`↳ ${content}`}</Text></Box>;
     }
     return (
-      <Box flexDirection="column">
-        <Box>
-          <Text color={UI_COLORS.PRIMARY} bold>&gt; </Text>
-          <Box flexShrink={1}><Text bold>{content}</Text></Box>
-        </Box>
+      <Box width={contentWidth} paddingY={1} backgroundColor={UI_COLORS.USER_PROMPT_BACKGROUND}>
+        <Box flexShrink={0}><Text color={UI_COLORS.PRIMARY} bold>&gt; </Text></Box>
+        <Box flexShrink={1}><Text color={UI_COLORS.USER_PROMPT_TEXT} bold>{content}</Text></Box>
       </Box>
     );
   }

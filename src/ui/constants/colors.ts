@@ -64,6 +64,12 @@ export const UI_COLORS = {
    */
   PRIMARY: 'yellow' as string,
 
+  /** Fill behind submitted user prompts */
+  USER_PROMPT_BACKGROUND: '#3a3d44' as const,
+
+  /** Explicit prompt text color, so the fill stays readable on light terminals */
+  USER_PROMPT_TEXT: '#ffffff' as const,
+
   /**
    * Orange - Warning color (#ea800d)
    *
