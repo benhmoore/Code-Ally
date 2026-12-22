@@ -5,9 +5,9 @@
  * When called without arguments, opens the last file the agent touched.
  */
 
-import { spawn } from 'child_process';
 import { existsSync } from 'fs';
 import path from 'path';
+import { openExternal } from '@utils/openExternal.js';
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -68,7 +68,7 @@ export class OpenCommand extends Command {
 
     // Launch in system application
     try {
-      await this.launchExternal(resolvedTarget);
+      await openExternal(resolvedTarget);
       const displayPath = this.formatDisplayPath(resolvedTarget);
       return this.createConfirmation(`Opened: ${displayPath}`);
     } catch (error) {
@@ -107,55 +107,5 @@ export class OpenCommand extends Command {
       return path.relative(cwd, target);
     }
     return target;
-  }
-
-  /**
-   * Launch target in system default application
-   */
-  private launchExternal(target: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const command = this.getOpenCommand();
-      const args = this.getOpenArgs(target);
-
-      const child = spawn(command, args, {
-        detached: process.platform !== 'win32',
-        stdio: 'ignore',
-      });
-
-      child.on('error', (error) => {
-        reject(new Error(`Failed to launch: ${error.message}`));
-      });
-
-      // Don't wait for process to exit - resolve after spawn succeeds
-      child.unref();
-
-      // Give it a moment to fail on immediate errors
-      setTimeout(() => resolve(), 100);
-    });
-  }
-
-  /**
-   * Get platform-specific open command
-   */
-  private getOpenCommand(): string {
-    switch (process.platform) {
-      case 'darwin':
-        return 'open';
-      case 'win32':
-        return 'cmd';
-      default:
-        return 'xdg-open';
-    }
-  }
-
-  /**
-   * Get platform-specific arguments
-   */
-  private getOpenArgs(target: string): string[] {
-    if (process.platform === 'win32') {
-      // Windows: cmd /c start "" "target"
-      return ['/c', 'start', '""', target];
-    }
-    return [target];
   }
 }

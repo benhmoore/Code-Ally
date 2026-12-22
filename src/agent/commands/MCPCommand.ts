@@ -15,10 +15,10 @@ import type { MCPServerManager } from '@mcp/MCPServerManager.js';
 import { MCPServerStatus } from '@mcp/types.js';
 import { applyConfigDefaults } from '@mcp/MCPConfig.js';
 import { MCP_PRESETS, MCP_PRESET_ORDER, buildConfigFromPreset } from '@mcp/MCPPresets.js';
-import { parseKeyValuePairs, parseImportPayload } from '@mcp/MCPServerSpec.js';
+import { deriveServerName, parseKeyValuePairs, parseImportPayload, parseServerObject } from '@mcp/MCPServerSpec.js';
 import type { ImportResult } from '@mcp/MCPServerSpec.js';
 import { ActivityEventType } from '@shared/index.js';
-import { runServerAction } from '@mcp/serverActions.js';
+import { addAndConnectServer, runServerAction } from '@mcp/serverActions.js';
 
 export class MCPCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -31,7 +31,7 @@ export class MCPCommand extends Command {
       { name: 'start', description: 'Connect and discover tools', args: '<name>' },
       { name: 'stop', description: 'Disconnect server', args: '<name>' },
       { name: 'restart', description: 'Restart server and refresh tools', args: '<name>' },
-      { name: 'add', description: 'Add a server (preset, key=value, or pasted JSON)', args: '[name]' },
+      { name: 'add', description: 'Add a server (URL, preset, key=value, or pasted JSON)', args: '[url|name]' },
       { name: 'import', description: 'Import server(s) from pasted MCP JSON', args: '<json>' },
       { name: 'remove', destructive: true, description: 'Remove server and config', args: '<name>' },
       { name: 'tools', description: 'List discovered tools', args: '[name]' },
@@ -180,6 +180,21 @@ export class MCPCommand extends Command {
     }
 
     const name = args[0]!;
+
+    // `/mcp add https://host/mcp [name]` — connect now and save on success.
+    if (/^https?:\/\//i.test(name)) {
+      const parsed = parseServerObject({ url: name });
+      if (!parsed.ok) return this.createError(parsed.errors.join(' '));
+      const serverName = args[1] ?? deriveServerName(parsed.config);
+      try {
+        const { length } = await addAndConnectServer(serviceRegistry, serverName, parsed.config);
+        return this.createConfirmation(
+          `Added and connected '${serverName}' — ${length} tool${length === 1 ? '' : 's'} discovered`
+        );
+      } catch (error) {
+        return this.createError(`Could not add '${serverName}': ${formatError(error)}`);
+      }
+    }
 
     // `/mcp add <name> {json}` — a single server object pasted from a README.
     const rest = args.slice(1).join(' ').trim();
@@ -339,6 +354,7 @@ export class MCPCommand extends Command {
     }
 
     output += '**Custom server (key=value):**\n';
+    output += '`/mcp add https://host/mcp [name]` connects to a remote server and saves it.\n';
     output += '`/mcp add <name> command=<cmd> args=<a1>,<a2>`\n\n';
 
     output += '**Paste JSON from a compatible server\'s docs:**\n';

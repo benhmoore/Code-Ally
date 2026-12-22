@@ -15,7 +15,7 @@ describe('createBuiltInTools', () => {
       'send-message', 'cleanup-call', 'todo-write', 'sessions',
       'lint', 'format', 'ask-user-question', 'web-fetch', 'web-search',
       'skill', 'memory', 'scheduled-tasks', 'enter-plan-mode', 'exit-plan-mode',
-      'write-plan',
+      'write-plan', 'mcp-setup',
     ]);
   });
 
@@ -25,7 +25,7 @@ describe('createBuiltInTools', () => {
       ['complete-objective', 'objective-state', 'block-objective', 'reconcile-effect'],
     );
 
-    expect(definitions).toHaveLength(32);
+    expect(definitions).toHaveLength(33);
     expect(definitions.map(definition => definition.function.name)).toContain('web-search');
     expect(definitions.map(definition => definition.function.name)).toContain('memory');
     expect(definitions.map(definition => definition.function.name)).toContain('apply-patch');

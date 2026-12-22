@@ -6,8 +6,8 @@
  * using the official MCP SDK.
  */
 
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import type { Transport } from '@modelcontextprotocol/client';
+import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
+import type { FetchLike, Transport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { promises as fs } from 'fs';
 import { basename, join, resolve } from 'path';
@@ -21,6 +21,10 @@ import type { ActivityStream } from '@services/ActivityStream.js';
 import type { MCPConfig, MCPServerConfig } from './MCPConfig.js';
 import { applyConfigDefaults } from './MCPConfig.js';
 import { validateConfig } from './MCPServerSpec.js';
+import { MCPCredentialStore, type MCPServerCredentials, type MCPServerSecrets } from './MCPCredentialStore.js';
+import { MCPOAuthSession } from './MCPOAuthSession.js';
+import { openExternal } from '../utils/openExternal.js';
+import { ActivityEventType } from '@shared/index.js';
 import { MCPError } from './MCPError.js';
 import { MCPServerStatus } from './types.js';
 import type { MCPToolDefinition, MCPToolResult, MCPServerStatusInfo } from './types.js';
@@ -31,6 +35,25 @@ const CONNECTION_TIMEOUT_MS = 30_000;
 const DISCOVERY_TIMEOUT_MS = 30_000;
 const TOOL_CALL_TIMEOUT_MS = 120_000;
 const MCP_PROTOCOL_VERSION = '2026-07-28';
+
+export interface ConnectOptions {
+  /** A person is present, so an OAuth server may open the browser. */
+  interactive?: boolean;
+  signal?: AbortSignal;
+}
+
+function hasAuthorization(...headers: (Record<string, string> | undefined)[]): boolean {
+  return headers.some(record => Object.keys(record ?? {}).some(key => key.toLowerCase() === 'authorization'));
+}
+
+/** Find an HTTP status anywhere in an SDK error's cause chain. */
+function httpStatus(error: unknown): number | undefined {
+  for (let current = error as any, depth = 0; current && depth < 5; current = current.cause, depth++) {
+    const status = current.status ?? current.data?.status;
+    if (typeof status === 'number') return status;
+  }
+  return undefined;
+}
 
 export class MCPServerManager implements IService {
   private clients: Map<string, Client> = new Map();
@@ -52,6 +75,9 @@ export class MCPServerManager implements IService {
   private serverConfigs: Map<string, MCPServerConfig> = new Map();
   private activityStream: ActivityStream;
   private connecting: Map<string, Promise<BaseTool[]>> = new Map();
+  private readonly attempts = new Map<string, AbortController>();
+  private readonly credentials: MCPCredentialStore;
+  private readonly openUrl: (url: string) => Promise<void>;
   private shuttingDown = false;
   private projectRoot?: string;
   private projectServers = new Set<string>();
@@ -59,8 +85,13 @@ export class MCPServerManager implements IService {
   /** Tracks which servers belong to which marketplace plugin (serverKey -> pluginName) */
   private pluginServerOwnership: Map<string, string> = new Map();
 
-  constructor(activityStream: ActivityStream) {
+  constructor(
+    activityStream: ActivityStream,
+    options: { credentials?: MCPCredentialStore; openUrl?: (url: string) => Promise<void> } = {}
+  ) {
     this.activityStream = activityStream;
+    this.credentials = options.credentials ?? new MCPCredentialStore();
+    this.openUrl = options.openUrl ?? openExternal;
   }
 
   async initialize(): Promise<void> {
@@ -130,17 +161,50 @@ export class MCPServerManager implements IService {
    * Start a server by name: create transport, connect, discover tools.
    * Returns BaseTool instances for all discovered tools.
    */
-  async startServer(name: string): Promise<BaseTool[]> {
+  async startServer(name: string, options: ConnectOptions = {}): Promise<BaseTool[]> {
     const pending = this.connecting.get(name);
     if (pending) return pending;
-    const attempt = this.startServerInternal(name).finally(() => {
+    const attempt = this.startServerInternal(name, options).finally(() => {
       if (this.connecting.get(name) === attempt) this.connecting.delete(name);
     });
     this.connecting.set(name, attempt);
     return attempt;
   }
 
-  private async startServerInternal(name: string): Promise<BaseTool[]> {
+  /** Abandon a connection attempt, including one waiting for a browser sign-in. */
+  cancelConnect(name: string): void {
+    this.attempts.get(name)?.abort();
+  }
+
+  /**
+   * Connect a server that is not configured yet and save it only if that
+   * succeeds. A failure leaves no config, credentials or status behind.
+   */
+  async connectNewServer(
+    name: string,
+    config: MCPServerConfig,
+    secrets: MCPServerSecrets = {},
+    options: ConnectOptions = {}
+  ): Promise<BaseTool[]> {
+    if (this.serverConfigs.has(name)) throw new Error(`Server “${name}” already exists.`);
+    const { errors } = validateConfig(config);
+    if (errors.length > 0) throw new MCPError('TRANSPORT_ERROR', errors.join('; '), name);
+    this.serverConfigs.set(name, config);
+    try {
+      if (Object.keys(secrets).length > 0) await this.credentials.update(name, config, () => secrets);
+      const tools = await this.startServer(name, options);
+      await this.saveServers({ [name]: config }, { createOnly: true });
+      return tools;
+    } catch (error) {
+      await this.cleanupServer(name);
+      this.serverConfigs.delete(name);
+      this.statuses.delete(name);
+      await this.credentials.delete(name, config).catch(cause => logger.warn('[MCP]', cause));
+      throw error;
+    }
+  }
+
+  private async startServerInternal(name: string, options: ConnectOptions): Promise<BaseTool[]> {
     if (this.shuttingDown) throw new MCPError('CONNECTION_FAILED', 'MCP manager is shutting down', name);
     const rawConfig = this.serverConfigs.get(name);
     if (!rawConfig) {
@@ -154,60 +218,18 @@ export class MCPServerManager implements IService {
 
     this.setStatus(name, { status: MCPServerStatus.CONNECTING });
 
+    const attempt = new AbortController();
+    this.attempts.set(name, attempt);
+    const signal = options.signal ? AbortSignal.any([attempt.signal, options.signal]) : attempt.signal;
     try {
-      const transport = this.createTransport(name, config);
-      this.transports.set(name, transport);
-
-      const client = new Client(
-        { name: 'code-ally', version: '0.3.0' },
-        {
-          versionNegotiation: {
-            mode: { pin: MCP_PROTOCOL_VERSION },
-            probe: { timeoutMs: CONNECTION_TIMEOUT_MS },
-          },
-          capabilities: this.projectRoot
-            ? { roots: { listChanged: false } }
-            : {},
-        }
-      );
-      if (this.projectRoot) {
-        const projectRoot = this.projectRoot;
-        client.setRequestHandler('roots/list', async () => ({
-          roots: [{
-            uri: pathToFileURL(projectRoot).href,
-            name: basename(projectRoot),
-          }],
-        }));
-      }
-      client.onclose = () => this.invalidateConnection(name, client, 'transport closed');
-      client.onerror = (error) => {
-        logger.warn(`[MCP] Transport error for '${name}':`, error);
-        this.invalidateConnection(name, client, error.message);
-      };
-
-      // Connect with timeout
-      let connectionTimer: NodeJS.Timeout | undefined;
-      try {
-        await Promise.race([
-          client.connect(transport),
-          new Promise<never>((_, reject) => {
-            connectionTimer = setTimeout(() => reject(new MCPError('TIMEOUT', `Connection to '${name}' timed out after ${CONNECTION_TIMEOUT_MS}ms`, name)), CONNECTION_TIMEOUT_MS);
-          }),
-        ]);
-      } finally {
-        if (connectionTimer) clearTimeout(connectionTimer);
-      }
-
-      if (this.shuttingDown) {
-        await transport.close().catch(() => {});
-        throw new MCPError('CONNECTION_FAILED', 'MCP manager shut down during connection', name);
-      }
+      const client = await this.connectClient(name, config, options.interactive === true, signal);
+      signal.throwIfAborted();
       this.clients.set(name, client);
 
       // Discover tools
       const toolsResult = await client.listTools(
         undefined,
-        { signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) }
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(DISCOVERY_TIMEOUT_MS)]) }
       );
 
       const definitions: MCPToolDefinition[] = (toolsResult.tools ?? []).map(t => ({
@@ -245,14 +267,135 @@ export class MCPServerManager implements IService {
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.setStatus(name, { status: MCPServerStatus.ERROR, error: message });
+      this.setStatus(name, signal.aborted
+        ? { status: MCPServerStatus.DISCONNECTED }
+        : { status: MCPServerStatus.ERROR, error: message });
 
       // Clean up partial connection
       await this.cleanupServer(name);
 
+      if (signal.aborted) throw new MCPError('CONNECTION_FAILED', `Connection to '${name}' was cancelled`, name);
       if (error instanceof MCPError) throw error;
       throw new MCPError('CONNECTION_FAILED', `Failed to connect to '${name}': ${message}`, name);
+    } finally {
+      if (this.attempts.get(name) === attempt) this.attempts.delete(name);
     }
+  }
+
+  /** Connect, completing an OAuth sign-in first when the server asks for one. */
+  private async connectClient(
+    name: string,
+    config: MCPServerConfig,
+    interactive: boolean,
+    signal: AbortSignal
+  ): Promise<Client> {
+    const credentials = await this.credentials.get(name, config);
+    const fixedAuthorization = hasAuthorization(config.headers, credentials.headers);
+    const oauth = config.transport === 'http' && !fixedAuthorization && (interactive || credentials.oauth?.tokens)
+      ? new MCPOAuthSession(name, config, this.credentials, url => this.openSignIn(name, url))
+      : undefined;
+    try {
+      if (interactive) await oauth?.listen();
+      try {
+        return await this.attemptConnection(name, config, credentials, oauth, signal);
+      } catch (error) {
+        if (!oauth?.signInStarted || signal.aborted) throw error;
+        const params = await oauth.waitForCallback(signal);
+        const transport = this.transports.get(name) as StreamableHTTPClientTransport;
+        await this.withDeadline(name, transport.finishAuth(params), signal);
+        await transport.close();
+        return await this.attemptConnection(name, config, credentials, oauth, signal);
+      }
+    } catch (error) {
+      if (error instanceof MCPError) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      if (oauth?.challenged) {
+        throw new MCPError('AUTH_REQUIRED', `'${name}' requires authentication, but sign-in failed: ${reason}`, name);
+      }
+      if (httpStatus(error) === 401) {
+        throw new MCPError(
+          'AUTH_REQUIRED',
+          fixedAuthorization
+            ? `'${name}' rejected the configured credentials (401)`
+            : `'${name}' requires authentication. Run /mcp start ${name} to sign in`,
+          name
+        );
+      }
+      throw error;
+    } finally {
+      oauth?.stopListening();
+    }
+  }
+
+  private async attemptConnection(
+    name: string,
+    config: MCPServerConfig,
+    credentials: MCPServerCredentials,
+    oauth: MCPOAuthSession | undefined,
+    signal: AbortSignal
+  ): Promise<Client> {
+    const transport = this.createTransport(name, config, credentials, oauth);
+    this.transports.set(name, transport);
+    const client = new Client(
+      { name: 'code-ally', version: '0.3.0' },
+      {
+        versionNegotiation: {
+          mode: { pin: MCP_PROTOCOL_VERSION },
+          probe: { timeoutMs: CONNECTION_TIMEOUT_MS },
+        },
+        capabilities: this.projectRoot ? { roots: { listChanged: false } } : {},
+      }
+    );
+    if (this.projectRoot) {
+      const projectRoot = this.projectRoot;
+      client.setRequestHandler('roots/list', async () => ({
+        roots: [{
+          uri: pathToFileURL(projectRoot).href,
+          name: basename(projectRoot),
+        }],
+      }));
+    }
+    client.onclose = () => this.invalidateConnection(name, client, 'transport closed');
+    client.onerror = (error) => {
+      // An authorization challenge is an expected step of signing in.
+      if (!(error instanceof UnauthorizedError)) logger.warn(`[MCP] Transport error for '${name}':`, error);
+      this.invalidateConnection(name, client, error.message);
+    };
+    await this.withDeadline(name, client.connect(transport), signal);
+    return client;
+  }
+
+  private async withDeadline<T>(name: string, operation: Promise<T>, signal: AbortSignal): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+    try {
+      return await Promise.race([
+        operation,
+        new Promise<never>((_, reject) => {
+          onAbort = () => reject(new MCPError('CONNECTION_FAILED', `Connection to '${name}' was cancelled`, name));
+          if (signal.aborted) onAbort();
+          signal.addEventListener('abort', onAbort, { once: true });
+          timer = setTimeout(
+            () => reject(new MCPError('TIMEOUT', `Connection to '${name}' timed out after ${CONNECTION_TIMEOUT_MS}ms`, name)),
+            CONNECTION_TIMEOUT_MS
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /** Show the link as well, since a remote or minimal system may have no browser to open. */
+  private async openSignIn(name: string, url: string): Promise<void> {
+    this.activityStream.emit({
+      id: `mcp_sign_in_${Date.now()}`,
+      type: ActivityEventType.STATUS_MESSAGE,
+      timestamp: Date.now(),
+      data: { message: `Sign in to '${name}' in your browser. If it did not open, visit:\n${url}` },
+    });
+    await this.openUrl(url).catch(error => logger.debug('[MCP] Could not open a browser:', error));
   }
 
   /**
@@ -388,11 +531,13 @@ export class MCPServerManager implements IService {
 
   async removeServerConfig(name: string): Promise<void> {
     this.assertProfileServer(name);
+    const config = this.serverConfigs.get(name);
     const profile = await this.readProfileForEdit();
     if (!Object.hasOwn(profile.servers, name)) throw new Error(`No profile server named '${name}'`);
     delete profile.servers[name];
     await atomicWriteFile(getMCPConfigFile(), JSON.stringify(profile, null, 2));
     if (this.clients.has(name)) await this.stopServer(name);
+    if (config) await this.credentials.delete(name, config);
     this.serverConfigs.delete(name);
     this.statuses.delete(name);
     this.discoveredTools.delete(name);
@@ -465,7 +610,12 @@ export class MCPServerManager implements IService {
   // Private helpers
   // ===========================
 
-  private createTransport(name: string, config: MCPServerConfig): Transport {
+  private createTransport(
+    name: string,
+    config: MCPServerConfig,
+    credentials: MCPServerCredentials,
+    oauth?: MCPOAuthSession
+  ): Transport {
     if (config.transport === 'stdio') {
       if (!config.command) {
         throw new MCPError('TRANSPORT_ERROR', `Server '${name}' has transport 'stdio' but no command specified`, name);
@@ -473,7 +623,7 @@ export class MCPServerManager implements IService {
       const transport = new StdioClientTransport({
         command: config.command,
         args: config.args,
-        env: this.createHeadlessEnvironment(config.env),
+        env: this.createHeadlessEnvironment({ ...config.env, ...credentials.env }),
         stderr: 'pipe',
       });
 
@@ -493,8 +643,19 @@ export class MCPServerManager implements IService {
       if (!config.url) {
         throw new MCPError('TRANSPORT_ERROR', `Server '${name}' has transport 'http' but no url specified`, name);
       }
-      return new StreamableHTTPClientTransport(new URL(config.url), {
-        requestInit: config.headers ? { headers: config.headers } : undefined,
+      const url = new URL(config.url);
+      const configured = Object.entries({ ...config.headers, ...credentials.headers });
+      // Configured headers may hold secrets, so keep them from other origins such
+      // as the authorization server.
+      const fetchWithHeaders: FetchLike = (input, init) => {
+        if (configured.length === 0 || new URL(String(input)).origin !== url.origin) return fetch(input, init);
+        const headers = new Headers(init?.headers);
+        for (const [key, value] of configured) headers.set(key, value);
+        return fetch(input, { ...init, headers });
+      };
+      return new StreamableHTTPClientTransport(url, {
+        fetch: oauth ? oauth.coalesceRefreshes(fetchWithHeaders) : fetchWithHeaders,
+        authProvider: oauth,
       });
     }
 
@@ -528,6 +689,7 @@ export class MCPServerManager implements IService {
 
   private async stopAllServers(): Promise<void> {
     this.shuttingDown = true;
+    for (const attempt of this.attempts.values()) attempt.abort();
     const pending = Array.from(this.connecting.values());
     const names = Array.from(new Set([...this.clients.keys(), ...this.transports.keys()]));
     await Promise.allSettled(

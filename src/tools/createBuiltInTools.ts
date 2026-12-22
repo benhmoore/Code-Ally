@@ -23,6 +23,7 @@ import { LintTool } from './LintTool.js';
 import { LsTool } from './LsTool.js';
 import { ToolSearchTool } from './ToolSearchTool.js';
 import { MemoryTool } from './MemoryTool.js';
+import { McpSetupTool } from './McpSetupTool.js';
 import { ReadTool } from './ReadTool.js';
 import { ReadCheckpointTool } from './ReadCheckpointTool.js';
 import { ReadHistoryTool } from './ReadHistoryTool.js';
@@ -90,5 +91,6 @@ export function createBuiltInTools(
     new EnterPlanModeTool(activityStream),
     new ExitPlanModeTool(activityStream),
     new WritePlanTool(activityStream),
+    new McpSetupTool(activityStream),
   ];
 }

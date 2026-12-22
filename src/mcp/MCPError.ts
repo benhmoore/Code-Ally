@@ -11,6 +11,7 @@ export type MCPErrorCode =
   | 'TIMEOUT'
   | 'SERVER_CRASHED'
   | 'PROTOCOL_ERROR'
+  | 'AUTH_REQUIRED'
   | 'ALREADY_CONNECTED';
 
 export class MCPError extends Error {

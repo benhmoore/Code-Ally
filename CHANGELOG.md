@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Give Ally an MCP server's URL or documentation link and it connects the server
+  and saves it to your profile (`mcp-setup`). `/mcp add <url>` does the same for
+  a direct endpoint.
+- Sign in to MCP servers that use OAuth. Tokens refresh automatically and are
+  encrypted in your profile, as are API keys entered in the setup form.
 - Shift+Enter adds a line to the prompt in terminals that support the kitty
   keyboard protocol. Ctrl+J does the same in any terminal.
 - Drop an image into the prompt to attach it, shown inline as `[Image #n]`. The

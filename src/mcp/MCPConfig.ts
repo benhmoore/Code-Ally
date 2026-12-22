@@ -23,6 +23,8 @@ export interface MCPServerConfig {
   url?: string;
   /** HTTP headers (http only) */
   headers?: Record<string, string>;
+  /** Pre-registered OAuth client, for servers without dynamic registration (http only) */
+  oauth?: { clientId?: string; callbackPort?: number };
   /** Whether this server is enabled (default: true) */
   enabled?: boolean;
   /** Whether tool calls require user confirmation (default: true) */

@@ -82,6 +82,26 @@ it('keeps invalid imports editable and backs out without saving', async () => {
   }
 });
 
+it('cancels a connection that is waiting on the user', async () => {
+  const { registry, manager, dispose } = await setup();
+  vi.stubGlobal('fetch', () => new Promise(() => {}));
+  try {
+    await manager.addServerConfig('slow', { transport: 'http', url: 'https://slow.test/mcp' });
+    const press = mount(<McpManager registry={registry} onClose={vi.fn()} />);
+    await press(enter);
+    await press(enter);
+    expect(press.frame()).toContain('connecting');
+    expect(press.frame()).toMatch(/esc.*cancel/i);
+    await press(esc);
+    await vi.waitFor(() => expect(press.frame()).toContain('was cancelled'));
+    expect(manager.getServerStatus('slow').status).toBe('disconnected');
+  } finally {
+    vi.unstubAllGlobals();
+    await manager.cleanup();
+    await dispose();
+  }
+});
+
 it('isolates plugin servers, rejects duplicates and preserves unreadable profiles', async () => {
   const { registry, manager, file, dispose } = await setup();
   try {

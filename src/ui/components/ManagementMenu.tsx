@@ -22,6 +22,8 @@ export interface MenuRow {
   open?: () => MenuPage;
   run?: () => Promise<string>;
   report?: () => Promise<string>;
+  /** Stops `run` early, for actions that wait on something outside Ally. */
+  cancel?: () => void;
   after?: { root: true; select?: string };
   back?: boolean;
 }
@@ -58,6 +60,7 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const cancelRunning = useRef<MenuRow['cancel']>(undefined);
   const level = stack.at(-1)!;
   const page = (stack.length === 1 ? root : level.page)();
   const { rows, input } = page;
@@ -75,7 +78,7 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
     setStack(prev => [...prev.slice(0, -1), { ...prev.at(-1)!, ...changes }]);
   };
   const back = () => {
-    if (running.current) return;
+    if (running.current) return cancelRunning.current?.();
     if (stack.length === 1) return onClose();
     setNotice(undefined);
     setStack(stack.slice(0, -1));
@@ -94,6 +97,7 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
     const action = row.report ?? row.run;
     if (!action) return;
     running.current = true;
+    cancelRunning.current = row.cancel;
     setBusy(true);
     setNotice({ text: `${row.label}…` });
     try {
@@ -114,13 +118,14 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
   };
   const selected = rows[index];
   const hints = [];
-  if (!input && rows.length > 1) hints.push({ key: '↑↓', label: 'move' });
-  if (input || selected?.open || selected?.run || selected?.report || selected?.back)
+  if (!busy && !input && rows.length > 1) hints.push({ key: '↑↓', label: 'move' });
+  if (!busy && (input || selected?.open || selected?.run || selected?.report || selected?.back))
     hints.push({
       key: 'enter',
       label: input ? 'continue' : selected?.back ? 'back' : selected?.run ? 'apply' : 'open',
     });
-  hints.push({ key: 'esc', label: stack.length > 1 ? 'back' : 'close' });
+  if (!busy) hints.push({ key: 'esc', label: stack.length > 1 ? 'back' : 'close' });
+  else if (cancelRunning.current) hints.push({ key: 'esc', label: 'cancel' });
   return (
     <InteractiveSurface
       key={stack.length}
@@ -128,7 +133,7 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
       title={clean(page.title)}
       meta={page.meta && clean(page.meta)}
       description={page.description && clean(page.description)}
-      footer={busy ? undefined : <KeyboardHintFooter hints={hints} />}
+      footer={hints.length > 0 ? <KeyboardHintFooter hints={hints} /> : undefined}
     >
       {page.body && <Text>{stripVTControlCharacters(page.body)}</Text>}
       {visible.above > 0 && <Text dimColor> ↑ {visible.above} more</Text>}
@@ -167,10 +172,10 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
       {notice && <Text color={notice.error ? UI_COLORS.ERROR : UI_COLORS.PRIMARY}>{detail(notice.text)}</Text>}
       <ModalKeyboardInput
         selection={
-          input || busy
+          input
             ? undefined
             : {
-                count: rows.length,
+                count: busy ? 0 : rows.length,
                 selectedIndex: index,
                 pageSize: page.body === undefined ? size : undefined,
                 cancel: back,

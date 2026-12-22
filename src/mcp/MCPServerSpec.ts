@@ -169,6 +169,22 @@ export function parseServerObject(raw: unknown): ParseResult {
         config.headers = obj.headers;
       }
     }
+    if (obj.oauth !== undefined) {
+      const { clientId, callbackPort } = (obj.oauth ?? {}) as Record<string, unknown>;
+      if (clientId !== undefined && (typeof clientId !== 'string' || !clientId.trim())) {
+        errors.push('`oauth.clientId` must be a non-empty string');
+      } else if (
+        callbackPort !== undefined &&
+        !(typeof callbackPort === 'number' && Number.isInteger(callbackPort) && callbackPort > 0 && callbackPort < 65536)
+      ) {
+        errors.push('`oauth.callbackPort` must be a port number');
+      } else {
+        config.oauth = {
+          ...(typeof clientId === 'string' && { clientId }),
+          ...(typeof callbackPort === 'number' && { callbackPort }),
+        };
+      }
+    }
   }
 
   // Optional booleans — accept real booleans or the strings "true"/"false".
@@ -435,6 +451,36 @@ export function validateConfig(config: MCPServerConfig): { errors: string[]; war
   }
 
   return { errors, warnings };
+}
+
+/** Whether credentials can be sent to this URL without crossing a network in the clear. */
+export function isSecureOrLoopback(url: URL): boolean {
+  return (
+    url.protocol === 'https:' ||
+    (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+  );
+}
+
+const GENERIC_HOST_LABELS = new Set(['mcp', 'api', 'www', 'app', 'server', 'co', 'com', 'org', 'net', 'ac', 'gov']);
+
+/** Suggest a server name from its URL host or launch command, e.g. `mcp.linear.app` → `linear`. */
+export function deriveServerName(config: MCPServerConfig): string {
+  let source: string | undefined;
+  if (config.transport === 'http') {
+    const { hostname } = new URL(config.url ?? '');
+    const labels = hostname.split('.');
+    source = /^[\d.]+$|^\[/.test(hostname)
+      ? 'local'
+      : (labels.slice(0, -1).findLast(label => !GENERIC_HOST_LABELS.has(label)) ?? labels[0]);
+  } else {
+    const target = config.args?.find(arg => !arg.startsWith('-')) ?? config.command ?? '';
+    source = basename(target)
+      .replace(/(?<=.)@.*$/, '')
+      .replace(/\.[cm]?[jt]s$|\.py$/, '')
+      .replace(/^(mcp-server|server|mcp)-|-(mcp-server|mcp|server)$/g, '');
+  }
+  const name = (source ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return name || 'server';
 }
 
 /** Last path segment of a command, handling both / and \ separators. */

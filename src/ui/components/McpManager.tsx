@@ -107,6 +107,7 @@ export function mcpMenu(registry: ServiceRegistry): MenuPage {
       label,
       detail,
       run: () => runServerAction(registry, id, name),
+      ...((id === 'start' || id === 'restart') && { cancel: () => manager.cancelConnect(name) }),
     });
     const rows: MenuRow[] = [];
     if (status === MCPServerStatus.CONNECTED) {
@@ -128,7 +129,9 @@ export function mcpMenu(registry: ServiceRegistry): MenuPage {
         action('restart', 'Restart and refresh tools'),
         action('stop', 'Disconnect')
       );
-    } else if (status !== MCPServerStatus.CONNECTING) {
+    } else if (status === MCPServerStatus.CONNECTING) {
+      rows.push(action('stop', 'Cancel connection'));
+    } else {
       rows.push(action('start', error ? 'Retry connection' : 'Connect', error));
     }
     if (source === 'profile' && status !== MCPServerStatus.CONNECTING) {

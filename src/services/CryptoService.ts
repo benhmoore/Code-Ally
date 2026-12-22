@@ -165,4 +165,5 @@ export const CRYPTO_SALTS = {
   CONFIG: 'ally-config-salt',
   PLUGIN_CONFIG: 'ally-plugin-config-salt',
   INTEGRATION: 'ally-integration-config-salt',
+  MCP: 'ally-mcp-credentials-salt',
 } as const;

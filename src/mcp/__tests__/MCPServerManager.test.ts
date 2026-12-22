@@ -93,7 +93,7 @@ describe('MCP protocol', () => {
   it('replaces registered tools on restart and publishes status changes', async () => {
     const tools = new ToolManager([]);
     const registry = {
-      get: (key: string) => key === 'mcp_server_manager' ? manager : tools,
+      get: (key: string) => ({ mcp_server_manager: manager, tool_manager: tools })[key] ?? null,
     } as unknown as ServiceRegistry;
     const changes: string[] = [];
     const unsubscribe = manager.subscribeStatus(() => changes.push(manager.getServerStatus('changing').status));

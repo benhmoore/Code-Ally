@@ -160,7 +160,7 @@ manager, Esc goes back one level. PgUp and PgDn scroll longer reports.
 | `/memory` | Inspect project memory |
 | `/mcp` | Manage servers and browse discovered tools |
 | `/mcp list` | List MCP servers with status |
-| `/mcp add [name]` | Add an MCP server (preset, `key=value`, or pasted JSON) |
+| `/mcp add [url\|name]` | Add an MCP server (URL, preset, `key=value`, or pasted JSON) |
 | `/mcp start <name>` | Connect a server and discover its tools |
 | `/mcp tools [name]` | List discovered MCP tools |
 | `/debug` | Debug tools (`enable`, `disable`, `calls`, `errors`, `dump`) |
@@ -211,6 +211,9 @@ or modifyOtherKeys; otherwise use Ctrl+B followed by Enter.
 **Web access**
 - `web-search` uses configured Brave or Serper search. Ally and its task delegates can search directly.
 - `web-fetch` retrieves a URL without a search provider. In Auto mode, routine searches and public HTTPS fetches run without a prompt. Long inputs, suspected credentials, plain HTTP and unusual destinations still need review. Keep private information out of queries and URLs. Credential detection is heuristic.
+
+**Integrations**
+- `mcp-setup` connects an MCP server and saves it to your profile. See [MCP Servers](#mcp-servers).
 
 ## Delegation
 
@@ -685,6 +688,23 @@ See [docs/plugins.md](docs/plugins.md) for the full development guide.
 
 Ally connects to servers that implement [MCP revision `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28). Their tools show up as `mcp-<server>-<tool>`. Upgrade older servers before connecting. For a server that used the legacy `sse` transport, change its configuration to `http` and use the server's Streamable HTTP endpoint.
 
+**Connect by URL:** give Ally the link, or run the command yourself.
+
+```
+Set up the MCP server at https://mcp.example.com/mcp
+/mcp add https://mcp.example.com/mcp [name]
+```
+
+Ally connects first and saves the server only if that works. You can also give Ally a link to a server's documentation, and it finds the endpoint or launch command there. Manual and Auto modes show the exact URL or command for approval. Servers added this way ask before each tool call and don't start automatically unless you request it.
+
+- **OAuth:** your browser opens to sign in. Ally refreshes the sign-in when it can. If it expires, run `/mcp start <name>`. Press Esc in the `/mcp` panel to cancel a sign-in.
+- **API keys:** Ally asks for the value in a private form. The model never sees it. The form is unavailable in Allow-all mode.
+- **Pre-registered OAuth clients:** some servers need a client ID you create with the provider. Register `http://127.0.0.1:<port>/callback` as the redirect URI and give Ally the client ID and port.
+
+Sign-ins and values from the private form are encrypted in `mcp-credentials.json` in your profile, using a key stored under `~/.ally`. Removing the server deletes them. Values you write into `headers` or `env` yourself stay in plain text.
+
+The browser must be able to reach the machine running Ally. Over SSH, set a callback port and forward it.
+
 **Install a preset:**
 
 ```
@@ -731,6 +751,8 @@ Other commands: `/mcp list`, `/mcp status`, `/mcp stop|restart <name>`, `/mcp re
 ```
 
 Use `stdio` with a `command` for a local process, or `http` with a `url` and optional `headers` for a Streamable HTTP endpoint. Set `autoStart` to `true` to connect at startup, or run `/mcp start <name>` to connect manually. Set `requiresConfirmation` to `true` to approve each tool call.
+
+For a pre-registered OAuth client, add `"oauth": { "clientId": "…", "callbackPort": 8765 }` to an `http` server. Both fields are optional.
 
 ## Architecture
 
