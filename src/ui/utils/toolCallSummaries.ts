@@ -21,6 +21,8 @@ export interface ToolCallSummaryStats {
   commands?: number;
   edits?: number;
   loadedTools?: number;
+  /** Calls per MCP server, by display name. */
+  mcpCalls?: Record<string, number>;
   historyPages?: number;
   checkpointPages?: number;
   searchPatterns: number;
@@ -68,7 +70,7 @@ export function canGroupToolCall(toolCall: ToolCallTreeNode): boolean {
     !toolCall.expanded &&
     !toolCall.interjections?.length &&
     !toolCall.acknowledgments?.length &&
-    (toolCall.mcp ? toolCall.mcp.groupable && !toolCall.mcp.warning
+    (toolCall.mcp ? !toolCall.mcp.warning
       : operations.has(toolCall.toolName) || SUMMARIZABLE_CONTEXT_TOOL_NAMES.has(toolCall.toolName) || loadedToolCount(toolCall) !== undefined) &&
     toolCall.visibleInChat !== false &&
     !toolCall.isTransparent &&
@@ -92,6 +94,11 @@ export function summarizeToolCallGroup(calls: ToolCallTreeNode[]): ToolCallSumma
 
   const stats = calls.reduce<ToolCallSummaryStats>(
     (acc, call) => {
+      if (call.mcp) {
+        const server = call.mcp.label.split(' / ')[0]!;
+        acc.mcpCalls = { ...acc.mcpCalls, [server]: (acc.mcpCalls?.[server] ?? 0) + 1 };
+        return acc;
+      }
       switch (call.toolName) {
         case 'bash':
           acc.commands = (acc.commands ?? 0) + 1;
@@ -148,11 +155,13 @@ export function summarizeToolCallGroup(calls: ToolCallTreeNode[]): ToolCallSumma
   const first = calls[0]!;
   const last = calls[calls.length - 1]!;
   const descriptions = extractGroupDescriptions(calls);
+  // A run of one MCP tool can still name it.
+  const sameMcpTool = first.mcp && calls.every(call => call.mcp?.label === first.mcp!.label);
 
   return {
     id: `tool-summary-${first.id}-${last.id}-${calls.length}`,
     calls,
-    text: first.mcp ? first.mcp.label + ' · ' + pluralize(calls.length, 'lookup') : buildSummaryText(stats, descriptions, calls.length),
+    text: sameMcpTool ? first.mcp!.label + ' · ' + pluralize(calls.length, 'call') : buildSummaryText(stats, descriptions, calls.length),
     descriptions,
     startTime,
     endTime,
@@ -209,11 +218,6 @@ export function groupToolCallTimeline<TOther extends { type: string; timestamp: 
 
   for (const item of items) {
     if (isToolCallTimelineItem(item) && canGroupToolCall(item.toolCall)) {
-      const first = buffer[0];
-      if (first && (first.mcp || item.toolCall.mcp) &&
-          (first.toolName !== item.toolCall.toolName || first.mcp?.label !== item.toolCall.mcp?.label)) {
-        flushBuffer(false);
-      }
       buffer.push(item.toolCall);
       continue;
     }
@@ -310,7 +314,7 @@ function buildSummaryText(
 ): string {
   const countPhrase = buildCountPhrase(stats);
 
-  if (stats.commands || stats.edits) return ensureSentence(capitalize(countPhrase));
+  if (stats.commands || stats.edits || stats.mcpCalls) return ensureSentence(capitalize(countPhrase));
   if (descriptions.length > 0) {
     const descriptionText = formatDescriptionList(descriptions);
     if (callCount > 1 && countPhrase) {
@@ -344,6 +348,9 @@ function buildCountPhrase(stats: ToolCallSummaryStats): string {
   if (stats.historyPages) phrases.push('read ' + pluralize(stats.historyPages, 'history page'));
   if (stats.checkpointPages) phrases.push('read ' + pluralize(stats.checkpointPages, 'checkpoint page'));
   if (stats.loadedTools) phrases.push(`loaded ${pluralize(stats.loadedTools, 'tool')}`);
+  for (const [server, calls] of Object.entries(stats.mcpCalls ?? {})) {
+    phrases.push(`made ${pluralize(calls, `${server} call`)}`);
+  }
 
   if (stats.searchPatterns > 0) {
     phrases.push(`searched for ${pluralize(stats.searchPatterns, 'pattern')}`);

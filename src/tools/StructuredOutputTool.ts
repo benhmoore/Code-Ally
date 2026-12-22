@@ -61,6 +61,9 @@ export class StructuredOutputTool extends BaseTool {
           ...(this.schema.additionalProperties === undefined
             ? {}
             : { additionalProperties: this.schema.additionalProperties }),
+          ...(this.schema.patternProperties ? { patternProperties: this.schema.patternProperties } : {}),
+          ...(this.schema.$defs ? { $defs: this.schema.$defs } : {}),
+          ...(this.schema.definitions ? { definitions: this.schema.definitions } : {}),
         },
       },
     };

@@ -157,7 +157,7 @@ describe('MCPTool', () => {
       expect(mode!.enum).toEqual(['read', 'write', 'append']);
     });
 
-    it('defaults unknown types to string', () => {
+    it('leaves unknown types unconstrained', () => {
       const tool = createTool('test', {
         name: 'tool',
         description: 'Test',
@@ -170,7 +170,7 @@ describe('MCPTool', () => {
       });
 
       const def = tool.getFunctionDefinition();
-      expect(def.function.parameters.properties['value']!.type).toBe('string');
+      expect(def.function.parameters.properties['value']).toEqual({});
     });
   });
 
@@ -183,7 +183,7 @@ describe('MCPTool', () => {
       });
       const tool = createTool('example', { name: 'search', description: 'Search', inputSchema: {}, readOnlyHint: true });
       const result = await tool.execute({});
-      expect(result._mcp).toEqual({ label: 'Example / Search', summary: '1 of 9 results', groupable: true });
+      expect(result._mcp).toEqual({ label: 'Example / Search', summary: '1 of 9 results' });
       expect(result.display_content).toBe('1 of 9 results');
       const model = toModelToolResult(result);
       expect(model.content).toBe(content);
@@ -192,14 +192,13 @@ describe('MCPTool', () => {
     });
 
     it('summarizes text JSON conservatively and preserves warnings', () => {
-      const present = (content: string) => presentMCPResult('Example', true, content);
-      expect(present('{"items":[]}')).toMatchObject({ summary: '0 results', groupable: true });
-      expect(presentMCPResult('Example', false, '[]').groupable).toBe(false);
+      const present = (content: string) => presentMCPResult('Example', content);
+      expect(present('{"items":[]}')).toEqual({ label: 'Example', summary: '0 results' });
       expect(present('{"items":[],"warnings":[{"message":"Only some results"}]}')).toMatchObject({
-        warning: 'Warning · Only some results', groupable: false,
+        warning: 'Warning · Only some results',
       });
       expect(present('{"outcome":"done","refusals":[],"changed":{"added":[{}],"modified":[{},{}]}}'))
-        .toMatchObject({ summary: 'done · 1 added · 2 modified', groupable: false });
+        .toEqual({ label: 'Example', summary: 'done · 1 added · 2 modified' });
       expect(present('{"header":{}}').summary).toBe('');
       expect(present('{"broken":').summary).toBe('');
       expect(present('\x1b[31mPlain\ntext\x1b[0m').summary).toBe('Plain text');
@@ -221,6 +220,16 @@ describe('MCPTool', () => {
       await tool.execute({ path: '/test', description: 'Some description' });
 
       expect(mockManager.callTool).toHaveBeenCalledWith('fs', 'read', { path: '/test' });
+    });
+
+    it('sends a description the server declares', async () => {
+      const tool = createTool('issues', {
+        name: 'create', description: 'Create', inputSchema: { type: 'object', properties: { description: { type: 'string' } } },
+      });
+
+      await tool.execute({ description: 'Steps to reproduce' });
+
+      expect(mockManager.callTool).toHaveBeenCalledWith('issues', 'create', { description: 'Steps to reproduce' });
     });
 
     it('handles error results from MCP server', async () => {
@@ -248,7 +257,7 @@ describe('MCPTool', () => {
       const tool = createTool('browser', { name: 'screenshot', description: 'Capture', inputSchema: {} });
       const result = await tool.execute({});
 
-      expect(result._mcp).toMatchObject({ summary: '1 image', groupable: false });
+      expect(result._mcp).toMatchObject({ summary: '1 image' });
       expect(result.content).toBe('Screenshot attached');
       expect(result.images).toEqual(['data:image/png;base64,aW1hZ2U=']);
       expect(result.content).not.toContain('aW1hZ2U=');

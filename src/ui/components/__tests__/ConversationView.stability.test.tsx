@@ -28,36 +28,34 @@ afterEach(() => {
 });
 
 describe('ConversationView terminal stability', () => {
-  test('groups only consecutive same-tool MCP lookups and retains expandable output', async () => {
+  test('groups successful MCP calls and retains warnings and expandable output', async () => {
     const stdout = new FakeStdout();
     stdout.rows = 40;
     const calls: ToolCallState[] = [];
-    const add = (label: string, summary: string, groupable = true, warning?: string) => {
+    const add = (label: string, summary: string, warning?: string) => {
       calls.push({ id: String(calls.length), startTime: calls.length + 1, toolName: label, arguments: {},
-        status: 'success', mcp: { label, summary, groupable, warning },
+        status: 'success', mcp: { label, summary, warning },
         output: JSON.stringify({ payload: 'x'.repeat(240), tail: 'raw-detail' }) });
     };
     add('Example / Search', '1 result');
     add('Example / Search', '0 results');
-    add('Other / Search', '3 results');
-    add('Other / Search', '2 results', false, 'Partial response');
+    add('Other / Search', '2 results', 'Partial response');
     add('Other / Search', '4 results');
-    add('Example / Update', '2 modified', false);
-    add('Example / Render', '1 image', false);
+    add('Example / Update', '2 modified');
+    add('Example / Render', '1 image');
     const view = (expandTools: boolean) => <ConversationView messages={[]} activeToolCalls={calls}
       staticRemountKey={0} isThinking expandTools={expandTools}/>;
     const instance = render(view(false), { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
     const frame = () => stdout.frames.at(-1) ?? '';
-    await vi.waitFor(() => expect(frame()).toContain('Example / Search · 2 lookups'));
-    for (const text of ['3 results', 'Partial response', '4 results', '2 modified', '1 image']) {
-      expect(frame()).toContain(text);
-    }
+    await vi.waitFor(() => expect(frame()).toContain('Example / Search · 2 calls'));
+    expect(frame()).toContain('Partial response');
+    expect(frame()).toContain('Made 1 Other call, made 2 Example calls.');
     expect(frame()).not.toContain('payload');
     instance.rerender(view(true));
     await vi.waitFor(() => expect(frame()).toContain('raw-detail'));
-    expect(frame()).not.toContain('lookups');
+    expect(frame()).not.toContain('2 calls');
   });
 
   test('groups commands without showing model-only shell warnings', async () => {

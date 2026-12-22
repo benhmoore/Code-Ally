@@ -2,13 +2,14 @@
  * MCPTool - BaseTool wrapper for a single MCP server tool
  *
  * One instance per discovered MCP tool. Provides getFunctionDefinition()
- * that converts MCP JSON Schema to Code-Ally FunctionDefinition format,
- * and executeImpl() that delegates to MCPServerManager.
+ * from the server's JSON Schema (see tools/jsonSchema.ts), and executeImpl()
+ * that delegates to MCPServerManager.
  */
 
 import { presentMCPResult } from './presentation.js';
 import { BaseTool } from '@tools/BaseTool.js';
-import type { ToolResult, FunctionDefinition, ParameterSchema } from '@shared/index.js';
+import { normalizeToolSchema } from '@tools/jsonSchema.js';
+import type { ToolResult, FunctionDefinition, ToolParameters } from '@shared/index.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import type { MCPServerManager } from './MCPServerManager.js';
 import type { MCPToolDefinition } from './types.js';
@@ -26,7 +27,7 @@ export class MCPTool extends BaseTool {
   readonly serverName: string;
   readonly readOnlyHint: boolean;
   private readonly originalToolName: string;
-  private readonly inputSchema: Record<string, any>;
+  private readonly parameters: ToolParameters;
   private readonly serverManager: MCPServerManager;
 
   constructor(
@@ -43,7 +44,7 @@ export class MCPTool extends BaseTool {
     this.serverName = serverName;
     this.readOnlyHint = definition.readOnlyHint === true;
     this.originalToolName = definition.name;
-    this.inputSchema = definition.inputSchema;
+    this.parameters = normalizeToolSchema(definition.inputSchema);
     this.serverManager = serverManager;
 
     // Naming: mcp-{serverName}-{toolName} all kebab-case
@@ -63,33 +64,13 @@ export class MCPTool extends BaseTool {
     this.displayName = `${displayServer} / ${displayTool}`;
   }
 
-  /**
-   * Convert MCP JSON Schema inputSchema to Code-Ally FunctionDefinition format
-   */
   getFunctionDefinition(): FunctionDefinition {
-    const properties: Record<string, ParameterSchema> = {};
-    const required: string[] = [];
-
-    if (this.inputSchema.properties) {
-      for (const [key, schema] of Object.entries(this.inputSchema.properties)) {
-        properties[key] = this.convertSchema(schema as Record<string, any>);
-      }
-    }
-
-    if (Array.isArray(this.inputSchema.required)) {
-      required.push(...this.inputSchema.required);
-    }
-
     return {
       type: 'function',
       function: {
         name: this.name,
         description: this.description,
-        parameters: {
-          type: 'object',
-          properties,
-          required: required.length > 0 ? required : undefined,
-        },
+        parameters: this.parameters,
       },
     };
   }
@@ -98,9 +79,10 @@ export class MCPTool extends BaseTool {
     this.captureParams(args);
 
     try {
-      // Strip 'description' meta-parameter if present (Code-Ally injects it)
+      // Models carry over the 'description' label Ally's own tools take. It is
+      // an argument here only when the server declares it.
       const callArgs = { ...args };
-      delete callArgs.description;
+      if (!Object.hasOwn(this.parameters.properties, 'description')) delete callArgs.description;
 
       // Ensure server is connected (lazy start)
       await this.serverManager.ensureConnected(this.serverName);
@@ -148,7 +130,7 @@ export class MCPTool extends BaseTool {
         .join('\n');
 
       const structuredText = JSON.stringify(result.structuredContent);
-      const presentation = presentMCPResult(this.displayName, this.readOnlyHint, contentText, result.structuredContent, images.length);
+      const presentation = presentMCPResult(this.displayName, contentText, result.structuredContent, images.length);
       return this.formatSuccessResponse({
         _mcp: presentation,
         display_content: presentation.warning ?? presentation.summary,
@@ -160,47 +142,5 @@ export class MCPTool extends BaseTool {
       logger.error(`[MCPTool] ${this.name} execution failed: ${message}`);
       return this.formatErrorResponse(message, 'plugin_error');
     }
-  }
-
-  /**
-   * Convert a JSON Schema property to Code-Ally ParameterSchema
-   */
-  private convertSchema(schema: Record<string, any>): ParameterSchema {
-    const result: ParameterSchema = {
-      type: this.mapSchemaType(schema.type),
-    };
-
-    if (schema.description) {
-      result.description = schema.description;
-    }
-
-    if (schema.enum) {
-      result.enum = schema.enum;
-    }
-
-    if (schema.items && result.type === 'array') {
-      result.items = this.convertSchema(schema.items);
-    }
-
-    if (schema.properties && result.type === 'object') {
-      const nestedProps: Record<string, ParameterSchema> = {};
-      for (const [key, val] of Object.entries(schema.properties)) {
-        nestedProps[key] = this.convertSchema(val as Record<string, any>);
-      }
-      result.properties = nestedProps;
-      if (Array.isArray(schema.required)) {
-        result.required = schema.required;
-      }
-    }
-
-    return result;
-  }
-
-  private mapSchemaType(type: string | undefined): ParameterSchema['type'] {
-    const validTypes: ParameterSchema['type'][] = ['string', 'number', 'integer', 'boolean', 'array', 'object'];
-    if (type && validTypes.includes(type as ParameterSchema['type'])) {
-      return type as ParameterSchema['type'];
-    }
-    return 'string';
   }
 }

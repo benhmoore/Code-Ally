@@ -169,14 +169,23 @@ export interface FunctionDefinition {
   function: {
     name: string;
     description: string;
-    parameters: {
-      type: 'object';
-      properties: Record<string, ParameterSchema>;
-      required?: string[];
-      additionalProperties?: boolean;
-    };
+    parameters: ToolParameters;
   };
 }
+
+/** The root of a tool's parameters. Providers reject combinators at this level. */
+export type ToolParameters = {
+  type: 'object';
+  properties: Record<string, ParameterSchema>;
+  required?: string[];
+  additionalProperties?: boolean | ParameterSchema;
+  patternProperties?: Record<string, ParameterSchema>;
+  /** Targets of `$ref`, under either draft's name. */
+  $defs?: Record<string, ParameterSchema>;
+  definitions?: Record<string, ParameterSchema>;
+};
+
+export type SchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object' | 'null';
 
 export interface ParameterSchema {
   /**
@@ -184,14 +193,23 @@ export interface ParameterSchema {
    * caller-supplied JSON Schemas commonly do. A node with no type is not
    * type-checked; its other constraints still apply.
    */
-  type?: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
+  type?: SchemaType | SchemaType[];
   description?: string;
-  enum?: string[] | number[];
+  enum?: readonly unknown[];
+  const?: unknown;
+  /** A `#...` pointer into the root schema. */
+  $ref?: string;
+  anyOf?: ParameterSchema[];
+  oneOf?: ParameterSchema[];
+  allOf?: ParameterSchema[];
   items?: ParameterSchema;
   properties?: Record<string, ParameterSchema>;
+  patternProperties?: Record<string, ParameterSchema>;
   required?: string[];
   /** When false, a property absent from `properties` makes the object invalid. */
-  additionalProperties?: boolean;
+  additionalProperties?: boolean | ParameterSchema;
+  $defs?: Record<string, ParameterSchema>;
+  definitions?: Record<string, ParameterSchema>;
   /**
    * Marks a string value as a path on the local filesystem. `BaseTool.execute`
    * walks the schema and authorizes every value marked this way against the
@@ -226,7 +244,6 @@ export type ErrorType =
 export interface MCPPresentation {
   label: string;
   summary: string;
-  groupable: boolean;
   warning?: string;
 }
 

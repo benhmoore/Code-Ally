@@ -20,7 +20,7 @@ function setup(parentId?: string) {
 describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
   it('keeps the MCP summary for large live results and opens details on the first toggle', () => {
     const { store, emit } = setup(parent);
-    const mcp = { label: 'Example / Search', summary: '1 result', groupable: true };
+    const mcp = { label: 'Example / Search', summary: '1 result' };
     emit(E.TOOL_CALL_START, { toolName: 'mcp-example-search', arguments: {} }, 'a');
     emit(E.TOOL_CALL_END, { success: true, result: {
       success: true, content: 'x'.repeat(80000), display_content: mcp.summary, _mcp: mcp,

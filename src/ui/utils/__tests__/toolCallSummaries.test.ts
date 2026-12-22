@@ -264,6 +264,27 @@ describe('toolCallSummaries', () => {
       expect(grouped.pendingSummary?.text).toBe('Ran 2 commands, made 1 edit.');
     });
 
+    test('collapses MCP calls with native ones and keeps warnings visible', () => {
+      const mcp = (id: string, label: string, warning?: string) =>
+        toolItem(createToolCall(id, label, { mcp: { label, summary: 'done', warning } }));
+      const warned = mcp('mcp-5', 'Roughform / Set Material', 'Partial');
+      const grouped = groupToolCallTimeline([
+        toolItem(createToolCall('search-1', 'tool-search', { output: 'Loaded 10 tool(s)' })),
+        mcp('mcp-2', 'Roughform / Begin Task'), mcp('mcp-3', 'Roughform / Create Collection'),
+        mcp('mcp-4', 'Linear / Search'), warned,
+        mcp('mcp-6', 'Roughform / Search Catalog'), mcp('mcp-7', 'Roughform / Search Catalog'),
+        messageItem(8), mcp('mcp-9', 'Roughform / Finish Task'),
+      ]);
+      expect(grouped.items).toMatchObject([
+        { type: 'toolCallSummary', summary: { text: 'Loaded 10 tools, made 2 Roughform calls, made 1 Linear call.' } },
+        warned,
+        { type: 'toolCallSummary', summary: { text: 'Roughform / Search Catalog · 2 calls' } },
+        messageItem(8),
+        { type: 'toolCall', toolCall: { id: 'mcp-9' } },
+      ]);
+      expect(grouped.pendingSummary).toBeUndefined();
+    });
+
     test('can be disabled for full tool output mode', () => {
       const items = [
         toolItem(createToolCall('read-1', 'read')),

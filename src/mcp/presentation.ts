@@ -20,7 +20,7 @@ function count(n: number, noun: string) {
 
 // Some servers return JSON only as a text block. Never parse unbounded text,
 // expose arbitrary fields, or infer the effects of a tool from its name.
-export function presentMCPResult(label: string, readOnly: boolean, content: string,
+export function presentMCPResult(label: string, content: string,
   structured?: unknown, images = 0): MCPPresentation {
   let data = structured;
   const text = content.trimStart();
@@ -66,7 +66,6 @@ export function presentMCPResult(label: string, readOnly: boolean, content: stri
   return {
     label: compact(label),
     summary: compact(parts.join(' · ')),
-    groupable: readOnly && Array.isArray(list) && !images && !alerts.length && !changed && !outcome && !object.message,
     ...(alerts.length && { warning: compact(alerts.join(' · ')) }),
   };
 }

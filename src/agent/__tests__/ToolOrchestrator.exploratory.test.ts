@@ -320,7 +320,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
 
     it.each([false, true])('restores MCP details without a live server (deferred %s)', async deferred => {
       const content = '{"items":[{"id":"raw-id"}]}';
-      const mcp = { label: 'Example / Search', summary: '1 result', groupable: true };
+      const mcp = { label: 'Example / Search', summary: '1 result' };
       const { display, restored } = await replay('mcp-example-search', {}, {
         content, display_content: mcp.summary, _mcp: mcp,
       }, deferred);
