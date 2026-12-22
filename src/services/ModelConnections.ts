@@ -13,40 +13,10 @@ import {
   type Target,
 } from '../config/modelConnections.js';
 import { effortLabel } from '../config/reasoningEffort.js';
-import { listProviderModels, type ProviderModel } from '../llm/ProviderAdapter.js';
 import { ActivityEventType, type Config } from '../types/index.js';
 import { applyRuntimeConfigUpdates } from './RuntimeConfigSync.js';
 import { createModelConfigCoordinator } from './createModelConfigCoordinator.js';
 import type { ServiceRegistry } from './ServiceRegistry.js';
-
-export interface Discovery {
-  entry: Connection;
-  models: ProviderModel[];
-  supported: boolean;
-  error?: string;
-}
-
-export async function discover(config: ConnectionConfig, signal?: AbortSignal, timeout = 5000): Promise<Discovery[]> {
-  return Promise.all(
-    connections(config)
-      .filter(c => !c.disabled)
-      .map(async entry => ({
-        entry,
-        ...(await listProviderModels(entry, timeout, signal)),
-      }))
-  );
-}
-
-export function groupModels(results: Discovery[]) {
-  const groups = new Map<string, string[]>();
-  for (const { entry, models } of results)
-    for (const { name } of models) {
-      const names = groups.get(name) ?? [];
-      if (!names.includes(entry.name)) names.push(entry.name);
-      groups.set(name, names);
-    }
-  return [...groups].sort(([a], [b]) => a.localeCompare(b));
-}
 
 export function notifySelection(registry: ServiceRegistry, patch: Partial<Config>) {
   const data = publicConfigPatch(patch);

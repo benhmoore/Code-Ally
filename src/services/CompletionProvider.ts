@@ -1,6 +1,6 @@
 import { MODEL_DEFAULT_EFFORT } from '../config/constants.js';
 import { EFFORT_LEVELS, effortLabel } from '../config/reasoningEffort.js';
-import { discover, groupModels } from './ModelConnections.js';
+import { discover, groupModels } from './modelCatalog.js';
 import { connections } from '../config/modelConnections.js';
 /**
  * CompletionProvider - Provides context-aware completions

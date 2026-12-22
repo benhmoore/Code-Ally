@@ -1,4 +1,5 @@
-import { chooseWithDetails, currentTarget, discover, groupModels, setEffort, setVision } from '@services/ModelConnections.js';
+import { chooseWithDetails, currentTarget, setEffort, setVision } from '@services/ModelConnections.js';
+import { discover, groupModels } from '@services/modelCatalog.js';
 import { modelEffort, requireConnection, settings, type Target } from '@config/modelConnections.js';
 import { MODEL_DEFAULT_EFFORT } from '@config/constants.js';
 import { EFFORT_LEVELS, effortLabel, parseEffortInput } from '@config/reasoningEffort.js';

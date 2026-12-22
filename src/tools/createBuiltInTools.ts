@@ -20,6 +20,7 @@ import { GlobTool } from './GlobTool.js';
 import { GrepTool } from './GrepTool.js';
 import { KillShellTool } from './KillShellTool.js';
 import { LintTool } from './LintTool.js';
+import { ListModelsTool } from './ListModelsTool.js';
 import { LsTool } from './LsTool.js';
 import { ToolSearchTool } from './ToolSearchTool.js';
 import { MemoryTool } from './MemoryTool.js';
@@ -76,6 +77,7 @@ export function createBuiltInTools(
     new ToolSearchTool(activityStream),
     new TreeTool(activityStream),
     new AgentTool(activityStream),
+    new ListModelsTool(activityStream),
     new SendMessageTool(activityStream),
     new CleanupCallTool(activityStream),
     new TodoWriteTool(activityStream),

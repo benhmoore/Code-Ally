@@ -130,11 +130,11 @@ Continue independent work after launching an agent; use wait only when you need 
             },
             model: {
               type: 'string',
-              description: 'Exact model ID. Set when the user asks for a specific model. Omit to use the current model.',
+              description: 'Exact model ID. Set when the user asks for a specific model, using list-models if you do not know its ID. Omit to use the current model.',
             },
             connection: {
               type: 'string',
-              description: 'Saved connection that serves model. Defaults to the primary connection.',
+              description: 'Saved connection to use for model. Usually omit: the connection serving the model is found, preferring the primary.',
             },
             context_files: {
               type: 'array',
@@ -454,6 +454,7 @@ Continue independent work after launching an agent; use wait only when you need 
         content: task.result,
         agent_used: agentType,
         model: agentModel,
+        ...(params.delegateModel ? { connection: params.delegateModel.connection } : {}),
         _agentModel: agentModel, // Persisted for display; never sent to the model
         duration_seconds: 0,
         ...(task.agent_id ? { agent_id: task.agent_id, ...createAgentPersistenceReminder(task.agent_id) } : {}),

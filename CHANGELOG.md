@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `connection`; the model is checked before the task starts, stays fixed when
   the primary model changes, and is named in the tool result. Without them a
   task uses the current model as before.
+- Ally can see which models your saved connections offer (`list-models`), so
+  "delegate to qwen" no longer needs an exact ID or a search through
+  configuration files. `agent` finds the connection serving a model when
+  `connection` is omitted.
 - Session cost uses current list prices, downloaded daily while an Anthropic or
   OpenAI Responses connection is enabled, and now covers OpenAI Responses.
   `refresh_model_prices` (default on) turns the download off; built-in

@@ -21,10 +21,9 @@ import {
   setEffort,
   setVision,
   followPrimary,
-  groupModels,
   saveConnection,
-  type Discovery,
 } from '@services/ModelConnections.js';
+import { groupModels, type Discovery } from '@services/modelCatalog.js';
 import { listProviderModels, offeredEfforts } from '@llm/ProviderAdapter.js';
 import { ManagementMenu, type MenuPage, type MenuRow } from './ManagementMenu.js';
 

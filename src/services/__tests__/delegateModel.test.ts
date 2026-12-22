@@ -43,9 +43,47 @@ it("uses another connection's credentials, effort, context limit and image suppo
   expect(supportsImages).toBe(false);
 });
 
-it('lists the closest model first when the name is unknown', async () => {
+it('names only the closest models and their connection when the name is unknown', async () => {
   await expect(resolveDelegateModel(config, { model: 'opus 5.6' }))
-    .rejects.toThrow(/Model not found on A: opus 5\.6\. Available models: claude-opus-5-6, .*Other connections: B\./);
+    .rejects.toThrow('Model not found on A: opus 5.6. Closest models, with their connection: claude-opus-5-6 (A).');
+  await expect(resolveDelegateModel(config, { model: 'smal' })).rejects.toThrow('small (B)');
+});
+
+it('finds the only other connection serving the model', async () => {
+  const { config: result, connection } = await resolveDelegateModel(config, { model: 'small' });
+  expect(connection).toBe('B');
+  expect(result).toMatchObject({ endpoint: 'http://b', api_key: 'key-b' });
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['http://a/v1/models', 'http://b/v1/models']);
+});
+
+it('prefers the primary without contacting other connections', async () => {
+  expect((await resolveDelegateModel(config, { model: 'main' })).connection).toBe('A');
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it('asks for a connection when several others serve the model', async () => {
+  const state = config.model_connections!;
+  const several: Config = { ...config, model_connections: { ...state, others: [...state.others, { ...state.others[0]!, name: 'C' }] } };
+  await expect(resolveDelegateModel(several, { model: 'small' })).rejects.toThrow('available on B, C. Set connection');
+});
+
+it('treats a named connection as binding', async () => {
+  await expect(resolveDelegateModel(config, { model: 'small', connection: 'A' }))
+    .rejects.toThrow('Model not found on A: small. Closest models, with their connection: small (B).');
+  await expect(resolveDelegateModel(config, { model: 'main', connection: 'B' }))
+    .rejects.toThrow('main (A)');
+});
+
+it('does not reroute a task when the primary is unreachable', async () => {
+  fetchMock.mockResolvedValueOnce(new Response('', { status: 500 }));
+  await expect(resolveDelegateModel(config, { model: 'small' }))
+    .rejects.toThrow('Could not list models on A: HTTP 500. Closest models, with their connection: small (B).');
+});
+
+it('reports connections that could not be checked', async () => {
+  fetchMock.mockImplementationOnce(async () => Response.json({ data: models['http://a'] }))
+    .mockResolvedValueOnce(new Response('', { status: 503 }));
+  await expect(resolveDelegateModel(config, { model: 'small' })).rejects.toThrow('Not checked: B (HTTP 503).');
 });
 
 it.each(['missing', 'off'])('rejects the unusable connection %s before any request', async connection => {

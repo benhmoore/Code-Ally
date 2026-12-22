@@ -24,6 +24,7 @@ export { ApplyPatchTool } from './ApplyPatchTool.js';
 
 // Advanced tools
 export { AgentTool } from './AgentTool.js';
+export { ListModelsTool } from './ListModelsTool.js';
 export { TodoWriteTool } from './TodoWriteTool.js';
 export { SendMessageTool } from './SendMessageTool.js';
 export { WebFetchTool } from './WebFetchTool.js';
