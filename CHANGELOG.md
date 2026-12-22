@@ -103,6 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool for the run and reports the validated payload on the `result` event.
 
 ### Changed
+- The conversation stays still while Ally works. Tool calls reuse one reserved
+  row, replies stream in their final formatting and do not change when they
+  finish, and the steering hint shares the status row. You can scroll back
+  through a reply while it is being written, and long replies no longer slow
+  the interface.
 - Ally is told when the repository's HEAD moves without it noticing, such as a
   commit from you, another session or another agent. The notice lists the new
   commits once and leaves out ones Ally already saw in a command's output.

@@ -1,4 +1,7 @@
-/** A bounded estimate from streamed text; request latency and tool time are excluded. */
+/**
+ * A bounded estimate from streamed text; request latency and tool time are excluded.
+ * Once published, the estimate stays until the next sample produces its own.
+ */
 export class GenerationRate {
   private startedAt?: number;
   private characters = 0;
@@ -10,7 +13,6 @@ export class GenerationRate {
     this.startedAt = undefined;
     this.characters = 0;
     this.publishedAt = 0;
-    this.rate = undefined;
     this.active = true;
   }
 
@@ -20,7 +22,7 @@ export class GenerationRate {
       // The first chunk establishes arrival time; counting its contents would
       // attribute time spent waiting for output to generation after that instant.
       this.startedAt = timestamp;
-      return undefined;
+      return this.rate;
     }
     if (timestamp < this.startedAt) return this.rate;
     this.characters += Array.from(chunk).length;
@@ -33,5 +35,10 @@ export class GenerationRate {
   }
 
   stop(): void { this.active = false; }
-  clear(): void { this.start(); this.stop(); }
+
+  clear(): void {
+    this.rate = undefined;
+    this.start();
+    this.stop();
+  }
 }

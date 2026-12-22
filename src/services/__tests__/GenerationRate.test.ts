@@ -24,6 +24,24 @@ describe('stream generation rate', () => {
     expect(rate.add('late event', 4000)).toBeUndefined();
   });
 
+  it('keeps the last estimate until the next sample replaces it', () => {
+    const rate = new GenerationRate();
+    rate.start();
+    rate.add('first', 1000);
+    expect(rate.add('a'.repeat(80), 2000)).toBe(20);
+    rate.stop();
+    rate.start();
+    // The first chunk and a sub-half-second chunk still report the old estimate.
+    expect(rate.add('second', 3000)).toBe(20);
+    expect(rate.add('b'.repeat(20), 3100)).toBe(20);
+    // The new sample publishes from its own characters, not blended with the old ones.
+    expect(rate.add('c'.repeat(240), 4000)).toBe(65);
+    rate.clear();
+    expect(rate.add('late event', 5000)).toBeUndefined();
+    rate.start();
+    expect(rate.add('again', 6000)).toBeUndefined();
+  });
+
   it('counts Unicode code points and publishes at most once a second', () => {
     const rate = new GenerationRate();
     rate.start();

@@ -21,6 +21,8 @@ interface MessageDisplayProps {
    * applied by the parent. Falls back to the conversation content width.
    */
   width?: number;
+  /** The message is still being written. */
+  streaming?: boolean;
 }
 
 /**
@@ -49,7 +51,7 @@ const formatAgentName = (agentName: string): string => {
     .join(' ');
 };
 
-const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, config, currentAgent, width }) => {
+const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, config, currentAgent, width, streaming }) => {
   const { role, content, name } = message;
   const showThinking = config?.show_thinking_in_chat ?? false;
   const fallbackWidth = useContentWidth();
@@ -117,7 +119,7 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
               {showAgentPrefix && (
                 <Text dimColor italic>{agentPrefix}</Text>
               )}
-              <MarkdownText content={safeContent} width={contentWidth} hyperlinks={terminalHyperlinksEnabled(config)} />
+              <MarkdownText content={safeContent} width={contentWidth} hyperlinks={terminalHyperlinksEnabled(config)} streaming={streaming} />
             </>
           )
         )}
@@ -182,7 +184,8 @@ export const MessageDisplay = React.memo(
       prevProps.message === nextProps.message &&
       prevProps.config === nextProps.config &&
       prevProps.currentAgent === nextProps.currentAgent &&
-      prevProps.width === nextProps.width
+      prevProps.width === nextProps.width &&
+      prevProps.streaming === nextProps.streaming
     );
   }
 );

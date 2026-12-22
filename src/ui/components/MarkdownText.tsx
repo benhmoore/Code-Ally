@@ -12,7 +12,7 @@
  * - Tables with bordered formatting
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Box, Text } from 'ink';
 import { marked } from 'marked';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
@@ -22,9 +22,12 @@ import { padAnsiToWidth, truncateAnsiToWidth, visibleLength, wrapAnsiText } from
 import { hyperlink } from '@utils/terminal.js';
 import { UI_SYMBOLS } from '@config/uiSymbols.js';
 import { UI_COLORS } from '../constants/colors.js';
+import { CulledColumn, culledPrefix, useCullingDistance } from './CulledColumn.js';
 import { logger } from '@services/Logger.js';
 import { LRUCache } from '@utils/LRUCache.js';
 import { contentHash } from '@utils/contentHash.js';
+import { IncrementalBlocks } from '../utils/streamingMarkdown.js';
+import { IncrementalHighlight } from '../utils/incrementalHighlight.js';
 
 // Non-cell horizontal chrome for a rendered table row, derived so that a data
 // row is exactly as wide as the border lines:
@@ -97,6 +100,8 @@ export interface MarkdownTextProps {
   width?: number;
   /** Render markdown links as clickable OSC 8 hyperlinks. */
   hyperlinks?: boolean;
+  /** The content is still growing: reuse finished blocks and keep partial results out of shared caches. */
+  streaming?: boolean;
 }
 
 /**
@@ -142,14 +147,17 @@ export interface ParsedNode {
  * Parses markdown and renders it with appropriate terminal styling.
  * Uses marked for parsing and cli-highlight for syntax highlighting.
  */
-export const MarkdownText: React.FC<MarkdownTextProps> = ({ content, theme, width, hyperlinks = false }) => {
+export const MarkdownText: React.FC<MarkdownTextProps> = ({ content, theme, width, hyperlinks = false, streaming = false }) => {
   // Use singleton instance for better performance (avoids creating new instances)
   const highlighter = useMemo(() => SyntaxHighlighter.getInstance(theme), [theme]);
   // Width flows from the layout owner; fall back to the conversation content width.
   const fallbackWidth = useContentWidth();
   const contentWidth = width ?? fallbackWidth;
 
+  const [incremental] = useState(() => new IncrementalBlocks(parseTokens));
   const parsed = useMemo(() => {
+    if (streaming) return parseSafely(content, () => incremental.parse(content));
+
     // Generate cache key from content hash
     const cacheKey = contentHash(content);
 
@@ -166,14 +174,13 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({ content, theme, widt
     markdownParseCache.set(cacheKey, result);
 
     return result;
-  }, [content]);
+  }, [content, streaming, incremental]);
 
   return (
-    <Box flexDirection="column" width={contentWidth}>
-      {parsed.map((node, idx) => (
-        <RenderNode key={idx} node={node} highlighter={highlighter} width={contentWidth} hyperlinks={hyperlinks} />
-      ))}
-    </Box>
+    <CulledColumn items={parsed} width={contentWidth} render={(node, index) => (
+      <RenderNode node={node} highlighter={highlighter} width={contentWidth} hyperlinks={hyperlinks}
+        streaming={streaming && index === parsed.length - 1} />
+    )}/>
   );
 };
 
@@ -182,8 +189,12 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({ content, theme, widt
  * the component itself still owns caching and layout.
  */
 export function parseMarkdownContent(content: string): ParsedNode[] {
+  return parseSafely(content, () => parseTokens(marked.lexer(content)));
+}
+
+function parseSafely(content: string, parse: () => ParsedNode[]): ParsedNode[] {
   try {
-    return parseTokens(marked.lexer(content));
+    return parse();
   } catch {
     // Fallback to plain text if parsing fails. Do not cache errors; they may be
     // caused by transient parser state or unusual partial streaming content.
@@ -285,18 +296,29 @@ function parseTokens(tokens: any[]): ParsedNode[] {
   return nodes;
 }
 
+interface RenderNodeProps {
+  node: ParsedNode;
+  highlighter: SyntaxHighlighter;
+  width: number;
+  hyperlinks: boolean;
+  /** More text may still be appended to this node. */
+  streaming: boolean;
+}
+
 /**
- * Render a single parsed node
+ * Render a single parsed node. Memoized because finished blocks keep their
+ * identity while a reply streams.
  */
-const RenderNode: React.FC<{ node: ParsedNode; highlighter: SyntaxHighlighter; width: number; hyperlinks: boolean }> = ({
+const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
   node,
   highlighter,
   width,
   hyperlinks,
-}) => {
+  streaming,
+}) {
   const renderOptions: TerminalRenderOptions = { hyperlinks };
   if (node.type === 'code') {
-    return <CodeBlockRenderer content={node.content || ''} language={node.language} highlighter={highlighter} width={width} />;
+    return <CodeBlockRenderer content={node.content || ''} language={node.language} highlighter={highlighter} width={width} streaming={streaming} />;
   }
 
   if (node.type === 'heading') {
@@ -326,7 +348,7 @@ const RenderNode: React.FC<{ node: ParsedNode; highlighter: SyntaxHighlighter; w
               {item.children && item.children.length > 0 && (
                 <Box flexDirection="column" paddingLeft={2}>
                   {item.children.map((child, childIdx) => (
-                    <RenderNode key={childIdx} node={child} highlighter={highlighter} width={Math.max(1, width - 2)} hyperlinks={hyperlinks} />
+                    <RenderNode key={childIdx} node={child} highlighter={highlighter} width={Math.max(1, width - 2)} hyperlinks={hyperlinks} streaming={streaming} />
                   ))}
                 </Box>
               )}
@@ -397,7 +419,7 @@ const RenderNode: React.FC<{ node: ParsedNode; highlighter: SyntaxHighlighter; w
   }
 
   return null;
-};
+});
 
 /**
  * Blockquote Renderer Component
@@ -433,17 +455,27 @@ const BlockquoteRenderer: React.FC<{ content: string; width: number }> = ({ cont
  * Renders code blocks with fixed-width borders that don't shift based on content.
  * Uses terminal width to ensure consistent border alignment regardless of content indentation.
  */
-const CodeBlockRenderer: React.FC<{ content: string; language?: string; highlighter: SyntaxHighlighter; width: number }> = ({
-  content,
-  language,
-  highlighter,
-  width,
-}) => {
-  // Keep the language in the top rule. A continuation gutter distinguishes
-  // soft wraps from actual newlines without dropping the end of a command.
+const CodeBlockRenderer: React.FC<{
+  content: string; language?: string; highlighter: SyntaxHighlighter; width: number; streaming: boolean;
+}> = ({ content, language, highlighter, width, streaming }) => {
   const framed = width >= 12;
+  const [incremental] = useState(() => new IncrementalHighlight());
+  const lines = useMemo(
+    () => (streaming ? incremental.highlight(content, language, highlighter) : highlighter.highlight(content, { language })).split('\n'),
+    [content, language, highlighter, streaming, incremental],
+  );
   const availableWidth = Math.max(1, width - (framed ? 4 : 0));
-  const highlighted = highlighter.highlight(content, { language });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Row counts hold for one width only.
+  const rowCounts = useMemo(() => new Map<string, number>(), [availableWidth]);
+  const distance = useCullingDistance();
+  const culled = distance === Infinity ? { count: 0, rows: 0 } : culledPrefix(content.split('\n').map(line => {
+    const known = rowCounts.get(line);
+    if (known !== undefined) return known;
+    const rows = wrapAnsiText(line, availableWidth, { preserveWhitespace: true }).length;
+    rowCounts.set(line, rows);
+    return rows;
+  }), distance);
+  // Keep the language in the top rule.
   const label = truncateAnsiToWidth(language || 'code', Math.max(1, width - 6));
   const rule = UI_SYMBOLS.BORDER.HORIZONTAL;
   return (
@@ -451,18 +483,28 @@ const CodeBlockRenderer: React.FC<{ content: string; language?: string; highligh
       {framed && (
         <Text dimColor>┌─ {label} {rule.repeat(width - 5 - visibleLength(label))}┐</Text>
       )}
-      {highlighted.split('\n').map((line, index) =>
-        wrapAnsiText(line, availableWidth, { preserveWhitespace: true }).map((part, row) => (
-          <Box key={index + '-' + row}>
-            {framed && <Text dimColor>{row ? '┊ ' : '│ '}</Text>}
-            <Text>{padAnsiToWidth(part, availableWidth)}</Text>
-            {framed && <Text dimColor> │</Text>}
-          </Box>
-        )))}
+      {culled.count > 0 && <Box height={culled.rows} flexShrink={0} />}
+      {lines.slice(culled.count).map((line, offset) => (
+        <CodeLine key={culled.count + offset} line={line} availableWidth={availableWidth} framed={framed} />
+      ))}
       {framed && <Text dimColor>└{rule.repeat(width - 2)}┘</Text>}
     </Box>
   );
 };
+
+/** One source line. A continuation gutter distinguishes soft wraps from actual
+ * newlines without dropping the end of a command. */
+const CodeLine = React.memo(function CodeLine({ line, availableWidth, framed }: { line: string; availableWidth: number; framed: boolean }) {
+  return <>
+    {wrapAnsiText(line, availableWidth, { preserveWhitespace: true }).map((part, row) => (
+      <Box key={row}>
+        {framed && <Text dimColor>{row ? '┊ ' : '│ '}</Text>}
+        <Text>{padAnsiToWidth(part, availableWidth)}</Text>
+        {framed && <Text dimColor> │</Text>}
+      </Box>
+    ))}
+  </>;
+});
 
 /**
  * Table Renderer Component

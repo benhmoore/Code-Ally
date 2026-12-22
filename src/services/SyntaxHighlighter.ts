@@ -18,6 +18,8 @@ export interface HighlightOptions {
   language?: string;
   filePath?: string;
   theme?: string;
+  /** Leave the result out of the cache; the code is about to change. */
+  transient?: boolean;
 }
 
 const EXTENSION_LANGUAGE_MAP: Record<string, string> = {
@@ -276,8 +278,7 @@ export class SyntaxHighlighter {
       // Check if language is supported
       if (language && supportsLanguage(language)) {
         const result = highlight(code, { language, theme });
-        // Cache the result
-        this.cache.set(code, language, theme, result);
+        if (!options.transient) this.cache.set(code, language, theme, result);
         return result;
       }
       return code;

@@ -47,6 +47,10 @@ import { UI_COLORS } from './constants/colors.js';
 import { PointerProvider, shouldTrackPointer } from './contexts/PointerContext.js';
 import type { TerminalInputStream } from '@utils/terminalInput.js';
 
+/** Shown on the status row, longest first. Constant so the memoized status keeps its props. */
+const MAIN_STEERING_HINTS = ['Enter steers · Alt+Enter queues a follow-up', 'Enter steers · Alt+Enter queues', 'Enter steers'] as const;
+const CHILD_STEERING_HINTS = ['Enter steers this agent', 'Enter steers'] as const;
+
 /**
  * Props for the App component
  */
@@ -321,6 +325,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       awaitingHuman={(modal.activeModal?.kind === 'permission' && !['working', 'reconsidering'].includes(modal.activeModal.queue[0]?.phase ?? '')) || modal.activeModal?.kind === 'planApproval' ? 'approval' : modal.activeModal?.kind === 'toolForm' ? 'input' : undefined}
       activityStream={isChildSelected ? foregroundAgent.getActivityStream() : undefined}
       hideTodos={isChildSelected}
+      steeringHints={isChildSelected ? CHILD_STEERING_HINTS : MAIN_STEERING_HINTS}
     />
   );
 
@@ -360,14 +365,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           {!displayedIsThinking && !displayedIsCompacting && !isCancelling && (
             <IdleStatus source={conversationSource} completed={!!completedChild}
               agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined} compact={terminalRows < 14}/>
-          )}
-
-          {terminalRows >= 16 && displayedIsThinking && (
-            <Box paddingLeft={1}>
-              <Text dimColor wrap="truncate-end">
-                {isChildSelected ? 'Enter steers this agent' : 'Enter steers · Alt+Enter queues a follow-up'}
-              </Text>
-            </Box>
           )}
 
           {terminalRows >= 16 && fleet.backgroundStatus && <Box paddingLeft={1}><Text dimColor wrap="truncate-end">{fleet.backgroundStatus}</Text></Box>}

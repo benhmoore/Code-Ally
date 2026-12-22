@@ -27,12 +27,12 @@ import type {
 import { getNoticeColor, getStatusColor, getStatusIcon } from '../utils/statusUtils.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
-import { wrapAnsiText } from '@utils/terminalText.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { liveRegionBudget } from '../utils/layout.js';
 import { fitToolsToBudget } from '../utils/liveToolCalls.js';
 import { findActiveBatch, needsOwnRow, type ToolBatch } from '../utils/toolBatch.js';
 import { ToolBatchProgress } from './ToolBatchProgress.js';
+import { presentableMarkdown } from '../utils/streamingMarkdown.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -61,6 +61,10 @@ interface ConversationViewProps {
   isThinking?: boolean;
   /** Current streaming content (if any) */
   streamingContent?: string;
+  /** Transcript key for the reply being streamed */
+  streamingKey?: string;
+  /** Keys that recorded messages were streamed under */
+  streamedKeys?: ReadonlyMap<string, string>;
   /** Active tool calls to display */
   activeToolCalls?: ToolCallState[];
   /** Compaction notices to display */
@@ -188,7 +192,7 @@ function renderToolCallTree(
  * Item that can be rendered chronologically (either a message, tool call, compaction notice, rewind notice, or status message)
  */
 type TimelineItem =
-  | { type: 'message'; message: Message; index: number; timestamp: number }
+  | { type: 'message'; message: Message; index: number; timestamp: number; streaming?: boolean }
   | ToolCallTimelineItem
   | { type: 'compactionNotice'; notice: CompactionNotice; timestamp: number }
   | { type: 'rewindNotice'; notice: RewindNotice; timestamp: number }
@@ -298,24 +302,31 @@ const ToolCallSummaryDisplay: React.FC<{ summary: ToolCallSummary }> = ({ summar
 // Bound measurement work while several tools run at once.
 const MAX_VISIBLE_RUNNING_TOOLS = 8;
 
-/**
- * Maximum lines of streaming content to display.
- * Prevents unbounded dynamic output growth during long streaming responses.
- */
-const MAX_STREAMING_LINES = 60;
+/** A one-line call and the blank line above it. */
+const TOOL_SLOT_ROWS = 2;
+/** Shorter terminals need every row for content. */
+const TOOL_SLOT_MIN_TERMINAL_ROWS = 16;
+
+/** Whether tools have run since the last message with text, so another call is likely to follow. */
+function isBetweenToolCalls(messages: readonly Message[], calls: readonly ToolCallState[]): boolean {
+  const lastText = messages.findLast(message => !isModelOnlyMessage(message) && message.content?.trim());
+  return calls.some(call => call.startTime >= (lastText?.timestamp ?? 0));
+}
 
 export const ActiveContent = React.memo<{
   runningToolCalls: (ToolCallTreeNode | ToolBatch)[];
   spacingBefore?: boolean;
-  streamingContent?: string;
+  /** Keep room for the next call, so calls starting and ending do not move the transcript. */
+  holdSlot?: boolean;
   config?: Partial<Config>;
   compactionNotices?: CompactionNotice[];
   width: number;
   onToggleToolCall?: (id: string) => void;
-}>(({ runningToolCalls, spacingBefore, streamingContent, config, compactionNotices, width, onToggleToolCall }) => {
+}>(({ runningToolCalls, spacingBefore, holdSlot, config, compactionNotices, width, onToggleToolCall }) => {
   const terminalRows = useTerminalRows();
   const layout = useBottomLayout();
   const maxActiveHeight = Math.min(liveRegionBudget(terminalRows), layout?.liveRows ?? Infinity);
+  const slotRows = holdSlot && terminalRows >= TOOL_SLOT_MIN_TERMINAL_ROWS ? TOOL_SLOT_ROWS - Number(!spacingBefore) : 0;
 
   // Measure the actual renderer, rather than keeping a second approximation of
   // every row it can produce. This subtree
@@ -344,31 +355,16 @@ export const ActiveContent = React.memo<{
       <Box position="absolute" width={width} flexDirection="column">{visibleRunning.map(call => toolView(call, true))}</Box>
     </Box>
   );
-  if (maxActiveHeight === 0 || (visibleRunning.length === 0 && !streamingContent)) return measurement;
+  if (maxActiveHeight === 0 || (visibleRunning.length === 0 && slotRows === 0)) return measurement;
 
   const hiddenToolCount = runningToolCalls.length - visibleRunning.length;
-  const noticeBudget = Math.max(0, maxActiveHeight - (streamingContent ? 1 : 0) - (visibleRunning.length ? 1 : 0));
-  const showHidden = hiddenToolCount > 0 && noticeBudget > 0;
+  const showHidden = hiddenToolCount > 0 && maxActiveHeight > 1;
   const noticeRows = Number(showHidden);
 
-  // The newest streaming lines come first within the budget; tools take what
-  // is left, dropping the oldest, so an expanded call never hides the reply.
-  const rowsFor = (toolCall: ToolCallTreeNode | ToolBatch) => measuredRows.get(toolCall.id) ?? 0;
-  const reservedToolRows = visibleRunning.length ? Math.min(rowsFor(visibleRunning.at(-1)!), Math.floor(maxActiveHeight / 2)) : 0;
-  let displayStreaming = streamingContent?.trimStart();
-  let streamingRows = 0;
-  if (displayStreaming) {
-    const lines = wrapAnsiText(displayStreaming.slice(-maxActiveHeight * width * 4), Math.max(1, width - 2));
-    const availableStreamingRows = Math.max(1, Math.min(MAX_STREAMING_LINES, maxActiveHeight - noticeRows - reservedToolRows));
-    if (lines.length > availableStreamingRows) {
-      displayStreaming = lines.slice(-availableStreamingRows).join('\n');
-    } else {
-      displayStreaming = lines.join('\n');
-    }
-    streamingRows = Math.min(lines.length, availableStreamingRows);
-  }
-  const toolBudget = Math.max(0, maxActiveHeight - noticeRows - streamingRows);
-  const visibleTools = toolBudget === 0 ? [] : fitToolsToBudget(visibleRunning.filter(call => rowsFor(call) > 0), toolBudget, rowsFor);
+  // Ink can paint before a new call is measured. Nearly every call is one row.
+  const rowsFor = (toolCall: ToolCallTreeNode | ToolBatch) => measuredRows.get(toolCall.id) ?? 1;
+  const toolBudget = maxActiveHeight - noticeRows;
+  const visibleTools = fitToolsToBudget(visibleRunning, toolBudget, rowsFor);
 
   // Match completed transcript spacing while keeping actual tool rows
   // ahead of whitespace when the live viewport is tight.
@@ -377,12 +373,9 @@ export const ActiveContent = React.memo<{
   const innerGaps = Math.max(0, visibleTools.length - 1);
   const gap = toolRows + leadingGap + innerGaps <= toolBudget ? 1 : 0;
   const toolHeight = Math.min(toolBudget, toolRows + leadingGap + innerGaps * gap);
-  const measuredHeight = noticeRows + streamingRows + toolHeight;
-  const constrainedHeight = Math.min(maxActiveHeight, Math.max(1, measuredHeight));
+  const constrainedHeight = Math.min(maxActiveHeight, Math.max(slotRows, noticeRows + toolHeight));
 
   return (
-    // The shell owns the outer clip when docked; the tool-only viewport
-    // separately bounds expanded content before the streaming reply.
     <Box flexDirection="column" height={constrainedHeight} overflowY="hidden">
       {measurement}
       {showHidden && (
@@ -394,24 +387,22 @@ export const ActiveContent = React.memo<{
       <Box flexDirection="column" flexShrink={0} height={toolHeight} paddingTop={leadingGap} gap={gap} overflowY="hidden">
         {visibleTools.map(call => toolView(call))}
       </Box>
-
-      {displayStreaming && (
-        <Box paddingLeft={2}>
-          <Text dimColor>{displayStreaming}</Text>
-        </Box>
-      )}
     </Box>
   );
 });
 
 /**
- * ConversationView - renders completed and active content separately
- * Completed entries are windowed independently from streaming updates.
+ * ConversationView - renders the transcript, then running tools.
+ * A streaming reply is a transcript entry from its first line, so finishing it
+ * changes nothing on screen.
  */
 const ConversationViewComponent: React.FC<ConversationViewProps> = ({
   messages,
+  isThinking = false,
   expandTools = false,
   streamingContent,
+  streamingKey = 'reply',
+  streamedKeys,
   activeToolCalls = [],
   compactionNotices = [],
   rewindNotices = [],
@@ -545,9 +536,20 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
     (entry: TimelineEntry) => searchableText(entry, config?.show_full_tool_output),
     [config?.show_full_tool_output],
   );
-  const entries = React.useMemo(() => completedTimeline.map((item, index) => ({
-    key: timelineItemKey(item), item, spacingBefore: index > 0,
-  })), [completedTimeline]);
+  const completedEntries = React.useMemo(() => completedTimeline.map((item, index): TimelineEntry => ({
+    key: (item.type === 'message' && item.message.id && streamedKeys?.get(item.message.id)) || timelineItemKey(item),
+    item, spacingBefore: index > 0,
+  })), [completedTimeline, streamedKeys]);
+
+  // Text sent alongside an approval request is discarded, so it is not shown.
+  const awaitingUser = runningToolCalls.some(call => call.status === 'awaiting_user');
+  const streamingText = React.useMemo(() => awaitingUser || !streamingContent ? '' : presentableMarkdown(streamingContent).trim(),
+    [awaitingUser, streamingContent]);
+  const entries = React.useMemo((): TimelineEntry[] => streamingText ? [...completedEntries, {
+    key: streamingKey, spacingBefore: completedEntries.length > 0,
+    item: { type: 'message', streaming: true, message: { role: 'assistant', content: streamingText }, index: -1, timestamp: 0 },
+  }] : completedEntries, [completedEntries, streamingText, streamingKey]);
+  const holdToolSlot = isThinking && !streamingText && isBetweenToolCalls(messages, toolCallTree);
 
   const renderCompletedItem = React.useCallback((entry: TimelineEntry) => {
     const divider = createDivider(terminalWidth - LAYOUT.MESSAGE_INDENT);
@@ -559,13 +561,14 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
         const indent = isUser ? 0 : LAYOUT.MESSAGE_INDENT;
         const messagePadding = isUser ? {} : { paddingLeft: indent };
         return (
-          <Box key={`msg-${item.message.id || item.index}`} {...spacing} {...messagePadding}>
+          <Box {...spacing} {...messagePadding}>
             <ErrorBoundary label={`message-${item.message.id || item.index}`}>
               <MessageDisplay
                 message={item.message}
                 config={config}
                 currentAgent={currentAgent}
                 width={Math.max(1, terminalWidth - indent)}
+                streaming={item.streaming}
               />
             </ErrorBoundary>
           </Box>
@@ -687,7 +690,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
         <ActiveContent
           runningToolCalls={liveRows}
           spacingBefore={entries.length > 0}
-          streamingContent={runningToolCalls.some(call => call.status === 'awaiting_user') ? undefined : streamingContent}
+          holdSlot={holdToolSlot}
           config={config}
           compactionNotices={compactionNotices}
           width={terminalWidth}

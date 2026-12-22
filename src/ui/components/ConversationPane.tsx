@@ -8,7 +8,7 @@ import { useConversationSelector, type ConversationSource, shallowEqual } from '
 
 const selectTranscript = (view: ConversationViewSnapshot) => ({
   messages: view.messages, activeToolCalls: view.activeToolCalls,
-  streamingContent: view.streamingContent, isThinking: view.isThinking,
+  streamingContent: view.streamingContent, streamingKey: view.streamingKey, streamedKeys: view.streamedKeys, isThinking: view.isThinking,
   compactionNotices: view.compactionNotices, statusMessages: view.statusMessages,
 });
 type Props = Omit<React.ComponentProps<typeof ConversationView>, keyof ReturnType<typeof selectTranscript>> & {

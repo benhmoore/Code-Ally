@@ -13,7 +13,7 @@ import { UI_COLORS } from '../constants/colors.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
+import { padAnsiToWidth, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
@@ -25,7 +25,18 @@ interface StatusIndicatorProps {
   awaitingHuman?: 'approval' | 'input';
   activityStream?: ActivityStream;
   hideTodos?: boolean;
+  /** Steering hints, longest first; the longest that fits is shown at the right edge. */
+  steeringHints?: readonly string[];
 }
+
+/**
+ * The label alternates between 'Thinking' and 'Running tools' on every tool
+ * step; padding it to the widest keeps elapsed time and 'esc interrupt' still.
+ */
+const LABEL_WIDTH = 'Running tools'.length;
+/** One cell of right padding keeps the steering hint off the last column. */
+const RIGHT_GUTTER = 1;
+const HINT_GAP = 2;
 
 /** Only the selected conversation's own executing tools describe its work.
  * Nested child calls and background fleet activity never imply foreground waiting. */
@@ -62,6 +73,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   dialogOpen,
   activityStream: selectedActivityStream,
   hideTodos = false,
+  steeringHints,
 }) => {
   const { reviewing } = usePermissionSnapshot('manual');
   const ownParentId = selectedActivityStream?.getParentId();
@@ -244,30 +256,40 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   ].filter(Boolean).map(value => ' · ' + value).join('');
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.
-  const labelWidth = Math.max(1, width - 3 - visibleLength(suffix));
-  const visibleLabel = truncateAnsiToWidth(label.replace(/\s+/g, ' '), labelWidth, '…');
+  const labelWidth = Math.max(1, width - 3 - RIGHT_GUTTER - visibleLength(suffix));
+  const truncatedLabel = truncateAnsiToWidth(label.replace(/\s+/g, ' '), labelWidth, '…');
+  const visibleLabel = suffix
+    ? padAnsiToWidth(truncatedLabel, Math.min(LABEL_WIDTH, labelWidth))
+    : truncatedLabel;
+
+  const canSteer = isProcessing && !isCancelling && !isCompacting && !awaitingHuman && !dialogOpen;
+  const hintWidth = labelWidth - visibleLength(visibleLabel) - HINT_GAP;
+  const steeringHint = canSteer ? steeringHints?.find(hint => visibleLength(hint) <= hintWidth) : undefined;
 
   if (!active) return null;
   if (waiting) return (
-    <Box paddingLeft={1} width={width}>
+    <Box paddingLeft={1} paddingRight={RIGHT_GUTTER} width={width}>
       <Text color={UI_COLORS.PRIMARY}>◌ {visibleLabel}</Text>
       <Text dimColor>{suffix}</Text>
     </Box>
   );
 
   return (
-    <Box paddingLeft={1} width={width}>
-      <ProgressIndicator
-        type={showBlink ? 'blink' : 'arc'}
-        color={isCancelling ? UI_COLORS.ERROR : showBlink ? UI_COLORS.TEXT_DIM : UI_COLORS.PRIMARY}
-      />
-      <FreshnessLabel
-        text={visibleLabel}
-        getSilenceMs={getSilenceMs}
-        color={isCancelling ? UI_COLORS.ERROR : undefined}
-        dimmed={showBlink}
-      />
-      <Text dimColor>{suffix}</Text>
+    <Box paddingLeft={1} paddingRight={RIGHT_GUTTER} width={width} justifyContent="space-between">
+      <Box>
+        <ProgressIndicator
+          type={showBlink ? 'blink' : 'arc'}
+          color={isCancelling ? UI_COLORS.ERROR : showBlink ? UI_COLORS.TEXT_DIM : UI_COLORS.PRIMARY}
+        />
+        <FreshnessLabel
+          text={visibleLabel}
+          getSilenceMs={getSilenceMs}
+          color={isCancelling ? UI_COLORS.ERROR : undefined}
+          dimmed={showBlink}
+        />
+        <Text dimColor>{suffix}</Text>
+      </Box>
+      {steeringHint && <Text dimColor wrap="truncate-end">{steeringHint}</Text>}
     </Box>
   );
 };

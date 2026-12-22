@@ -1,13 +1,16 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
 import { useBottomLayout } from './BottomAlignedLayout.js';
+import { FollowingLatest } from './CulledColumn.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { stripAnsi } from '@utils/terminalText.js';
 
 interface Anchor {
   key: string;
-  /** Relative position in the entry, preserved when its wrapped height changes. */
+  /** Relative position in the entry, preserved when a new width rewraps it. */
   fraction: number;
+  /** Exact position at the width it was read at, so an entry that is still growing stays put. */
+  exact?: { row: number; width: number };
 }
 
 interface Props<T> {
@@ -39,7 +42,7 @@ export function TranscriptViewport<T extends { key: string }>({
       return index < 0 ? [] : [{ key: entry.key, fraction: index / text.length }];
     }).reverse();
   }, [entries, query, searchableText]);
-  const selected = matches.length ? matches[match % matches.length] : undefined;
+  const selected: Anchor | undefined = matches.length ? matches[match % matches.length] : undefined;
   const position = selected ?? anchor;
   const index = position ? entries.findIndex(entry => entry.key === position.key) : -1;
   const browsing = index >= 0;
@@ -75,7 +78,9 @@ export function TranscriptViewport<T extends { key: string }>({
     const active = live.current ? measureElement(live.current).height : 0;
     const top = browsing && position
       ? heights.slice(0, index - start).reduce((sum, value) => sum + value, 0)
-        + Math.floor(position.fraction * heights[index - start]! + 1e-8)
+        + (position.exact?.width === width
+          ? Math.min(position.exact.row, Math.max(0, heights[index - start]! - 1))
+          : Math.floor(position.fraction * heights[index - start]! + 1e-8))
       : Math.max(0, total + active - layout.liveRows);
     if (browsing) setOffset(top);
 
@@ -103,7 +108,7 @@ export function TranscriptViewport<T extends { key: string }>({
         let remaining = next;
         for (const [i, size] of heights.entries()) {
           if (remaining < size) {
-            setAnchor({ key: entries[start + i]!.key, fraction: remaining / size });
+            setAnchor({ key: entries[start + i]!.key, fraction: remaining / size, exact: { row: remaining, width } });
             break;
           }
           remaining -= size;
@@ -138,10 +143,10 @@ export function TranscriptViewport<T extends { key: string }>({
         <Box position="absolute" top={-offset} width={width} flexDirection="column">{items}</Box>
       </Box>
     ) : (
-      <>
+      <FollowingLatest.Provider value={layout !== null}>
         {items}
         <Box ref={live} flexDirection="column" flexShrink={0}>{children}</Box>
-      </>
+      </FollowingLatest.Provider>
     )}
     {query !== null ? (
       <Text wrap="truncate-end" color="cyan">

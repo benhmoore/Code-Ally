@@ -12,6 +12,10 @@ export interface ConversationViewSnapshot {
   messages: Message[];
   activeToolCalls: ToolCallState[];
   streamingContent?: string;
+  /** Identifies the reply being streamed. */
+  streamingKey?: string;
+  /** Recorded message ID to the key its text was streamed under, so a reader's place survives completion. */
+  streamedKeys?: ReadonlyMap<string, string>;
   isThinking: boolean;
   isCompacting: boolean;
   contextUsage: number;
@@ -33,6 +37,7 @@ export class ConversationViewStore {
   private readonly unsubscribe: () => void;
   private displayMessages: Message[] = [];
   private readonly messageIds = new Set<string>();
+  private streamCount = 0;
   private notificationTimer?: ReturnType<typeof setTimeout>;
   private confirmationTimer?: ReturnType<typeof setTimeout>;
   private closed = false;
@@ -142,7 +147,7 @@ export class ConversationViewStore {
     this.publish({ messages: boundVisibleMessages(messages.map(message =>
       message.role === 'assistant' && message.content && this.displayMessages.some(display => display.thinking === message.thinking && display.thinking)
         ? { ...message, thinking: undefined } : message)), activeToolCalls: boundToolCalls([...calls.values()]),
-      ...(replace ? { confirmation: undefined, progress: undefined, fallback: undefined, generationRate: undefined, streamingContent: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
+      ...(replace ? { confirmation: undefined, progress: undefined, fallback: undefined, generationRate: undefined, streamingContent: undefined, streamedKeys: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
   };
 
   private appendMessage(message: Message): void {
@@ -191,6 +196,14 @@ export class ConversationViewStore {
     const messages = boundVisibleMessages([...this.snapshot.messages, message]);
     this.messageIds.clear();
     for (const retainedMessage of messages) if (retainedMessage.id) this.messageIds.add(retainedMessage.id);
+    // Replace the streamed text with its recorded message in one update; showing
+    // both, or neither, would move the transcript.
+    const { streamingContent, streamingKey } = this.snapshot;
+    if (message.role === 'assistant' && message.content && message.id && streamingContent !== undefined && streamingKey) {
+      const streamedKeys = new Map([...this.snapshot.streamedKeys ?? []].filter(([id]) => this.messageIds.has(id)));
+      this.publish({ messages, activeToolCalls, streamingContent: undefined, streamedKeys: streamedKeys.set(message.id, streamingKey) });
+      return;
+    }
     this.publish({ messages, activeToolCalls });
   }
 
@@ -227,7 +240,7 @@ export class ConversationViewStore {
         this.displayMessages = [];
         this.messageIds.clear();
         this.generationRate.clear();
-        this.publish({ confirmation: undefined, progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined });
+        this.publish({ confirmation: undefined, progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, streamedKeys: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined });
         break;
       case ActivityEventType.THOUGHT_CHUNK: {
         const key = event.parentId || 'root';
@@ -251,7 +264,7 @@ export class ConversationViewStore {
       case ActivityEventType.MODEL_REQUEST_START:
         if (own) {
           this.generationRate.start();
-          this.publish({ progress: undefined, isThinking: true, generationRate: undefined });
+          this.publish({ progress: undefined, isThinking: true });
         }
         break;
       case ActivityEventType.MODEL_REQUEST_END:
@@ -264,6 +277,7 @@ export class ConversationViewStore {
         if (own && data.chunk) this.publish({
           progress: undefined,
           generationRate: this.generationRate.add(data.chunk, event.timestamp),
+          ...(this.snapshot.streamingContent === undefined && { streamingKey: `reply-${++this.streamCount}` }),
           streamingContent: ((this.snapshot.streamingContent ?? '') + data.chunk).slice(-4 * 1024 * 1024),
           isThinking: true,
         }, true);
@@ -271,6 +285,7 @@ export class ConversationViewStore {
       case ActivityEventType.MODEL_STREAM_RESET:
         this.thinkingClock.clear(event.parentId || 'root');
         if (own) {
+          this.generationRate.clear();
           this.generationRate.start();
           this.publish({ streamingContent: undefined, generationRate: undefined });
         }
@@ -283,8 +298,7 @@ export class ConversationViewStore {
         break;
       case ActivityEventType.AGENT_START:
         if (ownLifecycle) {
-          this.generationRate.clear();
-          this.publish({ isThinking: true, streamingContent: undefined, generationRate: undefined, progress: undefined });
+          this.publish({ isThinking: true, streamingContent: undefined, progress: undefined });
         }
         if (data.model) this.updateTool(event.id, { agentModel: data.model });
         break;

@@ -386,3 +386,46 @@ it('projects appended records incrementally and preserves unrelated settled rows
   expect(store.getSnapshot().activeToolCalls[0]).toBe(settled);
   expect(reconstruct).toHaveBeenCalledTimes(1);
 });
+
+it('swaps a streamed reply for its recorded message in one update and remembers its key', () => {
+  const { store, stream } = setup();
+  const send = (type: E, data: Record<string, unknown> = {}) => stream.emit({ type, id: 'reply', timestamp: 1, data });
+  const reply = (id: string) => {
+    send(E.ASSISTANT_CHUNK, { chunk: 'partial ' });
+    const key = store.getSnapshot().streamingKey;
+    send(E.ASSISTANT_CHUNK, { chunk: 'answer' });
+    expect(store.getSnapshot().streamingKey).toBe(key);
+    const seen: Array<[string | undefined, boolean]> = [];
+    const unsubscribe = store.subscribe(() => {
+      const view = store.getSnapshot();
+      seen.push([view.streamingContent, view.messages.some(message => message.id === id)]);
+    });
+    send(E.CONVERSATION_MESSAGE_ADDED, { message: { id, role: 'assistant', content: 'partial answer', timestamp: 1 } });
+    send(E.ASSISTANT_MESSAGE_COMPLETE);
+    unsubscribe();
+    expect(seen.every(([text, recorded]) => text === undefined && recorded)).toBe(true);
+    expect(store.getSnapshot().streamedKeys?.get(id)).toBe(key);
+    return key;
+  };
+  expect(reply('first')).not.toBe(reply('second'));
+  expect(store.getSnapshot().streamedKeys?.size).toBe(2);
+  send(E.CONVERSATION_CLEAR);
+  expect(store.getSnapshot().streamedKeys).toBeUndefined();
+});
+
+it('keeps the last generation estimate through the next request until it has its own', () => {
+  const { store, stream } = setup();
+  const send = (type: E, timestamp: number, data: Record<string, unknown> = {}) => stream.emit({ type, id: 'rate', timestamp, data });
+  send(E.MODEL_REQUEST_START, 0);
+  send(E.ASSISTANT_CHUNK, 1000, { chunk: 'first' });
+  send(E.ASSISTANT_CHUNK, 3000, { chunk: 'a'.repeat(160) });
+  send(E.MODEL_REQUEST_END, 3000);
+  for (const type of [E.AGENT_END, E.AGENT_START, E.MODEL_REQUEST_START]) {
+    send(type, 4000);
+    expect(store.getSnapshot().generationRate).toBe(20);
+  }
+  send(E.ASSISTANT_CHUNK, 5000, { chunk: 'first' });
+  expect(store.getSnapshot().generationRate).toBe(20);
+  send(E.ASSISTANT_CHUNK, 7000, { chunk: 'a'.repeat(80) });
+  expect(store.getSnapshot().generationRate).toBe(10);
+});

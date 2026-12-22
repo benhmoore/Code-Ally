@@ -115,3 +115,38 @@ describe('terminal presentation', () => {
     expect(lines.every(line => visibleLength(line) === 22)).toBe(true);
   });
 });
+
+describe('status row steering hint', () => {
+  const HINTS = ['Enter steers · Alt+Enter queues a follow-up', 'Enter steers · Alt+Enter queues', 'Enter steers'] as const;
+  const frameAt = (columns: number, element: React.ReactNode) => frame(element, columns, 24);
+
+  it('holds the interrupt column still while the label alternates between work states', () => {
+    const call = { id: 'read', toolName: 'read', status: 'executing', startTime: 0, arguments: {} } as const;
+    const idle = frameAt(80, <StatusIndicator isProcessing />)[0]!;
+    const working = frameAt(80, <StatusIndicator isProcessing activeToolCalls={[call]} />)[0]!;
+    expect(idle).toContain('Thinking');
+    expect(working).toContain('Running tools');
+    expect(idle.indexOf('esc interrupt')).toBe(working.indexOf('esc interrupt'));
+  });
+
+  it('shows the longest hint that fits without adding a row', () => {
+    const wide = frameAt(100, <StatusIndicator isProcessing steeringHints={HINTS} />);
+    expect(wide).toHaveLength(1);
+    expect(wide[0]).toContain('Enter steers · Alt+Enter queues a follow-up');
+    expect(wide[0]).toContain('esc interrupt');
+
+    const narrow = frameAt(40, <StatusIndicator isProcessing steeringHints={HINTS} />);
+    expect(narrow).toHaveLength(1);
+    expect(visibleLength(narrow[0]!)).toBeLessThanOrEqual(40);
+    expect(narrow[0]).toContain('esc interrupt');
+    expect(narrow[0]).not.toContain('Enter steers');
+  });
+
+  it('drops the hint when something else owns the row', () => {
+    for (const props of [{ dialogOpen: true }, { awaitingHuman: 'approval' as const }, { isCancelling: true }]) {
+      const lines = frameAt(100, <StatusIndicator isProcessing steeringHints={HINTS} {...props} />);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).not.toContain('Enter steers');
+    }
+  });
+});

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { Box, measureElement, render, type DOMElement } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ToolCallTreeNode } from '@shared/index.js';
-import { ActiveContent } from '../ConversationView.js';
+import { ActiveContent, ConversationView } from '../ConversationView.js';
 import { ToolCallDisplay } from '../ToolCallDisplay.js';
 
 class Stdout extends EventEmitter {
@@ -74,18 +74,19 @@ describe('live tools use actual rendered heights', () => {
     if (kind === 'collapsed-error') expect(plain(stdout.frames.at(-1) ?? '')).not.toContain('must remain collapsed');
   });
 
-  it.each([40, 80])('keeps streaming text visible after oversized expanded output at %s columns', async columns => {
+  it.each([40, 80])('keeps streaming text visible above oversized expanded output at %s columns', async columns => {
     const stdout = new Stdout();
     stdout.columns = columns;
     const call = { ...base('executing'), toolName: 'bash', expanded: true,
       output: Array.from({ length: 30 }, (_, n) => `output ${n}: ${'wide text '.repeat(10)}`).join('\n') };
     let actual: DOMElement | null = null;
     mounted.push(render(<Box ref={node => { actual = node; }}>
-      <ActiveContent runningToolCalls={[call]} width={columns - 2}
-        streamingContent="LATEST STREAM TOKEN" config={{ show_full_tool_output: true }}/>
+      <ConversationView messages={[{ id: 'prompt', role: 'user', content: 'Go', timestamp: 1 }]} activeToolCalls={[call]}
+        staticRemountKey={0} isThinking streamingContent="LATEST STREAM TOKEN" config={{ show_full_tool_output: true }}/>
     </Box>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
     await vi.waitFor(() => expect(plain(stdout.frames.at(-1) ?? '')).toContain('LATEST STREAM TOKEN'));
-    expect(measureElement(actual!).height).toBeLessThanOrEqual(12);
+    // A padded prompt, the reply and its gap, then at most twelve tool rows.
+    await vi.waitFor(() => expect(measureElement(actual!).height).toBe(3 + 2 + 12));
     expect(plain(stdout.frames.at(-1) ?? '')).not.toContain('output 29:');
   });
 });
