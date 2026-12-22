@@ -144,7 +144,7 @@ export abstract class PreparedTextEditTool extends BaseTool {
         'Your read evidence was updated through this edit; other agents must re-read the changed file.';
       if (patchNumber !== null) response.patch_number = patchNumber;
 
-      const checkResult = await checkFileAfterModification(prepared.absolutePath);
+      const checkResult = await checkFileAfterModification(prepared.absolutePath, true, prepared.originalContent);
       if (checkResult) response.file_check = checkResult;
       if (showUpdatedContext) {
         const candidate = {
@@ -237,18 +237,23 @@ export abstract class PreparedTextEditTool extends BaseTool {
       throw new TextEditInputError('Edit arguments changed during preparation.');
     const readStateManager = this.getExecutionRegistry(executionContext).get('read_state_manager');
     if (readStateManager) {
-      for (const range of prepared.readRanges) {
-        const validation = readStateManager.validateLinesRead(
+      const unread = prepared.readRanges.filter(range =>
+        !readStateManager.validateLinesRead(
           absolutePath,
           range.start,
           range.end,
           this.getReadScopeId(executionContext)
+        ).success
+      );
+      if (unread.length) {
+        const ranges = unread.map(range => `${range.start}-${range.end}`).join(', ');
+        const reads = unread.map(range =>
+          `read(file_path="${absolutePath}", offset=${range.start}, limit=${range.end - range.start + 1})`
+        ).join(', ');
+        throw new TextEditInputError(
+          `Edit targets unread lines ${ranges}. Read ${unread.length === 1 ? 'that region' : 'those regions'} before editing.`,
+          `Use ${reads} before editing.`
         );
-        if (!validation.success)
-          throw new TextEditInputError(
-            `Edit targets unread lines ${range.start}-${range.end}. Read that region before editing.`,
-            `Use read(file_path="${absolutePath}", offset=${range.start}, limit=${range.end - range.start + 1}) before editing.`
-          );
       }
     }
     // The immutable source is rechecked exactly once under the finalizer's CAS lock.

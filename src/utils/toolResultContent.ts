@@ -63,5 +63,14 @@ export function toModelToolResult<T extends Record<string, any>>(result: T): T {
   for (const field of Object.keys(clone)) {
     if (field.startsWith('_')) delete clone[field];
   }
+  // The model already has its own call. Keep only details the envelope does not repeat.
+  if (clone.error_details && typeof clone.error_details === 'object' && !Array.isArray(clone.error_details)) {
+    const details = { ...clone.error_details };
+    delete details.tool_name;
+    delete details.parameters;
+    if (details.suggestion === undefined || details.suggestion === clone.suggestion) delete details.suggestion;
+    if (Object.keys(details).length) clone.error_details = details;
+    else delete clone.error_details;
+  }
   return clone as T;
 }

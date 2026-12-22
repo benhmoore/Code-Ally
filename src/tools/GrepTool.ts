@@ -80,14 +80,6 @@ Locate patterns across files. Modes: files_with_matches (default), content (with
             suggestion: `Example: ${param}=3 (show 3 context lines)`,
           };
         }
-        if (value > 20) {
-          return {
-            valid: false,
-            error: `${param} cannot exceed 20 (max context lines)`,
-            error_type: 'validation_error',
-            suggestion: 'Maximum context is 20 lines',
-          };
-        }
       }
     }
 
@@ -134,15 +126,15 @@ Locate patterns across files. Modes: files_with_matches (default), content (with
             },
             after_context: {
               type: 'number',
-              description: 'Lines after match (content mode only)',
+              description: `Lines after match (content mode only, capped at ${GrepTool.MAX_CONTEXT_LINES})`,
             },
             before_context: {
               type: 'number',
-              description: 'Lines before match (content mode only)',
+              description: `Lines before match (content mode only, capped at ${GrepTool.MAX_CONTEXT_LINES})`,
             },
             context: {
               type: 'number',
-              description: 'Lines before+after match (content mode only)',
+              description: `Lines before+after match (content mode only, capped at ${GrepTool.MAX_CONTEXT_LINES})`,
             },
             multiline: {
               type: 'boolean',

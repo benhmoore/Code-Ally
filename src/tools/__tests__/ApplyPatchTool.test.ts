@@ -160,6 +160,18 @@ describe('ApplyPatchTool', () => {
     expect(await fs.readFile(file, 'utf-8')).toBe('alpha\nbeta\ngamma\n');
   });
 
+  it('names every unread region at once', async () => {
+    const file = await fixture();
+    reads.trackRead(file, 2, 2);
+    const result = await tool.execute({
+      file_path: file,
+      patch: '@@ -1,1 +1,1 @@\n-alpha\n+ALPHA\n@@ -3,1 +3,1 @@\n-gamma\n+GAMMA',
+    });
+    expect(result.error).toContain('unread lines 1-1, 3-3');
+    expect(result.suggestion).toContain('offset=1');
+    expect(result.suggestion).toContain('offset=3');
+  });
+
   it('reports that no earlier hunks were applied when a later hunk fails', async () => {
     const original = 'alpha\nbeta\ngamma\n';
     const file = await fixture(original);

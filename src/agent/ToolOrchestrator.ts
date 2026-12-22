@@ -1581,6 +1581,8 @@ export class ToolOrchestrator {
     // Binary attachments travel through Message.images. Serializing base64 into
     // the textual tool result would waste context and defeat output truncation.
     delete resultWithoutExtras.images;
+    // The UI and undo keep the applied diff. The model wrote the patch.
+    if (toolName === 'apply-patch') delete resultWithoutExtras.diff;
     delete resultWithoutExtras.warning;
     delete (resultWithoutExtras as any).system_reminder;
     delete (resultWithoutExtras as any).total_turn_duration;

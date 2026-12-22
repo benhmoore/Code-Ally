@@ -41,7 +41,8 @@ function mount(node: React.ReactElement, debug = true) {
   const stdout = new Stdout();
   const stdin = new Stdin();
   const instance = render(node, { stdin: stdin as unknown as NodeJS.ReadStream, stdout: stdout as unknown as NodeJS.WriteStream, debug,
-    exitOnCtrlC: false, patchConsole: false });
+    // Ink otherwise writes only the final frame whenever CI is set.
+    exitOnCtrlC: false, patchConsole: false, interactive: true });
   mounts.push(instance);
   return { stdout, stdin, instance };
 }

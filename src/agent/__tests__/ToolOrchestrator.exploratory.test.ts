@@ -338,6 +338,18 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       expect(restored.result?.file_check?.passed).toBe(false);
     });
 
+    it('does not send the applied diff back to the model', async () => {
+      const call = createToolCall('apply-patch');
+      await (orchestrator as any).processToolResult(call, {
+        success: true, error: '', content: 'Done', file_path: '/project/a.ts', hunks_applied: 1,
+        diff: '@@ -1 +1 @@\n-before\n+after\n',
+      });
+      const message = vi.mocked(mockAgent.addMessage).mock.calls[0]![0];
+      expect(message.content).toContain('hunks_applied');
+      expect(message.content).not.toContain('+after');
+      expect(message.metadata.tool_result[call.id].diff).toContain('+after');
+    });
+
     it('reconstructs a new file directly from existing arguments', async () => {
       const { display, restored } = await replay('write', { content: 'new file' }, {});
       expect(display).toEqual({ content: 'Done' });

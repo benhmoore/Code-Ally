@@ -141,6 +141,35 @@ describe('Automatic File Checking After Modification', () => {
       expect(result.file_check.passed).toBe(false);
       expect(result.file_check.errors.length).toBeGreaterThan(0);
     });
+
+    it('lists only new errors and counts moved errors the edit did not introduce', async () => {
+      const file = path.join(tmpDir, 'test.ts');
+      await fs.writeFile(file, 'const a = 1;\nconst old: number = "x";\n');
+      await trackFullFile(file);
+
+      const result = await applyPatchTool.execute({
+        file_path: file,
+        patch: '@@ -1,2 +1,4 @@\n const a = 1;\n+\n const old: number = "x";\n+const fresh: string = 1;',
+      });
+
+      expect(result.file_check.passed).toBe(false);
+      expect(result.file_check.errors).toMatchObject([
+        { line: 4, message: expect.stringContaining('TS2322') },
+      ]);
+      expect(result.file_check.pre_existing_errors).toBe(1);
+
+      const clean = await applyPatchTool.execute({
+        file_path: file,
+        patch: '@@ -1,1 +1,1 @@\n-const a = 1;\n+const a = 2;',
+      });
+      expect(clean.file_check).toEqual({
+        checker: 'typescript',
+        passed: false,
+        errors: [],
+        pre_existing_errors: 2,
+        message: 'This edit introduced no new errors.',
+      });
+    });
   });
 
   it('should handle a contextual line replacement', async () => {

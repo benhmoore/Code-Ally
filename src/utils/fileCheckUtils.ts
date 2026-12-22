@@ -24,6 +24,8 @@ export interface PostModificationCheckResult {
     marker?: string;
   }>;
   additional_errors?: number;
+  /** Errors this file already had before the edit, counted but not listed. */
+  pre_existing_errors?: number;
   message?: string;
 }
 
@@ -35,11 +37,13 @@ export interface PostModificationCheckResult {
  *
  * @param filePath - Path to file that was modified
  * @param enableChecking - Whether to run checking (default: true)
+ * @param originalContent - Content before the edit, to separate errors the edit did not introduce
  * @returns Check results if checker available, null otherwise
  */
 export async function checkFileAfterModification(
   filePath: string,
-  enableChecking: boolean = true
+  enableChecking: boolean = true,
+  originalContent?: string
 ): Promise<PostModificationCheckResult | null> {
   if (!enableChecking) {
     return null;
@@ -61,10 +65,24 @@ export async function checkFileAfterModification(
       return null;
     }
 
+    // Compare messages, not positions: the edit may have moved old errors.
+    // Only a failed check pays for the second run.
+    const before = new Map<string, number>();
+    if (originalContent !== undefined && result.errors.length) {
+      const baseline = await registry.checkFile(filePath, originalContent);
+      for (const { message } of baseline?.errors ?? []) before.set(message, (before.get(message) ?? 0) + 1);
+    }
+    const newErrors = result.errors.filter(({ message }) => {
+      const remaining = before.get(message) ?? 0;
+      if (remaining) before.set(message, remaining - 1);
+      return remaining === 0;
+    });
+    const preExistingCount = result.errors.length - newErrors.length;
+
     // Only include errors, not warnings (context optimization)
     // Limit to first 10 errors to avoid context overflow
-    const errors = result.errors.slice(0, BUFFER_SIZES.MAX_ERROR_DISPLAY);
-    const additionalErrorCount = Math.max(0, result.errors.length - BUFFER_SIZES.MAX_ERROR_DISPLAY);
+    const errors = newErrors.slice(0, BUFFER_SIZES.MAX_ERROR_DISPLAY);
+    const additionalErrorCount = newErrors.length - errors.length;
 
     // Read content for error context
     const contentLines = content.split('\n');
@@ -107,10 +125,14 @@ export async function checkFileAfterModification(
       errors: formattedErrors,
     };
 
+    if (preExistingCount > 0) {
+      checkResult.pre_existing_errors = preExistingCount;
+      if (!newErrors.length) checkResult.message = 'This edit introduced no new errors.';
+    }
     // Add count of additional errors if truncated
     if (additionalErrorCount > 0) {
       checkResult.additional_errors = additionalErrorCount;
-      checkResult.message = `Showing ${errors.length} of ${result.errors.length} errors. Fix these first.`;
+      checkResult.message = `Showing ${errors.length} of ${newErrors.length} new errors. Fix these first.`;
     }
 
     return checkResult;

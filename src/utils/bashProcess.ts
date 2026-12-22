@@ -1,5 +1,66 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 
+/** A nonzero status seen between steps. Subshells are invisible, so `step` may only be the last visible command. */
+export interface IntermediateStatus {
+  status: number;
+  step: string;
+}
+
+/** Status 1 from these means "no match" or "different", not failure. */
+const PREDICATE = /^(?:(?:rg|grep|egrep|fgrep|diff|cmp|test|\[|\[\[)\s|git grep\s)/;
+/** SIGPIPE from these means a later stage, such as head, had enough output. */
+const READER = /^(?:rg|grep|egrep|fgrep|cat|sed|find|ls|sort|git (?:grep|log|diff|show|ls-files))(?:\s|$)/;
+const SIGPIPE_STATUS = 141;
+
+// Runs before each command, and may run midway through a pipeline. It must use
+// only compound commands: a simple command, even an assignment, overwrites the
+// caller's PIPESTATUS, and a fork makes Bash 3.2 lose the running pipeline's status.
+// So it only collects text, for at most 20 failures, and REPORT sends it at exit.
+// The last four steps are kept so each stage of a short pipeline can be named.
+const OBSERVER = [
+  'for __ally_status in "$?:${PIPESTATUS[*]}"; do',
+  'case "$__ally_status/${__ally_count-}" in 0:*|*/xxxxxxxxxxxxxxxxxxxx) ;;',
+  '*) for __ally_count in "${__ally_count-}x"; do for __ally_log in',
+  '"${__ally_log-}$__ally_status\x1f${__ally_step4-}\x1f${__ally_step3-}\x1f${__ally_step2-}\x1f${__ally_step-}\x1e";',
+  'do case x in x) ;; esac; done; done ;;',
+  'esac; done;',
+  'for __ally_step4 in "${__ally_step3-}"; do for __ally_step3 in "${__ally_step2-}"; do',
+  'for __ally_step2 in "${__ally_step-}"; do for __ally_step in "${BASH_COMMAND:0:200}"; do case x in x) ;; esac;',
+  'done; done; done; done',
+].join(' ');
+
+// A command that sets its own EXIT trap replaces this one and is not observed.
+const REPORT = 'if [[ -S /dev/fd/3 ]]; then builtin printf %s "${__ally_log-}" >&3; fi';
+
+const withoutSpaces = (text: string) => text.replace(/\s+/g, '');
+
+function parseIntermediateStatus(record: string, command: string): IntermediateStatus | undefined {
+  const [head, ...steps] = record.split('\x1f');
+  const match = /^(\d+):([\d ]*)$/.exec(head!);
+  if (!match) return;
+  const report = (status: number, step: string) => ({
+    status, step: step.replace(/\s+/g, ' ').trim().slice(0, 120),
+  });
+  const status = Number(match[1]);
+  const stages = match[2]!.split(' ').map(Number);
+  const names = steps.slice(-stages.length);
+  // Subshell stages leave no step, so trust the pairing only when the command
+  // really contains this pipeline.
+  const paired = names.length === stages.length && names.every(Boolean) &&
+    withoutSpaces(command).includes(withoutSpaces(names.join('|')));
+  if (stages.length > 1 && !paired) return report(status, steps.at(-1) ?? '');
+
+  // As with pipefail, the last failing stage is the one to name.
+  for (let index = stages.length - 1; index >= 0; index--) {
+    const stage = stages[index]!;
+    const name = names[index] ?? '';
+    if (stage === 0 || (stage === 1 && PREDICATE.test(name))) continue;
+    if (stage === SIGPIPE_STATUS && index < stages.length - 1 && READER.test(name)) continue;
+    return report(stage, name);
+  }
+  return;
+}
+
 /**
  * Run a model-supplied shell command under one deterministic Bash contract.
  *
@@ -13,16 +74,16 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 export function spawnBashCommand(
   command: string,
   options: SpawnOptions,
-  onIntermediateNonzero?: () => void,
+  onIntermediateNonzero?: (status: IntermediateStatus) => void,
 ): ChildProcess {
   // ERR and errexit both miss a failed non-final member of an && list.
   // DEBUG sees the previous status before the next top-level command runs.
-  // Observe once, without changing cleanup, interpreting stderr, or replacing
-  // the caller's EXIT trap. Node supplies a Unix socket for the extra pipe.
+  // Observe without changing cleanup, interpreting stderr, or overriding
+  // an EXIT trap the caller sets. Node supplies a Unix socket for the extra pipe.
   const observe = onIntermediateNonzero && process.platform !== 'win32' &&
     Array.isArray(options.stdio) && options.stdio.length === 3;
   const script = observe
-    ? "trap 'case $? in 0) ;; *) if [[ -S /dev/fd/3 ]]; then builtin printf x >&3; fi; trap - DEBUG ;; esac' DEBUG; " + command
+    ? `trap '${REPORT}' EXIT; trap '${OBSERVER}' DEBUG; ${command}`
     : command;
   const child = spawn('bash', ['--noprofile', '--norc', '-o', 'pipefail', '-c', script], {
     ...options,
@@ -31,7 +92,16 @@ export function spawnBashCommand(
   });
   if (observe) {
     const channel = child.stdio[3];
-    channel?.once('data', onIntermediateNonzero!);
+    let buffered = '';
+    channel?.on('data', (chunk: Buffer) => {
+      const records = (buffered + chunk.toString()).split('\x1e');
+      // Records are short; never retain unbounded output from a command writing to this descriptor.
+      buffered = records.pop()!.slice(0, 4_000);
+      for (const record of records) {
+        const status = parseIntermediateStatus(record, command);
+        if (status) onIntermediateNonzero!(status);
+      }
+    });
     channel?.on('error', () => { /* Diagnostic only, e.g. a user-closed descriptor. */ });
   }
   return child;

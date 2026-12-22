@@ -17,6 +17,8 @@ class Output extends PassThrough {
   }
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+// Ink otherwise turns off resize handling whenever CI is set.
+const interactive = true;
 function Dimensions() {
   return <Text>{useTerminalWidth()}x{useTerminalRows()}</Text>;
 }
@@ -25,7 +27,7 @@ describe('terminal measurements', () => {
   it('shares one subscription across provider and fallback consumers on the configured Ink output', async () => {
     const stdout = new Output();
     const instance = render(<><Dimensions/><TerminalProvider>{Array.from({ length: 20 }, (_, index) => <Dimensions key={index}/>)}</TerminalProvider></>, {
-      stdout, stdin: new PassThrough(), debug: true, patchConsole: false, exitOnCtrlC: false,
+      stdout, stdin: new PassThrough(), debug: true, patchConsole: false, exitOnCtrlC: false, interactive,
     });
     try {
       await settle();
@@ -44,7 +46,7 @@ describe('terminal measurements', () => {
   it('shares out-of-provider measurements and releases their subscription', async () => {
     const stdout = new Output();
     const instance = render(<>{Array.from({ length: 20 }, (_, index) => <Dimensions key={index}/>)}</>, {
-      stdout, stdin: new PassThrough(), debug: true, patchConsole: false, exitOnCtrlC: false,
+      stdout, stdin: new PassThrough(), debug: true, patchConsole: false, exitOnCtrlC: false, interactive,
     });
     try {
       await settle();
@@ -58,7 +60,7 @@ describe('terminal measurements', () => {
     expect(stdout.listenerCount('resize')).toBe(0);
     stdout.columns = 27;
     const remounted = render(<Dimensions/>, {
-      stdout, stdin: new PassThrough(), debug: true, patchConsole: false, exitOnCtrlC: false,
+      stdout, stdin: new PassThrough(), debug: true, patchConsole: false, exitOnCtrlC: false, interactive,
     });
     try {
       await settle();

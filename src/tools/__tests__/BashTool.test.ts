@@ -49,7 +49,53 @@ describe('BashTool', () => {
       });
       expect(result).toMatchObject({ success: true, return_code: 0, content: 'cleanup-status=7\n', stderr: '' });
       expect(result.warning).toContain('earlier step returned nonzero');
+      expect(result.warning).toContain('(7, at or after `true`)');
       expect(bashTool.getResultPreview(result)[0]).toBe('✓ Exit code: 0');
+    });
+
+    it.each([
+      'grep zz /dev/null; echo done',
+      'echo a | grep zz; echo done',
+      '[[ a == b ]]; echo done',
+      'if grep -q zz /dev/null; then echo yes; else echo done; fi',
+      'grep zz /dev/null | head -3; echo done',
+      'cat /dev/null 2>/dev/null | grep "a  b" | sort | head -3; echo done',
+      'cat package-lock.json package-lock.json | head -1 >/dev/null; echo done',
+    ])('does not warn about an empty search or a reader cut short: %s', async command => {
+      const result = await bashTool.execute({ command });
+      expect(result).toMatchObject({ success: true, content: 'done\n', stderr: '' });
+      expect(result.warning).toBeUndefined();
+    });
+
+    it.each([
+      ['grep zz /dev/null; false; echo done', '(1, at or after `false`)'],
+      ['(exit 1) | grep zz; echo done', '(1, at or after `grep zz`)'],
+      ['grep zz /missing-file 2>/dev/null; echo done', '(2, at or after `grep zz'],
+      ['false | cat; echo done', '(1, at or after `false`)'],
+      ['false | grep zz; echo done', '(1, at or after `false`)'],
+      ['grep zz /dev/null; (exit 1) | cat; echo done', '(1, at or after `cat`)'],
+      ['true | true | true | false | true; echo done', '(1, at or after `true`)'],
+    ])('still reports a real failure around a search: %s', async (command, expected) => {
+      const result = await bashTool.execute({ command });
+      expect(result.content).toBe('done\n');
+      expect(result.warning).toContain(expected);
+    });
+
+    it.each([
+      ['false | true; echo "$? ${PIPESTATUS[*]}"', '1 1 0\n'],
+      ['(exit 7) | cat; echo "${PIPESTATUS[0]}"', '7\n'],
+      ['true | true; echo "$? ${PIPESTATUS[*]}"', '0 0 0\n'],
+      ['echo hi there >/dev/null; echo "$_"', 'there\n'],
+      ['set -u; false; echo "$?"', '1\n'],
+      ['for i in {1..50}; do false; done; echo "$?"', '1\n'],
+      ['grep zz /dev/null; (exit 7) | cat; echo "$? ${PIPESTATUS[*]}"', '7 7 0\n'],
+      ['false; (exit 7) | cat | cat; echo "$?"', '7\n'],
+      ['false; { echo a; exit 3; } | cat; echo "$?"', 'a\n3\n'],
+      ['f() { local x=1; false; return 4; }; f; echo "$?"', '4\n'],
+      ['false; sleep 0 & wait $!; echo "$?"', '0\n'],
+      ['x=$(false; echo sub); echo "$x"', 'sub\n'],
+    ])('leaves shell state unchanged while observing: %s', async (command, content) => {
+      expect(await bashTool.execute({ command })).toMatchObject({ success: true, content, stderr: '' });
     });
 
     it('leaves successful stderr and explicitly preserved failure statuses alone', async () => {
@@ -81,7 +127,7 @@ describe('BashTool', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.error_details?.suggestion).toContain('code 7');
+      expect(result.error).toContain('code 7');
     });
 
     it('preserves stdout diagnostics when a failed command also writes stderr', async () => {

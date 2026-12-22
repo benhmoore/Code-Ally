@@ -52,6 +52,17 @@ describe('toolResultContent — the display/model split', () => {
       })).toEqual({ success: true, content: 'keep' });
     });
 
+    it('sends failure context once, without echoing the call', () => {
+      const result = {
+        success: false, error: 'No', suggestion: 'Read first',
+        error_details: { tool_name: 'write', parameters: { content: 'x' }, suggestion: 'Read first' },
+      };
+      expect(toModelToolResult(result)).toEqual({ success: false, error: 'No', suggestion: 'Read first' });
+      expect(result.error_details.parameters).toEqual({ content: 'x' });
+      expect(toModelToolResult({ error_details: { tool_name: 'x', operation: 'undo' } }))
+        .toEqual({ error_details: { operation: 'undo' } });
+    });
+
     it('does not mutate the original result', () => {
       const result = { success: true, content: 'keep', display_content: 'drop' };
       toModelToolResult(result);

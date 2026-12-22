@@ -216,14 +216,13 @@ describe('ToolValidator', () => {
       expect(result.error).toContain('after_context must be a non-negative number');
     });
 
-    it('should reject context lines > 20', () => {
+    it('accepts context above the cap, which execution clamps', () => {
       const result = validator.validateArguments(grepTool, grepFunctionDef, {
         pattern: 'test',
         context: 25,
       });
 
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain('context cannot exceed 20');
+      expect(result.valid).toBe(true);
     });
 
     it('should accept valid regex and context', () => {

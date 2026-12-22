@@ -498,11 +498,11 @@ export class BashTool extends BaseTool {
         detached: process.platform !== 'win32',
         env: this.getSafeEnvironment(),
       };
-      let intermediateNonzero = false;
+      let intermediateNonzero: { status: number; step: string } | undefined;
       const child: ChildProcess = readPlan
         ? spawnReadCommand(readPlan, spawnOptions)
-        : spawnBashCommand(command, spawnOptions, initiallyBackground ? undefined : () => {
-            intermediateNonzero = true;
+        : spawnBashCommand(command, spawnOptions, initiallyBackground ? undefined : observed => {
+            intermediateNonzero ??= observed;
           });
 
       const cancellation = new AbortController();
@@ -672,7 +672,7 @@ export class BashTool extends BaseTool {
             this.formatErrorResponse(
               reason,
               'command_failed',
-              `${reason}; inspect content and stderr for command diagnostics`,
+              undefined,
               {
                 content: stdout,
                 stderr,
@@ -699,7 +699,8 @@ export class BashTool extends BaseTool {
               stderr: stderr, // Warnings/info that appeared on stderr
               return_code: returnCode ?? 0,
               ...(intermediateNonzero && {
-                warning: 'An earlier step returned nonzero before Bash exited 0. Verify which steps ran.',
+                warning: `An earlier step returned nonzero (${intermediateNonzero.status}, at or after \`${intermediateNonzero.step}\`) ` +
+                  'before Bash exited 0. Verify which steps ran.',
               }),
             })
           );
