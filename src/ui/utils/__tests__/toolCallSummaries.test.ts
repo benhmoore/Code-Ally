@@ -247,18 +247,21 @@ describe('toolCallSummaries', () => {
     test('combines commands, edits and context across calls until dialogue or a failure', () => {
       const command = toolItem(createToolCall('cmd-1', 'bash', { arguments: { description: 'Run tests' } }));
       const failed = toolItem(createToolCall('read-4', 'read', { status: 'error' }));
-      const warning = toolItem(createToolCall('edit-5', 'apply-patch', {
+      const checkFailed = toolItem(createToolCall('edit-5', 'apply-patch', {
         result: { success: true, error: '', file_check: { passed: false } },
+      }));
+      const checkSkipped = toolItem(createToolCall('edit-6', 'apply-patch', {
+        result: { success: true, error: '', file_check: { passed: false, skipped: 'Invalid tsconfig' } },
       }));
       const grouped = groupToolCallTimeline([
         command, toolItem(createToolCall('write-2', 'write')), toolItem(createToolCall('read-3', 'read')),
-        messageItem(4), command, failed, warning, command, command,
+        messageItem(4), command, failed, checkSkipped, checkFailed, command, command,
       ]);
       expect(grouped.items).toMatchObject([
         { type: 'toolCallSummary', summary: { text: 'Ran 1 command, made 1 edit, read 1 file.' } },
-        messageItem(4), command, failed, warning,
+        messageItem(4), command, failed, checkSkipped,
       ]);
-      expect(grouped.pendingSummary?.text).toBe('Ran 2 commands.');
+      expect(grouped.pendingSummary?.text).toBe('Ran 2 commands, made 1 edit.');
     });
 
     test('can be disabled for full tool output mode', () => {

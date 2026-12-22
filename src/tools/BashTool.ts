@@ -800,7 +800,7 @@ export class BashTool extends BaseTool {
 
     // Show return code
     const returnCode = result.return_code ?? -1;
-    const status = result.warning ? '⚠' : returnCode === 0 ? '✓' : '✗';
+    const status = returnCode === 0 ? '✓' : '✗';
     lines.push(`${status} Exit code: ${returnCode}`);
 
     // Show first few lines of stdout

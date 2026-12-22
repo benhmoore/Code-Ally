@@ -49,7 +49,7 @@ describe('BashTool', () => {
       });
       expect(result).toMatchObject({ success: true, return_code: 0, content: 'cleanup-status=7\n', stderr: '' });
       expect(result.warning).toContain('earlier step returned nonzero');
-      expect(bashTool.getResultPreview(result)[0]).toContain('⚠');
+      expect(bashTool.getResultPreview(result)[0]).toBe('✓ Exit code: 0');
     });
 
     it('leaves successful stderr and explicitly preserved failure statuses alone', async () => {

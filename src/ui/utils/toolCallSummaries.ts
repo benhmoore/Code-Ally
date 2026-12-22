@@ -76,10 +76,10 @@ export function canGroupToolCall(toolCall: ToolCallTreeNode): boolean {
     !toolCall.isLinkedPlugin &&
     !toolCall.error &&
     (!toolCall.diffPreview || ['write', 'apply-patch'].includes(toolCall.toolName)) &&
-    !toolCall.result?.warning &&
+    (toolCall.toolName === 'bash' || !toolCall.result?.warning) &&
     !toolCall.result?.error &&
     toolCall.result?.success !== false &&
-    toolCall.result?.file_check?.passed !== false &&
+    !toolCall.result?.file_check?.skipped &&
     !permissionDecisionText(toolCall.permissionDecision) &&
     !hasVisibleChildren(toolCall)
   );

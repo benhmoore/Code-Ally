@@ -11,7 +11,7 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { basename, dirname, join } from 'path';
 import { execSync } from 'child_process';
-import { resolveToolVisibility } from '../utils/toolVisibility.js';
+import { isRejectedEdit, resolveToolVisibility } from '../utils/toolVisibility.js';
 import { isModelOnlyToolOutput } from '@utils/toolResultContent.js';
 import { LAYOUT } from '@config/constants.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
@@ -418,9 +418,10 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
   ), [activeToolCalls, expandTools]);
   // Calls can change state, expansion or output without changing identity.
   const { completedToolCalls, runningToolCalls } = React.useMemo(() => ({
-    completedToolCalls: toolCallTree.filter(call => isFinishedToolStatus(call.status)),
+    completedToolCalls: toolCallTree.filter(call => isFinishedToolStatus(call.status) &&
+      (!isRejectedEdit(call) || call.expanded || config?.show_full_tool_output)),
     runningToolCalls: toolCallTree.filter(call => !isFinishedToolStatus(call.status)),
-  }), [toolCallTree]);
+  }), [toolCallTree, config?.show_full_tool_output]);
 
   // Build completed timeline (messages + completed tools + compaction notices)
   // Relies on React's memoization + AppContext ref equality for efficient updates

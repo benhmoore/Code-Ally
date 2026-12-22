@@ -259,7 +259,8 @@ export abstract class PreparedTextEditTool extends BaseTool {
     const inputError = error instanceof TextEditInputError ? error : new TextEditInputError(formatError(error));
     return this.formatErrorResponse(
       `Edit rejected before writing. ${inputError.message}`,
-      'validation_error',
+      // The UI hides validation errors. Filesystem failures may need the user.
+      error instanceof TextEditInputError ? 'validation_error' : 'file_error',
       inputError.suggestion
     );
   }

@@ -191,9 +191,6 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
 
         const toolCallState: ToolCallState = {
           ...(diffPreview && { diffPreview }),
-          ...(operationType === 'bash' && display?.warning && {
-            result: { success: true, error: '', warning: display.warning },
-          }),
           ...(edited && display?.file_check?.passed === false && {
             result: { success: true, error: '', file_check: display.file_check },
           }),

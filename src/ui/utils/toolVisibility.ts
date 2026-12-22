@@ -27,6 +27,17 @@ export function isToolCallExpanded(toolCall: Pick<ToolCallState, 'expanded' | 'c
   return toolCall.expanded ?? !toolCall.collapsed;
 }
 
+/**
+ * An edit rejected before it touched the file. The model gets the reason and
+ * corrects its own arguments, so the user only needs it when inspecting details.
+ */
+export function isRejectedEdit(toolCall: ToolCallState): boolean {
+  return toolCall.status === 'error' &&
+    toolCall.error_type === 'validation_error' &&
+    (toolCall.toolName === 'apply-patch' || toolCall.toolName === 'write') &&
+    !toolCall.interjections?.length;
+}
+
 export function resolveToolVisibility(toolCall: ToolCallState, config?: ToolVisibilityConfig): ToolVisibility {
   const full = config?.show_full_tool_output === true;
   const collapsed = !isToolCallExpanded(toolCall);

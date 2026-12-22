@@ -1505,7 +1505,6 @@ export class ToolOrchestrator {
       [toolCall.id]: {
         content: result.content,
         ...(result._mcp && { mcp: result._mcp }),
-        ...(operationType === 'bash' && result.warning && { warning: result.warning }),
         ...(preview?.patch && { diff: preview.patch }),
         ...(preview?.tooLarge && { diffTooLarge: true }),
         ...(edited && result.file_check?.passed === false && { file_check: { passed: false, ...(result.file_check.skipped && { skipped: result.file_check.skipped }) } }),

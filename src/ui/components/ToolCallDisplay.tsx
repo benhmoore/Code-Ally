@@ -323,13 +323,12 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   // Custom tool branding must not hide permission or failure states.
   const outcome = getOutcomeLabel(toolCall);
   const standardStatus = toolCall.status === 'error' || !!outcome;
-  const shellWarning = toolCall.toolName === 'bash' && toolCall.status === 'success' && toolCall.result?.warning;
-  const statusColor = shellWarning ? UI_COLORS.WARNING : standardStatus
+  const statusColor = standardStatus
     ? getStatusColor(toolCall.status)
     : (toolCall.displayColor || getStatusColor(toolCall.status));
   const statusIcon = getStatusIcon(toolCall.status);
 
-  const prefixIcon = shellWarning ? '⚠' : standardStatus
+  const prefixIcon = standardStatus
     ? statusIcon
     : toolCall.displayIcon
       ? toolCall.displayIcon
@@ -405,12 +404,6 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         )}
       </Clickable>
 
-      {shellWarning && (
-        <Box paddingLeft={indent.length + 2}>
-          <Text color={UI_COLORS.WARNING} wrap="truncate-end">{stripAnsi(String(shellWarning)).replace(/\s+/g, ' ')}</Text>
-        </Box>
-      )}
-
       {toolCall.mcp?.warning && (
         <Box paddingLeft={indent.length + 2}>
           <Text color={UI_COLORS.WARNING}>{toolCall.mcp.warning}</Text>
@@ -441,9 +434,10 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         </Box>
       )}
 
+      {/* A skipped check may need the user's config fixed. Failed checks are the model's to fix. */}
       {toolCall.result?.file_check?.skipped ? (
         <Text color={UI_COLORS.WARNING} wrap="truncate-end">{indent}    File check skipped · {stripAnsi(String(toolCall.result.file_check.skipped)).replace(/\s+/g, ' ')}</Text>
-      ) : toolCall.result?.file_check?.passed === false && (
+      ) : visibility.fullOutput && toolCall.result?.file_check?.passed === false && (
         <Text color={UI_COLORS.ERROR} wrap="truncate-end">{indent}    File check failed{toolCall.result.file_check.errors?.[0]?.message
           ? ' · ' + stripAnsi(String(toolCall.result.file_check.errors[0].message)).replace(/\s+/g, ' ') : ''}</Text>
       )}

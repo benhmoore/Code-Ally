@@ -3,7 +3,6 @@ import { EventEmitter } from 'events';
 import { Box, render } from 'ink';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Message, ToolCallState } from '@shared/index.js';
-import { reconstructToolCallsFromMessages } from '@services/conversationTools.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { ConversationView } from '../ConversationView.js';
@@ -61,31 +60,18 @@ describe('ConversationView terminal stability', () => {
     expect(frame()).not.toContain('lookups');
   });
 
-  test('keeps a deferred shell warning visible between routine commands after resume', async () => {
+  test('groups commands without showing model-only shell warnings', async () => {
     const stdout = new FakeStdout();
     stdout.rows = 32;
-    const messages: Message[] = [
-      { role: 'assistant', timestamp: 1, content: '', tool_calls: [
-        { id: 'b', type: 'function', function: { name: 'bash', arguments: { command: 'false; true' } } },
-      ] },
-      { role: 'tool', tool_call_id: 'b', content: 'waiting', metadata: {
-        tool_result: { b: { error_type: 'permission_pending' } },
-      } },
-      { role: 'user', content: 'Deferred tool result for bash (b).\nPrivate trace', metadata: {
-        backgroundTaskResult: true, tool_status: { b: 'success' },
-        tool_result: { b: { warning: 'Earlier step returned nonzero', content: 'Private trace' } },
-      } },
-    ];
-    const calls = reconstructToolCallsFromMessages(messages, { get: () => null });
-    mounted.push(render(<ConversationView messages={messages} activeToolCalls={[
+    mounted.push(render(<ConversationView messages={[]} activeToolCalls={[
       { id: 'a', toolName: 'bash', arguments: {}, status: 'success', startTime: 0 },
-      ...calls,
+      { id: 'b', toolName: 'bash', arguments: {}, status: 'success', startTime: 1,
+        result: { success: true, error: '', warning: 'Earlier step returned nonzero' } },
       { id: 'c', toolName: 'bash', arguments: {}, status: 'success', startTime: 3 },
     ]} staticRemountKey={0} isThinking/>, { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, exitOnCtrlC: false, patchConsole: false }));
-    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain('Earlier step returned nonzero'));
-    expect(stdout.frames.at(-1)).toContain('⚠');
-    expect(stdout.frames.at(-1)).not.toContain('Private trace');
+    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain('Ran 3 commands'));
+    expect(stdout.frames.at(-1)).not.toMatch(/Earlier step returned nonzero|⚠/);
   });
 
   test('keeps the same blank row before a running command when it finishes', async () => {
@@ -120,9 +106,11 @@ describe('ConversationView terminal stability', () => {
         metadata: { backgroundTaskResult: true }, timestamp: 5 },
     ];
     const calls: ToolCallState[] = [
-      { id: 'edit', toolName: 'apply-patch', status: 'success', startTime: 6, arguments: {},
+      { id: 'edit', toolName: 'apply-patch', status: 'success', startTime: 3.5, arguments: {},
         diffPreview: { oldContent: 'before\n', newContent: 'after\n', filePath: 'app.ts', operationType: 'apply-patch' },
-        result: { success: true, file_check: { passed: false, errors: [{ message: 'Missing import' }] } } },
+        result: { success: true, error: '', file_check: { passed: false, errors: [{ message: 'Missing import' }] } } },
+      { id: 'rejected', toolName: 'apply-patch', status: 'error', startTime: 6, arguments: {},
+        error: 'Edit targets unread lines 6-6.', error_type: 'validation_error' },
       { id: 'cmd', toolName: 'bash', status: 'success', startTime: 5, arguments: { description: 'Run verification' },
         output: 'raw stdout ' + 'x'.repeat(400) + '\nlast output line' },
       { id: 'history', toolName: 'read-history', status: 'success', startTime: 5, arguments: {}, output: 'internal receipt' },
@@ -136,24 +124,26 @@ describe('ConversationView terminal stability', () => {
       debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
     const frame = () => stdout.frames.at(-1) ?? '';
-    await vi.waitFor(() => expect(frame()).toContain('Loaded 2 tools'));
+    await vi.waitFor(() => expect(frame()).toContain('loaded 2 tools'));
     expect(frame().match(/Thought for 3s/g)).toHaveLength(1);
     expect(frame()).toContain('Checking files.');
     expect(frame()).toContain('Ran 1 command, read 1 history page, read 1 checkpoint page');
     expect(frame()).toContain('app.ts');
     expect(frame()).toContain('+1');
     expect(frame()).toContain('−1');
-    expect(frame()).toContain('Missing import');
+    expect(frame()).not.toMatch(/File check|Missing import|unread lines/);
     expect(frame()).not.toContain('Run verification');
     expect(frame()).not.toMatch(/raw stdout|custom-first|before|after|internal|Deferred tool/);
     instance.rerender(view(true));
     await vi.waitFor(() => expect(frame()).toContain('custom-first'));
     expect(frame()).toContain('last output line');
     expect(frame()).toContain('before');
+    expect(frame()).toContain('Missing import');
+    expect(frame()).toContain('unread lines');
     expect(frame()).not.toMatch(/internal|Deferred tool/);
     instance.rerender(view(false));
-    await vi.waitFor(() => expect(frame()).toContain('Loaded 2 tools'));
-    expect(frame()).not.toMatch(/raw stdout|last output line|custom-first|before/);
+    await vi.waitFor(() => expect(frame()).toContain('loaded 2 tools'));
+    expect(frame()).not.toMatch(/raw stdout|last output line|custom-first|before|unread lines/);
     expect(calls[0]?.expanded).toBeUndefined();
     expect(messages[3]?.thinkingStartTime).toBe(8001);
   });

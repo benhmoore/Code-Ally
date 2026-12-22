@@ -141,7 +141,6 @@ export interface MessageMetadata {
     display_content?: string;
     error?: string;
     error_type?: ErrorType;
-    warning?: string;
     /** Only complete, bounded patches. New files reuse the original write arguments. */
     diff?: string;
     diffTooLarge?: true;
