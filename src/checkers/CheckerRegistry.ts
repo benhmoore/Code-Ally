@@ -40,16 +40,17 @@ export class CheckerRegistry {
    *
    * @param filePath - Path to file to check
    * @param content - File content
+   * @param previousContent - Content before an edit, to also find importers the edit broke
    * @returns CheckResult if checker available, null otherwise
    */
-  async checkFile(filePath: string, content: string): Promise<CheckResult | null> {
+  async checkFile(filePath: string, content: string, previousContent?: string): Promise<CheckResult | null> {
     const checker = this.getChecker(filePath);
     if (!checker) {
       return null;
     }
 
     try {
-      return await checker.check(filePath, content);
+      return await checker.check(filePath, content, previousContent);
     } catch (error) {
       logger.warn(`[CheckerRegistry] Checker ${checker.name} failed for ${filePath}:`, error);
       return null;

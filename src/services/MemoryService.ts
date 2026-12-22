@@ -21,6 +21,7 @@ import { IService } from '../types/index.js';
 import { getProjectMemoryDir } from '../config/paths.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { logger } from './Logger.js';
+import { topicalRelevance } from './memoryRelevance.js';
 
 /** The four memory categories, mirroring the recall taxonomy. */
 export const MEMORY_TYPES = ['user', 'feedback', 'project', 'reference'] as const;
@@ -61,6 +62,15 @@ export interface MemoryPromptContext {
   shown: number;
 }
 
+/** Identifies one version of a memory, so an edited one can be recalled again. */
+export type RecalledMemory = Pick<MemoryRecord, 'name' | 'updated'>;
+
+/** Memories surfaced for a message, with the text to show the model. */
+export interface AutoRecall {
+  text: string;
+  memories: RecalledMemory[];
+}
+
 export interface MemoryServiceOptions {
   /** Override the storage directory (primarily for tests). */
   memoryDir?: string;
@@ -88,8 +98,6 @@ const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  */
 const AUTO_RECALL_MAX_MEMORIES = 2;
 const AUTO_RECALL_MAX_BODY_CHARS = 500;
-/** Require at least one strong (name/description) token hit, not a lone body coincidence. */
-const AUTO_RECALL_MIN_SCORE = 3;
 
 export class MemoryService implements IService {
   private readonly memoryDir: string;
@@ -190,7 +198,7 @@ export class MemoryService implements IService {
    * Recall a single memory by exact name, or the best matches for a free-text
    * query. Returns an empty array when nothing matches.
    */
-  async recall(options: { name?: string; query?: string; limit?: number; minScore?: number }): Promise<MemoryRecord[]> {
+  async recall(options: { name?: string; query?: string; limit?: number }): Promise<MemoryRecord[]> {
     const records = await this.loadRecords();
 
     if (options.name) {
@@ -205,10 +213,9 @@ export class MemoryService implements IService {
     }
 
     const limit = options.limit ?? 5;
-    const minScore = options.minScore ?? 1;
     return records
       .map(record => ({ record, score: scoreRelevance(query, record) }))
-      .filter(({ score }) => score >= minScore)
+      .filter(({ score }) => score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
       .map(({ record }) => record);
@@ -216,20 +223,20 @@ export class MemoryService implements IService {
 
   /**
    * Build a compact, capped reminder for automatic recall against the current
-   * user message, or null when nothing is relevant enough. Caps both the number
+   * user message, or null when no memory is about it. Caps both the number
    * of memories and the body length so this stays affordable on small models.
    * The output is framed as background context, not instructions.
+   *
+   * @param inContext memories the model can already see, which are not repeated
    */
-  async getAutoRecallContext(query: string): Promise<string | null> {
-    if (!query || !query.trim()) {
-      return null;
-    }
-
-    const matches = await this.recall({
-      query,
-      limit: AUTO_RECALL_MAX_MEMORIES,
-      minScore: AUTO_RECALL_MIN_SCORE,
-    });
+  async getAutoRecallContext(message: string, inContext: readonly RecalledMemory[] = []): Promise<AutoRecall | null> {
+    const matches = (await this.loadRecords())
+      .filter(record => !inContext.some(({ name, updated }) => name === record.name && updated === record.updated))
+      .map(record => ({ record, relevance: topicalRelevance(message, record) }))
+      .filter(({ relevance }) => relevance > 0)
+      .sort((a, b) => b.relevance - a.relevance)
+      .slice(0, AUTO_RECALL_MAX_MEMORIES)
+      .map(({ record }) => record);
     if (matches.length === 0) {
       return null;
     }
@@ -241,11 +248,13 @@ export class MemoryService implements IService {
       return `- ${record.name} (${record.type}): ${record.description}\n  ${body.replace(/\n/g, '\n  ')}`;
     });
 
-    return (
-      'Relevant project memory (background context — reflects what was true when saved; ' +
-      'verify any named file or flag before relying on it):\n' +
-      blocks.join('\n')
-    );
+    return {
+      text:
+        'Relevant project memory (background context — reflects what was true when saved; ' +
+        'verify any named file or flag before relying on it):\n' +
+        blocks.join('\n'),
+      memories: matches.map(({ name, updated }) => ({ name, updated })),
+    };
   }
 
   /** The full MEMORY.md file content (with header), built from the files. */

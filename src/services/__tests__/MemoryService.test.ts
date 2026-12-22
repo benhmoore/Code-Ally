@@ -168,15 +168,43 @@ describe('MemoryService', () => {
     });
 
     it('surfaces a strongly matching memory as background context', async () => {
-      const ctx = await service.getAutoRecallContext('should I use npm or yarn here?');
+      const ctx = (await service.getAutoRecallContext('should I use npm or yarn here?'))?.text;
       expect(ctx).toContain('npm-tooling');
       expect(ctx).toContain('background context');
       expect(ctx).not.toContain('deploy-target');
     });
 
-    it('does not surface on a lone body-only coincidence (min score)', async () => {
-      // "gitignored" appears only in npm-tooling's body (weight 1) — below the strong-match threshold.
+    it('does not surface on a lone body-only coincidence', async () => {
       expect(await service.getAutoRecallContext('gitignored')).toBeNull();
+    });
+
+    it('ignores word fragments and incidental words, but not the subject', async () => {
+      await service.save({
+        name: 'roughform-app-research',
+        description: 'Research summary on Roughform, the browser-based hard-surface 3D modeling app the user asked about',
+        type: 'reference',
+        body: 'User researched "Roughform": a free tool.\n- Sites: roughform.com and roughform.app',
+      });
+      for (const message of [
+        'When I asked Ally to delegate to a local model, why did it go through so many hoops?',
+        'I want the proper, robust architecture, not a shim.',
+        'Based on your work in this session, do you have any feedback on the Ally harness itself?',
+        'Fix the crash when the app starts',
+      ]) expect(await service.getAutoRecallContext(message), message).toBeNull();
+      expect((await service.getAutoRecallContext('does roughform export OBJ?'))?.memories[0]?.name).toBe('roughform-app-research');
+      expect((await service.getAutoRecallContext('which 3D modeling tools are there?'))?.memories[0]?.name).toBe('roughform-app-research');
+    });
+
+    it('does not repeat a memory already in context until it changes', async () => {
+      let clock = 0;
+      service = new MemoryService({ memoryDir, now: () => `t${clock++}` });
+      const save = (body: string) => service.save({ name: 'ci-runner', description: 'which CI runner builds use', type: 'project', body });
+      await save('large');
+      const first = await service.getAutoRecallContext('which runner does ci need?');
+      expect(first?.text).toContain('large');
+      expect(await service.getAutoRecallContext('and the ci runner cache?', first!.memories)).toBeNull();
+      await save('small');
+      expect((await service.getAutoRecallContext('ci runner?', first!.memories))?.text).toContain('small');
     });
 
     it('caps the number of memories surfaced', async () => {
@@ -184,13 +212,13 @@ describe('MemoryService', () => {
         await service.save({ name: `npm-note-${i}`, description: `npm detail ${i}`, type: 'project', body: 'b' });
       }
       const ctx = await service.getAutoRecallContext('npm');
-      const surfaced = (ctx ?? '').split('\n').filter(line => line.startsWith('- ')).length;
-      expect(surfaced).toBeLessThanOrEqual(2);
+      expect(ctx?.memories).toHaveLength(2);
+      expect(ctx?.text.split('\n').filter(line => line.startsWith('- '))).toHaveLength(2);
     });
 
     it('truncates long bodies', async () => {
       await service.save({ name: 'verbose', description: 'verbose npm topic', type: 'project', body: 'x'.repeat(2000) });
-      const ctx = await service.getAutoRecallContext('verbose npm topic');
+      const ctx = (await service.getAutoRecallContext('verbose npm topic'))?.text;
       expect(ctx).toContain('…');
       expect(ctx!.length).toBeLessThan(1500);
     });

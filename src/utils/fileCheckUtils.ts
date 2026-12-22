@@ -16,7 +16,11 @@ export interface PostModificationCheckResult {
   checker: string;
   passed: boolean;
   skipped?: string;
+  /** What a pass vouches for. */
+  covers?: string;
   errors: Array<{
+    /** Set when the error is in another file that this edit broke. */
+    file?: string;
     line: number;
     column?: number;
     message: string;
@@ -58,7 +62,7 @@ export async function checkFileAfterModification(
 
     // Get checker and run check
     const registry = getDefaultRegistry();
-    const result = await registry.checkFile(filePath, content);
+    const result = await registry.checkFile(filePath, content, originalContent);
 
     if (!result) {
       // No checker available for this file type
@@ -72,12 +76,14 @@ export async function checkFileAfterModification(
       const baseline = await registry.checkFile(filePath, originalContent);
       for (const { message } of baseline?.errors ?? []) before.set(message, (before.get(message) ?? 0) + 1);
     }
-    const newErrors = result.errors.filter(({ message }) => {
+    const ownNewErrors = result.errors.filter(({ message }) => {
       const remaining = before.get(message) ?? 0;
       if (remaining) before.set(message, remaining - 1);
       return remaining === 0;
     });
-    const preExistingCount = result.errors.length - newErrors.length;
+    const preExistingCount = result.errors.length - ownNewErrors.length;
+    // The checker already left out errors the importers had before the edit.
+    const newErrors = [...ownNewErrors, ...(result.dependentErrors ?? [])];
 
     // Only include errors, not warnings (context optimization)
     // Limit to first 10 errors to avoid context overflow
@@ -89,6 +95,7 @@ export async function checkFileAfterModification(
 
     const formattedErrors = errors.map((error) => {
       const formatted: any = {
+        ...(error.file && { file: error.file }),
         line: error.line,
         message: error.message,
       };
@@ -97,8 +104,8 @@ export async function checkFileAfterModification(
         formatted.column = error.column;
       }
 
-      // Add source code context
-      if (error.line && error.line >= 1 && error.line <= contentLines.length) {
+      // Add source code context, which is only at hand for the edited file
+      if (!error.file && error.line && error.line >= 1 && error.line <= contentLines.length) {
         const errorLine = contentLines[error.line - 1];
         if (errorLine) {
           formatted.source = errorLine.trim();
@@ -122,6 +129,7 @@ export async function checkFileAfterModification(
       checker: result.checker,
       passed: result.passed,
       ...(result.skipped && { skipped: result.skipped }),
+      ...(result.covers && { covers: result.covers }),
       errors: formattedErrors,
     };
 

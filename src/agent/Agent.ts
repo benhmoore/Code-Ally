@@ -41,6 +41,7 @@ import { ToolSurfaceStabilizer, earlySurfaceTools } from '../tools/ToolSurfaceSt
 import { resolvePromptStabilityMode } from '../config/promptStability.js';
 import { SystemPromptLatch } from '../prompts/SystemPromptLatch.js';
 import { ActivityStream } from '../services/ActivityStream.js';
+import { RepositoryTracker } from '../services/RepositoryTracker.js';
 import { ServiceRegistry, type ScopedServiceRegistryProxy } from '../services/ServiceRegistry.js';
 import { ToolOrchestrator } from './ToolOrchestrator.js';
 import { TokenManager } from './TokenManager.js';
@@ -292,6 +293,7 @@ export class Agent {
   private deferredToolCatalogue = '';
   private readonly toolSurfaceStabilizer = new ToolSurfaceStabilizer();
   private readonly systemPromptLatch = new SystemPromptLatch();
+  private readonly repositoryTracker = new RepositoryTracker();
   private lastRequestPreview: ModelRequestPreview | null = null;
 
   // Checkpoint reminder tracking - monitors tool calls to inject progress reminders
@@ -1215,8 +1217,8 @@ export class Agent {
       // making an endpoint request so a crash cannot strand an unrecorded prompt.
       await this.sessionPersistence.commitTurnStart();
 
-      // Surface relevant long-term memory as ephemeral background context (main agent only).
-      // Stripped each turn so it never accumulates; the service applies strict caps.
+      // Surface relevant long-term memory as background context (main agent only).
+      // Each version is shown once per context window; the service applies strict caps.
       if (!this.config.isDelegatedAgent) {
         await this.injectRelevantMemory(message);
       }
@@ -1805,6 +1807,13 @@ export class Agent {
     } else {
       this.systemPromptLatch.reset();
       updatedSystemPrompt = await buildSystemPrompt();
+    }
+    // Commits this agent already saw in a result are not news. Only checked when HEAD moved.
+    const repositoryChange = await this.repositoryTracker.poll(text => this.conversationManager.getMessages()
+      .some(message => (message.role === 'tool' || message.metadata?.backgroundTaskResult) && message.content.includes(text)));
+    if (repositoryChange) {
+      this.conversationManager.addMessage(repositoryChange);
+      logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Announced a repository change');
     }
     if (existingSystemMessage?.role === 'system') {
       existingSystemMessage.content = updatedSystemPrompt;
@@ -2703,8 +2712,10 @@ export class Agent {
   }
 
   /**
-   * Inject relevant project memory for the current user message as an ephemeral,
-   * background-context system reminder.
+   * Inject project memory about the current user message as a background-context
+   * system reminder. It stays in the conversation, so later turns can still use
+   * it and the request prefix stays append-only; what is there already is never
+   * repeated. Compaction drops it, after which it can be recalled again.
    *
    * Main agent only (the memory tool is hidden from sub-agents anyway). Skipped
    * when context is already tight — memory is frequently used with local models,
@@ -2728,13 +2739,15 @@ export class Agent {
         return;
       }
 
-      const recall = await memoryService.getAutoRecallContext(message);
+      const inContext = this.conversationManager.getMessages().flatMap(({ metadata }) => metadata?.recalledMemories ?? []);
+      const recall = await memoryService.getAutoRecallContext(message, inContext);
       if (!recall) {
         return;
       }
 
-      // PERSIST: false - Ephemeral, recomputed from each user message and stripped after the turn.
-      this.conversationManager.addMessage(createSystemReminder(recall, false));
+      const reminder = createSystemReminder(recall.text, true);
+      reminder.metadata = { ...reminder.metadata, recalledMemories: recall.memories };
+      this.conversationManager.addMessage(reminder);
       logger.debug('[AGENT_MEMORY]', this.instanceId, 'Injected relevant memory recall');
     } catch (error) {
       logger.warn('[AGENT_MEMORY] Failed to inject memory recall:', formatError(error));

@@ -157,6 +157,7 @@ describe('ApplyPatchTool', () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain('unread lines 2-2');
     expect(result.suggestion).toContain('offset=2');
+    expect(result.suggestion).toContain('add unchanged lines');
     expect(await fs.readFile(file, 'utf-8')).toBe('alpha\nbeta\ngamma\n');
   });
 

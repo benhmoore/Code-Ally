@@ -33,6 +33,7 @@ export class JSONChecker implements FileChecker {
     return {
       checker: this.name,
       passed: errors.length === 0,
+      covers: 'syntax',
       errors,
       warnings: [],
       checkTimeMs: elapsed,

@@ -395,7 +395,7 @@ describe('prepared exact editor lifecycle and publication', () => {
     );
     expect(result.success, result.error).toBe(true);
     expect(result.content).toBe(`Updated ${file}`);
-    expect(result.system_reminder).toContain('through this edit');
+    expect(result.system_reminder).toBeUndefined();
     expect(reads.getReadState(file, 'owner')).toEqual([{ start: 2, end: 3 }]);
     expect(reads.getReadState(file, 'other')).toBeNull();
     expect(invalidated).toHaveBeenCalledWith(file);

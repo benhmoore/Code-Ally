@@ -117,6 +117,8 @@ describe('typed model outcome reaches the fleet', () => {
     vi.stubGlobal('fetch', fetch);
     const { launch, subAgent } = fixture();
     const settled = launch();
+    // Preparing a request does real I/O, which fake time cannot advance.
+    await vi.waitUntil(() => fetch.mock.calls.length > 0, { timeout: 10_000 });
     await vi.advanceTimersByTimeAsync(10000);
     const task = await settled;
     expect(fetch).toHaveBeenCalledTimes(2);

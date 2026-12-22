@@ -17,17 +17,9 @@ import { TOOL_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { rgPath } from '@vscode/ripgrep';
 import { spawn } from 'child_process';
 import { CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
-import * as path from 'path';
+import { groupByFile, parseRipgrepJson, pathFromCwd, type GrepFileMatches } from './grepResults.js';
 
 type OutputMode = 'files_with_matches' | 'content' | 'count';
-
-interface GrepMatch {
-  file: string;
-  line: number;
-  content: string;
-  before?: string[];
-  after?: string[];
-}
 
 interface FileCount {
   file: string;
@@ -42,7 +34,8 @@ export class GrepTool extends BaseTool {
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly isExploratoryTool = true;
   readonly usageGuidance = `**When to use grep:**
-Locate patterns across files. Modes: files_with_matches (default), content (with context), count.`;
+Locate patterns across files. Modes: files_with_matches (default), content (with context), count.
+Content lines are prefixed "12:" for a match and "13-" for context.`;
 
   private static readonly MAX_RESULTS = TOOL_LIMITS.MAX_SEARCH_RESULTS;
   private static readonly MAX_FILE_SIZE = TOOL_LIMITS.MAX_FILE_SIZE;
@@ -146,7 +139,7 @@ Locate patterns across files. Modes: files_with_matches (default), content (with
             },
             max_results: {
               type: 'integer',
-              description: `Max results (default: ${GrepTool.MAX_RESULTS})`,
+              description: `Max matches in content mode, otherwise max files (default: ${GrepTool.MAX_RESULTS})`,
             },
           },
           required: ['pattern'],
@@ -279,7 +272,7 @@ Locate patterns across files. Modes: files_with_matches (default), content (with
       const rgResult = await this.executeRipgrep(rgArgs, admission.kind === 'approved');
 
       // Parse JSON output
-      const rawMatches = this.parseRipgrepJson(rgResult.stdout);
+      const { matches: rawMatches, filesSearched } = parseRipgrepJson(rgResult.stdout, contextAfter);
 
       // Apply focus manager filtering if active
       let filteredMatches = rawMatches;
@@ -293,85 +286,40 @@ Locate patterns across files. Modes: files_with_matches (default), content (with
         }
       }
 
-      // Apply max_results limit globally
-      let matches = filteredMatches.slice(0, maxResults);
+      // Totals describe the whole search; only the listed records are limited.
+      const matchCounts = new Map<string, number>();
+      for (const { file } of filteredMatches) matchCounts.set(file, (matchCounts.get(file) ?? 0) + 1);
+      const files = [...matchCounts.keys()];
+      const totals = {
+        files_searched: filesSearched,
+        total_files: files.length,
+        ...(outputMode === 'files_with_matches' ? {} : { total_matches: filteredMatches.length }),
+      };
+      const available = outputMode === 'content' ? filteredMatches.length : files.length;
+      let shown = Math.min(available, maxResults);
 
-      const formatMatches = (matches: GrepMatch[]): ToolResult => {
-        // Count statistics
-        const filesWithMatches = new Set<string>();
-        const fileCounts = new Map<string, number>();
-
-        for (const match of matches) {
-          filesWithMatches.add(match.file);
-          fileCounts.set(match.file, (fileCounts.get(match.file) || 0) + 1);
-        }
-
-        // Format results based on output mode
-        let content: string;
-        const responseData: any = {
-          output_mode: outputMode,
-          files_searched: filesWithMatches.size,
-          files_skipped: 0,
-          files_skipped_large: 0,
-          files_skipped_binary: 0,
-          files_skipped_error: 0,
-        };
-
+      // Structured records are the model payload. The formatted duplicate
+      // belongs only to terminal rendering.
+      const formatRecords = (count: number): ToolResult => {
+        let records: object;
+        let display: string[];
         if (outputMode === 'files_with_matches') {
-          const fileList = Array.from(filesWithMatches);
-          content = fileList.join('\n');
-          responseData.files = fileList;
-          responseData.total_files = fileList.length;
-          responseData.limited_results = filteredMatches.length > matches.length;
+          display = files.slice(0, count).map(pathFromCwd);
+          records = { files: display };
         } else if (outputMode === 'count') {
-          const countList: FileCount[] = Array.from(fileCounts.entries()).map(([file, count]) => ({ file, count }));
-
-          const contentLines = countList.map(fc => `${fc.count}:${fc.file}`);
-          content = contentLines.join('\n');
-          responseData.file_counts = countList;
-          responseData.total_files = countList.length;
-          responseData.total_matches = Array.from(fileCounts.values()).reduce((a, b) => a + b, 0);
-          responseData.limited_results = filteredMatches.length > matches.length;
+          const counts: FileCount[] = files.slice(0, count)
+            .map(file => ({ file: pathFromCwd(file), count: matchCounts.get(file)! }));
+          display = counts.map(entry => `${entry.count}:${entry.file}`);
+          records = { file_counts: counts };
         } else {
-          // content mode - show matching lines with context
-          const contentLines: string[] = [];
-          for (const match of matches) {
-            // Add context before
-            if (match.before && match.before.length > 0) {
-              for (let i = 0; i < match.before.length; i++) {
-                const lineNum = match.line - match.before.length + i;
-                contentLines.push(`${match.file}:${lineNum}:${match.before[i]}`);
-              }
-            }
-            // Add matching line
-            contentLines.push(`${match.file}:${match.line}:${match.content}`);
-            // Add context after
-            if (match.after && match.after.length > 0) {
-              for (let i = 0; i < match.after.length; i++) {
-                const lineNum = match.line + i + 1;
-                contentLines.push(`${match.file}:${lineNum}:${match.after[i]}`);
-              }
-            }
-          }
-
-          content = contentLines.join('\n');
-          responseData.matches = matches;
-          responseData.total_matches = matches.length;
-          responseData.limited_results = filteredMatches.length > matches.length;
-
-          // Group matches by file for easier LLM navigation
-          const matchesByFile: Record<string, number> = {};
-          for (const match of matches) {
-            matchesByFile[match.file] = (matchesByFile[match.file] || 0) + 1;
-          }
-          responseData.matches_by_file = matchesByFile;
+          const matches = groupByFile(filteredMatches.slice(0, count), pathFromCwd);
+          display = matches.flatMap(({ file, lines }) => lines.map(line => `${file}:${line}`));
+          records = { matches };
         }
-
-        // Structured matches/files/counts are the model payload. The formatted
-        // duplicate belongs only to terminal rendering.
-        responseData.display_content = content;
-
-        return this.formatSuccessResponse(responseData);
+        return this.formatSuccessResponse({
+          output_mode: outputMode, ...totals, limited_results: count < available, ...records,
+          display_content: display.join('\n'),
+        });
       };
 
       const contextSize = registry.get('token_manager')?.getContextSize() ?? CONTEXT_SIZES.MEDIUM;
@@ -379,30 +327,25 @@ Locate patterns across files. Modes: files_with_matches (default), content (with
         Math.floor(contextSize * TOKEN_MANAGEMENT.READ_CONTEXT_MAX_PERCENT),
         executionContext
       );
-      let result = this.admitCompleteResult(formatMatches(matches), budget);
+      let result = this.admitCompleteResult(formatRecords(shown), budget);
       while (!result) {
-        if (matches.length <= 1) {
+        if (shown <= 1) {
           return this.formatErrorResponse(
             'Insufficient output budget for a complete search result.',
             'validation_error',
             'Narrow the search, reduce context lines, use files_with_matches, or issue fewer calls together.'
           );
         }
-        matches = matches.slice(0, Math.floor(matches.length / 2));
-        result = this.admitCompleteResult(formatMatches(matches), budget);
+        shown = Math.floor(shown / 2);
+        result = this.admitCompleteResult(formatRecords(shown), budget);
       }
 
       // Only admitted, complete lines authorize edits. Protect these records
       // from the generic text truncator after recording their observation.
       if (outputMode === 'content') {
         const readStateManager = registry.get('read_state_manager');
-        for (const match of matches) {
-          readStateManager?.trackRead(
-            match.file,
-            match.line - (match.before?.length || 0),
-            match.line + (match.after?.length || 0),
-            readScopeId
-          );
+        for (const { file, lines } of filteredMatches.slice(0, shown)) {
+          for (const { number } of lines) readStateManager?.trackRead(file, number, number, readScopeId);
         }
       }
       return result;
@@ -456,70 +399,6 @@ Locate patterns across files. Modes: files_with_matches (default), content (with
   }
 
   /**
-   * Parse ripgrep JSON output into GrepMatch array
-   */
-  private parseRipgrepJson(stdout: string): GrepMatch[] {
-    const matches: GrepMatch[] = [];
-    const lines = stdout.split('\n').filter(line => line.trim() !== '');
-
-    let currentMatch: GrepMatch | null = null;
-    let contextBefore: string[] = [];
-
-    for (const line of lines) {
-      try {
-        const json = JSON.parse(line);
-
-        if (json.type === 'match') {
-          // Save previous match if exists
-          if (currentMatch) {
-            matches.push(currentMatch);
-            contextBefore = [];
-          }
-
-          const filePath = json.data.path.text;
-          const lineNumber = json.data.line_number;
-          const content = json.data.lines.text.replace(/\n$/, ''); // Remove trailing newline
-
-          currentMatch = {
-            file: filePath,
-            line: lineNumber,
-            content: content,
-          };
-
-          // Add context before if we collected any
-          if (contextBefore.length > 0) {
-            currentMatch.before = contextBefore;
-            contextBefore = [];
-          }
-        } else if (json.type === 'context') {
-          const contextLine = json.data.lines.text.replace(/\n$/, '');
-
-          if (currentMatch) {
-            // Context after a match
-            if (!currentMatch.after) {
-              currentMatch.after = [];
-            }
-            currentMatch.after.push(contextLine);
-          } else {
-            // Context before a match
-            contextBefore.push(contextLine);
-          }
-        }
-      } catch (error) {
-        // Skip lines that don't parse as JSON
-        continue;
-      }
-    }
-
-    // Don't forget the last match
-    if (currentMatch) {
-      matches.push(currentMatch);
-    }
-
-    return matches;
-  }
-
-  /**
    * Format subtext for display in UI
    * Shows pattern being searched for when description is not provided
    */
@@ -560,99 +439,18 @@ Locate patterns across files. Modes: files_with_matches (default), content (with
     }
 
     const outputMode = result.output_mode as OutputMode;
-    const filesSearched = result.files_searched ?? 0;
-    const filesSkipped = result.files_skipped ?? 0;
+    const totalFiles = result.total_files ?? 0;
+    const summary = outputMode === 'files_with_matches'
+      ? `Found ${totalFiles} file(s) with matches (searched ${result.files_searched ?? 0})`
+      : `Found ${result.total_matches ?? 0} match(es) in ${totalFiles} file(s)`;
 
-    const lines: string[] = [];
-
-    // Build summary based on output mode
-    if (outputMode === 'files_with_matches') {
-      const files = result.files as string[] | undefined;
-      const totalFiles = result.total_files ?? 0;
-      let summary = `Found ${totalFiles} file(s) with matches`;
-      if (filesSearched > 0) {
-        summary += ` (searched ${filesSearched})`;
-      }
-      if (filesSkipped > 0) {
-        summary += `, ${filesSkipped} skipped`;
-      }
-      lines.push(summary);
-
-      // Show file list preview
-      if (files && files.length > 0) {
-        const previewCount = Math.min(files.length, maxLines - lines.length);
-        for (let i = 0; i < previewCount; i++) {
-          const file = files[i];
-          if (file) {
-            const relativePath = path.relative(process.cwd(), file);
-            lines.push(`  ${relativePath}`);
-          }
-        }
-        if (files.length > previewCount) {
-          lines.push('  ...');
-        }
-      }
-    } else if (outputMode === 'count') {
-      const fileCounts = result.file_counts as FileCount[] | undefined;
-      const totalMatches = result.total_matches ?? 0;
-      const totalFiles = result.total_files ?? 0;
-      let summary = `Found ${totalMatches} match(es) in ${totalFiles} file(s)`;
-      if (filesSkipped > 0) {
-        summary += `, ${filesSkipped} skipped`;
-      }
-      lines.push(summary);
-
-      // Show count preview
-      if (fileCounts && fileCounts.length > 0) {
-        const previewCount = Math.min(fileCounts.length, maxLines - lines.length);
-        for (let i = 0; i < previewCount; i++) {
-          const fc = fileCounts[i];
-          if (fc) {
-            const relativePath = path.relative(process.cwd(), fc.file);
-            lines.push(`  ${fc.count}: ${relativePath}`);
-          }
-        }
-        if (fileCounts.length > previewCount) {
-          lines.push('  ...');
-        }
-      }
-    } else {
-      // content mode
-      const matches = result.matches as GrepMatch[] | undefined;
-      const totalMatches = result.total_matches ?? 0;
-      let summary = `Found ${totalMatches} match(es) in ${filesSearched} file(s)`;
-      if (filesSkipped > 0) {
-        summary += `, ${filesSkipped} skipped`;
-      }
-      lines.push(summary);
-
-      // Show match preview
-      if (matches && matches.length > 0) {
-        const previewCount = Math.min(matches.length, maxLines - lines.length);
-        for (let i = 0; i < previewCount; i++) {
-          const match = matches[i];
-          if (match) {
-            const relativePath = path.relative(process.cwd(), match.file);
-            lines.push(`  ${relativePath}:${match.line}: ${match.content.trim()}`);
-          }
-        }
-        if (matches.length > previewCount) {
-          lines.push('  ...');
-        }
-      }
-    }
-
-    // Show breakdown of skipped files if any
-    if (filesSkipped > 0) {
-      const skippedDetails: string[] = [];
-      if (result.files_skipped_large) skippedDetails.push(`${result.files_skipped_large} too large`);
-      if (result.files_skipped_binary) skippedDetails.push(`${result.files_skipped_binary} binary`);
-      if (result.files_skipped_error) skippedDetails.push(`${result.files_skipped_error} unreadable`);
-      if (skippedDetails.length > 0) {
-        lines.push(`  Skipped: ${skippedDetails.join(', ')}`);
-      }
-    }
-
-    return lines;
+    const records = outputMode === 'files_with_matches'
+      ? (result.files as string[] | undefined) ?? []
+      : outputMode === 'count'
+        ? ((result.file_counts as FileCount[] | undefined) ?? []).map(({ file, count }) => `${count}: ${file}`)
+        : ((result.matches as GrepFileMatches[] | undefined) ?? [])
+          .flatMap(({ file, lines }) => lines.map(line => `${file}:${line.trim()}`));
+    const previewed = records.slice(0, Math.max(0, maxLines - 1)).map(record => `  ${record}`);
+    return [summary, ...previewed, ...(records.length > previewed.length ? ['  ...'] : [])];
   }
 }

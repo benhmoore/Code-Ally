@@ -79,6 +79,8 @@ export interface MessageMetadata {
    */
   deferredToolCatalogue?: boolean;
   promptContextUpdate?: boolean;
+  /** Memory versions quoted in this message. Not recalled again while it stays in context. */
+  recalledMemories?: Array<{ name: string; updated: string }>;
   /**
    * Durable todo-state reminder emitted at user-message submission. Re-emitted
    * only when the todo state changes so history stays append-only for backend

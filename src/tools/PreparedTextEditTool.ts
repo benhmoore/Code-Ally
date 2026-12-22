@@ -48,6 +48,9 @@ export abstract class PreparedTextEditTool extends BaseTool {
 
   abstract getFunctionDefinition(): FunctionDefinition;
   protected abstract validateInput(args: Record<string, unknown>): void;
+  /** Another way to edit lines this agent has not read, when the edit format offers one. */
+  protected readonly unreadAlternative: string = '';
+
   protected decodeSource(bytes: Uint8Array): string {
     try {
       return decodeTextEditSource(bytes);
@@ -140,8 +143,6 @@ export abstract class PreparedTextEditTool extends BaseTool {
         hunks_applied: prepared.hunkCount,
         diff,
       });
-      response.system_reminder =
-        'Your read evidence was updated through this edit; other agents must re-read the changed file.';
       if (patchNumber !== null) response.patch_number = patchNumber;
 
       const checkResult = await checkFileAfterModification(prepared.absolutePath, true, prepared.originalContent);
@@ -174,8 +175,8 @@ export abstract class PreparedTextEditTool extends BaseTool {
           });
           return admitted;
         }
-        response.system_reminder +=
-          ' Full updated content was omitted because it exceeds the output allowance; read the required region.';
+        response.system_reminder =
+          'Full updated content was omitted because it exceeds the output allowance; read the required region.';
       }
       return response;
     } catch (error) {
@@ -252,7 +253,7 @@ export abstract class PreparedTextEditTool extends BaseTool {
         ).join(', ');
         throw new TextEditInputError(
           `Edit targets unread lines ${ranges}. Read ${unread.length === 1 ? 'that region' : 'those regions'} before editing.`,
-          `Use ${reads} before editing.`
+          `Use ${reads} before editing${this.unreadAlternative}.`
         );
       }
     }

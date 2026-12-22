@@ -6,7 +6,8 @@ import { assertTextEditContent } from '../utils/textEditContent.js';
 import { applyModelPatch } from '../utils/patchApplier.js';
 export class ApplyPatchTool extends PreparedTextEditTool {
   readonly description =
-    'Modify one existing text file. Prefer focused unified-diff hunks. Use replace_snapshot only for a complete rewrite. Read targets first unless each hunk quotes distinctive original lines exactly and matches uniquely. Use write only to create new files.';
+    'Modify one existing text file. Prefer focused unified-diff hunks. Use replace_snapshot only for a complete rewrite. Read targets first unless each hunk quotes distinctive original lines exactly and matches uniquely. Your own edits do not require a re-read. Use write only to create new files.';
+  protected override readonly unreadAlternative = ', or add unchanged lines around the change so each hunk matches exactly one place';
   getFunctionDefinition(): FunctionDefinition {
     return {
       type: 'function',

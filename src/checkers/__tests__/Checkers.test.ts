@@ -57,6 +57,34 @@ describe('TypeScriptChecker', () => {
       }
     }, 15000);
 
+    it('reports importers an edit breaks, through re-exports, without blaming it for old errors', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'ally-ts-'));
+      try {
+        const target = join(dir, 'api.ts');
+        const before = 'export const kept = 1;\nexport const removed = 2;\n';
+        await writeFile(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, module: 'esnext', moduleResolution: 'bundler' } }));
+        await writeFile(target, before);
+        await writeFile(join(dir, 'direct.ts'), "import { removed } from './api.js';\nexport const old: string = 1;\nexport default removed;");
+        await writeFile(join(dir, 'barrel.ts'), "export * from './api.js';");
+        await writeFile(join(dir, 'indirect.ts'), "import { removed } from './barrel.js';\nexport default removed;");
+        await writeFile(join(dir, 'lazy.ts'), "export const load = async () => (await import('./api.js')).removed;");
+        await writeFile(join(dir, 'unrelated.ts'), 'export const x: string = 1;');
+        const project = new TypeScriptChecker();
+
+        const broken = await project.check(target, 'export const kept = 1;\n', before);
+        expect(broken).toMatchObject({ passed: false, errors: [], covers: expect.stringContaining('4 of 4 files importing it') });
+        expect(broken.dependentErrors!.map(error => [error.file!.split('/').pop(), error.code]).sort())
+          .toEqual([['direct.ts', 'TS2305'], ['indirect.ts', 'TS2305'], ['lazy.ts', 'TS2339']]);
+
+        // Only the exported API decides whether importers need checking.
+        expect(await project.check(target, 'const n = 1;\nexport const kept = 1;\nexport const removed = 2;\nvoid n;\n', before))
+          .toMatchObject({ passed: true, covers: expect.stringContaining('exported API did not change') });
+        expect(await project.check(target, before)).toMatchObject({ passed: true, covers: 'types in this file only' });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }, 20000);
+
     it('should pass valid TypeScript code', async () => {
       const code = `
         function greet(name: string): string {

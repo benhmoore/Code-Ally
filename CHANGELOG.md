@@ -103,6 +103,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool for the run and reports the validated payload on the `result` event.
 
 ### Changed
+- Ally is told when the repository's HEAD moves without it noticing, such as a
+  commit from you, another session or another agent. The notice lists the new
+  commits once and leaves out ones Ally already saw in a command's output.
+- The check after a TypeScript edit also covers project files that import the
+  edited one, directly or through re-exports, when its exported API changed. It
+  reports only errors the edit caused. Every check now says what it `covers`.
+- Project memories are recalled only when a message is about them: whole words,
+  and a single shared word counts only if it is the memory's subject. A recalled
+  memory stays in the conversation and is not repeated unless it changes.
+- `grep` lists each file once with its lines (`12:match`, `13-context`), uses
+  paths relative to the working directory, and reports how many files it
+  searched. Totals cover the whole search, and `max_results` limits files, not
+  matches, outside content mode.
+- Edits no longer repeat a reminder about read state after every change.
 - Tool calls requested together share one row while they run: a progress bar
   sized to the batch, a count and the current call. It becomes the usual summary
   when the batch finishes. Failures, diffs and delegated agents keep their own rows.
@@ -123,6 +137,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scheduled task presets now run through the shared run authorization
   evaluator. Their deny-by-default behavior is unchanged.
 - The test runner no longer collects agent worktree checkouts.
+
+### Fixed
+- `grep` context lines between two matches were attributed to the first one,
+  which could give them wrong line numbers and count lines Ally never saw, even
+  in another file, as read before an edit.
 
 ## [0.1.0] - 2025-11-25
 

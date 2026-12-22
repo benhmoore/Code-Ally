@@ -165,10 +165,32 @@ describe('Automatic File Checking After Modification', () => {
       expect(clean.file_check).toEqual({
         checker: 'typescript',
         passed: false,
+        covers: 'types in this file only',
         errors: [],
         pre_existing_errors: 2,
         message: 'This edit introduced no new errors.',
       });
+    });
+
+    it('fails the check when an edit breaks a file that imports the edited one', async () => {
+      const file = path.join(tmpDir, 'api.ts');
+      const importer = path.join(tmpDir, 'user.ts');
+      await fs.writeFile(path.join(tmpDir, 'tsconfig.json'), '{"compilerOptions":{"module":"esnext","moduleResolution":"bundler"}}');
+      await fs.writeFile(file, 'export const alpha = 1;\nexport const beta = 2;\n');
+      await fs.writeFile(importer, "import { beta } from './api.js';\nexport default beta;\n");
+      await trackFullFile(file);
+
+      const result = await applyPatchTool.execute({
+        file_path: file,
+        patch: '@@ -1,2 +1,1 @@\n export const alpha = 1;\n-export const beta = 2;',
+      });
+
+      expect(result.file_check).toMatchObject({
+        passed: false,
+        covers: 'types in this file and in 1 of 1 files importing it within tsconfig.json',
+        errors: [{ file: importer, line: 1, message: expect.stringContaining('beta') }],
+      });
+      expect(result.file_check.errors[0].source).toBeUndefined();
     });
   });
 

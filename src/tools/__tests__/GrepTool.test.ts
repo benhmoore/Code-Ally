@@ -86,12 +86,12 @@ describe('GrepTool', () => {
           expect(tokenCounter.count(JSON.stringify(toModelToolResult(result)))).toBeLessThanOrEqual(350);
           if (output_mode === 'content') {
             expect(result.limited_results).toBe(true);
-            expect(result.matches.length).toBeGreaterThan(0);
-            expect(result.matches.length).toBeLessThan(80);
+            expect(result.total_matches).toBe(80);
+            const shown = result.matches[0].lines.map((line: string) => parseInt(line, 10));
+            expect(shown.length).toBeGreaterThan(0);
+            expect(shown.length).toBeLessThan(80);
             for (let line = 1; line <= 80; line++) {
-              expect(reads.validateLinesRead(testFile1, line, line).success)
-                .toBe(result.matches.some((match: { line: number; after?: string[] }) =>
-                  line >= match.line && line <= match.line + (match.after?.length ?? 0)));
+              expect(reads.validateLinesRead(testFile1, line, line).success).toBe(shown.includes(line));
             }
           } else {
             expect(reads.validateLinesRead(testFile1, 1, 1).success).toBe(false);
@@ -120,6 +120,65 @@ describe('GrepTool', () => {
         if (previous) registry.registerInstance('read_state_manager', previous);
         else registry['_services'].delete('read_state_manager');
       }
+    });
+
+    it('keeps context with its own file and line number, and credits only those lines as read', async () => {
+      const registry = ServiceRegistry.getInstance();
+      const reads = new ReadStateManager();
+      const previous = registry.get('read_state_manager');
+      registry.registerInstance('read_state_manager', reads);
+      try {
+        const dir = path.join(tempDir, 'context');
+        await fs.mkdir(dir);
+        const body = (hits: number[]) => Array.from({ length: 20 }, (_, i) => hits.includes(i + 1) ? `hit ${i + 1}` : `row ${i + 1}`).join('\n');
+        await fs.writeFile(path.join(dir, 'a.txt'), body([3, 12]));
+        await fs.writeFile(path.join(dir, 'b.txt'), body([10]));
+
+        const result = await grepTool.execute({ pattern: 'hit', path: dir, output_mode: 'content', context: 1 });
+
+        expect([...result.matches].sort((x: any, y: any) => x.file.localeCompare(y.file))).toEqual([
+          { file: path.join(dir, 'a.txt'), lines: ['2-row 2', '3:hit 3', '4-row 4', '11-row 11', '12:hit 12', '13-row 13'] },
+          { file: path.join(dir, 'b.txt'), lines: ['9-row 9', '10:hit 10', '11-row 11'] },
+        ]);
+        const read = (file: string) => reads.getReadState(path.join(dir, file));
+        expect(read('a.txt')).toEqual([{ start: 2, end: 4 }, { start: 11, end: 13 }]);
+        expect(read('b.txt')).toEqual([{ start: 9, end: 11 }]);
+      } finally {
+        if (previous) registry.registerInstance('read_state_manager', previous);
+        else registry['_services'].delete('read_state_manager');
+      }
+    });
+
+    it('numbers every line of a multiline match', async () => {
+      const result = await grepTool.execute({
+        pattern: 'constructor.*testMethod', path: testFile1, output_mode: 'content', multiline: true,
+      });
+      expect(result.total_matches).toBe(1);
+      expect(result.matches).toEqual([{ file: testFile1, lines: ['2:  constructor() {}', '3:  testMethod() {}'] }]);
+    });
+
+    it('limits files, not matches, and reports totals for the whole search', async () => {
+      const dir = path.join(tempDir, 'many');
+      await fs.mkdir(dir);
+      for (const name of ['a', 'b', 'c']) await fs.writeFile(path.join(dir, name), 'hit\n'.repeat(5));
+      await fs.writeFile(path.join(dir, 'none'), 'nothing');
+
+      const files = await grepTool.execute({ pattern: 'hit', path: dir, max_results: 2 });
+      expect(files).toMatchObject({ files_searched: 4, total_files: 3, limited_results: true });
+      expect(files.files).toHaveLength(2);
+
+      const counts = await grepTool.execute({ pattern: 'hit', path: dir, max_results: 2, output_mode: 'count' });
+      expect(counts).toMatchObject({ total_files: 3, total_matches: 15, limited_results: true });
+      expect(counts.file_counts.map((entry: { count: number }) => entry.count)).toEqual([5, 5]);
+
+      const none = await grepTool.execute({ pattern: 'absent', path: dir });
+      expect(none).toMatchObject({ files_searched: 4, total_files: 0, limited_results: false });
+    });
+
+    it('names files relative to the working directory when they are inside it', async () => {
+      const file = path.join(process.cwd(), 'src/tools/GrepTool.ts');
+      const result = await grepTool.execute({ pattern: 'class GrepTool', path: file, output_mode: 'content' });
+      expect(result.matches[0].file).toBe(path.join('src', 'tools', 'GrepTool.ts'));
     });
 
     it.each(['content', 'count', 'files_with_matches'])('separates readable display from structured %s output', async output_mode => {
@@ -157,7 +216,7 @@ describe('GrepTool', () => {
       expect(result.success).toBe(true);
       expect(result.total_matches).toBeGreaterThan(0);
       const match = result.matches[0];
-      expect(match.content).toContain('class');
+      expect(match.lines[0]).toContain('class');
     });
 
     it('should perform case-insensitive search', async () => {
@@ -186,20 +245,6 @@ describe('GrepTool', () => {
       }
     });
 
-    it('should include context lines when requested', async () => {
-      const result = await grepTool.execute({
-        pattern: 'constructor',
-        path: tempDir,
-        context_lines: 1,
-      });
-
-      expect(result.success).toBe(true);
-      if (result.matches && result.matches.length > 0) {
-        const match = result.matches[0];
-        expect(match.before || match.after).toBeDefined();
-      }
-    });
-
     it('should respect max_results parameter', async () => {
       const result = await grepTool.execute({
         pattern: 'test',
@@ -209,7 +254,7 @@ describe('GrepTool', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(result.matches.length).toBeLessThanOrEqual(2);
+      expect(result.matches.flatMap((match: any) => match.lines).length).toBeLessThanOrEqual(2);
     });
 
     it('should search recursively in subdirectories', async () => {
@@ -221,7 +266,7 @@ describe('GrepTool', () => {
 
       expect(result.success).toBe(true);
       expect(result.total_matches).toBeGreaterThan(0);
-      const match = result.matches.find((m: any) => m.content.includes('testFunc'));
+      const match = result.matches.find((m: any) => m.lines.some((line: string) => line.includes('testFunc')));
       expect(match).toBeDefined();
       expect(match.file).toContain('subdir');
     });
@@ -292,10 +337,7 @@ describe('GrepTool', () => {
       });
 
       expect(result.success).toBe(true);
-      if (result.matches && result.matches.length > 0) {
-        const match = result.matches[0];
-        expect(match.line).toBeGreaterThan(0);
-      }
+      expect(result.matches).toEqual([{ file: testFile1, lines: ['2:  constructor() {}'] }]);
     });
   });
 

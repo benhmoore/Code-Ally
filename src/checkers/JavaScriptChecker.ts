@@ -74,6 +74,7 @@ export class JavaScriptChecker implements FileChecker {
     return {
       checker: this.name,
       passed: errors.length === 0,
+      covers: 'syntax and relative imports of this file; files importing it were not checked',
       errors,
       warnings: [],
       checkTimeMs: elapsed,
