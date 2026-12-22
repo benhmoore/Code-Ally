@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Choose the model for a delegated task. `agent` accepts `model` and
+  `connection`; the model is checked before the task starts, stays fixed when
+  the primary model changes, and is named in the tool result. Without them a
+  task uses the current model as before.
 - Stable prompt prefix (`prompt_stability`: `auto` (default), `stable`, `adaptive`).
   For providers that cache the request prefix (Anthropic, OpenAI Responses),
   `auto` keeps the transmitted tool schemas grow-only and sorted by name within

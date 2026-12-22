@@ -170,6 +170,17 @@ export function selection(
   };
 }
 
+const ROUTE_KEYS = [
+  'provider', 'endpoint', 'api_key', 'model', 'service_model', 'model_connections', 'context_size',
+] as const satisfies readonly (keyof Config)[];
+
+/** Drop the settings that select a model, for an agent pinned to its own. */
+export function withoutRoute(updates: Partial<Config>): Partial<Config> {
+  const rest = { ...updates };
+  for (const key of ROUTE_KEYS) delete rest[key];
+  return rest;
+}
+
 export function validName(name: unknown): name is string {
   return typeof name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(name);
 }

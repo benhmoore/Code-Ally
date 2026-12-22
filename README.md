@@ -211,6 +211,12 @@ override these defaults within the configured output limit.
 
 Use `agent(task_prompt="Trace the request path", read_only=true)` for investigation, web research or planning. Read-only tasks can inspect files, use web tools and exchange internal messages. Plan mode further limits new tasks to local inspection. Omit `read_only` for implementation. Delegates cannot spawn more tasks. The separate `sessions` tool searches past conversations with restricted read access.
 
+Tasks use the current model unless you ask for another, for example "delegate
+this to claude-opus-5-6". Ally then sets `model`, and `connection` for a saved
+connection other than the primary one. The name is checked before the task
+starts, and an unknown one returns the available models. The task keeps its
+model when you switch with `/model`, and does not fail over to backups.
+
 Delegated agents always run in the background. Ally receives task IDs immediately
 and can continue working while they run. Use `send-message` to communicate with
 `main`, `parent`, a task ID, or a persistent agent ID. Messages are delivered

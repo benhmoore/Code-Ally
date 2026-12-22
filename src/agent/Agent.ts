@@ -4,7 +4,7 @@ import { attachDeferredResults } from './deferredResults.js';
 import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
-import { route, slotEffort } from '../config/modelConnections.js';
+import { route, slotEffort, withoutRoute } from '../config/modelConnections.js';
 import { SessionRuntime } from '../services/SessionRuntime.js';
 import { createHash } from 'node:crypto';
 import { decideContinuation } from './ContinuationPolicy.js';
@@ -181,6 +181,8 @@ export interface AgentConfig {
   _scopedRegistry?: ScopedServiceRegistryProxy;
   /** Composition-owned resources outlive an individual root-agent replacement. */
   _resourceOwnership?: { modelClient: 'owned' | 'borrowed'; activityStream: 'owned' | 'borrowed' };
+  /** Internal: this agent runs on a model chosen for its task and ignores primary-model changes. */
+  _pinnedModel?: boolean;
   /** Internal: this root agent is executing an unattended scheduled task. */
   isScheduledRun?: boolean;
   /** Internal: this root agent is executing a single noninteractive request. */
@@ -609,6 +611,7 @@ export class Agent {
 
   /** Guard live transport changes and provider-native replay identity. */
   getModelIdentityChangeBlock(next: { provider?: Config['provider']; model?: string | null; endpoint?: string }): string | null {
+    if (this.config._pinnedModel) return null;
     const providerChanged = next.provider !== undefined
       && next.provider !== (this.appConfig.provider ?? 'ollama');
     const modelChanged = next.model !== undefined
@@ -628,6 +631,7 @@ export class Agent {
    * reflect /config updates without restarting.
    */
   applyConfigUpdates(updates: Partial<Config>): void {
+    if (this.config._pinnedModel) updates = withoutRoute(updates);
     Object.assign(this.appConfig, updates);
 
     const modelClient = this.modelClient as any;

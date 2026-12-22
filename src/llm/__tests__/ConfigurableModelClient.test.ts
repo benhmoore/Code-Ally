@@ -4,6 +4,8 @@ import { ModelClient, type LLMResponse } from '../ModelClient.js';
 import { createModelClient } from '../createModelClient.js';
 import { DEFAULT_CONFIG } from '../../config/defaults.js';
 import { Agent } from '../../agent/Agent.js';
+import { ActivityStream } from '../../services/ActivityStream.js';
+import { ToolManager } from '../../tools/ToolManager.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -91,6 +93,7 @@ describe('live provider transport changes', () => {
 
   it('allows idle chat sessions to switch and protects active turns and native replay', () => {
     const agent = Object.create(Agent.prototype);
+    agent.config = {};
     agent.appConfig = { provider: 'ollama', model: 'test' };
     agent.modelClient = { endpoint: 'http://localhost:11434', modelName: 'test', providerId: 'chat' };
     agent.isProcessing = () => false;
@@ -103,5 +106,25 @@ describe('live provider transport changes', () => {
     for (const change of [{ provider: 'rapid-mlx' }, { endpoint: 'http://other' }, { model: 'other' }]) {
       expect(agent.getModelIdentityChangeBlock(change)).toContain('provider-native state');
     }
+  });
+
+  it('keeps a pinned agent on its model while other settings still apply', async () => {
+    const config = { ...DEFAULT_CONFIG, provider: 'openai-compat' as const, endpoint: 'http://a', model: 'chosen', context_size: 8_000 };
+    const client = await createModelClient({ config });
+    const stream = new ActivityStream();
+    const agent = new Agent(client, new ToolManager([]), stream, {
+      config, isDelegatedAgent: true, _pinnedModel: true,
+      _resourceOwnership: { modelClient: 'owned', activityStream: 'owned' },
+    });
+    const close = vi.spyOn(client, 'close');
+    const change = { provider: 'ollama' as const, endpoint: 'http://b', model: 'other', context_size: 64_000 };
+    expect(agent.getModelIdentityChangeBlock(change)).toBeNull();
+    agent.applyConfigUpdates({ ...change, tool_call_activity_timeout: 77 });
+    expect(client).toMatchObject({ modelName: 'chosen', endpoint: 'http://a' });
+    expect(agent.getTokenManager().getContextSize()).toBe(8_000);
+    expect(config.model).toBe('chosen');
+    expect(config.tool_call_activity_timeout).toBe(77);
+    await agent.cleanup();
+    expect(close).toHaveBeenCalledOnce();
   });
 });

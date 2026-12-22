@@ -56,10 +56,15 @@ describe('anthropic pricing', () => {
     expect(large?.cacheSavingsUsd).toBeCloseTo(100_000 * (0.5 - 0.05) / 1e6, 10);
   });
 
+  it.each([['claude-opus-5-6', 24.2], ['claude-sonnet-5-6', 12.1]])('prices %s', (model, expected) => {
+    const usage = { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_read_input_tokens: 1_000_000 };
+    expect(computeUsageCost(model, usage)?.costUsd).toBeCloseTo(expected);
+  });
+
   it('matches dated snapshots of exact ids only', () => {
     expect(computeUsageCost('claude-haiku-4-5-20251001', { input_tokens: 1_000_000 })?.costUsd).toBeCloseTo(1);
     expect(computeUsageCost('claude-sonnet-5-5-20260101', { input_tokens: 1_000_000 })?.costUsd).toBeCloseTo(2);
-    expect(computeUsageCost('claude-sonnet-5-6', { input_tokens: 10 })).toBeUndefined();
+    expect(computeUsageCost('claude-sonnet-5-99', { input_tokens: 10 })).toBeUndefined();
     expect(computeUsageCost('my-proxy-model', { input_tokens: 10 })).toBeUndefined();
   });
 

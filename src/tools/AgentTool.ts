@@ -1,5 +1,5 @@
 import { BaseTool } from './BaseTool.js';
-import { ToolResult, FunctionDefinition, ActivityEventType, Message } from '../types/index.js';
+import { ToolResult, FunctionDefinition, ActivityEventType, Message, type Config } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry, ScopedServiceRegistryProxy } from '../services/ServiceRegistry.js';
 import { Agent, AgentConfig } from '../agent/Agent.js';
@@ -15,6 +15,7 @@ import { runFleetDelegation, backgroundedMessage } from './fleetDelegation.js';
 import { getThoroughnessDuration, getThoroughnessMaxTokens, formatElapsed } from '../ui/utils/timeUtils.js';
 import { createAgentPersistenceReminder } from '../utils/messageUtils.js';
 import { createModelClient } from '../llm/createModelClient.js';
+import { resolveDelegateModel, type DelegateModel } from '../services/delegateModel.js';
 import { extractSummaryFromConversation } from '../utils/agentUtils.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import {
@@ -37,6 +38,8 @@ interface AgentExecutionParams {
   depth: number;
   initialMessages?: Message[];
   contextImages?: string[];
+  /** Model chosen for this task; omitted to use the primary model. */
+  delegateModel?: DelegateModel;
   /** Auto-wake the idle main agent when this background run completes (default false). */
   notifyWhenDone?: boolean;
 }
@@ -125,6 +128,14 @@ Continue independent work after launching an agent; use wait only when you need 
               enum: ['quick', 'medium', 'very thorough', 'uncapped'],
               description: 'Depth. Use quick for lookups. Research and planning default to medium, implementation to uncapped.',
             },
+            model: {
+              type: 'string',
+              description: 'Exact model ID. Set when the user asks for a specific model. Omit to use the current model.',
+            },
+            connection: {
+              type: 'string',
+              description: 'Saved connection that serves model. Defaults to the primary connection.',
+            },
             context_files: {
               type: 'array',
               description: 'Files to preload (maximum 40% of context).',
@@ -203,6 +214,15 @@ Continue independent work after launching an agent; use wait only when you need 
       );
     }
 
+    for (const key of ['model', 'connection'] as const) {
+      if (args[key] !== undefined && (typeof args[key] !== 'string' || !args[key].trim())) {
+        return this.formatErrorResponse(`${key} must be a non-empty string`, 'validation_error');
+      }
+    }
+    if (args.connection !== undefined && args.model === undefined) {
+      return this.formatErrorResponse('connection requires model', 'validation_error');
+    }
+
     // Validate context_files parameter if provided
     if (contextFiles !== undefined) {
       if (!Array.isArray(contextFiles)) {
@@ -267,6 +287,19 @@ Continue independent work after launching an agent; use wait only when you need 
       );
     }
 
+    let delegateModel: DelegateModel | undefined;
+    if (args.model !== undefined) {
+      const signal = this.currentAbortSignal;
+      const { appConfig } = resolveDelegationServices(this.name, registry);
+      try {
+        delegateModel = await resolveDelegateModel(
+          appConfig, { model: args.model.trim(), connection: args.connection?.trim() }, signal);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return this.formatErrorResponse(formatError(error), 'validation_error');
+      }
+    }
+
     // Handle context_files: Read files before creating agent
     let initialMessages: Message[] | undefined;
 
@@ -291,7 +324,8 @@ Continue independent work after launching an agent; use wait only when you need 
           );
         }
 
-        const contextSize = serviceRegistry.get('token_manager')?.getContextSize()
+        const contextSize = delegateModel?.config.context_size
+          ?? serviceRegistry.get('token_manager')?.getContextSize()
           ?? serviceRegistry.get('config_manager')?.getConfig().context_size
           ?? CONTEXT_SIZES.MEDIUM;
         const contextTokenLimit = Math.floor(
@@ -387,6 +421,7 @@ Continue independent work after launching an agent; use wait only when you need 
       depth: newDepth,
       initialMessages,
       contextImages,
+      delegateModel,
       notifyWhenDone,
     });
   }
@@ -399,7 +434,7 @@ Continue independent work after launching an agent; use wait only when you need 
     try {
       const registry = this.getExecutionRegistry();
       const configManager = registry.get('config_manager');
-      const config = configManager?.getConfig();
+      const config = params.delegateModel?.config ?? configManager?.getConfig();
       const agentModel = config?.model || 'unknown';
 
       // Emit agent start event
@@ -418,6 +453,8 @@ Continue independent work after launching an agent; use wait only when you need 
       return this.formatSuccessResponse({
         content: task.result,
         agent_used: agentType,
+        model: agentModel,
+        _agentModel: agentModel, // Persisted for display; never sent to the model
         duration_seconds: 0,
         ...(task.agent_id ? { agent_id: task.agent_id, ...createAgentPersistenceReminder(task.agent_id) } : {}),
       });
@@ -586,12 +623,12 @@ Continue independent work after launching an agent; use wait only when you need 
    * Agents always persist in the agent pool for reuse.
    */
   private async executeAgentTask(params: AgentExecutionParams): Promise<{ result: string; agent_id?: string }> {
-    const { access, agentType, taskPrompt, description, thoroughness, callId, depth, initialMessages, contextImages, notifyWhenDone } = params;
+    const { access, agentType, taskPrompt, description, thoroughness, callId, depth, initialMessages, contextImages, delegateModel, notifyWhenDone } = params;
 
     logger.debug('[AGENT_TOOL] executeAgentTask START for callId:', callId, 'thoroughness:', thoroughness);
 
     // Validate services
-    const { registry, mainModelClient, toolManager, appConfig: config, configManager, permissionManager } =
+    const { registry, mainModelClient, toolManager, appConfig, configManager, permissionManager } =
       resolveDelegationServices(this.name, this.getExecutionRegistry());
     const manager = registry.get('background_agent_manager');
     if (!manager) throw new Error('Asynchronous agent execution is unavailable. No agent was started.');
@@ -599,17 +636,17 @@ Continue independent work after launching an agent; use wait only when you need 
     logger.debug('[AGENT_TOOL] Agent depth:', depth);
 
     // Determine target model and create model client
+    const config: Config = delegateModel?.config ?? appConfig;
     const targetModel = config.model;
     const maxTokens = Math.min(config.max_tokens, getThoroughnessMaxTokens(thoroughness as any, config.max_tokens));
     logger.debug(`[AGENT_TOOL] Set maxTokens to ${maxTokens} for thoroughness: ${thoroughness}`);
 
-    const modelClient = maxTokens === config.max_tokens ? mainModelClient : await createModelClient({
+    const dedicatedClient = delegateModel || maxTokens !== config.max_tokens ? await createModelClient({
       config,
-      modelName: targetModel,
-      temperature: config.temperature,
       maxTokens,
       activityStream: this.activityStream,
-    });
+    }) : undefined;
+    const modelClient = dedicatedClient ?? mainModelClient;
 
     // Map thoroughness to max duration
     const maxDuration = getThoroughnessDuration(thoroughness as any);
@@ -628,6 +665,8 @@ Continue independent work after launching an agent; use wait only when you need 
       isDelegatedAgent: true,
       parentAgent: registry.get('agent') ?? undefined,
       _scopedRegistry: scopedRegistry,
+      _pinnedModel: delegateModel !== undefined,
+      ...(dedicatedClient && { _resourceOwnership: { modelClient: 'owned', activityStream: 'owned' } }),
       _poolKey: JSON.stringify([callId, access, allowedTools]),
       allowedTools,
       baseAgentPrompt: [
@@ -653,10 +692,15 @@ Continue independent work after launching an agent; use wait only when you need 
       configManager,
       permissionManager,
       agentType,
+    }).catch(async error => {
+      await dedicatedClient?.close?.(); // No agent took ownership
+      throw error;
     });
 
     // Register sub-agent in scoped registry (now that agent instance exists)
     scopedRegistry.registerInstance('agent', subAgent);
+    // Size the child's reads and searches by its own context, not the parent's.
+    scopedRegistry.registerInstance('token_manager', subAgent.getTokenManager());
     logger.debug('[AGENT_TOOL] Registered sub-agent in scoped registry');
 
     // Register delegation
@@ -679,9 +723,10 @@ Continue independent work after launching an agent; use wait only when you need 
       const endpoint = config.endpoint || 'http://localhost:11434';
       const capabilitiesIndex = ModelCapabilitiesIndex.getInstance();
       await capabilitiesIndex.load();
-      const capabilities = capabilitiesIndex.getCapabilities(targetModel, endpoint);
+      const supportsImages = delegateModel?.supportsImages
+        ?? (targetModel ? capabilitiesIndex.getCapabilities(targetModel, endpoint)?.supportsImages : undefined);
 
-      if (capabilities && !capabilities.supportsImages) {
+      if (supportsImages === false) {
         logger.debug(`[AGENT_TOOL] Model ${targetModel} does not support images, skipping context_images`);
       } else {
         // Convert image paths to base64

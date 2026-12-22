@@ -587,10 +587,8 @@ export class AgentPoolService implements IService {
   }
 
   applyConfigUpdates(updates: Partial<Config>): void {
-    for (const metadata of this.pool.values()) {
-      Object.assign(metadata.config.config, updates);
-      metadata.agent.applyConfigUpdates(updates);
-    }
+    // Each agent owns the config object in its metadata and decides what applies.
+    for (const metadata of this.pool.values()) metadata.agent.applyConfigUpdates(updates);
   }
 
   /**

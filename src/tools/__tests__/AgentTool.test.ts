@@ -12,6 +12,8 @@ import { AgentTool } from '@tools/AgentTool.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { AGENT_CONFIG } from '@config/constants.js';
+import { ActivityEventType } from '../../types/index.js';
+import { ConfigurableModelClient } from '../../llm/ConfigurableModelClient.js';
 
 describe('AgentTool', () => {
   let activityStream: ActivityStream;
@@ -387,7 +389,7 @@ describe('AgentTool', () => {
       const props = def.function.parameters.properties as Record<string, any>;
       // The full public parameter surface the consolidation must preserve.
       expect(Object.keys(props).sort()).toEqual(
-        ['read_only', 'context_files', 'context_images', 'description', 'notify_when_done', 'task_prompt', 'thoroughness'].sort()
+        ['read_only', 'model', 'connection', 'context_files', 'context_images', 'description', 'notify_when_done', 'task_prompt', 'thoroughness'].sort()
       );
       expect(props.task_prompt.type).toBe('string');
       expect(props.read_only.type).toBe('boolean');
@@ -460,6 +462,59 @@ describe('AgentTool', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('context_images must contain only strings');
+    });
+  });
+
+  describe('model selection', () => {
+    const catalog = () => Response.json({ data: [{ id: 'main' }, { id: 'chosen', context_window: 8_000 }] });
+    const acquired = () => vi.mocked(registry.get('agent_pool')!.acquire).mock.calls[0]!;
+
+    beforeEach(() => {
+      vi.stubGlobal('fetch', vi.fn(async () => catalog()));
+      registry.registerInstance('config_manager', {
+        getConfig: () => ({ ...DEFAULT_CONFIG, provider: 'openai-compat', endpoint: 'http://a', model: 'main', context_size: 32_000 }),
+      } as any);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('starts the agent on its own pinned client and names the model', async () => {
+      const started = vi.fn();
+      activityStream.subscribe(ActivityEventType.AGENT_START, event => started(event.data.model));
+      const result = await tool.execute({ task_prompt: 'Review', model: 'chosen' }, 'call');
+      expect(result).toMatchObject({ success: true, model: 'chosen', _agentModel: 'chosen' });
+      expect(started).toHaveBeenCalledWith('chosen');
+      const [config, , client] = acquired();
+      expect(client!.modelName).toBe('chosen');
+      expect(config).toMatchObject({
+        _pinnedModel: true, _resourceOwnership: { modelClient: 'owned' }, config: { model: 'chosen', context_size: 8_000 },
+      });
+      await client!.close?.();
+    });
+
+    it('shares the primary client when no model is chosen', async () => {
+      const result = await tool.execute({ task_prompt: 'Review' }, 'call');
+      expect(result.model).toBe('main');
+      const [config, , client] = acquired();
+      expect(client).toBe(registry.get('model_client'));
+      expect(config._pinnedModel).toBe(false);
+      expect(config._resourceOwnership).toBeUndefined();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it.each([{ model: 'unknown' }, { model: ' ' }, { model: 7 }, { connection: 'default' }, { model: 'chosen', connection: 'nope' }])(
+      'rejects %j without starting an agent', async args => {
+        const result = await tool.execute({ task_prompt: 'Review', ...args }, 'call');
+        expect(result.error_type).toBe('validation_error');
+        expect(registry.get('agent_pool')!.acquire).not.toHaveBeenCalled();
+      });
+
+    it('closes the dedicated client when no agent can be acquired', async () => {
+      const close = vi.spyOn(ConfigurableModelClient.prototype, 'close');
+      vi.mocked(registry.get('agent_pool')!.acquire).mockRejectedValueOnce(new Error('pool closed'));
+      const result = await tool.execute({ task_prompt: 'Review', model: 'chosen' }, 'call');
+      expect(result.error).toContain('pool closed');
+      expect(close).toHaveBeenCalledOnce();
+      close.mockRestore();
     });
   });
 
