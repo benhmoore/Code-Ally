@@ -96,6 +96,70 @@ describe('ConversationView terminal stability', () => {
     await vi.waitFor(() => expect(frame()).toContain('Command exited with code 1'));
   });
 
+  test('keeps a mixed batch of commands, web searches and reads on one row', async () => {
+    const stdout = new FakeStdout();
+    stdout.rows = 32;
+    const names = ['bash', 'bash', 'web-search', 'web-search', 'web-search', 'read', 'read', 'read'];
+    const messages: Message[] = [{ role: 'assistant', content: 'Checking.', timestamp: 2,
+      tool_calls: names.map((name, index) => ({ id: `${index}`, type: 'function', function: { name, arguments: {} } })) }];
+    const view = (finished: number) => <ConversationView messages={messages} staticRemountKey={0} isThinking
+      activeToolCalls={names.map((toolName, index) => ({
+        id: `${index}`, toolName, arguments: { description: `Step ${index}` }, startTime: 3 + index,
+        status: index < finished ? 'success' : index === finished ? 'executing' : 'pending',
+        ...(index === finished && { executionStartTime: Date.now() - 31_000 }),
+      }))}/>;
+    const instance = render(view(0), {
+      stdout: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
+    mounted.push(instance);
+    const frame = () => (stdout.frames.at(-1) ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+    await vi.waitFor(() => expect(frame()).toMatch(/0\/8 · 3\ds {2}Bash · Step 0/));
+    expect(frame().match(/Step/g)).toHaveLength(1);
+    instance.rerender(view(4));
+    await vi.waitFor(() => expect(frame()).toMatch(/4\/8 .*Step 4/));
+    expect(frame().match(/Step/g)).toHaveLength(1);
+    instance.rerender(view(8));
+    await vi.waitFor(() => expect(frame()).toContain('✓ Ran 2 commands, made 3 web searches, read 3 files.'));
+  });
+
+  test('shows a queued batch as one progress row that becomes its summary', async () => {
+    const stdout = new FakeStdout();
+    stdout.rows = 32;
+    const ids = ['a', 'b', 'c', 'd'];
+    const messages: Message[] = [
+      { role: 'user', content: 'Go', timestamp: 1 },
+      { role: 'assistant', content: 'Checking.', timestamp: 2,
+        tool_calls: ids.map(id => ({ id, type: 'function', function: { name: 'bash', arguments: {} } })) },
+    ];
+    const view = (statuses: ToolCallState['status'][], expandTools = false) => <ConversationView messages={messages}
+      staticRemountKey={0} isThinking expandTools={expandTools} activeToolCalls={ids.map((id, index) => ({
+        id, toolName: 'bash', arguments: { description: `Step ${id}` }, status: statuses[index]!, startTime: 3 + index,
+        ...(statuses[index] === 'error' && { error: 'Unexpected failure' }),
+      }))}/>;
+    const instance = render(view(['executing', 'pending', 'pending', 'pending']), {
+      stdout: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
+    mounted.push(instance);
+    const frame = () => (stdout.frames.at(-1) ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+    await vi.waitFor(() => expect(frame()).toMatch(/→ ─{12} 0\/4 {2}Bash · Step a/));
+    expect(frame().match(/Bash/g)).toHaveLength(1);
+
+    instance.rerender(view(['success', 'success', 'executing', 'pending']));
+    await vi.waitFor(() => expect(frame()).toMatch(/→ ━{6}─{6} 2\/4 {2}Bash · Step c/), { timeout: 3000 });
+    expect(frame()).not.toContain('Ran 2 commands');
+
+    // Failures keep their own row while the rest of the batch continues.
+    instance.rerender(view(['success', 'error', 'executing', 'pending']));
+    await vi.waitFor(() => expect(frame()).toContain('Unexpected failure'));
+    expect(frame()).toContain('2/4');
+
+    instance.rerender(view(['success', 'success', 'executing', 'pending'], true));
+    await vi.waitFor(() => expect(frame().match(/Bash/g)).toHaveLength(4));
+    expect(frame()).not.toContain('2/4');
+
+    instance.rerender(view(['success', 'success', 'success', 'success']));
+    await vi.waitFor(() => expect(frame()).toContain('✓ Ran 4 commands.'));
+    expect(frame()).not.toMatch(/[━─]|4\/4/);
+  });
+
   test('keeps the same blank row before a running command when it finishes', async () => {
     const stdout = new FakeStdout();
     stdout.rows = 32;

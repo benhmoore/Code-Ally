@@ -103,6 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool for the run and reports the validated payload on the `result` event.
 
 ### Changed
+- Tool calls requested together share one row while they run: a progress bar
+  sized to the batch, a count and the current call. It becomes the usual summary
+  when the batch finishes. Failures, diffs and delegated agents keep their own rows.
 - Delegated agents show their model in the conversation and the agent list,
   including a backup model after failover. The selected agent also shows what it
   is doing or why it failed, a stopped agent reads `stopping` until it exits, and

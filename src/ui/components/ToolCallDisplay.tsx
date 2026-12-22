@@ -209,6 +209,21 @@ function extractSubtext(toolCall: ToolCallState, toolName: string, isAgentTool: 
   return subtext;
 }
 
+function toolDisplayName(toolCall: ToolCallState): string {
+  if (toolCall.mcp) return toolCall.mcp.label;
+  if (toolCall.toolName === 'agent') return toolCall.arguments?.read_only ? 'Read-only Task' : 'Task';
+  if (isAgentDelegationTool(toolCall.toolName)) return formatDisplayName(toolCall.toolName);
+  return lookupTool(toolCall.toolName)?.displayName || formatDisplayName(toolCall.toolName);
+}
+
+/** Name and context of a call for single-line summaries. */
+export function toolCallLabel(toolCall: ToolCallState): { name: string; detail: string } {
+  return {
+    name: toolDisplayName(toolCall),
+    detail: stripAnsi(extractSubtext(toolCall, toolCall.toolName)).replace(/\s+/g, ' ').trim(),
+  };
+}
+
 /** Physical prompt-preview rows, bounded while an agent is active. */
 export function agentPreviewLines(toolCall: ToolCallTreeNode, width: number, level = 0): string[] {
   if (!isAgentDelegationTool(toolCall.toolName)) return [];
@@ -281,23 +296,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   const compactAgent = isAgentDelegation && toolCall.expanded === undefined && visibility.collapsed;
   const taskLabel = isAgentDelegation && (toolCall.arguments?.description || toolCall.arguments?.task_prompt || toolCall.arguments?.task);
 
-  // Determine display name:
-  let displayName: string;
-  if (toolCall.mcp) {
-    displayName = toolCall.mcp.label;
-  } else if (isAgentDelegation) {
-    displayName = toolCall.toolName === 'agent' ? (toolCall.arguments?.read_only ? 'Read-only Task' : 'Task') : formatDisplayName(toolCall.toolName);
-  } else {
-    // Try to get custom displayName from tool instance
-    try {
-      const registry = ServiceRegistry.getInstance();
-      const toolManager = registry.get('tool_manager');
-      const tool = toolManager?.getTool(toolCall.toolName);
-      displayName = tool?.displayName || formatDisplayName(toolCall.toolName);
-    } catch {
-      displayName = formatDisplayName(toolCall.toolName);
-    }
-  }
+  const displayName = toolDisplayName(toolCall);
 
   // Format arguments
   const argsPreview = formatArgsPreview(toolCall.arguments, toolCall.toolName);

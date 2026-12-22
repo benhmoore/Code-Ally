@@ -26,6 +26,8 @@ export interface ToolCallSummaryStats {
   mcpCalls?: Record<string, number>;
   historyPages?: number;
   checkpointPages?: number;
+  webSearches?: number;
+  webPages?: number;
   searchPatterns: number;
   fileGlobs: number;
   directoriesListed: number;
@@ -54,6 +56,8 @@ const SUMMARIZABLE_CONTEXT_TOOL_NAMES = new Set([
   'tree',
   'read-history',
   'read-checkpoint',
+  'web-search',
+  'web-fetch',
 ]);
 const MAX_DESCRIPTION_LENGTH = 120;
 const MAX_DESCRIPTIONS_IN_SUMMARY = 3;
@@ -143,6 +147,12 @@ export function summarizeToolCallGroup(calls: ToolCallTreeNode[]): ToolCallSumma
           break;
         case 'read-checkpoint':
           acc.checkpointPages = (acc.checkpointPages ?? 0) + 1;
+          break;
+        case 'web-search':
+          acc.webSearches = (acc.webSearches ?? 0) + 1;
+          break;
+        case 'web-fetch':
+          acc.webPages = (acc.webPages ?? 0) + 1;
           break;
         case 'tool-search':
           acc.loadedTools = (acc.loadedTools ?? 0) + (loadedToolCount(call) ?? 0);
@@ -384,6 +394,8 @@ function buildCountPhrase(stats: ToolCallSummaryStats): string {
   if (stats.edits) phrases.push('made ' + pluralize(stats.edits, 'edit'));
   if (stats.historyPages) phrases.push('read ' + pluralize(stats.historyPages, 'history page'));
   if (stats.checkpointPages) phrases.push('read ' + pluralize(stats.checkpointPages, 'checkpoint page'));
+  if (stats.webSearches) phrases.push('made ' + pluralize(stats.webSearches, 'web search', 'web searches'));
+  if (stats.webPages) phrases.push('fetched ' + pluralize(stats.webPages, 'web page'));
   if (stats.loadedTools) phrases.push(`loaded ${pluralize(stats.loadedTools, 'tool')}`);
   for (const [server, calls] of Object.entries(stats.mcpCalls ?? {})) {
     phrases.push(`made ${pluralize(calls, `${server} call`)}`);

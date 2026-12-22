@@ -31,6 +31,8 @@ import { wrapAnsiText } from '@utils/terminalText.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { liveRegionBudget } from '../utils/layout.js';
 import { fitToolsToBudget } from '../utils/liveToolCalls.js';
+import { findActiveBatch, needsOwnRow, type ToolBatch } from '../utils/toolBatch.js';
+import { ToolBatchProgress } from './ToolBatchProgress.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -303,7 +305,7 @@ const MAX_VISIBLE_RUNNING_TOOLS = 8;
 const MAX_STREAMING_LINES = 60;
 
 export const ActiveContent = React.memo<{
-  runningToolCalls: ToolCallTreeNode[];
+  runningToolCalls: (ToolCallTreeNode | ToolBatch)[];
   spacingBefore?: boolean;
   streamingContent?: string;
   config?: Partial<Config>;
@@ -327,11 +329,13 @@ export const ActiveContent = React.memo<{
     setMeasuredRows(previous => previous.size === next.size && [...next].every(([id, rows]) => previous.get(id) === rows)
       ? previous : next);
   }, [visibleRunning, width, config, compactionNotices]);
-  const toolView = (call: ToolCallTreeNode, measuring = false) => (
+  const toolView = (call: ToolCallTreeNode | ToolBatch, measuring = false) => (
     <Box key={call.id} paddingLeft={2} width={width} flexShrink={0}
       ref={measuring ? node => { if (node) measuredNodes.current.set(call.id, node); else measuredNodes.current.delete(call.id); } : undefined}>
       <ErrorBoundary label={`live-tool-${call.id}`}>
-        {renderToolCallTree(call, 0, config, compactionNotices, Math.max(1, width - 2), measuring ? undefined : onToggleToolCall)}
+        {'calls' in call
+          ? <ToolBatchProgress batch={call} width={Math.max(1, width - 2)} animated={!measuring}/>
+          : renderToolCallTree(call, 0, config, compactionNotices, Math.max(1, width - 2), measuring ? undefined : onToggleToolCall)}
       </ErrorBoundary>
     </Box>
   );
@@ -349,7 +353,7 @@ export const ActiveContent = React.memo<{
 
   // The newest streaming lines come first within the budget; tools take what
   // is left, dropping the oldest, so an expanded call never hides the reply.
-  const rowsFor = (toolCall: ToolCallTreeNode) => measuredRows.get(toolCall.id) ?? 0;
+  const rowsFor = (toolCall: ToolCallTreeNode | ToolBatch) => measuredRows.get(toolCall.id) ?? 0;
   const reservedToolRows = visibleRunning.length ? Math.min(rowsFor(visibleRunning.at(-1)!), Math.floor(maxActiveHeight / 2)) : 0;
   let displayStreaming = streamingContent?.trimStart();
   let streamingRows = 0;
@@ -439,6 +443,15 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
     runningToolCalls: toolCallTree.filter(call => !isFinishedToolStatus(call.status)),
   }), [toolCallTree, config?.show_full_tool_output]);
 
+  const batch = React.useMemo(() => config?.show_full_tool_output ? undefined : findActiveBatch(messages, toolCallTree),
+    [messages, toolCallTree, config?.show_full_tool_output]);
+  // The bar goes first so a call with details keeps priority when rows are scarce.
+  const liveRows = React.useMemo(() => {
+    if (!batch) return runningToolCalls;
+    const batched = new Set(batch.calls.filter(call => !needsOwnRow(call)).map(call => call.id));
+    return [batch, ...runningToolCalls.filter(call => !batched.has(call.id))];
+  }, [batch, runningToolCalls]);
+
   // Build completed timeline (messages + completed tools + compaction notices)
   // Relies on React's memoization + AppContext ref equality for efficient updates
   const completedTimeline = React.useMemo(() => {
@@ -513,7 +526,11 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
     timeline.sort((a, b) => a.timestamp - b.timestamp);
 
     const recoveredFailures = findRecoveredFailures<NonToolCallTimelineItem>(timeline, startsTurn);
-    const items = config?.show_thinking_in_chat ? timeline : combineThoughts(timeline, recoveredFailures);
+    // Routine calls stay in the progress row until their batch finishes.
+    const inBatch = new Set(batch?.calls.filter(call => canGroupToolCall(call, recoveredFailures)).map(call => call.id));
+    const visible = inBatch.size
+      ? timeline.filter(item => item.type !== 'toolCall' || !inBatch.has(item.toolCall.id)) : timeline;
+    const items = config?.show_thinking_in_chat ? visible : combineThoughts(visible, recoveredFailures);
     const grouped = groupToolCallTimeline<NonToolCallTimelineItem>(items, {
       disabled: config?.show_full_tool_output === true,
       recoveredFailures,
@@ -521,7 +538,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
     const summary = grouped.pendingSummary;
     if (summary) grouped.items.push({ type: 'toolCallSummary', summary, timestamp: summary.startTime });
     return grouped.items;
-  }, [messages, completedToolCalls, compactionNotices, rewindNotices, statusMessages,
+  }, [messages, completedToolCalls, batch, compactionNotices, rewindNotices, statusMessages,
     config?.show_full_tool_output, config?.show_thinking_in_chat]);
 
   const searchEntry = React.useCallback(
@@ -668,7 +685,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
       <TranscriptViewport key={staticRemountKey} entries={entries} width={terminalWidth}
         renderItem={renderCompletedItem} searchableText={searchEntry}>
         <ActiveContent
-          runningToolCalls={runningToolCalls}
+          runningToolCalls={liveRows}
           spacingBefore={entries.length > 0}
           streamingContent={runningToolCalls.some(call => call.status === 'awaiting_user') ? undefined : streamingContent}
           config={config}
