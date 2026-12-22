@@ -19,6 +19,7 @@ export interface ToolCallSummary {
 
 export interface ToolCallSummaryStats {
   commands?: number;
+  failedCommands?: number;
   edits?: number;
   loadedTools?: number;
   /** Calls per MCP server, by display name. */
@@ -41,6 +42,8 @@ export interface ToolCallSummaryTimelineItem {
 
 export interface GroupToolCallTimelineOptions {
   disabled?: boolean;
+  /** Failed commands to fold in, from findRecoveredFailures. */
+  recoveredFailures?: ReadonlySet<string>;
 }
 
 const SUMMARIZABLE_CONTEXT_TOOL_NAMES = new Set([
@@ -64,9 +67,38 @@ function loadedToolCount(call: ToolCallTreeNode): number | undefined {
 
 const operations = new Set(['bash', 'write', 'apply-patch']);
 
-export function canGroupToolCall(toolCall: ToolCallTreeNode): boolean {
+/**
+ * Find commands that exited nonzero before the agent started another call in the same turn.
+ * Calls that were already running alongside the failure do not count as moving on.
+ */
+export function findRecoveredFailures<TOther extends { type: string; timestamp: number }>(
+  items: readonly (ToolCallTimelineItem | TOther)[],
+  startsTurn: (item: TOther) => boolean,
+): Set<string> {
+  const recovered = new Set<string>();
+  let latestStart = -Infinity;
+  for (const item of [...items].reverse()) {
+    if (!isToolCallTimelineItem(item)) {
+      if (startsTurn(item as TOther)) latestStart = -Infinity;
+      continue;
+    }
+    const call = item.toolCall;
+    if (isFailedCommand(call) && call.endTime !== undefined && latestStart >= call.endTime) {
+      recovered.add(call.id);
+    }
+    latestStart = Math.max(latestStart, call.startTime);
+  }
+  return recovered;
+}
+
+function isFailedCommand(call: ToolCallTreeNode): boolean {
+  return call.toolName === 'bash' && call.status === 'error' && call.error_type === 'command_failed';
+}
+
+export function canGroupToolCall(toolCall: ToolCallTreeNode, recoveredFailures?: ReadonlySet<string>): boolean {
+  const recovered = recoveredFailures?.has(toolCall.id) === true;
   return (
-    toolCall.status === 'success' &&
+    (toolCall.status === 'success' || recovered) &&
     !toolCall.expanded &&
     !toolCall.interjections?.length &&
     !toolCall.acknowledgments?.length &&
@@ -76,11 +108,9 @@ export function canGroupToolCall(toolCall: ToolCallTreeNode): boolean {
     !toolCall.isTransparent &&
     !toolCall.alwaysShowFullOutput &&
     !toolCall.isLinkedPlugin &&
-    !toolCall.error &&
+    (recovered || (!toolCall.error && !toolCall.result?.error && toolCall.result?.success !== false)) &&
     (!toolCall.diffPreview || ['write', 'apply-patch'].includes(toolCall.toolName)) &&
     (toolCall.toolName === 'bash' || !toolCall.result?.warning) &&
-    !toolCall.result?.error &&
-    toolCall.result?.success !== false &&
     !toolCall.result?.file_check?.skipped &&
     !permissionDecisionText(toolCall.permissionDecision) &&
     !hasVisibleChildren(toolCall)
@@ -102,6 +132,7 @@ export function summarizeToolCallGroup(calls: ToolCallTreeNode[]): ToolCallSumma
       switch (call.toolName) {
         case 'bash':
           acc.commands = (acc.commands ?? 0) + 1;
+          if (isFailedCommand(call)) acc.failedCommands = (acc.failedCommands ?? 0) + 1;
           break;
         case 'write':
         case 'apply-patch':
@@ -196,7 +227,8 @@ export function groupToolCallTimeline<TOther extends { type: string; timestamp: 
       return;
     }
 
-    if (buffer.length === 1 && buffer[0] && (buffer[0].mcp || operations.has(buffer[0].toolName))) {
+    if (buffer.length === 1 && buffer[0] && !isFailedCommand(buffer[0]) &&
+        (buffer[0].mcp || operations.has(buffer[0].toolName))) {
       grouped.push({ type: 'toolCall', toolCall: buffer[0], timestamp: buffer[0].startTime });
       buffer = [];
       return;
@@ -217,7 +249,7 @@ export function groupToolCallTimeline<TOther extends { type: string; timestamp: 
   };
 
   for (const item of items) {
-    if (isToolCallTimelineItem(item) && canGroupToolCall(item.toolCall)) {
+    if (isToolCallTimelineItem(item) && canGroupToolCall(item.toolCall, options.recoveredFailures)) {
       buffer.push(item.toolCall);
       continue;
     }
@@ -340,10 +372,15 @@ function formatDescriptionList(descriptions: string[]): string {
   return `${text}; and ${pluralize(remainingCount, 'more context step')}`;
 }
 
+/** The failure count as it appears in the summary text, so the view can highlight it. */
+export function failedCommandsText(stats: ToolCallSummaryStats): string {
+  return stats.failedCommands ? `(${stats.failedCommands} failed)` : '';
+}
+
 function buildCountPhrase(stats: ToolCallSummaryStats): string {
   const phrases: string[] = [];
 
-  if (stats.commands) phrases.push('ran ' + pluralize(stats.commands, 'command'));
+  if (stats.commands) phrases.push(`ran ${pluralize(stats.commands, 'command')} ${failedCommandsText(stats)}`.trimEnd());
   if (stats.edits) phrases.push('made ' + pluralize(stats.edits, 'edit'));
   if (stats.historyPages) phrases.push('read ' + pluralize(stats.historyPages, 'history page'));
   if (stats.checkpointPages) phrases.push('read ' + pluralize(stats.checkpointPages, 'checkpoint page'));

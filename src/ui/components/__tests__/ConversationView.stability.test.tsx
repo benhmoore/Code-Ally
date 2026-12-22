@@ -72,6 +72,30 @@ describe('ConversationView terminal stability', () => {
     expect(stdout.frames.at(-1)).not.toMatch(/Earlier step returned nonzero|⚠/);
   });
 
+  test('folds a failed command once the agent moves on and restores its error when expanded', async () => {
+    const stdout = new FakeStdout();
+    stdout.rows = 32;
+    const failed: ToolCallState = { id: 'a', toolName: 'bash', arguments: {}, status: 'error', startTime: 2, endTime: 3,
+      error: 'Command exited with code 1', error_type: 'command_failed' };
+    const next: ToolCallState = { id: 'b', toolName: 'bash', arguments: {}, status: 'success', startTime: 6, endTime: 7 };
+    const messages: Message[] = [
+      { role: 'user', content: 'Go', timestamp: 1 },
+      { role: 'assistant', content: '', thinking: 'hidden', timestamp: 4, thinkingStartTime: 4, thinkingEndTime: 5 },
+    ];
+    const view = (calls: ToolCallState[], expandTools = false) => <ConversationView messages={messages}
+      activeToolCalls={calls} staticRemountKey={0} expandTools={expandTools}/>;
+    const instance = render(view([failed]), { stdout: stdout as unknown as NodeJS.WriteStream,
+      debug: true, exitOnCtrlC: false, patchConsole: false });
+    mounted.push(instance);
+    const frame = () => stdout.frames.at(-1) ?? '';
+    await vi.waitFor(() => expect(frame()).toContain('Command exited with code 1'));
+    instance.rerender(view([failed, next]));
+    await vi.waitFor(() => expect(frame()).toContain('Ran 2 commands (1 failed).'));
+    expect(frame()).not.toContain('Command exited with code 1');
+    instance.rerender(view([failed, next], true));
+    await vi.waitFor(() => expect(frame()).toContain('Command exited with code 1'));
+  });
+
   test('keeps the same blank row before a running command when it finishes', async () => {
     const stdout = new FakeStdout();
     stdout.rows = 32;

@@ -17,7 +17,8 @@ import { LAYOUT } from '@config/constants.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { createDivider } from '../utils/uiHelpers.js';
 import { UI_COLORS } from '../constants/colors.js';
-import { canGroupToolCall, groupToolCallTimeline } from '../utils/toolCallSummaries.js';
+import { canGroupToolCall, failedCommandsText, findRecoveredFailures, groupToolCallTimeline } from '../utils/toolCallSummaries.js';
+import { isActualUserMessage } from '@utils/messagePersistence.js';
 import type {
   ToolCallSummary,
   ToolCallSummaryTimelineItem,
@@ -203,9 +204,14 @@ type TimelineEntry = {
   spacingBefore: boolean;
 };
 
+/** A submitted prompt starts a turn; directions sent while the agent works do not. */
+function startsTurn(item: NonToolCallTimelineItem): boolean {
+  return item.type === 'message' && isActualUserMessage(item.message) && !item.message.metadata?.isInterjection;
+}
+
 // Combine adjacent timing markers without counting idle gaps or duplicate intervals.
 // Keep the original messages intact for detailed reasoning and session history.
-function combineThoughts(items: TimelineItem[]): TimelineItem[] {
+function combineThoughts(items: TimelineItem[], recoveredFailures: ReadonlySet<string>): TimelineItem[] {
   const result: TimelineItem[] = [];
   let pending: Extract<TimelineItem, { type: 'message' }> | undefined;
   let intervals: [number, number][] = [];
@@ -235,7 +241,7 @@ function combineThoughts(items: TimelineItem[]): TimelineItem[] {
     }
     // Keep timing-only markers together across routine calls so hidden
     // reasoning between model requests does not split a tool run.
-    if (item.type !== 'toolCall' || !canGroupToolCall(item.toolCall)) flush();
+    if (item.type !== 'toolCall' || !canGroupToolCall(item.toolCall, recoveredFailures)) flush();
     result.push(item);
   }
   flush();
@@ -270,12 +276,22 @@ function timelineItemKey(item: CompletedTimelineItem): string {
  * Renders a collapsed group of routine tool calls as a single line,
  * styled like a completed tool call so the timeline reads consistently.
  */
-const ToolCallSummaryDisplay: React.FC<{ summary: ToolCallSummary }> = ({ summary }) => (
-  <Box>
-    <Text color={getStatusColor('success')}>{getStatusIcon('success')} </Text>
-    <Text dimColor wrap="truncate-end">{summary.text}</Text>
-  </Box>
-);
+const ToolCallSummaryDisplay: React.FC<{ summary: ToolCallSummary }> = ({ summary }) => {
+  const failed = failedCommandsText(summary.stats);
+  const split = failed ? summary.text.indexOf(failed) : -1;
+  return (
+    <Box>
+      <Text color={getStatusColor('success')}>{getStatusIcon('success')} </Text>
+      {split < 0 ? <Text dimColor wrap="truncate-end">{summary.text}</Text> : (
+        <Text wrap="truncate-end">
+          <Text dimColor>{summary.text.slice(0, split)}</Text>
+          <Text color={UI_COLORS.ERROR}>{failed}</Text>
+          <Text dimColor>{summary.text.slice(split + failed.length)}</Text>
+        </Text>
+      )}
+    </Box>
+  );
+};
 
 // Bound measurement work while several tools run at once.
 const MAX_VISIBLE_RUNNING_TOOLS = 8;
@@ -496,9 +512,11 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
 
     timeline.sort((a, b) => a.timestamp - b.timestamp);
 
-    const items = config?.show_thinking_in_chat ? timeline : combineThoughts(timeline);
+    const recoveredFailures = findRecoveredFailures<NonToolCallTimelineItem>(timeline, startsTurn);
+    const items = config?.show_thinking_in_chat ? timeline : combineThoughts(timeline, recoveredFailures);
     const grouped = groupToolCallTimeline<NonToolCallTimelineItem>(items, {
       disabled: config?.show_full_tool_output === true,
+      recoveredFailures,
     });
     const summary = grouped.pendingSummary;
     if (summary) grouped.items.push({ type: 'toolCallSummary', summary, timestamp: summary.startTime });

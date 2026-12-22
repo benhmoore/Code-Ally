@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  findRecoveredFailures,
   groupToolCallTimeline,
   canGroupToolCall,
   summarizeToolCallGroup,
@@ -283,6 +284,44 @@ describe('toolCallSummaries', () => {
         { type: 'toolCall', toolCall: { id: 'mcp-9' } },
       ]);
       expect(grouped.pendingSummary).toBeUndefined();
+    });
+
+    describe('failed commands', () => {
+      const failure = (id: string, overrides: Partial<ToolCallTreeNode> = {}) => toolItem(createToolCall(id, 'bash', {
+        status: 'error', error: 'Command exited with code 1', error_type: 'command_failed',
+        result: { success: false, error: 'Command exited with code 1' }, ...overrides,
+      }));
+      const group = (items: (ToolCallTimelineItem | MessageTimelineItem)[]) => groupToolCallTimeline(items, {
+        recoveredFailures: findRecoveredFailures<MessageTimelineItem>(items, item => item.label === 'user'),
+      });
+
+      test('fold into the summary with a count once the agent starts another call', () => {
+        expect(group([
+          toolItem(createToolCall('cmd-10', 'bash')), failure('cmd-20'), toolItem(createToolCall('edit-30', 'write')),
+        ]).pendingSummary?.text).toBe('Ran 2 commands (1 failed), made 1 edit.');
+        expect(group([
+          failure('cmd-10'), messageItem(20, 'assistant'), toolItem(createToolCall('read-30', 'read')),
+        ]).items[0]).toMatchObject({ type: 'toolCallSummary', summary: { text: 'Ran 1 command (1 failed).' } });
+      });
+
+      test('stay visible when nothing follows them in the turn', () => {
+        const last = failure('cmd-10');
+        expect(group([last]).items).toEqual([last]);
+        expect(group([
+          last, messageItem(20, 'assistant'), messageItem(30, 'user'), toolItem(createToolCall('read-40', 'read')),
+        ]).items[0]).toEqual(last);
+      });
+
+      test('stay visible beside parallel calls, when expanded, and for other kinds of error', () => {
+        const later = toolItem(createToolCall('read-30', 'read'));
+        for (const visible of [
+          failure('cmd-10', { endTime: 50 }),
+          failure('cmd-10', { expanded: true }),
+          failure('cmd-10', { error_type: 'validation_error' }),
+        ]) {
+          expect(group([visible, later]).items).toEqual([visible]);
+        }
+      });
     });
 
     test('can be disabled for full tool output mode', () => {
