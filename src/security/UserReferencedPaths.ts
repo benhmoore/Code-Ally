@@ -104,6 +104,12 @@ function existing(candidate: string): { path: string; directory: boolean } | nul
   return null;
 }
 
+interface PathScan {
+  paths: Array<{ path: string; directory: boolean }>;
+  /** Whether any of the text was something other than an existing path. */
+  hasOtherText: boolean;
+}
+
 /**
  * Find existing absolute paths in user-written text.
  *
@@ -113,11 +119,30 @@ function existing(candidate: string): { path: string; directory: boolean } | nul
  * result exists on disk.
  */
 export function extractReferencedPaths(text: string): Array<{ path: string; directory: boolean }> {
+  return scanPaths(text).paths;
+}
+
+/**
+ * Files named by text that is nothing but paths, as a terminal inserts when
+ * files are dropped on it. Returns null when there is any other text or a
+ * directory.
+ */
+export function parseDroppedPaths(text: string): string[] | null {
+  const { paths, hasOtherText } = scanPaths(text);
+  if (hasOtherText || paths.length === 0 || paths.some(ref => ref.directory)) return null;
+  return paths.map(ref => ref.path);
+}
+
+function scanPaths(text: string): PathScan {
   const words = splitWords(text);
   const found = new Map<string, { path: string; directory: boolean }>();
+  let hasOtherText = false;
 
   for (let i = 0; i < words.length; i++) {
-    if (!looksLikePath(words[i]!)) continue;
+    if (!looksLikePath(words[i]!)) {
+      hasOtherText = true;
+      continue;
+    }
     let match: { path: string; directory: boolean } | null = null;
     let consumed = i;
     let joined = words[i]!;
@@ -132,9 +157,11 @@ export function extractReferencedPaths(text: string): Array<{ path: string; dire
     if (match) {
       found.set(match.path, match);
       i = consumed;
+    } else {
+      hasOtherText = true;
     }
   }
-  return [...found.values()];
+  return { paths: [...found.values()], hasOtherText };
 }
 
 /** Grant read access to every existing path referenced in user-submitted text. */

@@ -55,6 +55,15 @@ describe('TerminalInputStream', () => {
     }
   });
 
+  it('normalizes modifyOtherKeys Shift+Enter', async () => {
+    const source = new FakeStdin();
+    const stream = new TerminalInputStream(source as unknown as NodeJS.ReadStream);
+    const chunks = collect(stream);
+    source.emit('data', 'a\x1b[27;2;13~b');
+    await flushed();
+    expect(chunks.join('')).toBe('a\x1b[13;2ub');
+  });
+
   it('publishes mouse reports and passes keys through untouched', async () => {
     const source = new FakeStdin();
     const stream = new TerminalInputStream(source as unknown as NodeJS.ReadStream);

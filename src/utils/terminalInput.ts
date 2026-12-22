@@ -38,6 +38,8 @@ export interface CursorPosition {
 const SGR_MOUSE_PATTERN = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/;
 const X10_MOUSE_PATTERN = /^\x1b\[M[\s\S]{3}/;
 const CURSOR_REPORT_PATTERN = /^\x1b\[(\d+);(\d+)R/;
+/** modifyOtherKeys Enter with Shift (2) or Ctrl (5). */
+const MODIFIED_ENTER_PATTERN = /^\x1b\[27;([25]);13~/;
 /** An ESC-prefixed tail that could still become one of the reports above. */
 const PARTIAL_REPORT_PATTERN = /^\x1b(?:\[(?:<[\d;]*|M[\s\S]{0,2}|[\d;]*)?)?$/;
 /** How long a partial sequence at a chunk boundary is held before it is passed on. */
@@ -167,11 +169,13 @@ export class TerminalInputStream extends Readable {
       passthrough += text.slice(index, escape);
       const rest = text.slice(escape);
 
-      // xterm modifyOtherKeys encodes Ctrl+Enter differently from CSI-u.
-      // Normalize only this unambiguous chord; a legacy CR stays ordinary Enter.
-      if (rest.startsWith('\x1b[27;5;13~')) {
-        passthrough += '\x1b[13;5u';
-        index = escape + '\x1b[27;5;13~'.length;
+      // xterm modifyOtherKeys encodes Shift+Enter and Ctrl+Enter differently
+      // from CSI-u. Normalize only these unambiguous chords; a legacy CR stays
+      // ordinary Enter.
+      const modifiedEnter = MODIFIED_ENTER_PATTERN.exec(rest);
+      if (modifiedEnter) {
+        passthrough += `\x1b[13;${modifiedEnter[1]}u`;
+        index = escape + modifiedEnter[0].length;
         continue;
       }
       const sgr = SGR_MOUSE_PATTERN.exec(rest);

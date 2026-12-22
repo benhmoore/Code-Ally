@@ -1,5 +1,9 @@
 import React, { useEffect } from 'react';
 import { EventEmitter } from 'node:events';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import sharp from 'sharp';
 import { render } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION_MESSAGES } from '@config/constants.js';
@@ -7,6 +11,7 @@ import { ActivityEventType } from '@shared/index.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { AppActions } from '../../contexts/AppContext.js';
+import { attachDroppedImages, clearImageAttachments } from '@services/ImageAttachments.js';
 import { useInputHandlers } from '../useInputHandlers.js';
 
 class FakeStdout extends EventEmitter {
@@ -271,4 +276,46 @@ it('binds confirmation to the original conversation and accepts only once', asyn
   expect(handleCommand).toHaveBeenCalledTimes(2);
   expect(handleCommand).toHaveBeenLastCalledWith('/clear', [], { route, confirmed: true });
   expect(addMessage).not.toHaveBeenCalled();
+});
+
+describe('image attachments', () => {
+  it('sends the attached image with its message and queues it instead of steering', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'send-image-'));
+    try {
+      const file = path.join(directory, 'a.png');
+      await sharp({ create: { width: 9, height: 4, channels: 3, background: 'red' } }).png().toFile(file);
+      const text = `what is ${attachDroppedImages(file)}`;
+      const sendMessage = vi.fn(async (_text: string, _context: unknown, _images?: string[]) => 'ok');
+      const submit = vi.fn(async (value: string, options?: { execute: (text: string) => Promise<void> }) => {
+        await options?.execute(value);
+        return { kind: 'completed' };
+      });
+      const agent = {
+        getInstanceId: () => 'main', getSession: () => ({ submit }), getMessages: () => [], sendMessage,
+        canAcceptSteering: () => true, getTurnSnapshot: () => ({}),
+        getTokenManager: () => ({ updateTokenCount: vi.fn(), getContextUsagePercentage: () => 0 }),
+        getContextMessages: () => [],
+      } as any;
+      let handlers!: ReturnType<typeof useInputHandlers>;
+      function Harness() {
+        handlers = useInputHandlers(null,
+          { id: 'main', kind: 'primary', agent, activityStream: new ActivityStream(), isAvailable: () => true },
+          { addMessage: vi.fn(), setContextUsage: vi.fn() } as unknown as AppActions);
+        return null;
+      }
+      mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
+        debug: true, exitOnCtrlC: false, patchConsole: false }));
+      await vi.waitFor(() => expect(handlers).toBeDefined());
+      await handlers.handleInterjection(text);
+
+      expect(submit).toHaveBeenCalledExactlyOnceWith(text, expect.objectContaining({ mode: 'follow_up' }));
+      expect(sendMessage.mock.calls[0]![0]).toBe(text);
+      const images = sendMessage.mock.calls[0]![2]!;
+      expect(images).toHaveLength(1);
+      expect((await sharp(Buffer.from(images[0]!, 'base64')).metadata()).width).toBe(9);
+    } finally {
+      clearImageAttachments();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

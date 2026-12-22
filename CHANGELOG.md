@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Shift+Enter adds a line to the prompt in terminals that support the kitty
+  keyboard protocol. Ctrl+J does the same in any terminal.
+- Drop an image into the prompt to attach it, shown inline as `[Image #n]`. The
+  file is read immediately, so temporary macOS screenshots work.
+- Files in the user's temporary directory (`$TMPDIR`) can be read without
+  `/add-dir`. Auto mode still asks unless your message names the file.
 - Choose the model for a delegated task. `agent` accepts `model` and
   `connection`; the model is checked before the task starts, stays fixed when
   the primary model changes, and is named in the tool result. Without them a

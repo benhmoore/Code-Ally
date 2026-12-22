@@ -27,6 +27,7 @@ import { PERMISSION_MESSAGES } from '@config/constants.js';
 import { sendTerminalNotification } from '../../utils/terminal.js';
 import { fileToBase64, isImageFile } from '@utils/imageUtils.js';
 import { resolvePath } from '@utils/pathUtils.js';
+import { hasImageAttachments, resolveImageAttachments } from '@services/ImageAttachments.js';
 import { grantUserReferencedPaths } from '@security/UserReferencedPaths.js';
 import { ModelCapabilitiesIndex } from '@services/ModelCapabilitiesIndex.js';
 import { UserShortcutService } from '@services/UserShortcutService.js';
@@ -242,15 +243,16 @@ export const useInputHandlers = (
 
       // Process images if present and model supports them
       let base64Images: string[] | undefined;
-      if (filteredMentions?.images && filteredMentions.images.length > 0) {
+      if (hasImageAttachments(trimmed) || filteredMentions.images?.length) {
         try {
           // Convert all image paths to base64
-          base64Images = await Promise.all(
-            filteredMentions.images.map(async (imagePath) => {
-              const resolvedPath = resolvePath(imagePath);
-              return await fileToBase64(resolvedPath);
-            })
-          );
+          // [Image #n] attachments come first, in the order the text names them.
+          // A text-only model still gets them: the model client routes them to
+          // the vision model, or warns that they were left out.
+          base64Images = [
+            ...await resolveImageAttachments(trimmed),
+            ...await Promise.all((filteredMentions.images ?? []).map(imagePath => fileToBase64(resolvePath(imagePath)))),
+          ];
         } catch (error) {
           // If image conversion fails, show error but continue
           addDisplayMessage({
@@ -424,7 +426,8 @@ export const useInputHandlers = (
     if (!ensureRouteAvailable()) return;
     const { agent, activityStream } = route;
 
-    if (agent.canAcceptSteering?.() === false) {
+    // Steering carries text only, so a message with images waits its turn.
+    if (agent.canAcceptSteering?.() === false || hasImageAttachments(message)) {
       await handleFollowUp(message);
       return;
     }

@@ -23,6 +23,9 @@ describe('UserReferencedPaths', () => {
     // Outside every allowed root: drop the test-suite grant of the temp dir.
     setExtraAllowedRoots([]);
     outside = await realpath(await mkdtemp(path.join(os.tmpdir(), 'user-ref-')));
+    // Temporary files are readable by default; move that directory elsewhere.
+    await mkdir(path.join(outside, 'tmp'));
+    vi.stubEnv('TMPDIR', path.join(outside, 'tmp'));
     await mkdir(path.join(outside, 'Desk top'));
     shot = path.join(outside, 'Desk top', 'Screenshot 2026-12-20 at 4.59.04 PM.png');
     await writeFile(shot, 'png');
@@ -31,6 +34,7 @@ describe('UserReferencedPaths', () => {
 
   afterEach(async () => {
     clearUserReferencedPaths();
+    vi.unstubAllEnvs();
     setExtraAllowedRoots([os.tmpdir()]);
     await rm(outside, { recursive: true, force: true });
   });

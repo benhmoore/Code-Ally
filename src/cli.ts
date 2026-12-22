@@ -100,6 +100,7 @@ function resetTerminalState(): void {
     + '\x1b[0m'            // Reset all text formatting (SGR 0)
     + '\x1b[?25h'          // Show cursor
     + '\x1b[39m\x1b[49m'  // Reset foreground/background colors
+    + '\x1b[<u'            // Pop the kitty keyboard mode (kept per screen, so before leaving this one)
     + '\x1b[?1049l'        // Exit alternate screen buffer
     + '\x1b[?2004l'        // Reset bracketed paste mode
     + MOUSE_TRACKING_DISABLE
@@ -119,7 +120,7 @@ function reassertTerminalState(): void {
     + '\x1b[?25h'       // Show cursor
     + '\x1b[39m\x1b[49m' // Reset fg/bg colors
     + '\x1b]8;;\x1b\\'  // Close any open hyperlinks
-    + '\x1b[?2004l'     // Reset bracketed paste mode
+    + '\x1b[?2004h'     // Keep pastes and dropped files bracketed
     + MOUSE_TRACKING_DISABLE
   );
 }
@@ -1676,6 +1677,9 @@ async function main() {
         // TerminalInputStream forwards (isTTY, setRawMode, ref, unref, read).
         stdin: terminalInput as unknown as NodeJS.ReadStream,
         exitOnCtrlC: false,
+        // Without this protocol terminals send the same byte for Enter and
+        // Shift+Enter. Ink enables it only if the terminal reports support.
+        kittyKeyboard: { mode: 'auto' },
         patchConsole: true, // Intercept console to prevent interference with Ink rendering
         // Keep shell history untouched. The transcript owns paging and search.
         alternateScreen: true,

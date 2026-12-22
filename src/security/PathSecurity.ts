@@ -16,6 +16,7 @@ import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { getProjectSessionsDir, getProjectPlansDir } from '../config/paths.js';
 import { realpath, lstat } from 'node:fs/promises';
 import { isUserReferencedPath } from './UserReferencedPaths.js';
+import { isTemporaryPath } from './TemporaryPaths.js';
 
 /**
  * Check if a path is within a parent directory (handles path boundary correctly)
@@ -77,7 +78,8 @@ export function setExtraAllowedRoots(roots: readonly string[]): void {
 export interface PathAccessOptions {
   /**
    * `read` additionally admits files and directories the user referenced in
-   * their own message (see UserReferencedPaths). Defaults to `write`.
+   * their own message (see UserReferencedPaths) and the user's temporary
+   * directory (see TemporaryPaths). Defaults to `write`.
    */
   access?: 'read' | 'write';
 }
@@ -90,7 +92,7 @@ export async function isPathWithinAllowedDirectories(
 
   try {
     const canonicalPath = await canonicalizePath(checkPath);
-    if (options.access === 'read' && isUserReferencedPath(canonicalPath)) return true;
+    if (options.access === 'read' && (isUserReferencedPath(canonicalPath) || isTemporaryPath(canonicalPath))) return true;
     const roots = [cwd(), getProjectSessionsDir(), getProjectPlansDir(), ...extraAllowedRoots];
 
     try {

@@ -64,6 +64,17 @@ Resize the window at any point, including while editing a draft or reviewing an 
 | Enter / Shift+Enter | Move to the next or previous matching entry while searching. |
 | Esc | Leave history or search and return to the latest output with your draft intact. |
 
+### Writing a prompt
+
+| Input | Action |
+| --- | --- |
+| Shift+Enter | Add a line. Needs a terminal that supports the kitty keyboard protocol, such as iTerm2, Ghostty, kitty or WezTerm. |
+| Ctrl+J | Add a line in any terminal. |
+| Drop an image | Attach it as `[Image #1]`. Delete the marker to remove the image. PNG, JPEG, GIF, WebP and SVG work. |
+
+An image is read when you drop it, so a macOS screenshot thumbnail can be dropped
+before it is saved. A message with images sent while Ally is working is queued as a follow-up.
+
 Successful edits show the filename and line counts when a preview is available.
 Open tool details to inspect the diff. Large changes may exceed the preview limit.
 Ally groups routine lookups, shows retries and confirmations in the status area,

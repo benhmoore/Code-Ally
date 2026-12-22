@@ -9,13 +9,13 @@
  * - Line navigation (Ctrl+A start, Ctrl+E end)
  * - Kill line operations (Ctrl+K forward, Ctrl+U backward)
  * - Word deletion (Ctrl+W, Alt+Backspace)
- * - Multiline support with Shift+Enter
+ * - Multiline support with Shift+Enter, or Ctrl+J where the terminal cannot report Shift+Enter
  * - Clear buffer (Ctrl+C)
  * - Visual cursor rendering with inverse colors
  */
 
 import React, { useRef, useLayoutEffect, useMemo } from 'react';
-import { Box, Text, useInput, type Key } from 'ink';
+import { Box, Text, useInput, usePaste, type Key } from 'ink';
 import stringWidth from 'string-width';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { stripAnsi, truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
@@ -59,6 +59,17 @@ export interface TextInputProps {
    * mutating state in response to the same terminal event.
    */
   onKeyPressCapture?: (input: string, key: Key) => boolean;
+  /**
+   * Replace pasted text, or a file path the terminal inserted on drop, before
+   * it enters the buffer. Return undefined to insert it unchanged, or an empty
+   * string to insert nothing.
+   */
+  transformPaste?: (text: string) => string | undefined;
+  /**
+   * Length of an indivisible token at the end of the given text, or 0.
+   * Backspace and word deletion remove such a token whole.
+   */
+  trailingTokenLength?: (text: string) => number;
   /** Callback when user presses Escape key */
   onEscape?: () => void;
   /** Callback when Ctrl+C is pressed on empty buffer (for parent to handle exit/cancel) */
@@ -122,6 +133,8 @@ export const TextInput: React.FC<TextInputProps> = ({
   onSubmit,
   onSubmitCapture,
   onKeyPressCapture,
+  transformPaste,
+  trailingTokenLength,
   onEscape,
   onCtrlC,
   isActive = true,
@@ -367,6 +380,13 @@ export const TextInput: React.FC<TextInputProps> = ({
     if (cursor === 0) return;
 
     const text = valueRef.current;
+    const token = trailingTokenLength?.(text.slice(0, cursor).trimEnd()) ?? 0;
+    if (token > 0) {
+      const start = text.slice(0, cursor).trimEnd().length - token;
+      onValueChange(text.slice(0, start) + text.slice(cursor));
+      onCursorChange(start);
+      return;
+    }
     let pos = cursor - 1;
 
     // Skip trailing whitespace
@@ -445,6 +465,42 @@ export const TextInput: React.FC<TextInputProps> = ({
     onCursorChange(pos);
   };
 
+  /** Insert text at the cursor. */
+  const insertText = (input: string) => {
+    const currentValue = valueRef.current;
+    const currentCursor = cursorRef.current;
+    // Normalize line endings - convert \r\n and \r to \n
+    // Then sanitize for the buffer's 1-char-per-cell invariant: strip ANSI
+    // sequences, expand tabs (a raw \t renders wider than the 1 column the
+    // wrapping math budgets for it, corrupting the box layout), and drop
+    // any remaining control characters except newline.
+    const normalizedInput = stripAnsi(input.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
+      .replace(/\t/g, '    ')
+      .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
+
+    if (normalizedInput.length === 0) {
+      return;
+    }
+
+    // Applied synchronously even for multiline pastes: terminals without
+    // bracketed paste deliver large pastes as multiple stdin chunks, so any
+    // deferred update can interleave with the next chunk and drop content.
+    onValueChange(currentValue.slice(0, currentCursor) + normalizedInput + currentValue.slice(currentCursor));
+    onCursorChange(currentCursor + normalizedInput.length);
+  };
+
+  /** Insert pasted text, giving the parent the chance to replace it. */
+  const insertPaste = (text: string) => {
+    const replacement = transformPaste?.(text);
+    if (replacement === undefined) {
+      insertText(text);
+      return;
+    }
+    if (replacement === '') return;
+    const previous = valueRef.current[cursorRef.current - 1];
+    insertText((previous && !/\s/.test(previous) ? ' ' : '') + replacement + ' ');
+  };
+
   /**
    * Handle keyboard input
    */
@@ -471,10 +527,7 @@ export const TextInput: React.FC<TextInputProps> = ({
       if (key.return) {
         if (enterInsertsNewline(multiline, key.shift)) {
           // Shift+Enter in multiline mode - insert newline
-          const before = currentValue.slice(0, currentCursor);
-          const after = currentValue.slice(currentCursor);
-          onValueChange(before + '\n' + after);
-          onCursorChange(currentCursor + 1);
+          insertText('\n');
         } else {
           if (onSubmitCapture?.(currentValue)) {
             return;
@@ -483,6 +536,13 @@ export const TextInput: React.FC<TextInputProps> = ({
           // Plain Enter - submit
           onSubmit(currentValue);
         }
+        return;
+      }
+
+      // ===== Newline (Ctrl+J) =====
+      // Legacy terminals send a bare \n, which is inserted as text below.
+      if (multiline && key.ctrl && input === 'j') {
+        insertText('\n');
         return;
       }
 
@@ -559,7 +619,10 @@ export const TextInput: React.FC<TextInputProps> = ({
       // ===== Backspace =====
       if (key.backspace || key.delete) {
         if (currentCursor > 0) {
-          const previous = previousGraphemeBoundary(currentValue, currentCursor);
+          const token = trailingTokenLength?.(currentValue.slice(0, currentCursor)) ?? 0;
+          const previous = token > 0
+            ? currentCursor - token
+            : previousGraphemeBoundary(currentValue, currentCursor);
           const before = currentValue.slice(0, previous);
           const after = currentValue.slice(currentCursor);
           onValueChange(before + after);
@@ -600,38 +663,15 @@ export const TextInput: React.FC<TextInputProps> = ({
       }
 
       // ===== Regular Character Input =====
-      if (input && !key.ctrl && !key.meta) {
-        // Normalize line endings - convert \r\n and \r to \n
-        // Then sanitize for the buffer's 1-char-per-cell invariant: strip ANSI
-        // sequences, expand tabs (a raw \t renders wider than the 1 column the
-        // wrapping math budgets for it, corrupting the box layout), and drop
-        // any remaining control characters except newline.
-        const normalizedInput = stripAnsi(input.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
-          .replace(/\t/g, '    ')
-          .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
-
-        if (normalizedInput.length === 0) {
-          return;
-        }
-
-        // Calculate new value and cursor position.
-        // Applied synchronously even for multiline pastes: terminals deliver
-        // large pastes as multiple stdin chunks, so any deferred/two-phase
-        // update can interleave with the next chunk and drop content.
-        const before = currentValue.slice(0, currentCursor);
-        const after = currentValue.slice(currentCursor);
-        const newValue = before + normalizedInput + after;
-        const newCursor = currentCursor + normalizedInput.length;
-
-        // Sync refs immediately (not just via useEffect after render) so the
-        // next paste chunk arriving before the re-render sees this chunk.
-        valueRef.current = newValue;
-        cursorRef.current = newCursor;
-        onValueChange(newValue);
-        onCursorChange(newCursor);
+      if (input && !key.ctrl && !key.meta && !key.super) {
+        // Terminals without bracketed paste deliver a paste or dropped path as
+        // one multi-character chunk of ordinary input.
+        if (input.length > 1) insertPaste(input);
+        else insertText(input);
       }
   };
   useInput(handleEditorInput, { isActive });
+  usePaste(insertPaste, { isActive });
 
   // Apply mask for display if specified (e.g., password fields)
   // The actual value is preserved in all callbacks - mask only affects rendering

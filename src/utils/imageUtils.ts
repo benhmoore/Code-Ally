@@ -36,12 +36,12 @@ export function isImageFile(filePath: string): boolean {
  * - Compresses to target IMAGE_PROCESSING.TARGET_SIZE_KB file size
  * - Converts PNG to JPEG if needed for size optimization
  *
- * @param filePath - Path to the image file
+ * @param input - Path to the image file, or its contents
  * @returns The optimized image data and its encoded dimensions and format
  */
-async function resizeAndOptimizeImage(filePath: string): Promise<{ data: Buffer; info: OutputInfo; source: Metadata }> {
+async function resizeAndOptimizeImage(input: string | Buffer): Promise<{ data: Buffer; info: OutputInfo; source: Metadata }> {
   // Load image and get metadata
-  const image = sharp(filePath);
+  const image = sharp(input);
   const metadata = await image.metadata();
 
   // Calculate resize dimensions (maintain aspect ratio)
@@ -126,24 +126,26 @@ export async function fileToBase64(filePath: string): Promise<string> {
  * Load an image for model input: downscale (keeping aspect ratio) and
  * re-encode it to fit IMAGE_PROCESSING limits, reporting both the source and
  * the delivered size so callers can tell the model what it is looking at.
+ *
+ * @param data - Contents already read from `filePath`, for a file that may be gone
  */
-export async function loadImageForModel(filePath: string): Promise<ModelImage> {
+export async function loadImageForModel(filePath: string, data?: Buffer): Promise<ModelImage> {
   // Validate that it's an image file
   if (!isImageFile(filePath)) {
     throw new Error(`File is not a supported image format: ${filePath}`);
   }
 
   try {
-    const { data, info, source } = await resizeAndOptimizeImage(filePath);
+    const { data: encoded, info, source } = await resizeAndOptimizeImage(data ?? filePath);
     return {
-      base64: data.toString('base64'),
+      base64: encoded.toString('base64'),
       original: {
         width: source.width,
         height: source.height,
         format: source.format,
-        bytes: source.size ?? (await fs.stat(filePath)).size,
+        bytes: source.size ?? data?.length ?? (await fs.stat(filePath)).size,
       },
-      delivered: { width: info.width, height: info.height, format: info.format, bytes: data.length },
+      delivered: { width: info.width, height: info.height, format: info.format, bytes: encoded.length },
     };
   } catch (error: any) {
     if (error.code === 'ENOENT') {

@@ -25,6 +25,7 @@ import { CompletionDropdown } from './CompletionDropdown.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityEventType } from '@shared/index.js';
 import { logger } from '@services/Logger.js';
+import { attachDroppedImages, trailingImageTokenLength } from '@services/ImageAttachments.js';
 import { Agent } from '@agent/Agent.js';
 import { UI_DELAYS } from '@config/constants.js';
 import { UI_COLORS } from '../constants/colors.js';
@@ -490,6 +491,16 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     setHistoryIndex(-1); // Reset history when editing
   };
 
+  /** Dropped or pasted image paths become inline [Image #n] attachments. */
+  const handlePaste = (text: string): string | undefined => {
+    // Transcript search owns text input while it is open.
+    if (!showCompletions && bottomLayout?.handleHistoryKey(text, {})) return '';
+    // Shell commands need the path itself.
+    if (conversationReadOnly || bufferRef.current.startsWith('!')) return undefined;
+    const history = agentRef.current?.getMessages?.() ?? [];
+    return attachDroppedImages(text, [bufferRef.current, ...history.map(message => message.content)]);
+  };
+
   /**
    * Handle cursor changes from TextInput
    */
@@ -803,6 +814,8 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
         cursorPosition={cursorPosition}
         onCursorChange={handleCursorChange}
         onKeyPressCapture={handleEditorKeyCapture}
+        transformPaste={handlePaste}
+        trailingTokenLength={trailingImageTokenLength}
         onSubmit={handleTextInputSubmit}
         onCtrlC={handleCtrlC}
         isActive={textInputActive}
