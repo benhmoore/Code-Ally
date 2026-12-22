@@ -21,7 +21,7 @@ import { usePermissionMode } from './hooks/usePermissionPolicy.js';
 import { ModalHost } from './components/ModalHost.js';
 import { InputPrompt } from './components/InputPrompt.js';
 import { EMPTY_DRAFT, type PromptDraft } from './hooks/usePromptDraft.js';
-import { AgentFleetView } from './components/AgentFleetView.js';
+import { AgentFleetView, agentFleetLabel } from './components/AgentFleetView.js';
 import { ConversationPane } from './components/ConversationPane.js';
 import { ActiveModel, ConversationStatus, IdleStatus } from './components/ConversationStatus.js';
 import { ConversationMetrics, SessionCostMetric } from './components/ConversationMetrics.js';
@@ -310,8 +310,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const displayedAgentName = isChildSelected
     ? selectedTask?.agentType ?? state.activeAgentId : 'ally';
   const displayedModel = isChildSelected
-    ? completedChild ? selectedTask?.completedModel : foregroundAgentId === state.activeAgentId
-      ? foregroundAgent.getModelClient().modelName : undefined
+    ? selectedTask?.model
     : state.config.model;
   const statusIndicator = completedChild ? null : (
     <ConversationStatus
@@ -360,7 +359,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           {statusIndicator}
           {!displayedIsThinking && !displayedIsCompacting && !isCancelling && (
             <IdleStatus source={conversationSource} completed={!!completedChild}
-              agentName={isChildSelected ? displayedAgentName : undefined} compact={terminalRows < 14}/>
+              agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined} compact={terminalRows < 14}/>
           )}
 
           {terminalRows >= 16 && displayedIsThinking && (
@@ -420,6 +419,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             activeAgentId={state.activeAgentId}
             onOptionPress={handleEnterAgent}
             maxVisible={Math.max(1, Math.min(4, Math.floor(terminalRows / 8)))}
+            showDetails={terminalRows >= 16}
           />
 
           <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={permission.cycle}>

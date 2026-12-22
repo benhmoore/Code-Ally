@@ -70,6 +70,10 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
   }
 
   task.previousMessageId = p.subAgent.getMessages?.().at(-1)?.id;
+  // The view forgets its fallback when a turn ends, so record the serving model here.
+  const stopRouteTracking = p.subAgent.getActivityStream?.().subscribe(ActivityEventType.STATUS_MESSAGE, event => {
+    if (event.data?.route) task.routedModel = event.data.route.model;
+  });
   // Defer execution until the complete settlement promise has been installed.
   const execute = async () => { task.result = await p.run(); };
   const execution = task.inputQueue
@@ -102,7 +106,8 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     const report = agentProgress(p.subAgent.getMessages?.() ?? [], task.previousMessageId).summary;
     const view = p.subAgent.getConversationView?.().getSnapshot();
     if (view) task.completedView = structuredClone(view);
-    task.completedModel = p.subAgent.getModelClient?.().modelName;
+    stopRouteTracking?.();
+    task.completedModel = task.routedModel ?? p.subAgent.getModelClient?.().modelName;
     task.completedTokens = p.subAgent.getTokenManager?.().getCurrentTokenCount();
     const cleanupFailures: unknown[] = [];
     try { await p.cleanup(); }

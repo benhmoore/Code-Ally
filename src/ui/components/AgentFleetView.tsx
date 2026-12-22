@@ -2,7 +2,8 @@
  * AgentFleetView - Live list of background agents below the prompt input
  *
  * Renders a 'main' row plus one row per background agent (status dot, name,
- * elapsed, tokens), à la Claude Code's fleet view. The user reaches it with ↓
+ * elapsed, model, tokens), à la Claude Code's fleet view. The selected agent
+ * also shows its current activity or failure. The user reaches it with ↓
  * from the prompt, navigates with ↑/↓, presses Enter to enter an agent's
  * conversation, and Esc to return to main.
  *
@@ -40,6 +41,8 @@ export interface AgentFleetViewProps {
   /** Activate the option at an index, as a click on its row does. */
   onOptionPress?: (index: number) => void;
   compact?: boolean;
+  /** Show the selected agent's activity or failure on its own row. */
+  showDetails?: boolean;
 }
 
 const CURRENT_AGENT_DOT = '●';
@@ -88,6 +91,23 @@ function formatTokens(tokens: number): string {
   return `${tokens} tokens`;
 }
 
+const MIN_LABEL_WIDTH = 10;
+/** Label space kept free before the model is given room on the row. */
+const MODEL_ROW_LABEL_WIDTH = 20;
+
+/** Row metadata that fits, dropping tokens before the model and never the outcome. */
+export function agentFleetSuffix(agent: BackgroundAgentInfo, rowWidth: number, now: number): string {
+  const elapsed = '  ' + formatElapsed(Math.round(((agent.endTime ?? now) - agent.startTime) / 1000));
+  const status = agent.stopping ? 'stopping' : agent.status === 'cancelled' ? 'canceled' : agent.status;
+  const outcome = status === 'running' ? '' : ' (' + status + ')';
+  const tokens = ' · ' + formatTokens(agent.tokens);
+  const model = agent.model && ' · ' + stripAnsi(agent.model);
+  const withModel = model ? [elapsed + model + tokens + outcome, elapsed + model + outcome] : [];
+  const full = elapsed + tokens + outcome;
+  return withModel.find(suffix => visibleLength(suffix) <= rowWidth - 4 - MODEL_ROW_LABEL_WIDTH)
+    ?? (visibleLength(full) <= rowWidth - MIN_LABEL_WIDTH ? full : elapsed + outcome);
+}
+
 const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   agents,
   selectedIndex,
@@ -96,6 +116,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   maxVisible = 6,
   onOptionPress,
   compact = false,
+  showDetails = true,
 }) => {
   const rowWidth = Math.max(1, useContentWidth() - 2);
   // Nothing to show until at least one background agent exists.
@@ -104,7 +125,8 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   }
 
   if (compact && !focused) {
-    const running = agents.filter(agent => agent.status === 'running').length;
+    const runningAgents = agents.filter(agent => agent.status === 'running');
+    const running = runningAgents.length;
     const failed = agents.filter(agent => agent.status === 'error').length;
     const canceled = agents.filter(agent => agent.status === 'cancelled').length;
     const summary = [
@@ -112,10 +134,15 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
       failed && failed + ' failed',
       canceled && canceled + ' canceled',
     ].filter(Boolean).join(' · ') || 'done';
+    const head = `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} · ${summary}`;
+    const hint = ' · ↓ manage';
+    const models = [...new Set(runningAgents.flatMap(agent => agent.model ? [stripAnsi(agent.model)] : []))].join(', ');
+    const modelText = models && visibleLength(head + hint) + visibleLength(models) + 3 <= rowWidth
+      ? ' · ' + models : '';
     return (
       <Box paddingLeft={1}>
         <Text dimColor wrap="truncate-end">
-          {agents.length} {agents.length === 1 ? 'agent' : 'agents'} · {summary} · ↓ manage
+          {head}{modelText}{hint}
         </Text>
       </Box>
     );
@@ -140,6 +167,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   const labels = agentFleetLabels(agents);
   const hasMoreAbove = startIdx > 0;
   const hasMoreBelow = endIdx < total;
+  const selectedAgent = agents[selectedIndex - 1];
 
   return (
     <Box flexDirection="column" paddingX={1} marginTop={1}>
@@ -160,27 +188,32 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
         const actualIndex = startIdx + idx + 1; // +1 for the main row
         const isSelected = focused && actualIndex === selectedIndex;
         const isViewed = activeAgentId === agent.id;
-        const elapsedSeconds = Math.round(((agent.endTime ?? now) - agent.startTime) / 1000);
         const dot = agentFleetDot(isViewed);
         const color = statusColor(agent.status);
         const label = labels[startIdx + idx];
-        const status = agent.status === 'cancelled' ? 'canceled' : agent.status;
-        const duration = '  ' + formatElapsed(elapsedSeconds);
-        const outcome = status === 'running' ? '' : ' (' + status + ')';
-        const full = duration + ' · ' + formatTokens(agent.tokens) + outcome;
-        const suffix = visibleLength(full) <= rowWidth - 10 ? full : duration + outcome;
+        const suffix = agentFleetSuffix(agent, rowWidth, now);
+        const model = agent.model && stripAnsi(agent.model);
+        const detail = isSelected && showDetails ? [
+          model && !suffix.includes(model) && model, // The row had no room for it
+          agent.status === 'error' ? agent.error : agent.stopping ? undefined : agent.activity,
+        ].filter(Boolean).join(' · ') : '';
         // Selection caret and viewed-state dot take four cells. Reserve the
         // complete metadata suffix so the semantic label alone is shortened.
         const visibleLabel = truncateAnsiToWidth(label ?? '', Math.max(1, rowWidth - 4 - visibleLength(suffix)), '…');
 
         return (
-          <Clickable key={agent.id} onPress={onOptionPress && (() => onOptionPress(actualIndex))}>
-            <SelectionIndicator isSelected={isSelected}>
-              <Text color={color} dimColor={agent.status === 'cancelled'}>{dot} </Text>
-              <Text bold={isViewed}>{visibleLabel}</Text>
-              <Text dimColor>{suffix}</Text>
-            </SelectionIndicator>
-          </Clickable>
+          <React.Fragment key={agent.id}>
+            <Clickable onPress={onOptionPress && (() => onOptionPress(actualIndex))}>
+              <SelectionIndicator isSelected={isSelected}>
+                <Text color={color} dimColor={agent.status === 'cancelled'}>{dot} </Text>
+                <Text bold={isViewed}>{visibleLabel}</Text>
+                <Text dimColor>{suffix}</Text>
+              </SelectionIndicator>
+            </Clickable>
+            {detail && (
+              <Text dimColor>    {truncateAnsiToWidth(stripAnsi(detail).replace(/\s+/g, ' ').trim(), Math.max(1, rowWidth - 4), '…')}</Text>
+            )}
+          </React.Fragment>
         );
       })}
 
@@ -191,7 +224,8 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
       {/* Contextual hint */}
       <KeyboardHintFooter hints={focused ? [
         { key: '↑↓', label: rowWidth < 40 ? '' : 'move' }, { key: 'enter', label: 'view' },
-        { key: 'x', label: 'stop' }, { key: 'esc', label: 'back' },
+        ...(selectedAgent?.status === 'running' && !selectedAgent.stopping ? [{ key: 'x', label: 'stop' }] : []),
+        { key: 'esc', label: 'back' },
       ] : [{ key: '↓', label: 'manage agents' }, { key: 'ctrl+b', label: 'background' }]}/>
     </Box>
   );

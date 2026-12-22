@@ -11,6 +11,21 @@ function fixture(): FleetDelegationParams {
 }
 
 describe('delegation settlement ownership', () => {
+  it('records the backup model that served a completed task', async () => {
+    const params = fixture();
+    const stream = new ActivityStream();
+    params.subAgent.getActivityStream = () => stream;
+    params.subAgent.getModelClient = () => ({ modelName: 'primary' }) as any;
+    params.run = async () => {
+      stream.emit({ id: 'route', type: ActivityEventType.STATUS_MESSAGE, timestamp: 1,
+        data: { message: 'Using backup', route: { connection: 'b', model: 'backup', fallback: true } } });
+      return 'verified';
+    };
+    const task = params.manager.getTask((await runFleetDelegation(params)).taskId)!;
+    await task.promise;
+    expect(task.completedModel).toBe('backup');
+  });
+
   it('reports live progress and hands off confirmed edits and checks on cancellation', async () => {
     const params = fixture();
     const messages: import('../../types/index.js').Message[] = [];

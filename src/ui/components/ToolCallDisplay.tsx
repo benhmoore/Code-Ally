@@ -316,6 +316,10 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
 
   // Extract thoroughness for agent delegation tools
   const thoroughness = isAgentDelegation ? toolCall.arguments?.thoroughness : null;
+  // Long provider-qualified IDs must leave room for the task label.
+  const agentModel = isAgentDelegation && toolCall.agentModel
+    ? truncateAnsiToWidth(stripAnsi(toolCall.agentModel), Math.max(12, Math.floor((width ?? contentWidth) / 2)), '…')
+    : undefined;
 
   // Indent based on level
   const indent = '    '.repeat(level);
@@ -353,14 +357,16 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         <Text>{indent}</Text>
 
         {/* Status prefix icon */}
-        <Text color={statusColor}>{prefixIcon} </Text>
+        <Box flexShrink={isAgentDelegation ? 0 : 1}><Text color={statusColor}>{prefixIcon} </Text></Box>
         {outcome && <Text color={statusColor}>{outcome} · </Text>}
 
         {/* Tool name (or agent name for agent tool) - hidden if hideToolName is true */}
         {!toolCall.hideToolName && (
-          <Text color={statusColor} bold={level === 0}>
-            {displayName}
-          </Text>
+          <Box flexShrink={isAgentDelegation ? 0 : 1}>
+            <Text color={statusColor} bold={level === 0}>
+              {displayName}
+            </Text>
+          </Box>
         )}
 
         {/* When hideToolName is true, show subtext as the main content */}
@@ -372,9 +378,9 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
           <Text dimColor wrap="truncate-end"> · {truncateAnsiToWidth(stripAnsi(taskLabel).trim().replace(/\s+/g, ' '), TEXT_LIMITS.DESCRIPTION_MAX, '…')}</Text>
         )}
 
-        {/* Model - show for agent delegations only if different from primary */}
-        {!toolCall.hideToolName && showAgentDetails && toolCall.agentModel && config?.model && toolCall.agentModel !== config.model && (
-          <Text dimColor> · {toolCall.agentModel}</Text>
+        {/* Model chosen for the delegation; the label shrinks before it does */}
+        {!toolCall.hideToolName && agentModel && (
+          <Box flexShrink={0}><Text dimColor> · {agentModel}</Text></Box>
         )}
 
         {/* Thoroughness - show for agent delegations */}
@@ -399,7 +405,8 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
           <Text dimColor> ({argsPreview})</Text>
         )}
 
-        {!toolCall.hideToolName && (isAgentDelegation ? showAgentDetails : duration > UI_DELAYS.TOOL_DURATION_DISPLAY_THRESHOLD) && (
+        {/* An agent call returns at launch, so its own duration says nothing about the task. */}
+        {!toolCall.hideToolName && toolCall.toolName !== 'agent' && (isAgentDelegation ? showAgentDetails : duration > UI_DELAYS.TOOL_DURATION_DISPLAY_THRESHOLD) && (
           <Text dimColor> · {durationStr}</Text>
         )}
       </Clickable>

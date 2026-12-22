@@ -63,6 +63,8 @@ export interface BackgroundAgentTask {
   subAgent: Agent;
   previousMessageId?: string;
   completedView?: ConversationViewSnapshot;
+  /** Model most recently routed to, including a failover backup. */
+  routedModel?: string;
   completedModel?: string;
   completedTokens?: number;
   inputQueue?: ConversationInputQueue;

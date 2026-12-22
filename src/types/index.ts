@@ -527,7 +527,7 @@ export interface ToolCallState {
   thinkingStartTime?: number; // When thinking started (for duration calculation)
   thinkingEndTime?: number; // When thinking completed (for duration calculation)
   agentId?: string; // Pool agent ID for agent delegations (used to look up agent type)
-  agentModel?: string; // Model used by agent delegation (for display when different from primary)
+  agentModel?: string; // Model an agent delegation started on
   contextUsage?: number; // Context usage percentage for agent delegations (0-100)
   toolUseCount?: number; // Tool uses made by an agent delegation (from AGENT_END), shown in the collapsed summary
   isCompacting?: boolean; // Whether this agent is currently compacting its context

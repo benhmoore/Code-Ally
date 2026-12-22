@@ -6,6 +6,7 @@ import { MarkdownText } from '../MarkdownText.js';
 import { PermissionModeStatus } from '../PermissionModeStatus.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { AgentFleetView } from '../AgentFleetView.js';
+import { ToolCallDisplay } from '../ToolCallDisplay.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
 import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 
@@ -58,6 +59,29 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
     expect(lines.join('\n')).toContain('esc back');
     expect(lines.join('\n')).not.toContain('to kill');
     expect(lines.length).toBeLessThanOrEqual(rows);
+  });
+
+  it('shows the model and current activity of the selected agent within the width', () => {
+    const running = { id: 'agent-one', agentType: 'task', taskPrompt: 'Investigate session recovery', status: 'running',
+      startTime: Date.now(), tokens: 8400, model: 'claude-opus-5', activity: 'Bash npm test\n-- --run' } as BackgroundAgentInfo;
+    const view = (agent: BackgroundAgentInfo, focused = true) =>
+      frame(<AgentFleetView agents={[agent]} compact focused={focused} selectedIndex={1} activeAgentId="main"/>, columns, rows);
+    const lines = view(running);
+    expect(lines.join('\n').split('claude-opus-5')).toHaveLength(2);
+    expect(lines.join('\n')).toContain('Bash npm test');
+    expect(lines.join('\n')).toContain('x stop');
+    expect(lines.every(line => visibleLength(line) <= columns)).toBe(true);
+    const failed = view({ ...running, status: 'error', activity: undefined, error: 'Boom' }).join('\n');
+    expect(failed).toContain('Boom');
+    expect(failed).not.toContain('x stop');
+    const summary = view(running, false).join('\n');
+    expect(summary).toContain('↓ manage');
+    expect(summary.includes('claude-opus-5')).toBe(columns === 80);
+    const row = frame(<ToolCallDisplay width={columns} toolCall={{ id: 'call', toolName: 'agent', status: 'success',
+      arguments: { description: 'Investigate session recovery across services' }, agentModel: 'claude-opus-5',
+      startTime: 1, endTime: 2 }} config={{ model: 'claude-opus-5' }}/>, columns, rows);
+    expect(row).toHaveLength(1);
+    expect(row[0]).toContain('· claude-opus-5');
   });
 });
 

@@ -16,6 +16,8 @@ import { useActivityStreamContext } from '../contexts/ActivityContext.js';
 import { ActivityEventType } from '@shared/index.js';
 import { POLLING_INTERVALS } from '@config/constants.js';
 import type { BackgroundAgentTask } from '@services/BackgroundAgentManager.js';
+import type { ToolCallState } from '@shared/index.js';
+import { formatDisplayName } from '../utils/uiHelpers.js';
 
 export interface BackgroundAgentInfo {
   id: string;
@@ -27,10 +29,37 @@ export interface BackgroundAgentInfo {
   endTime: number | null;
   /** Live estimated token count for the agent's conversation */
   tokens: number;
+  /** Model serving the agent, including a failover backup */
+  model?: string;
+  /** What a running agent is doing now */
+  activity?: string;
+  /** Why a failed agent stopped */
+  error?: string | null;
+  /** Stop was requested but the run has not settled */
+  stopping?: boolean;
   subAgent: BackgroundAgentTask['subAgent'];
   completedView: BackgroundAgentTask['completedView'];
   completedModel: BackgroundAgentTask['completedModel'];
   inputQueue: BackgroundAgentTask['inputQueue'];
+}
+
+/** Describe the newest unfinished tool call, or the model's own work between calls. */
+export function describeAgentActivity(calls: readonly ToolCallState[], isCompacting = false): string {
+  if (isCompacting) return 'Compacting conversation';
+  if (calls.some(call => call.status === 'awaiting_user')) return 'Awaiting approval';
+  const call = calls.findLast(item => ['pending', 'validating', 'executing'].includes(item.status));
+  if (!call) return 'Thinking';
+  const args = call.arguments ?? {};
+  const target = [args.command, args.file_path, args.pattern, args.query, args.url, args.path]
+    .find(value => typeof value === 'string' && value.trim());
+  return formatDisplayName(call.toolName) + (target ? ' ' + target : '');
+}
+
+function readActivity(task: BackgroundAgentTask): string | undefined {
+  if (task.status !== 'running') return undefined;
+  // A pooled agent can still hold an earlier task's finished calls; only live ones are read.
+  const view = task.subAgent?.getConversationView?.().getSnapshot();
+  return view && describeAgentActivity(view.activeToolCalls, view.isCompacting);
 }
 
 function readAgents(): BackgroundAgentInfo[] {
@@ -48,6 +77,12 @@ function readAgents(): BackgroundAgentInfo[] {
       startTime: task.startTime,
       endTime: task.endTime,
       tokens: task.completedTokens ?? task.subAgent?.getTokenManager?.()?.getCurrentTokenCount?.() ?? 0,
+      // A settled task's pooled agent may already be running something else.
+      model: task.completedModel ?? (task.status === 'running'
+        ? task.routedModel ?? task.subAgent?.getModelClient?.()?.modelName : undefined),
+      activity: readActivity(task),
+      error: task.error,
+      stopping: task.status === 'running' && task.cancellationRequested,
       subAgent: task.subAgent,
       completedView: task.completedView,
       completedModel: task.completedModel,

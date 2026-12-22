@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { agentFleetDot, agentFleetLabel, agentFleetLabels } from '../AgentFleetView.js';
+import { agentFleetDot, agentFleetLabel, agentFleetLabels, agentFleetSuffix } from '../AgentFleetView.js';
+import { describeAgentActivity } from '../../hooks/useBackgroundAgents.js';
 import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 
 function agent(overrides: Partial<BackgroundAgentInfo> = {}): BackgroundAgentInfo {
@@ -16,6 +17,23 @@ function agent(overrides: Partial<BackgroundAgentInfo> = {}): BackgroundAgentInf
 }
 
 describe('AgentFleetView', () => {
+  it('drops tokens before the model, and the model before the outcome', () => {
+    const task = agent({ model: 'claude-opus', startTime: 0, endTime: 5000, status: 'error', tokens: 1200 });
+    expect(agentFleetSuffix(task, 78, 0)).toBe('  5s · claude-opus · 1.2k tokens (error)');
+    expect(agentFleetSuffix(task, 55, 0)).toBe('  5s · claude-opus (error)');
+    expect(agentFleetSuffix(task, 30, 0)).toBe('  5s (error)');
+    expect(agentFleetSuffix(agent({ startTime: 0, stopping: true }), 78, 5000)).toBe('  5s · 0 tokens (stopping)');
+  });
+
+  it('describes live work and puts a pending approval first', () => {
+    const call = { id: 'a', toolName: 'read', arguments: { file_path: 'src/a.ts' }, startTime: 1 };
+    expect(describeAgentActivity([])).toBe('Thinking');
+    expect(describeAgentActivity([{ ...call, status: 'success' }])).toBe('Thinking');
+    expect(describeAgentActivity([{ ...call, status: 'executing' }])).toBe('Read src/a.ts');
+    expect(describeAgentActivity([{ ...call, status: 'awaiting_user' }, { ...call, id: 'b', status: 'executing' }]))
+      .toBe('Awaiting approval');
+  });
+
   it('keeps inter-agent messages out of the fleet label', () => {
     expect(agentFleetLabel(agent({ agentType: 'message', taskPrompt: 'Private report' }))).toBe('Agent message');
   });

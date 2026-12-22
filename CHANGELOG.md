@@ -103,6 +103,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool for the run and reports the validated payload on the `result` event.
 
 ### Changed
+- Delegated agents show their model in the conversation and the agent list,
+  including a backup model after failover. The selected agent also shows what it
+  is doing or why it failed, a stopped agent reads `stopping` until it exits, and
+  an open agent is identified by its task.
 - MCP servers must support revision `2026-07-28` over stdio or Streamable HTTP.
   Update existing servers and replace legacy SSE URLs with Streamable HTTP endpoints.
 - Requires Node.js 22 or newer.
