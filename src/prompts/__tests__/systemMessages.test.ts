@@ -72,7 +72,7 @@ describe('systemMessages', () => {
     expect(prompt).toContain('read_only=true');
     expect(prompt).toContain('narrow, distinct question or change');
     expect(prompt).toContain('separate native tool calls');
-    expect(prompt).toContain('unique, exact unchanged context');
+    expect(prompt).toContain('unique, exact original lines');
   });
 
   it('renders volatile context deterministically with an injected clock and zone', async () => {

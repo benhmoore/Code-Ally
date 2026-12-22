@@ -1,10 +1,9 @@
-/** Offline integration across actual Auto eligibility, review, scoped observation, and edit publication. */
+/** Offline integration across actual Auto eligibility, review, and edit publication. */
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ApplyPatchTool } from '../../tools/ApplyPatchTool.js';
-import { ReadTool } from '../../tools/ReadTool.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { ReadStateManager } from '../../services/ReadStateManager.js';
@@ -50,16 +49,12 @@ const input = () => ({
   workspaceRoot: root,
   task: 'Change source.js count from 1 to 2.',
 });
-it('reviews original valid unified arguments after real scoped observation and preserves final CAS', async () => {
+it('reviews the original arguments of an exact unique edit and preserves final CAS', async () => {
   const stream = new ActivityStream(),
     tool = new ApplyPatchTool(stream),
     action = input(),
     context = { agentId: 'editor' };
-  expect((await tool.validateBeforePermission(action.args, context))?.success).toBe(false);
-  tool.releasePreparedInvocation(action.args);
-  expect(
-    (await new ReadTool(stream).execute({ file_path: file }, undefined, undefined, false, false, context)).success
-  ).toBe(true);
+  // The patch quotes a unique line exactly, so no prior read is needed.
   expect(await tool.validateBeforePermission(action.args, context)).toBeNull();
   await tool.runPreview(action.args, 'reviewed-edit', context);
   expect(await service.evaluate(action)).toMatchObject({ verdict: 'allow', source: 'reviewer' });

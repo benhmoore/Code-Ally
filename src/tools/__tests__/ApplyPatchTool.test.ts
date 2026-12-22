@@ -213,6 +213,28 @@ describe('ApplyPatchTool', () => {
     expect(await fs.readFile(file, 'utf8')).toBe('prefix\ntarget\nnew\n');
   });
 
+  it('accepts an unread replacement that quotes a unique, distinctive line', async () => {
+    const file = await fixture('const first = 1;\nconst second = 2;\n');
+    const result = await tool.execute({
+      file_path: file,
+      patch: '@@ -9,1 +9,1 @@\n-const second = 2;\n+const second = 3;',
+    });
+    expect(result.success, result.error).toBe(true);
+    expect(await fs.readFile(file, 'utf8')).toBe('const first = 1;\nconst second = 3;\n');
+  });
+
+  it.each([
+    ['repeated', 'const same = 1;\nconst same = 1;\n', 'const same = 1;'],
+    ['trivial', 'const first = 1;\n      }\n', '      }'],
+  ])('still requires a read to replace a %s line', async (_kind, source, line) => {
+    const file = await fixture(source);
+    const result = await tool.execute({
+      file_path: file, patch: `@@ -2,1 +2,1 @@\n-${line}\n+changed`,
+    });
+    expect(result.error).toContain('unread lines 2-2');
+    expect(await fs.readFile(file, 'utf8')).toBe(source);
+  });
+
   it('still requires a read when only the line number disambiguates', async () => {
     const file = await fixture('target\nold\ntarget\nold\n');
     const result = await tool.execute({ file_path: file, patch: '@@ -1,2 +1,2 @@\n target\n-old\n+new' });

@@ -34,7 +34,7 @@ export const OPERATION_RULE = '- Batch independent operations as separate native
 
 function behavioralDirectives(allowDelegation: boolean): string {
   return `Tool rules:
-- Use the narrowest matching tool. Read known paths directly. Search to locate missing facts. Read only needed ranges, including edit targets unless a patch has unique, exact unchanged context.
+- Use the narrowest matching tool. Read known paths directly. Search to locate missing facts. Read only needed ranges, including edit targets unless a patch quotes unique, exact original lines.
 ${OPERATION_RULE} Trust checkpoint state and look up only missing facts.
 - Run explicit commands exactly as given, preserving exit status and output. Act once evidence suffices. Scale verification to the scope and risk. Check against the user's request, correct mistaken plans or tests, and stop once the outcome is demonstrated.
 ${allowDelegation ? DELEGATION_DIRECTIVES : '- Complete the assigned task directly. Report unresolved dependencies to the parent and do not delegate.'}`;

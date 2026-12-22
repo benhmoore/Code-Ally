@@ -9,6 +9,9 @@ import { applyPatch, parsePatch, StructuredPatch } from 'diff';
 import { parseUnifiedDiff } from './diffUtils.js';
 import { logger } from '../services/Logger.js';
 
+/** Shorter lines, such as a lone brace, are too guessable to identify a region. */
+const MIN_DISTINCTIVE_LENGTH = 8;
+
 /**
  * Result of a patch application attempt
  */
@@ -269,7 +272,7 @@ function applyModelPatchExact(
       // or rereading the whole file.
       const uniqueAnchors = oldLines
         .map((line, offset) => ({ line, offset }))
-        .filter(({ line }) => line.trim().length >= 8)
+        .filter(({ line }) => line.trim().length >= MIN_DISTINCTIVE_LENGTH)
         .flatMap(({ line, offset }) => {
           const matches = sourceLines
             .map((sourceLine, sourceIndex) => sourceLine === line ? sourceIndex + 1 : 0)
@@ -319,7 +322,11 @@ function applyModelPatchExact(
     }
     previousSourceEnd = actualStart + oldLines.length;
     // A numeric hint alone never establishes that the model knows this region.
-    if (candidates.length === 1 && hunk.lines.some(line => line.startsWith(' ') && line.trim())) {
+    // Quoting unique text exactly does, wherever the model saw it.
+    if (candidates.length === 1 && hunk.lines.some(line =>
+      (line.startsWith(' ') && line.trim()) ||
+      (line.startsWith('-') && line.slice(1).trim().length >= MIN_DISTINCTIVE_LENGTH)
+    )) {
       contextualMatches.push(actualStart + 1);
     }
     readRanges.push({
