@@ -60,14 +60,26 @@ export function attachDroppedImages(text: string, existingText: Iterable<string>
   }).join(' ');
 }
 
+/** Attachments named by tokens in text, once each, in order of first appearance. */
+export function imageAttachmentIds(text: string): number[] {
+  return [...new Set(tokenIds(text))].filter(id => attachments.has(id));
+}
+
+/** Base64 image for an attachment; rejects if it was forgotten or could not be decoded. */
+export async function loadImageAttachment(id: number): Promise<string> {
+  const image = attachments.get(id);
+  if (!image) throw new Error(`Image #${id} is not attached`);
+  return image;
+}
+
 /** Whether text contains a token for an image attached in this process. */
 export function hasImageAttachments(text: string): boolean {
-  return tokenIds(text).some(id => attachments.has(id));
+  return imageAttachmentIds(text).length > 0;
 }
 
 /** Base64 images for the tokens in text, in order of first appearance. */
 export function resolveImageAttachments(text: string): Promise<string[]> {
-  return Promise.all([...new Set(tokenIds(text))].flatMap(id => attachments.get(id) ?? []));
+  return Promise.all(imageAttachmentIds(text).map(loadImageAttachment));
 }
 
 /** Length of an image token ending exactly at the end of `text`, or 0. */

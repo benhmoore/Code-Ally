@@ -33,6 +33,8 @@ import { fitToolsToBudget } from '../utils/liveToolCalls.js';
 import { findActiveBatch, needsOwnRow, type ToolBatch } from '../utils/toolBatch.js';
 import { ToolBatchProgress } from './ToolBatchProgress.js';
 import { presentableMarkdown } from '../utils/streamingMarkdown.js';
+import { ImageStrip } from './ImageStrip.js';
+import { planImagePreviews, type ImagePreviews, type ImageSource } from '../utils/imagePreviews.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -208,11 +210,24 @@ type TimelineEntry = {
   item: CompletedTimelineItem;
   key: string;
   spacingBefore: boolean;
+  /** Images returned by the item's tool calls. */
+  previews?: ImagePreviews;
 };
 
 /** A submitted prompt starts a turn; directions sent while the agent works do not. */
 function startsTurn(item: NonToolCallTimelineItem): boolean {
   return item.type === 'message' && isActualUserMessage(item.message) && !item.message.metadata?.isInterjection;
+}
+
+function imageSource(item: CompletedTimelineItem): ImageSource {
+  const key = timelineItemKey(item);
+  switch (item.type) {
+    case 'toolCall': return { key, startsTurn: false, images: item.toolCall.images ?? [] };
+    case 'toolCallSummary': return { key, startsTurn: false, images: item.summary.calls.flatMap(call => call.images ?? []) };
+    case 'message': return startsTurn(item)
+      ? { key, startsTurn: true, images: item.message.images ?? [] } : { key, startsTurn: false, images: [] };
+    default: return { key, startsTurn: false, images: [] };
+  }
 }
 
 // Combine adjacent timing markers without counting idle gaps or duplicate intervals.
@@ -536,10 +551,13 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
     (entry: TimelineEntry) => searchableText(entry, config?.show_full_tool_output),
     [config?.show_full_tool_output],
   );
-  const completedEntries = React.useMemo(() => completedTimeline.map((item, index): TimelineEntry => ({
-    key: (item.type === 'message' && item.message.id && streamedKeys?.get(item.message.id)) || timelineItemKey(item),
-    item, spacingBefore: index > 0,
-  })), [completedTimeline, streamedKeys]);
+  const completedEntries = React.useMemo(() => {
+    const previews = planImagePreviews(completedTimeline.map(imageSource));
+    return completedTimeline.map((item, index): TimelineEntry => ({
+      key: (item.type === 'message' && item.message.id && streamedKeys?.get(item.message.id)) || timelineItemKey(item),
+      item, spacingBefore: index > 0, previews: previews.get(timelineItemKey(item)),
+    }));
+  }, [completedTimeline, streamedKeys]);
 
   // Text sent alongside an approval request is discarded, so it is not shown.
   const awaitingUser = runningToolCalls.some(call => call.status === 'awaiting_user');
@@ -555,6 +573,9 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
     const divider = createDivider(terminalWidth - LAYOUT.MESSAGE_INDENT);
     const item = entry.item;
     const spacing = { marginTop: entry.spacingBefore ? 1 : 0 };
+    const previews = entry.previews && (
+      <ImageStrip {...entry.previews} width={Math.max(1, terminalWidth - 2)} paddingLeft={2} marginTop={1}/>
+    );
 
     if (item.type === 'message') {
         const isUser = item.message.role === 'user';
@@ -575,7 +596,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
         );
     } else if (item.type === 'toolCall') {
         return (
-          <Box key={`tool-${item.toolCall.id}`} {...spacing} paddingLeft={2} width={terminalWidth}>
+          <Box key={`tool-${item.toolCall.id}`} {...spacing} flexDirection="column" paddingLeft={2} width={terminalWidth}>
             <ErrorBoundary label={`tool-${item.toolCall.id}`}>
               {renderToolCallTree(
                 item.toolCall,
@@ -585,14 +606,16 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
                 Math.max(1, terminalWidth - 2),
                 onToggleToolCall,
               )}
+              {previews}
             </ErrorBoundary>
           </Box>
         );
     } else if (item.type === 'toolCallSummary') {
         return (
-          <Box key={`tool-${item.summary.calls[0]!.id}`} {...spacing} paddingLeft={2}>
+          <Box key={`tool-${item.summary.calls[0]!.id}`} {...spacing} flexDirection="column" paddingLeft={2}>
             <ErrorBoundary label={`tool-${item.summary.calls[0]!.id}`}>
               <ToolCallSummaryDisplay summary={item.summary} />
+              {previews}
             </ErrorBoundary>
           </Box>
         );

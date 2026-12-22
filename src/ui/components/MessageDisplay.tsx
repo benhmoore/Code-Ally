@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { Message } from '@shared/index.js';
 import { MarkdownText } from './MarkdownText.js';
+import { ImageStrip } from './ImageStrip.js';
 import { TEXT_LIMITS } from '@config/constants.js';
 import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { UI_COLORS } from '../constants/colors.js';
@@ -63,9 +64,12 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
       return <Box flexDirection="column"><Text dimColor>{`↳ ${content}`}</Text></Box>;
     }
     return (
-      <Box width={contentWidth} paddingY={1} backgroundColor={UI_COLORS.USER_PROMPT_BACKGROUND}>
-        <Box flexShrink={0}><Text color={UI_COLORS.PRIMARY} bold>&gt; </Text></Box>
-        <Box flexShrink={1}><Text color={UI_COLORS.USER_PROMPT_TEXT} bold>{content}</Text></Box>
+      <Box width={contentWidth} paddingY={1} flexDirection="column" backgroundColor={UI_COLORS.USER_PROMPT_BACKGROUND}>
+        {message.images && <ImageStrip images={message.images} width={contentWidth} paddingLeft={2} marginBottom={1}/>}
+        <Box>
+          <Box flexShrink={0}><Text color={UI_COLORS.PRIMARY} bold>&gt; </Text></Box>
+          <Box flexShrink={1}><Text color={UI_COLORS.USER_PROMPT_TEXT} bold>{content}</Text></Box>
+        </Box>
       </Box>
     );
   }

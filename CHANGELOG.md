@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keyboard protocol. Ctrl+J does the same in any terminal.
 - Drop an image into the prompt to attach it, shown inline as `[Image #n]`. The
   file is read immediately, so temporary macOS screenshots work.
+- Image previews in iTerm2, kitty and Ghostty: attached images appear above the
+  prompt and in your message, and images that Ally reads or tools return appear
+  below the tool row, once per turn and limited in number. Other terminals are
+  unchanged. `show_image_previews` (default on) turns them off.
 - Files in the user's temporary directory (`$TMPDIR`) can be read without
   `/add-dir`. Auto mode still asks unless your message names the file.
 - Choose the model for a delegated task. `agent` accepts `model` and

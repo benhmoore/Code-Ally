@@ -9,10 +9,13 @@ const LIVE_MESSAGE_LIMIT = 500;
 const LIVE_MESSAGE_BYTES = 4 * 1024 * 1024;
 const COMPLETED_TOOL_LIMIT = 500;
 const TOOL_BYTES = 64 * 1024;
+/** Total for images across tool calls; the newest are kept whole and older ones dropped. */
+const TOOL_IMAGE_BYTES = 16 * 1024 * 1024;
 const MESSAGE_BYTES = LIVE_MESSAGE_BYTES - 1024;
 const messageProjections = new WeakMap<Message, Message>();
 const messageSizes = new WeakMap<Message, number>();
 const toolProjections = new WeakMap<ToolCallState, ToolCallState>();
+const imagelessProjections = new WeakMap<ToolCallState, ToolCallState>();
 
 /** Bound every presentation field, including nested metadata and attachments. */
 function project(value: unknown, budget: number, depth = 0): unknown {
@@ -133,6 +136,14 @@ export function boundPreview(preview: Preview): Preview | undefined {
 function boundTool(call: ToolCallState): ToolCallState {
   const cached = toolProjections.get(call);
   if (cached) return cached;
+  // A shortened image is a corrupt one, so images have their own limit.
+  if (call.images) {
+    const { images, ...rest } = call;
+    const result = { ...boundTool(rest), images };
+    toolProjections.set(call, result);
+    toolProjections.set(result, result);
+    return result;
+  }
   const diffPreview = call.diffPreview && boundPreview(call.diffPreview);
   let result = diffPreview === call.diffPreview ? call : { ...call, diffPreview };
   // Older transcripts may have captured the report intended for the parent.
@@ -171,5 +182,22 @@ function boundTool(call: ToolCallState): ToolCallState {
 export function boundToolCalls(calls: ToolCallState[]): ToolCallState[] {
   const running = calls.filter(call => !isFinishedToolStatus(call.status));
   const completed = calls.filter(call => isFinishedToolStatus(call.status)).slice(-COMPLETED_TOOL_LIMIT);
-  return [...completed, ...running].map(boundTool);
+  return boundToolImages([...completed, ...running].map(boundTool));
+}
+
+function boundToolImages(calls: ToolCallState[]): ToolCallState[] {
+  let bytes = 0;
+  return calls.reduceRight<ToolCallState[]>((result, call) => {
+    bytes += call.images?.reduce((sum, image) => sum + image.length, 0) ?? 0;
+    result.push(call.images && bytes > TOOL_IMAGE_BYTES ? withoutImages(call) : call);
+    return result;
+  }, []).reverse();
+}
+
+function withoutImages(call: ToolCallState): ToolCallState {
+  const cached = imagelessProjections.get(call);
+  if (cached) return cached;
+  const { images: _images, ...result } = call;
+  imagelessProjections.set(call, result);
+  return result;
 }

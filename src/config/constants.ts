@@ -459,6 +459,37 @@ export const IMAGE_PROCESSING = {
   QUALITY_STEP: 10,
 } as const;
 
+/** Image previews in the prompt and conversation. */
+export const IMAGE_PREVIEW = {
+  /** Height of every preview, so rows never shift while images load. */
+  ROWS: 4,
+
+  /** Preview width follows the image's shape within these bounds. */
+  MIN_COLUMNS: 2,
+  MAX_COLUMNS: 16,
+
+  /** Typical cell height divided by width. The terminal corrects any difference. */
+  CELL_ASPECT: 2,
+
+  /** Rendered size: the largest cell box at high-density resolution. */
+  MAX_WIDTH_PX: 320,
+  HEIGHT_PX: 160,
+  FRAME_PX: 2,
+  FRAME_COLOR: '#808080',
+
+  /** Previews in one row. The rest are counted. */
+  MAX_PER_ROW: 4,
+
+  /** Previews from tool calls in one turn. The rest are counted. */
+  MAX_PER_TURN: 12,
+
+  /** Images kept in the terminal, beyond those on screen. */
+  CACHE_SIZE: 32,
+
+  /** Shorter terminals keep the space above the prompt for the conversation. */
+  MIN_PROMPT_TERMINAL_ROWS: 20,
+} as const;
+
 // ===========================================
 // TOOL USAGE GUIDANCE
 // ===========================================

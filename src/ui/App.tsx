@@ -45,6 +45,8 @@ import { clearMarkdownCache } from './components/MarkdownText.js';
 import { getActiveProfile } from '../config/paths.js';
 import { UI_COLORS } from './constants/colors.js';
 import { PointerProvider, shouldTrackPointer } from './contexts/PointerContext.js';
+import { TerminalImagesContext } from './contexts/TerminalImagesContext.js';
+import type { TerminalImages } from '../services/TerminalImages.js';
 import type { TerminalInputStream } from '@utils/terminalInput.js';
 
 /** Shown on the status row, longest first. Constant so the memoized status keeps its props. */
@@ -69,6 +71,9 @@ export interface AppProps {
 
   /** Terminal input with mouse and cursor reports split off; enables clicks */
   terminalInput?: TerminalInputStream;
+
+  /** Image previews; enabled once the terminal reports that it can draw them */
+  terminalImages?: TerminalImages;
 
   /** Agent instance */
   agent: Agent;
@@ -131,6 +136,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   onInteractiveReady,
   startupNotices,
   terminalInput,
+  terminalImages,
   validateProviderOnStartup,
 }) => {
   const { state, actions } = useAppContext();
@@ -338,8 +344,12 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   // Click tracking is opt-in because the terminal also captures the wheel.
   const pointerTracking = shouldTrackPointer(effectiveConfig.mouse_support, modal.hasOpenModal || fleet.fleetFocused);
 
+  // Images belong to the alternate screen, which Ink leaves once the tree has unmounted.
+  React.useEffect(() => () => terminalImages?.dispose(), [terminalImages]);
+
   return (
     <PointerProvider input={terminalInput} tracking={pointerTracking}>
+    <TerminalImagesContext.Provider value={effectiveConfig.show_image_previews && terminalImages ? terminalImages : null}>
     <BottomAlignedLayout
       historyKey={state.activeAgentId}
       wheelInput={pointerTracking && !modal.hasOpenModal && !fleet.fleetFocused ? terminalInput : undefined}
@@ -462,6 +472,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
 
     </BottomAlignedLayout>
+    </TerminalImagesContext.Provider>
     </PointerProvider>
   );
 };

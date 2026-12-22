@@ -40,6 +40,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
     isError: boolean;
     timestamp?: number;
     metadata?: any;
+    images?: string[];
   }>();
 
   // Get ToolManager to look up tool visibility
@@ -63,6 +64,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           output: resolveDisplayContent(display), error: display.error,
           isError: msg.metadata.tool_status?.[id] === 'error', timestamp: msg.timestamp,
           metadata: { ...prior?.metadata, ...msg.metadata },
+          images: msg.images,
         });
       }
     }
@@ -76,6 +78,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
         isError: msg.is_error === true,
         timestamp: msg.timestamp,
         metadata: msg.metadata,
+        images: msg.images,
       });
     }
   });
@@ -198,6 +201,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           status,
           toolName: tc.function.name,
           arguments: parsedArgs,
+          ...(result?.images?.length && { images: result.images }),
           ...(result?.metadata?.tool_permission?.[tc.id] ? { permissionDecision: result.metadata.tool_permission[tc.id] } : {}),
           ...(display?.mcp ? { mcp: display.mcp, output: display.content } : { output: result?.output }),
           error: status === 'awaiting_user' ? undefined : result?.error,

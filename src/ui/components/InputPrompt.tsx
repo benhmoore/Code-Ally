@@ -19,6 +19,9 @@ import { useForceQuit } from '../hooks/useForceQuit.js';
 import { usePromptDraft, type PromptDraft } from '../hooks/usePromptDraft.js';
 import { Box, useInput, useApp, type Key } from 'ink';
 import { TextInput } from './TextInput.js';
+import { ImageStrip } from './ImageStrip.js';
+import { useAttachedImages } from '../hooks/useAttachedImages.js';
+import { useTerminalDimensions } from '../contexts/TerminalContext.js';
 import { CommandHistory } from '@services/CommandHistory.js';
 import { CompletionProvider, Completion } from '@services/CompletionProvider.js';
 import { CompletionDropdown } from './CompletionDropdown.js';
@@ -27,7 +30,7 @@ import { ActivityEventType } from '@shared/index.js';
 import { logger } from '@services/Logger.js';
 import { attachDroppedImages, trailingImageTokenLength } from '@services/ImageAttachments.js';
 import { Agent } from '@agent/Agent.js';
-import { UI_DELAYS } from '@config/constants.js';
+import { IMAGE_PREVIEW, UI_DELAYS } from '@config/constants.js';
 import { UI_COLORS } from '../constants/colors.js';
 import { classifyPaths } from '@utils/pathUtils.js';
 import { applyCompletionToInput, type CompletionApplicationOptions } from '../utils/completionUtils.js';
@@ -805,8 +808,15 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     borderColor = UI_COLORS.PRIMARY;
   }
 
+  const attachedImages = useAttachedImages(buffer);
+  const { innerWidth } = useTerminalDimensions();
+
   return (
     <Box flexDirection="column" width="100%">
+      {/* Above the text that names them, aligned with it inside the border */}
+      {terminalRows >= IMAGE_PREVIEW.MIN_PROMPT_TERMINAL_ROWS && (
+        <ImageStrip images={attachedImages} width={innerWidth} paddingLeft={2} marginTop={1}/>
+      )}
       {/* Use TextInput for base text editing functionality */}
       <TextInput
         value={buffer}

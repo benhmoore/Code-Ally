@@ -390,11 +390,13 @@ export class ConversationViewStore {
       case ActivityEventType.TOOL_CALL_END: {
         if (data.groupExecution) break;
         const call = this.snapshot.activeToolCalls.find(item => item.id === event.id);
+        const { images, ...imageless } = data.result ?? {};
         this.updateTool(event.id, {
           status: toolEndStatus(data.success, data.result?.error_type),
           endTime: data.result?.error_type === 'permission_pending' ? undefined : event.timestamp,
           executionStartTime: data.executionStartTime ?? call?.executionStartTime,
-          result: data.result,
+          result: images ? imageless : data.result,
+          ...(images?.length && { images }),
           ...(data.result?._mcp
             ? { mcp: data.result._mcp, output: data.result.content }
             : { output: resolveDisplayContent(data.result) || data.output || call?.output }),

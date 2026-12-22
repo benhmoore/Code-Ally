@@ -75,6 +75,13 @@ Resize the window at any point, including while editing a draft or reviewing an 
 An image is read when you drop it, so a macOS screenshot thumbnail can be dropped
 before it is saved. A message with images sent while Ally is working is queued as a follow-up.
 
+iTerm2 (3.7.10 or later), kitty and Ghostty show previews of attached images above
+the prompt and in your message, and of images Ally reads or tools return below the
+tool row. An image appears once per turn. Each row shows up to four previews and
+each turn up to twelve from tools; the rest are counted. Other terminals, and tmux,
+show the same text as before. The prompt preview needs at least 20 terminal rows.
+Use `/config set show_image_previews=false` to turn previews off.
+
 Successful edits show the filename and line counts when a preview is available.
 Open tool details to inspect the diff. Large changes may exceed the preview limit.
 Ally groups routine lookups, shows retries and confirmations in the status area,

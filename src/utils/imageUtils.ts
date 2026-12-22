@@ -5,7 +5,7 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import sharp, { type Metadata, type OutputInfo } from 'sharp';
-import { IMAGE_PROCESSING } from '@config/constants.js';
+import { IMAGE_PREVIEW, IMAGE_PROCESSING } from '@config/constants.js';
 
 /**
  * Supported image file extensions and their MIME types
@@ -156,4 +156,15 @@ export async function loadImageForModel(filePath: string, data?: Buffer): Promis
       throw new Error(`Failed to process image file ${filePath}: ${error.message}`, { cause: error });
     }
   }
+}
+
+/** Scale an image to the preview box, keeping its aspect ratio, and frame it. */
+export async function renderThumbnail(base64: string): Promise<{ png: Buffer; width: number; height: number }> {
+  const { MAX_WIDTH_PX, HEIGHT_PX, FRAME_PX, FRAME_COLOR } = IMAGE_PREVIEW;
+  const { data, info } = await sharp(Buffer.from(base64, 'base64'))
+    .resize(MAX_WIDTH_PX - FRAME_PX * 2, HEIGHT_PX - FRAME_PX * 2, { fit: 'inside' })
+    .extend({ top: FRAME_PX, bottom: FRAME_PX, left: FRAME_PX, right: FRAME_PX, background: FRAME_COLOR })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  return { png: data, width: info.width, height: info.height };
 }

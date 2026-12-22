@@ -511,6 +511,8 @@ export interface ToolCallState {
   error?: string;
   error_type?: ErrorType; // Type of error for filtering display
   result?: ToolResult; // Full tool result for structured error access
+  /** Base64 images the tool returned. Kept apart from `result`, whose size is bounded by shortening strings. */
+  images?: string[];
   startTime: number;
   executionStartTime?: number; // When actual execution starts (after permission granted)
   endTime?: number;
@@ -619,6 +621,7 @@ export interface Config {
   enable_idle_messages: boolean; // Enable auto-generated idle status messages
   enable_session_title_generation: boolean; // Enable auto-generated session titles
   enable_terminal_hyperlinks: boolean; // Make file names and links clickable in terminals that support OSC 8
+  show_image_previews: boolean; // Preview images in the prompt and conversation in terminals that can draw them
   mouse_support: MouseSupport; // When the terminal reports mouse clicks to the app
 
   // Tool Call Retry Settings

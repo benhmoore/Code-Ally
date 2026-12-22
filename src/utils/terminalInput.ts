@@ -3,8 +3,9 @@
  *
  * With mouse tracking enabled, the terminal writes SGR mouse reports on stdin
  * (`ESC [ < Cb ; Cx ; Cy M` / `m`), and a cursor-position query is answered
- * there too (`ESC [ row ; col R`). Ink's key parser knows neither, so this
- * stream sits between the terminal and Ink: reports are taken out and
+ * there too (`ESC [ row ; col R`), as are graphics (`ESC _ G … ESC \`) and
+ * device attribute (`ESC [ ? … c`) queries. Ink's key parser knows none of
+ * them, so this stream sits between the terminal and Ink: reports are taken out and
  * published as typed events, everything else passes through untouched.
  */
 
@@ -35,15 +36,26 @@ export interface CursorPosition {
   column: number;
 }
 
+/** Answer to a capability query. */
+export type TerminalReport =
+  | { kind: 'graphics'; /** Reply between `ESC _ G` and the terminator. */ body: string }
+  | { kind: 'deviceAttributes' };
+
 const SGR_MOUSE_PATTERN = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/;
 const X10_MOUSE_PATTERN = /^\x1b\[M[\s\S]{3}/;
 const CURSOR_REPORT_PATTERN = /^\x1b\[(\d+);(\d+)R/;
+const GRAPHICS_REPORT_PATTERN = /^\x1b_G([^\x1b]{0,512})\x1b\\/;
+const DEVICE_ATTRIBUTES_PATTERN = /^\x1b\[\?[\d;]*c/;
 /** modifyOtherKeys Enter with Shift (2) or Ctrl (5). */
 const MODIFIED_ENTER_PATTERN = /^\x1b\[27;([25]);13~/;
 /** An ESC-prefixed tail that could still become one of the reports above. */
-const PARTIAL_REPORT_PATTERN = /^\x1b(?:\[(?:<[\d;]*|M[\s\S]{0,2}|[\d;]*)?)?$/;
+const PARTIAL_REPORT_PATTERN = /^\x1b(?:\[(?:<[\d;]*|\?[\d;]*|M[\s\S]{0,2}|[\d;]*)?|_(?:G[^\x1b]{0,512}\x1b?)?)?$/;
+/** A partial reply that no key press begins with. */
+const PARTIAL_REPLY_PATTERN = /^\x1b(?:\[\?|_G)/;
 /** How long a partial sequence at a chunk boundary is held before it is passed on. */
 const PARTIAL_FLUSH_MS = 30;
+/** Replies are never typed, so a slow connection gets longer to finish one. */
+const PARTIAL_REPLY_FLUSH_MS = 500;
 
 const BUTTON_MASK = 0b11;
 const SHIFT_FLAG = 4;
@@ -78,6 +90,7 @@ export function parseCursorReport(sequence: string): CursorPosition | null {
 
 export interface TerminalInputEvents {
   mouse: [event: MouseEvent];
+  report: [report: TerminalReport];
 }
 
 /**
@@ -126,6 +139,12 @@ export class TerminalInputStream extends Readable {
   onMouse(listener: (event: MouseEvent) => void): () => void {
     this.events.on('mouse', listener);
     return () => this.events.off('mouse', listener);
+  }
+
+  /** Receive answers to graphics and device attribute queries. */
+  onReport(listener: (report: TerminalReport) => void): () => void {
+    this.events.on('report', listener);
+    return () => this.events.off('report', listener);
   }
 
   /**
@@ -192,6 +211,14 @@ export class TerminalInputStream extends Readable {
         index = escape + x10[0].length;
         continue;
       }
+      // Always removed, so a reply that arrives late never reaches the prompt.
+      const graphics = GRAPHICS_REPORT_PATTERN.exec(rest);
+      const attributes = graphics ? null : DEVICE_ATTRIBUTES_PATTERN.exec(rest);
+      if (graphics || attributes) {
+        this.events.emit('report', graphics ? { kind: 'graphics', body: graphics[1]! } : { kind: 'deviceAttributes' });
+        index = escape + (graphics ?? attributes)![0].length;
+        continue;
+      }
       const cursor = this.cursorReportWaiters.length > 0 ? CURSOR_REPORT_PATTERN.exec(rest) : null;
       if (cursor) {
         const waiter = this.cursorReportWaiters.shift();
@@ -207,7 +234,7 @@ export class TerminalInputStream extends Readable {
           const held = this.pending;
           this.pending = '';
           if (held) this.push(held);
-        }, PARTIAL_FLUSH_MS);
+        }, PARTIAL_REPLY_PATTERN.test(rest) ? PARTIAL_REPLY_FLUSH_MS : PARTIAL_FLUSH_MS);
         if (passthrough) this.push(passthrough);
         return;
       }

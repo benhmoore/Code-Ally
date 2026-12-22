@@ -103,6 +103,7 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'enable_idle_messages',
     'enable_session_title_generation',
     'enable_terminal_hyperlinks',
+    'show_image_previews',
     'mouse_support',
   ],
   'Tool Call Retry': [
@@ -172,6 +173,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   enable_idle_messages: 'Enable generated idle status messages',
   enable_session_title_generation: 'Enable generated session titles',
   enable_terminal_hyperlinks: 'Make file names and links clickable in supporting terminals',
+  show_image_previews: 'Preview images in the prompt and conversation in supporting terminals',
   mouse_support: 'Mouse: off (default, native selection), dialogs or always (includes transcript scrolling)',
 
   // Tool Call Retry

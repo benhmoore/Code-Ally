@@ -42,6 +42,8 @@ import { setActiveProfile } from './config/paths.js';
 import { initializePrimaryColor } from './ui/constants/colors.js';
 import { MOUSE_TRACKING_DISABLE } from './utils/terminal.js';
 import { TerminalInputStream } from './utils/terminalInput.js';
+import { detectImageSupport } from './utils/terminalGraphics.js';
+import { TerminalImages } from './services/TerminalImages.js';
 import { formatDisplayName } from './ui/utils/uiHelpers.js';
 import { ScheduledTaskManager, ScheduledTask, presetPolicy } from './services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from './services/SchedulerInstaller.js';
@@ -87,6 +89,9 @@ function writeTerminal(value: string): void {
   }
 }
 
+/** Images drawn by the interactive UI, deleted from the terminal on exit. */
+let terminalImages: TerminalImages | undefined;
+
 /**
  * Comprehensive terminal state reset
  *
@@ -94,6 +99,7 @@ function writeTerminal(value: string): void {
  * Call this on exit to ensure clean terminal state.
  */
 function resetTerminalState(): void {
+  terminalImages?.dispose();
   writeTerminal(
     '\x1b]8;;\x1b\\'    // Close any open hyperlinks (OSC 8)
     + '\x1b]9;4;0;\x07'    // Clear terminal tab progress bar (OSC 9;4)
@@ -1653,12 +1659,21 @@ async function main() {
     // mode. Until then the terminal would echo its own reply onto the screen.
     if (terminalInput.isTTY) terminalInput.setRawMode(true);
 
+    // The answer arrives after the UI is up. Until then, and in terminals that
+    // cannot draw images, attachments and reads appear as text only.
+    const images = new TerminalImages(writeTerminal);
+    terminalImages = images;
+    if (terminalInput.isTTY && process.stdout.isTTY) {
+      void detectImageSupport(terminalInput, writeTerminal).then(supported => { if (supported) images.enable(); });
+    }
+
     const { waitUntilExit } = render(
       React.createElement(App, {
         config,
         activityStream,
         agent,
         terminalInput,
+        terminalImages: images,
         resumeSession,
         showSetupWizard: options.init || forceSetup, // Show setup wizard if --init flag or missing critical config
         validateProviderOnStartup: !forceSetup && !options.init,
