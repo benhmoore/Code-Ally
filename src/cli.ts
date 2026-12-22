@@ -1649,6 +1649,9 @@ async function main() {
     // Terminal reports (mouse, cursor position) are split off before Ink
     // parses keys; the app resolves clicks from the same stream.
     const terminalInput = new TerminalInputStream(process.stdin);
+    // Ink queries keyboard support before its input hooks mount and enable raw
+    // mode. Until then the terminal would echo its own reply onto the screen.
+    if (terminalInput.isTTY) terminalInput.setRawMode(true);
 
     const { waitUntilExit } = render(
       React.createElement(App, {
