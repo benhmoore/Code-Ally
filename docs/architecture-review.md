@@ -25,6 +25,7 @@ These rules apply to both interactive and headless execution.
 `ActivityStream` publishes typed activity rather than owning conversation state.
 `ConversationViewStore` supplies the UI projection; React owns presentation preferences and navigation.
 Resume and rewind render the restored conversation state; the UI does not maintain a second copy.
+What happened besides messages, such as an interruption, a compaction, a rewind or the end of background work, is saved with the conversation as marks. The model never sees them.
 Activity labels reflect the selected agent and distinguish inference, tool execution, waiting for agents, and user input.
 
 ## Model and tool interface

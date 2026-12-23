@@ -110,7 +110,8 @@ Use `/config set show_image_previews=false` to turn previews off.
 Successful edits show the filename and line counts when a preview is available.
 Open tool details to inspect the diff. Large changes may exceed the preview limit.
 Ally groups routine lookups, shows retries and confirmations in the status area,
-and keeps failures and approval requests visible. Internal tool receipts and image observations stay out of chat.
+and keeps failures and approval requests visible. Internal tool receipts and image
+observations stay out of chat.
 
 The live view holds up to 500 messages (4 MiB) and 500 completed calls. These limits apply to browsing and search.
 
