@@ -814,18 +814,18 @@ describe('SessionManager', () => {
     const name = await sessionManager.createSession('snapshot-ownership');
     sessionManager.setCurrentSession(name);
     const messages: Message[] = [{ role: 'user', content: 'admitted message', metadata: { label: 'original' } }];
-    const todos = [{ id: 't1', content: 'admitted todo', status: 'pending' as const }];
+    const todos = [{ id: 't1', task: 'admitted todo', status: 'pending' as const }];
     const directories = ['/admitted'];
     expect(await sessionManager.autoSave(messages, todos, undefined, directories)).toBe(true);
     messages[0]!.content = 'later mutation';
     messages[0]!.metadata!.label = 'later metadata';
-    todos[0]!.content = 'later todo';
+    todos[0]!.task = 'later todo';
     directories.push('/later');
     await sessionManager.forceSave();
     const saved = await sessionManager.loadSession(name);
     expect(saved?.messages[0]?.content).toBe('admitted message');
     expect(saved?.messages[0]?.metadata?.label).toBe('original');
-    expect(saved?.todos?.[0]?.content).toBe('admitted todo');
+    expect(saved?.todos?.[0]?.task).toBe('admitted todo');
     expect(saved?.additional_directories).toEqual(['/admitted']);
   });
 

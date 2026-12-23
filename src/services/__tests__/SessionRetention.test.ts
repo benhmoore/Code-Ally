@@ -58,4 +58,19 @@ describe('session retention', () => {
     expect(await manager.saveSession('new', [{ role: 'user', content: 'updated' }])).toBe(true);
     expect(await manager.listSessions()).toEqual(['middle', 'new']);
   });
+
+  it('leaves alone what cannot be read, and the prompt history beside the sessions', async () => {
+    const old = new Date(1000);
+    const kept = { 'earlier.json': '{"messages":[]}', 'damaged.json': '{', 'history.json': '[]' };
+    for (const [file, text] of Object.entries(kept)) {
+      await fs.writeFile(join(dir, file), text);
+      await fs.utimes(join(dir, file), old, old);
+    }
+    const manager = createManager(1);
+    await manager.initialize();
+    await manager.createSession('expired');
+    await manager.createSession('retained');
+    for (const [file, text] of Object.entries(kept)) expect(await fs.readFile(join(dir, file), 'utf8')).toBe(text);
+    expect(await manager.listSessions()).toEqual(['damaged', 'earlier', 'retained']);
+  });
 });

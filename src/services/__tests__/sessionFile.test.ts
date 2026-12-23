@@ -54,10 +54,16 @@ describe('a session file', () => {
     ['no object', [session], /does not hold an object/],
     ['no working directory', { ...session, working_dir: undefined }, /"working_dir" is not a text/],
     ['no transcript', withoutTail, /"transcript_tail" is not the list it should be/],
-    ['the whole transcript in one field', { ...withoutTail, transcript: said }, /"transcript_tail"/],
+    ['the whole transcript in one field', { ...withoutTail, transcript: said }, /"transcript" does not belong/],
     ['a message that is none', { ...session, messages: ['hello'] }, /"messages"/],
     ['a summary without the directions of the user',
       { ...session, conversation_checkpoint: { ...checkpoint, semanticState: withoutDirections } }, /"conversation_checkpoint" is incomplete/],
+    ['a transcript beside the one it refers to', { ...session, transcript: said }, /"transcript" does not belong/],
+    ['a message without text', { ...session, transcript_tail: [{ role: 'user', content: 7 }] }, /"transcript_tail"/],
+    ['a time that is none', { ...session, updated_at: 'yesterday' }, /"updated_at" is not a time/],
+    ['a title that is no text', { ...session, metadata: { title: { en: 'x' } } }, /"metadata" is incomplete/],
+    ['todos that are none', { ...session, todos: [null] }, /"todos" is incomplete/],
+    ['directories that are none', { ...session, additional_directories: [{}] }, /"additional_directories" is incomplete/],
   ])('with %s is neither read nor written over, and is named in the list', async (_what, contents, reason) => {
     const saved = await write(contents);
     await expect(sessions.loadSession('kept')).rejects.toThrow(UnreadableFileError);

@@ -1054,6 +1054,7 @@ export class SessionManager implements IService {
    *
    * The current session is protected and consumes one retention slot when present.
    * Without a current session, all maxSessions slots remain available.
+   * What cannot be read is never deleted: nobody knows what would be lost.
    *
    * Example: maxSessions=3
    *   - Have 5 total sessions: [current, s1, s2, s3, s4]
@@ -1064,25 +1065,17 @@ export class SessionManager implements IService {
    */
   private async cleanupOldSessions(): Promise<void> {
     try {
-      const files = await fs.readdir(this.sessionsDir);
-      const jsonFiles = files.filter(file => file.endsWith('.json'));
+      const names = await this.listSessions();
 
       // Early return if we haven't exceeded the limit yet
       // Note: This check uses total count, but deletion logic accounts for currentSession exclusion
-      if (jsonFiles.length <= this.maxSessions) {
+      if (names.length <= this.maxSessions) {
         return;
       }
 
       // Get file stats with modification times
-      const fileStats = await Promise.all(
-        jsonFiles.map(async file => {
-          const filePath = join(this.sessionsDir, file);
-          const stats = await fs.stat(filePath);
-          // Extract session name (without .json extension) for comparison
-          const sessionName = file.slice(0, -5);
-          return { name: sessionName, file, mtime: stats.mtime.getTime(), path: filePath };
-        })
-      );
+      const fileStats = await Promise.all(names.map(async name =>
+        ({ name, mtime: (await fs.stat(this.getSessionPath(name))).mtime.getTime() })));
 
       // Exclude current session to prevent deletion if multiple instances hit the limit simultaneously
       const eligibleForCleanup = fileStats.filter(f => f.name !== this.currentSession);
@@ -1099,7 +1092,14 @@ export class SessionManager implements IService {
         await this.flushPendingAutoSave(name);
         await this.enqueueSessionOperation(name, async () => {
           // A session may have become active while waiting for its writes.
-          if (name !== this.currentSession) await this.deleteSessionFiles(name);
+          if (name === this.currentSession) return;
+          try {
+            await this.loadSessionManifest(name);
+          } catch (error) {
+            logger.debug(`[SESSION] Keeping ${name}, which cannot be read:`, error);
+            return;
+          }
+          await this.deleteSessionFiles(name);
         });
       }
     } catch (error) {
@@ -1226,7 +1226,7 @@ export class SessionManager implements IService {
     const subject = (source.metadata?.title ?? (last ? previewOf(last) : sourceName)).replace(/^(Before rewind: )+/, '');
     const title = `Before rewind: ${subject}`;
     const branch: Session = {
-      ...structuredClone(source), id: name, name, title, created_at: now, updated_at: now,
+      ...structuredClone(source), id: name, name, created_at: now, updated_at: now,
       metadata: { ...source.metadata, title, userSetTitle: true, branchParent: sourceName, branchPointMessageId: branchPointId },
     };
     await this.writeSessionFile(name, branch, false);
