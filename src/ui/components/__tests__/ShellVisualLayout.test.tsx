@@ -37,7 +37,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
       <AgentFleetView agents={agents} focused={false} selectedIndex={0} activeAgentId="main" />
       <Box paddingLeft={1}><Text>Auto · shift+tab</Text></Box>
     </>, columns, rows);
-    const fleetIndex = lines.findIndex(line => line.includes('1 agent · 1 running · ↓ manage'));
+    const fleetIndex = lines.findIndex(line => line.includes('1 agent running · ↓ manage'));
     expect(fleetIndex).toBeGreaterThan(lines.findIndex(line => line.includes('prompt input')));
     expect(lines[fleetIndex]?.indexOf('1 agent')).toBe(1);
     expect(lines[fleetIndex]).not.toContain('1 agents');
@@ -54,8 +54,8 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
     const toolRow = lines.find(line => line.includes('12s'));
     expect(toolRow).toBeDefined();
     expect(toolRow).toContain('current');
-    expect(toolRow!.includes('8.4k tokens')).toBe(columns === 80);
-    expect(toolRow).toContain('(done)');
+    // The task tells it from the others, so it has the room.
+    expect(toolRow).not.toContain('tokens');
     expect(toolRow).toContain('…');
     expect(visibleLength(toolRow!)).toBeLessThanOrEqual(columns);
     expect(lines.filter(line => line.includes('12s'))).toHaveLength(1);
@@ -122,8 +122,15 @@ describe('terminal presentation', () => {
       ({ id: `agent-${index}`, agentType: 'agent', taskPrompt: 'Review code', status, startTime: 0, tokens: 0 })) as BackgroundAgentInfo[];
     const summary = (columns: number) =>
       frame(<AgentFleetView agents={agents} focused={false} selectedIndex={0} activeAgentId="main"/>, columns, 24, 'composer')[0]!.trim();
-    expect(summary(80)).toBe('3 agents · 1 running · 1 failed · 1 canceled · ↓ manage');
-    expect(summary(50)).toBe('3 agents · 1 running · 1 failed · 1 canceled');
+    expect(summary(80)).toBe('1 agent running · ↓ manage');
+    expect(summary(24)).toBe('1 agent running');
+  });
+
+  it('is silent about agents that have ended, until the list is opened', () => {
+    const agents = [{ id: 'agent-one', agentType: 'agent', taskPrompt: 'Review code', status: 'done', startTime: 0, endTime: 1000, tokens: 0 }] as BackgroundAgentInfo[];
+    const view = (focused: boolean) => frame(<AgentFleetView agents={agents} focused={focused} selectedIndex={1} activeAgentId="main"/>, 80, 24, focused ? 'fleet' : 'composer').join('\n');
+    expect(view(false).trim()).toBe('');
+    expect(view(true)).toContain('> ✓ Review code  1s\n');
   });
 
   it('shortens the target of a call and never its outcome', () => {

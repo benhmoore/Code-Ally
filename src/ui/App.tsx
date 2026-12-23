@@ -7,7 +7,6 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { Box } from 'ink';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityProvider, useActivityStreamContext } from './contexts/ActivityContext.js';
 import { AppProvider, useAppContext } from './contexts/AppContext.js';
@@ -29,10 +28,11 @@ import { interruptTurn } from './utils/interruptTurn.js';
 import { DraftComposer } from './prompt/Composer.js';
 import { QueuedMessages } from './prompt/QueuedMessages.js';
 import { usePrompt } from './prompt/usePrompt.js';
-import { AgentFleetView, agentFleetLabel } from './components/AgentFleetView.js';
+import { AgentFleetView } from './components/AgentFleetView.js';
 import { ConversationPane } from './components/ConversationPane.js';
 import { ConversationStatus, IdleStatus } from './components/ConversationStatus.js';
 import { Agent } from '../agent/Agent.js';
+import { isSubmittedPrompt } from '../services/conversationBounds.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { useServiceInitialization } from './hooks/useServiceInitialization.js';
 import { resumeSavedSession, useSessionResume } from './hooks/useSessionResume.js';
@@ -43,13 +43,12 @@ import { useAgentDiagnostics } from './hooks/useAgentDiagnostics.js';
 import { useSelectionCopy } from './hooks/useSelectionCopy.js';
 import { useOpening } from './hooks/useOpening.js';
 import { useTaskWake } from './hooks/useTaskWake.js';
+import { useAgentRun } from './hooks/useAgentRun.js';
 import { useAgentRouting, type AgentRouting } from './hooks/useAgentRouting.js';
-import { useConversationSelector, selectThinking, selectActivity, shallowEqual } from './hooks/useConversationSelector.js';
-import { AmbientHints, hint } from './keys/KeyHints.js';
+import { useConversationSelector, selectThinking, selectActivity, shallowEqual, type ConversationSnapshot } from './hooks/useConversationSelector.js';
 import { Footer } from './shell/Footer.js';
 import { NoticeLine } from './shell/NoticeLine.js';
 import { useNotices } from './shell/notices.js';
-import { formatDisplayName } from '@utils/format.js';
 import { ThemeProvider } from './theme/ThemeProvider.js';
 import { PointerProvider, shouldTrackPointer } from './contexts/PointerContext.js';
 import { TerminalImagesContext } from './contexts/TerminalImagesContext.js';
@@ -104,6 +103,7 @@ export interface AppProps {
   validateProviderOnStartup?: boolean;
 }
 
+const selectHasPrompts = (view: ConversationSnapshot) => view.messages.some(isSubmittedPrompt);
 const SETUP: SurfaceRequest = { kind: 'setup' };
 const SESSIONS: SurfaceRequest = { kind: 'sessions' };
 
@@ -184,12 +184,12 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // An agent in view stops alone, unless a request is in front, which can be from any of them.
   const interrupt = () => interruptTurn(foregroundAgent, isChildSelected && !dialogs.requests.length ? undefined : activityStream);
+  const hasPrompts = useConversationSelector(primaryAgent.getSession(), selectHasPrompts);
   const isRunning = () => !completedChild && foregroundAgent.getSession().isRunning();
-  useConversationKeys({
-    isRunning, interrupt, promptEmpty: prompt.isEmpty,
-    finished: completedChild,
+  const rewindArmed = useConversationKeys({
+    isRunning, interrupt,
     leave: isChildSelected ? returnToMain : undefined,
-    rewind: () => openSurface({ kind: 'rewind' }),
+    rewind: hasPrompts ? () => openSurface({ kind: 'rewind' }) : undefined,
     background: fleet.handleBackgroundCommand,
     recall: () => {
       const last = prompt.isEmpty ? queue.getSnapshot().at(-1) : undefined;
@@ -251,8 +251,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     };
   }, [isDebugMode, state.config]);
 
-  const displayedAgentName = isChildSelected
-    ? formatDisplayName(selectedTask?.agentType ?? 'agent') : 'ally';
+  const run = useAgentRun(selectedTask);
   const displayedModel = isChildSelected
     ? selectedTask?.model
     : state.config.model;
@@ -262,7 +261,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       source={conversationSource}
       hidden={dialogs.requests[0] !== undefined && isWaiting(dialogs.requests[0])}
       activityStream={isChildSelected ? foregroundAgent.getActivityStream() : undefined}
-      hideTodos={isChildSelected}
+      child={isChildSelected}
+      hasDraft={!prompt.isEmpty}
     />
   );
 
@@ -307,12 +307,11 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         requestedPermissionMode={state.config.permission_mode}
         onPermissionModeCycle={() => permission.cycle(true)}
       >
-        {terminalRows >= 14 && !Object.values(displayed).some(Boolean) && (
-          <IdleStatus outcome={selectedTask?.status === 'running' ? undefined : selectedTask?.status} noModel={!displayedModel}
-            agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined}/>
+        {(terminalRows >= 14 || isChildSelected) && !Object.values(displayed).some(Boolean) && (
+          <IdleStatus source={conversationSource} child={isChildSelected} noModel={!displayedModel}
+            outcome={selectedTask?.status === 'running' ? undefined : selectedTask?.status}/>
         )}
         <QueuedMessages inputs={pendingInput} promptEmpty={prompt.isEmpty}/>
-        {completedChild && <Box paddingLeft={1}><AmbientHints hints={[hint('composer', 'interrupt', 'back to main')]}/></Box>}
         <DraftComposer
           key={state.activeAgentId}
           drafts={prompt.drafts}
@@ -338,17 +337,17 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           manageable={prompt.isEmpty}
           activeAgentId={state.activeAgentId}
           onOptionPress={fleet.handleEnterAgent}
-          maxVisible={Math.max(1, Math.min(4, Math.floor(terminalRows / 8)))}
+          maxVisible={Math.max(1, Math.min(8, Math.floor(terminalRows / 4)))}
           showDetails={terminalRows >= 16}
         />
         <Footer
           requestedMode={state.config.permission_mode}
           onModeCycle={() => permission.cycle()}
-          exitArmed={exitArmed}
+          armed={exitArmed ? 'exit' : rewindArmed ? 'rewind' : undefined}
           notice={notice}
           source={conversationSource}
           model={displayedModel}
-          agentName={isChildSelected ? displayedAgentName : undefined}
+          child={isChildSelected}
           diagnostics={diagnostics}
         />
       </DialogHost>
@@ -366,7 +365,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         activeMcpCount={activeMcpCount}
         totalMcpCount={totalMcpCount}
         startupNotices={startupNotices}
-        currentAgent={displayedAgentName}
+        run={run}
       />
 
 

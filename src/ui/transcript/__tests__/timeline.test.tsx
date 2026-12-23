@@ -57,6 +57,15 @@ describe('buildTimeline', () => {
     after.forEach((message, index) => expect(message).toBe(before[index]));
   });
 
+  it('begins the conversation of an agent with what it was asked, and a later run below the earlier ones', () => {
+    const run = { id: 'one', subject: 'Review it', instruction: 'Look at **a.ts**', status: 'running' as const, startTime: 5, endTime: null };
+    const [first] = timeline({ run });
+    expect(first).toMatchObject({ type: 'agent', key: 'agent-one' });
+    expect(searchText(first!)).toBe('Review it\nLook at **a.ts**');
+    expect(keys({ run, messages: [reply('Earlier', 2), reply('Now', 6)], calls: [call('a', 5)] }))
+      .toEqual(['message-2', 'agent-one', 'call-a', 'message-6']);
+  });
+
   it('leaves out what is for the model or shown in another place', () => {
     expect(timeline({
       messages: [

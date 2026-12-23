@@ -11,6 +11,7 @@ import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import type { ConnectionState } from '../hooks/useProviderDiagnostics.js';
 import { plural } from '@utils/format.js';
 import { useTheme } from '../theme/ThemeProvider.js';
+import { AgentHeader, type AgentRun } from '../transcript/AgentHeader.js';
 import { BatchProgress } from '../transcript/BatchProgress.js';
 import { CallView } from '../transcript/Details.js';
 import { GroupView } from '../transcript/GroupView.js';
@@ -20,6 +21,7 @@ import { noticeRole } from '../transcript/outcome.js';
 import { SessionMark } from '../transcript/SessionMark.js';
 import { StartScreen } from '../transcript/StartScreen.js';
 import { buildCallTree, buildTimeline, searchText, type TimelineEntry } from '../transcript/timeline.js';
+import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { liveRegionBudget } from '../utils/layout.js';
 import { fitToolsToBudget } from '../utils/liveToolCalls.js';
 import { presentableMarkdown } from '../utils/streamingMarkdown.js';
@@ -55,8 +57,8 @@ interface ConversationViewProps {
   totalMcpCount?: number;
   /** One-off notices from session startup, shown on the start screen. */
   startupNotices?: string[];
-  /** Name in front of replies by anyone but Ally. */
-  currentAgent?: string;
+  /** The agent whose conversation this is, unless that is Ally. */
+  run?: AgentRun;
   /** Show the details of every call without changing individual rows. */
   expandTools?: boolean;
   onToggleToolCall?: (id: string) => void;
@@ -189,13 +191,13 @@ export const ConversationView = React.memo(function ConversationView({
   activeMcpCount = 0,
   totalMcpCount = 0,
   startupNotices,
-  currentAgent,
+  run,
   onToggleToolCall,
 }: ConversationViewProps) {
   const width = useContentWidth();
   const theme = useTheme();
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
-  const starting = messages.length === 0;
+  const starting = !run && messages.length === 0;
 
   const calls = React.useMemo(() => buildCallTree(
     expandTools ? activeToolCalls.map(call => ({ ...call, expanded: true })) : activeToolCalls,
@@ -203,11 +205,11 @@ export const ConversationView = React.memo(function ConversationView({
   const batch = React.useMemo(() => config?.show_full_tool_output ? undefined : findActiveBatch(messages, calls),
     [messages, calls, config?.show_full_tool_output]);
   const placed = React.useMemo(() => buildTimeline({
-    messages, calls, marks, statusMessages, turnRunning: isThinking, batch, openGroups, expanded: expandTools, config,
+    messages, calls, marks, statusMessages, run, turnRunning: isThinking, batch, openGroups, expanded: expandTools, config,
   }).map((entry, index): Entry => ({
     ...entry, spacingBefore: index > 0 || starting,
     key: (entry.type === 'message' && entry.message.id && streamedKeys?.get(entry.message.id)) || entry.key,
-  })), [messages, calls, marks, statusMessages, isThinking, batch, openGroups, expandTools, config, starting, streamedKeys]);
+  })), [messages, calls, marks, statusMessages, run, isThinking, batch, openGroups, expandTools, config, starting, streamedKeys]);
 
   // Text sent alongside an approval request is discarded, so it is not shown.
   const awaitingUser = calls.some(call => call.status === 'awaiting_user');
@@ -247,8 +249,9 @@ export const ConversationView = React.memo(function ConversationView({
       switch (entry.type) {
         case 'message':
         case 'thought':
-          return <MessageDisplay message={entry.message} config={config} currentAgent={currentAgent} width={columns}
+          return <MessageDisplay message={entry.message} config={config} width={columns}
             streaming={entry.type === 'message' && entry.streaming}/>;
+        case 'agent': return <AgentHeader run={entry.run} width={columns} hyperlinks={terminalHyperlinksEnabled(config)}/>;
         case 'call':
           return <CallView call={entry.call} width={columns} config={config} onToggle={onToggleToolCall}/>;
         case 'group':
@@ -267,7 +270,7 @@ export const ConversationView = React.memo(function ConversationView({
         </ErrorBoundary>
       </Box>
     );
-  }, [width, config, currentAgent, onToggleToolCall, toggleGroup, theme]);
+  }, [width, config, onToggleToolCall, toggleGroup, theme]);
   const searchEntry = React.useCallback((entry: Entry) => searchText(entry, config), [config]);
 
   return (

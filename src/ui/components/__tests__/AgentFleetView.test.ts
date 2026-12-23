@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentFleetLabel, agentFleetLabels, agentFleetSuffix } from '../AgentFleetView.js';
+import { agentFleetLabels, agentFleetSuffix } from '../AgentFleetView.js';
 import { describeAgentActivity } from '../../hooks/useBackgroundAgents.js';
 import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 
@@ -17,12 +17,14 @@ function agent(overrides: Partial<BackgroundAgentInfo> = {}): BackgroundAgentInf
 }
 
 describe('AgentFleetView', () => {
-  it('drops tokens before the model, and the model before the outcome', () => {
+  const label = (task: BackgroundAgentInfo) => agentFleetLabels([task])[0]!;
+
+  it('drops tokens before the model, and never the time', () => {
     const task = agent({ model: 'claude-opus', startTime: 0, endTime: 5000, status: 'error', tokens: 1200 });
-    expect(agentFleetSuffix(task, 78, 0)).toBe('  5s · claude-opus · 1.2k tokens (error)');
-    expect(agentFleetSuffix(task, 55, 0)).toBe('  5s · claude-opus (error)');
-    expect(agentFleetSuffix(task, 30, 0)).toBe('  5s (error)');
-    expect(agentFleetSuffix(agent({ startTime: 0, stopping: true }), 78, 5000)).toBe('  5s · 0 tokens (stopping)');
+    expect(agentFleetSuffix(task, 40, 0)).toBe('  5s · claude-opus · 1.2k tokens');
+    expect(agentFleetSuffix(task, 20, 0)).toBe('  5s · claude-opus');
+    expect(agentFleetSuffix(task, 10, 0)).toBe('  5s');
+    expect(agentFleetSuffix(agent({ startTime: 0, stopping: true }), 40, 5000)).toBe('  5s · stopping');
   });
 
   it('describes live work and puts a pending approval first', () => {
@@ -35,18 +37,18 @@ describe('AgentFleetView', () => {
   });
 
   it('keeps inter-agent messages out of the fleet label', () => {
-    expect(agentFleetLabel(agent({ agentType: 'message', taskPrompt: 'Private report' }))).toBe('Agent message');
+    expect(label(agent({ agentType: 'message', taskPrompt: 'Private report' }))).toBe('Agent message');
   });
 
   it('prefers an explicit model-supplied description', () => {
-    expect(agentFleetLabel(agent({ description: 'CLI implementation' })))
-      .toBe('Agent · CLI implementation');
+    expect(label(agent({ description: 'CLI implementation' })))
+      .toBe('CLI implementation');
   });
 
   it('falls back to a compact single-line task preview', () => {
-    expect(agentFleetLabel(agent({ taskPrompt: '  Review the\n  persistence   layer  ' })))
-      .toBe('Agent · Review the persistence layer');
-    expect(agentFleetLabel(agent({ taskPrompt: 'x'.repeat(80) }))).toHaveLength(58);
+    expect(label(agent({ taskPrompt: '  Review the\n  persistence   layer  ' })))
+      .toBe('Review the persistence layer');
+    expect(label(agent({ taskPrompt: 'x'.repeat(80) }))).toHaveLength(50);
   });
 
   it('adds stable id suffixes only when semantic labels collide', () => {
@@ -57,7 +59,7 @@ describe('AgentFleetView', () => {
     ]);
     expect(labels[0]).toMatch(/ · agent-100-alpha$/);
     expect(labels[1]).toMatch(/ · agent-101-bravo$/);
-    expect(labels[2]).toBe('Agent · Implement the CLI');
+    expect(labels[2]).toBe('Implement the CLI');
   });
 
   it('distinguishes opaque IDs sharing the same final component', () => {

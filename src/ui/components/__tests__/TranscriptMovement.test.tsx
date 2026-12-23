@@ -13,7 +13,6 @@ import { ActivityStream } from '@services/ActivityStream.js';
 import { ConversationViewStore } from '@services/ConversationViewStore.js';
 import { reconstructToolCallsFromMessages } from '@services/conversationTools.js';
 import { ActivityEventType as E, type Message } from '@shared/index.js';
-import { hint } from '../../keys/KeyHints.js';
 import { TerminalKeyboard, TerminalScreen, verticalShift } from './helpers/TerminalScreen.js';
 
 const settle = (ms = 150) => new Promise(resolve => setTimeout(resolve, ms));
@@ -23,8 +22,8 @@ afterEach(() => cleanups.splice(0).forEach(cleanup => cleanup()));
 function Shell({ store, stream }: { store: ConversationViewStore; stream: ActivityStream }) {
   const thinking = useConversationSelector(store, selectThinking);
   return <BottomAlignedLayout historyKey={0} footer={<Box flexDirection="column">
-    <ConversationStatus source={store} activityStream={stream} hideTodos steeringHints={[hint('composer', 'send', 'steer')]}/>
-    {!thinking && <IdleStatus/>}
+    <ConversationStatus source={store} activityStream={stream}/>
+    {!thinking && <IdleStatus source={store}/>}
     <Prompt/><Text>MODEL</Text>
   </Box>}>
     <ConversationPane source={store} transcriptViewKey={0} config={{ model: 'test' }}/>

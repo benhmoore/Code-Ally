@@ -1,40 +1,30 @@
 /** The keys around the prompt that are about the conversation in view, not about the text. */
-import { useEffect, useRef } from 'react';
-import { UI_DELAYS } from '@config/constants.js';
 import { useKeyGuard } from '../keys/KeyRouter.js';
+import { usePressAgain } from './usePressAgain.js';
 
 interface ConversationKeysOptions {
   isRunning: () => boolean;
   interrupt: () => void;
-  /** Leave the conversation of an agent. Undefined in the main one. */
+  /** Leave the conversation of an agent, whatever it is doing. Undefined in the main one. */
   leave?: () => void;
-  /** Escape leaves even though something is written, because nobody is left to read it. */
-  finished: boolean;
-  promptEmpty: boolean;
-  /** Escape twice. */
-  rewind: () => void;
+  /** Escape twice. Undefined when there is nothing to go back to. */
+  rewind?: () => void;
   background: () => void;
   /** Take back the last queued message. */
   recall: () => void;
 }
 
-export function useConversationKeys({ isRunning, interrupt, leave, finished, promptEmpty, rewind, background, recall }: ConversationKeysOptions): void {
-  const escaped = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+/** Returns whether the next Escape rewinds. */
+export function useConversationKeys({ isRunning, interrupt, leave, rewind, background, recall }: ConversationKeysOptions): boolean {
+  const { armed, arm, disarm } = usePressAgain('esc');
 
   const escape = (): void => {
-    if (isRunning()) interrupt();
-    else if (leave) {
-      if (finished || promptEmpty) leave();
-    } else if (escaped.current) {
-      escaped.current = false;
-      rewind();
-    } else {
-      escaped.current = true;
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => { escaped.current = false; }, UI_DELAYS.ESC_RESET);
-    }
+    if (leave) leave();
+    else if (isRunning()) interrupt();
+    else if (armed) {
+      disarm();
+      rewind?.();
+    } else if (rewind) arm();
   };
 
   useKeyGuard('composer', action => {
@@ -45,4 +35,5 @@ export function useConversationKeys({ isRunning, interrupt, leave, finished, pro
       default: return false;
     }
   });
+  return armed;
 }

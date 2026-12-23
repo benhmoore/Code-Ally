@@ -95,7 +95,7 @@ it.each([['Escape', KEY.escape], ['typing', 'a']])('is disarmed by %s', async (_
 it('is disarmed by time', async () => {
   const press = mount(<Shell log={[]}/>);
   await press(KEY.ctrlC);
-  await settle(UI_DELAYS.CTRL_C_RESET);
+  await settle(UI_DELAYS.PRESS_AGAIN);
   expect(press.frame()).toBe('idle');
   await press(KEY.ctrlC);
   expect(exit).not.toHaveBeenCalled();

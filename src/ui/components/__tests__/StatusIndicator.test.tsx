@@ -10,6 +10,7 @@ import { StatusIndicator } from '../StatusIndicator.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ConversationViewStore } from '@services/ConversationViewStore.js';
 import { ActivityEventType } from '@shared/index.js';
+import type { Scope } from '../../keys/keymap.js';
 import { SPINNERS } from '../../theme/glyphs.js';
 
 class FakeStdout extends EventEmitter {
@@ -40,15 +41,41 @@ describe('StatusIndicator layout invariant', () => {
     expect(renderFrames(false)).toHaveLength(0);
   });
 
-  test('the idle row names the agent and what the keys do, the state first', () => {
-    const idle = (columns: number, props = {}) => renderToString(
-      <TerminalContext.Provider value={deriveWidths(columns, 30)}><IdleStatus {...props}/></TerminalContext.Provider>, { columns });
+  const talk = frozenConversation({ ...EMPTY_CONVERSATION, messages: [{ role: 'user', content: 'Hello' }] });
+  const idle = (columns: number, props: Partial<React.ComponentProps<typeof IdleStatus>> = {}, scope: Scope = 'composer') => renderToString(
+    <TerminalContext.Provider value={deriveWidths(columns, 30)}>
+      <Owner scope="composer"/><Owner scope="transcript"/><Owner scope="app"/><Owner scope={scope}/><IdleStatus source={talk} {...props}/>
+    </TerminalContext.Provider>, { columns });
+
+  test('the idle row says what the keys do, the state first', () => {
     expect(idle(100)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find · ctrl\+o details$/);
-    expect(idle(100, { outcome: 'done', agentName: 'review' })).toContain('✓ Completed · review');
-    expect(idle(100, { outcome: 'error', agentName: 'review' })).toContain('✕ Failed · review');
-    expect(idle(100, { outcome: 'cancelled', agentName: 'review' })).toContain('⊘ Canceled · review');
-    expect(idle(44, { noModel: true })).toContain('No model yet · /config setup');
     expect(idle(44)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find$/);
+    expect(idle(44, { noModel: true })).toContain('No model yet · /config setup');
+  });
+
+  test('the idle row offers nothing to read before there is a conversation', () => {
+    expect(idle(100, { source: frozenConversation() }).trim()).toBe('○ Ready');
+  });
+
+  test('the idle row leaves scrolling to the row of a transcript that is scrolled back', () => {
+    expect(idle(100, {}, 'browsing')).toMatch(/^ ○ Ready +ctrl\+f find · ctrl\+o details$/);
+  });
+
+  test('the idle row of an agent says how it ended and always how to leave', () => {
+    expect(idle(100, { child: true, outcome: 'done' })).toMatch(/^ ✓ Completed .* · esc back to main$/);
+    expect(idle(100, { child: true, outcome: 'error' })).toContain('✕ Failed');
+    expect(idle(44, { child: true, outcome: 'cancelled' })).toMatch(/^ ⊘ Canceled .*esc back to main$/);
+  });
+
+  test('a running agent in view shows both how to stop it and how to leave it', () => {
+    const status = (columns: number, props = {}) => renderToString(<TerminalContext.Provider value={deriveWidths(columns, 30)}>
+      <Owner scope="composer"/><Owner scope="app"/><StatusIndicator isProcessing child {...props}/></TerminalContext.Provider>, { columns });
+    expect(status(100)).toContain('ctrl+c stop · esc back to main');
+    expect(status(44)).toMatch(/Thinking · 0s · ctrl\+c stop · esc back$/);
+    // Ctrl+C clears what is written first.
+    expect(status(100, { hasDraft: true })).not.toContain('ctrl+c');
+    expect(status(100, { isCancelling: true })).toMatch(/Canceling .* · esc back to main/);
+    expect(status(100)).not.toContain('esc interrupt');
   });
 
   test('the footer identifies the active connection during failover', () => {

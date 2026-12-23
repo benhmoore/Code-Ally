@@ -193,6 +193,11 @@ export class TerminalSessions {
     return this.sessions.get(id)?.command;
   }
 
+  /** The commands that have not exited. */
+  running(): string[] {
+    return [...this.sessions.values()].filter(session => !session.exit).map(session => session.command);
+  }
+
   async stop(id: string): Promise<void> {
     const session = this.get(id);
     if (session.exit) return;

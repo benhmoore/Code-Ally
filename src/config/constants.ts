@@ -268,11 +268,8 @@ export const UI_DELAYS = {
   /** Command completion debounce (150ms) */
   COMPLETION_DEBOUNCE: 150,
 
-  /** Ctrl+C double-tap reset timer (2 seconds) */
-  CTRL_C_RESET: 2000,
-
-  /** Escape key reset timer (500ms) */
-  ESC_RESET: 500,
+  /** How long the first press of a key that is pressed twice counts: long enough to read what the second does */
+  PRESS_AGAIN: 2000,
 
   /** Save operation debounce delay (100ms) */
   SAVE_DEBOUNCE: 100,

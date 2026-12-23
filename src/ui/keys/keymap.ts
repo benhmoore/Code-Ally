@@ -118,14 +118,16 @@ export const KEYMAP = {
     mode: { keys: ['shift+tab'], label: 'mode', help: 'Change the permission mode.' },
     background: { keys: ['ctrl+b'], label: 'background', help: 'Move running commands to the background.' },
     find: { keys: ['ctrl+f'], label: 'find', help: 'Find messages and tool results in the loaded conversation.' },
-    interrupt: { keys: ['esc'], label: 'interrupt', help: 'Stop the current turn. Queued messages stay and wait for you.' },
+    interrupt: { keys: ['esc'], label: 'interrupt', help: 'Stop the current turn. Queued messages stay and wait for you. In the conversation of an agent, go back to main and let it work.' },
+    /** The key above, pressed twice. It resolves as that one. */
+    rewind: { keys: ['esc esc'], label: 'rewind', help: 'Go back to an earlier message while Ally is idle, like `/rewind`.' },
   },
   transcript: {
     pageUp: { keys: ['pageup'], label: 'scroll', help: 'Browse the conversation. An open dialog or completion menu uses these keys for its own contents.' },
     pageDown: { keys: ['pagedown'], label: 'scroll', help: 'Browse the conversation. An open dialog or completion menu uses these keys for its own contents.' },
   },
   app: {
-    interrupt: { keys: ['ctrl+c'], label: 'interrupt', help: 'Clear the draft, then stop the current turn, then exit on a second press. In a menu it goes back one step.' },
+    interrupt: { keys: ['ctrl+c'], label: 'interrupt', help: 'Clear the draft, then stop the current turn or the agent in view, then exit on a second press. In a menu it goes back one step.' },
     details: { keys: ['ctrl+o'], label: 'details', help: 'Show or hide tool output, grouped reads, loaded tools and file diffs.' },
   },
 } as const satisfies Record<Scope, Record<string, Binding>>;

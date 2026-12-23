@@ -19,7 +19,7 @@ function show(props: Partial<FooterProps> = {}, geometry = { columns: 100, rows:
   const press = mount(
     <ActivityProvider activityStream={new ActivityStream()}>
       <Prompt/>
-      <Footer requestedMode="manual" onModeCycle={onModeCycle} exitArmed={false} source={source} model="qwen4:35b-a3b-nvfp4" diagnostics={diagnostics} {...props}/>
+      <Footer requestedMode="manual" onModeCycle={onModeCycle} child={false} source={source} model="qwen4:35b-a3b-nvfp4" diagnostics={diagnostics} {...props}/>
     </ActivityProvider>, geometry);
   const lines = () => press.frame().split('\n').slice(press.frame().split('\n').findIndex(line => line.includes('Manual')));
   return { press, onModeCycle, lines };
@@ -59,7 +59,7 @@ it('leaves Shift+Tab to a surface in front', async () => {
     <ActivityProvider activityStream={new ActivityStream()}>
       <KeyScope scope="surface"><Owner scope="surface"/></KeyScope>
       <Prompt/>
-      <Footer requestedMode="manual" onModeCycle={onModeCycle} exitArmed={false} source={source} diagnostics={diagnostics}/>
+      <Footer requestedMode="manual" onModeCycle={onModeCycle} child={false} source={source} diagnostics={diagnostics}/>
     </ActivityProvider>);
   await press(KEY.shiftTab);
   expect(onModeCycle).not.toHaveBeenCalled();
@@ -84,8 +84,33 @@ it('says what just happened in place of the model, and the way out before that',
   await noticed.press();
   expect(noticed.lines()[0]).toContain('Memory saved to ALLY.md');
   expect(noticed.lines()[0]).not.toContain('qwen4');
-  const leaving = show({ notice, exitArmed: true });
+  const leaving = show({ notice, armed: 'exit' });
   await leaving.press();
   expect(leaving.lines()[0]).toContain('ctrl+c again to exit');
   expect(leaving.lines()[0]).not.toContain('Memory saved');
+});
+
+it('says what leaving would stop, in place of the mode where there is no room for both', async () => {
+  const tasks = [{ status: 'running' }, { status: 'done' }];
+  ServiceRegistry.getInstance().registerInstance('background_task_registry', {
+    list: () => tasks, arrivalOf: () => ({ kind: 'arrival', from: 'command', subject: 'sleep 77' }),
+  } as never);
+  try {
+    const wide = show({ armed: 'exit' });
+    await wide.press();
+    expect(wide.lines()[0]).toMatch(/^ Manual .*ctrl\+c again to exit and stop 1 command\s*$/);
+    const narrow = show({ armed: 'exit' }, { columns: 44, rows: 16 });
+    await narrow.press();
+    expect(narrow.press.frame()).toContain(' ctrl+c again to exit and stop 1 command');
+    expect(narrow.press.frame()).not.toContain('Manual');
+  } finally { ServiceRegistry.getInstance()['_services'].delete('background_task_registry'); }
+});
+
+it('names the second press that rewinds, and an agent in view', async () => {
+  const rewinding = show({ armed: 'rewind' }, { columns: 44, rows: 16 });
+  await rewinding.press();
+  expect(rewinding.press.frame()).toContain('esc again to rewind');
+  const child = show({ child: true });
+  await child.press();
+  expect(child.lines()[0]).toMatch(/Agent · qwen4:35b-a3b-nvfp4\s*$/);
 });

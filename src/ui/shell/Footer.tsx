@@ -2,6 +2,7 @@
 import React, { useSyncExternalStore } from 'react';
 import { Box, Text } from 'ink';
 import { getActiveProfile } from '@config/paths.js';
+import { runningWork } from '@services/runningWork.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import { Clickable } from '../components/Clickable.js';
@@ -14,16 +15,19 @@ import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useScheduledTaskCount } from '../hooks/useScheduledTaskCount.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
-import { hint, hintText, KeyHints } from '../keys/KeyHints.js';
+import { hint, hintText, KeyHints, type Hint } from '../keys/KeyHints.js';
 import { useKeyGuard } from '../keys/KeyRouter.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
 import { NoticeLine } from './NoticeLine.js';
 import type { Notice } from './notices.js';
-import { SEPARATOR } from '@utils/format.js';
+import { plural, SEPARATOR } from '@utils/format.js';
+import { visibleLength } from '@utils/terminalText.js';
 
 const MODE_HINT = hintText(hint('composer', 'mode'));
-const EXIT_HINTS = [hint('app', 'interrupt', 'again to exit')];
+/** The longest mode with its shortcut, and the space behind it. */
+const MODE_COLUMNS = 32;
+const REWIND_HINT = hint('composer', 'interrupt', 'again to rewind');
 const noSubscribe = () => () => {};
 const never = () => false;
 
@@ -35,17 +39,17 @@ function usePlanMode(): boolean {
 export interface FooterProps {
   requestedMode: PermissionMode;
   onModeCycle: () => void;
-  /** The next Ctrl+C leaves. */
-  exitArmed: boolean;
+  /** What the key that was just pressed does when it is pressed again. */
+  armed?: 'exit' | 'rewind';
   notice?: Notice;
   source: ConversationSource;
   model?: string | null;
-  /** The agent whose conversation is in view, unless that is Ally. */
-  agentName?: string;
+  /** The conversation in view is one of an agent. */
+  child: boolean;
   diagnostics: ReturnType<typeof useAgentDiagnostics>;
 }
 
-export function Footer({ requestedMode, onModeCycle, exitArmed, notice, ...metrics }: FooterProps) {
+export function Footer({ requestedMode, onModeCycle, armed, notice, ...metrics }: FooterProps) {
   const width = useInnerWidth();
   const rows = useTerminalRows();
   const theme = useTheme();
@@ -58,6 +62,11 @@ export function Footer({ requestedMode, onModeCycle, exitArmed, notice, ...metri
     return true;
   });
   const unrestricted = permission.effectiveMode === 'allow-all';
+  const again = armed && (armed === 'rewind' ? REWIND_HINT : exitHint());
+  // It is shown for a moment only, and says what a key is about to do.
+  if (again && visibleLength(hintText(again)) + MODE_COLUMNS > width) {
+    return <Box paddingLeft={1}><KeyHints hints={[again]} width={width - 1}/></Box>;
+  }
   return (
     <Box flexDirection="column" paddingLeft={1}>
       <Box justifyContent="space-between" columnGap={2}>
@@ -69,17 +78,22 @@ export function Footer({ requestedMode, onModeCycle, exitArmed, notice, ...metri
             {width >= (planning ? 60 : 48) && <Text {...theme.muted}>{SEPARATOR}{MODE_HINT}</Text>}
           </Text>
         </Clickable>
-        {exitArmed ? <Box paddingRight={1}><KeyHints hints={EXIT_HINTS}/></Box>
-          : notice ? <NoticeLine notice={notice}/>
-            : rows >= 9 && <Metrics {...metrics} wide={width >= 58}/>}
+        {again ? <Box paddingRight={1}><KeyHints hints={[again]} width={width - MODE_COLUMNS}/></Box> : notice ? <NoticeLine notice={notice}/>
+          : rows >= 9 && <Metrics {...metrics} wide={width >= 58}/>}
       </Box>
       {permission.fallbackReason && <Text {...theme.muted} wrap="truncate-end">{permission.fallbackReason}</Text>}
     </Box>
   );
 }
 
-function Metrics({ source, model, agentName, diagnostics: { isDebugMode, debugStats, currentFocus }, wide }:
-Pick<FooterProps, 'source' | 'model' | 'agentName' | 'diagnostics'> & { wide: boolean }) {
+/** Leaving stops what still runs in the background. */
+function exitHint(): Hint {
+  const work = runningWork(ServiceRegistry.getInstance());
+  return hint('app', 'interrupt', work ? `again to exit and stop ${work.summary}` : 'again to exit');
+}
+
+function Metrics({ source, model, child, diagnostics: { isDebugMode, debugStats, currentFocus }, wide }:
+Pick<FooterProps, 'source' | 'model' | 'child' | 'diagnostics'> & { wide: boolean }) {
   const theme = useTheme();
   const processes = useBackgroundProcesses();
   const scheduled = useScheduledTaskCount();
@@ -90,6 +104,8 @@ Pick<FooterProps, 'source' | 'model' | 'agentName' | 'diagnostics'> & { wide: bo
     <Box flexShrink={1} paddingRight={1}>
       <Text {...theme.muted} wrap="truncate-end">
         {isDebugMode && <Text {...theme.info}>debug{SEPARATOR}</Text>}
+        {child && <><Text {...theme.accent}>Agent</Text>{SEPARATOR}</>}
+        {processes > 0 && <><Text {...theme.accent}>{plural(processes, 'command')} running</Text>{SEPARATOR}</>}
         <ActiveModel source={source} model={model}/>
         {wide && <ConversationMetrics source={source} kind="rate"/>}
         {isDebugMode && `${SEPARATOR}${heapMB} MB${SEPARATOR}${tokensUsed.toLocaleString()}${tokensTotal ? `/${tokensTotal.toLocaleString()}` : ''} tokens`}
@@ -97,9 +113,7 @@ Pick<FooterProps, 'source' | 'model' | 'agentName' | 'diagnostics'> & { wide: bo
         <ConversationMetrics source={source} kind="context"/>
         {wide && usage && <SessionCostMetric usage={usage}/>}
         {profile !== 'default' && <>{SEPARATOR}<Text {...theme.accent}>{profile}</Text></>}
-        {processes > 0 && <>{SEPARATOR}<Text {...theme.accent}>{processes} running</Text></>}
-        {scheduled > 0 && `${SEPARATOR}${scheduled} scheduled`}
-        {agentName && <>{SEPARATOR}<Text {...theme.accent}>{agentName}</Text></>}
+        {scheduled > 0 && `${SEPARATOR}${plural(scheduled, 'task')} scheduled`}
       </Text>
     </Box>
   );

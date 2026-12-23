@@ -8,6 +8,7 @@ import { isModelOnlyMessage } from '@services/conversationBounds.js';
 import { isActualUserMessage } from '@utils/messagePersistence.js';
 import type { PlacedMark } from '@utils/conversationMarks.js';
 import type { StatusMessage } from '../contexts/AppContext.js';
+import type { AgentRun } from './AgentHeader.js';
 import { markText } from './marks.js';
 import { planImagePreviews, type ImagePreviews } from '../utils/imagePreviews.js';
 import { callSearchText } from './call.js';
@@ -15,6 +16,8 @@ import { findCorrectedEdits, findRecoveredFailures, groupCalls, isInBar, isRouti
 
 type Item =
   | CallItem
+  /** The start of an agent's work, in its own conversation. */
+  | { type: 'agent'; run: AgentRun; timestamp: number }
   | { type: 'message'; message: Message; /** Still being written. */ streaming?: boolean; timestamp: number }
   /** Time spent reasoning, as a message without text. */
   | { type: 'thought'; message: Message; timestamp: number }
@@ -39,6 +42,8 @@ export interface Timeline {
   calls: readonly ToolCallTreeNode[];
   marks?: readonly PlacedMark[];
   statusMessages?: readonly StatusMessage[];
+  /** The agent whose conversation this is, unless that is Ally. */
+  run?: AgentRun;
   /** The agent is still working on the last prompt. */
   turnRunning?: boolean;
   /** Calls shown together in one row until all of them have ended. */
@@ -69,14 +74,16 @@ export function buildCallTree(calls: readonly ToolCallState[]): ToolCallTreeNode
 
 /** A submitted prompt starts a turn; directions sent while the agent works do not. */
 const startsTurn = (item: Item | GroupItem): boolean =>
-  item.type === 'message' && isActualUserMessage(item.message) && !item.message.metadata?.isInterjection;
+  item.type === 'agent' || item.type === 'message' && isActualUserMessage(item.message) && !item.message.metadata?.isInterjection;
 
 export function buildTimeline({
-  messages, calls, marks = [], statusMessages = [],
+  messages, calls, marks = [], statusMessages = [], run,
   turnRunning = false, batch, openGroups, expanded = false, config,
 }: Timeline): TimelineEntry[] {
   const full = expanded || config?.show_full_tool_output === true;
   const items: Item[] = [
+    // An agent that works again for a message has its earlier work above.
+    ...(run ? [{ type: 'agent' as const, run, timestamp: run.startTime }] : []),
     ...messages.flatMap(messageItems),
     ...(batch ? [{ type: 'batch' as const, batch, timestamp: Math.min(...batch.calls.map(call => call.startTime)) }] : []),
     ...calls.map(call => ({ type: 'call' as const, call, timestamp: call.startTime })),
@@ -176,6 +183,7 @@ function covered(intervals: readonly [start: number, end: number][]): number {
 
 function keyOf(item: Item | GroupItem): string {
   switch (item.type) {
+    case 'agent': return `agent-${item.run.id}`;
     case 'call': return `call-${item.call.id}`;
     // A second call joins the row of the first.
     case 'group': return `call-${item.group.id}`;
@@ -199,6 +207,7 @@ function imagesOf(item: Item | GroupItem): readonly string[] {
 /** Everything a search should find an entry by, whether or not all of it is on screen. */
 export function searchText(entry: TimelineEntry, config?: Timeline['config']): string {
   switch (entry.type) {
+    case 'agent': return [entry.run.subject, entry.run.instruction].filter(Boolean).join('\n');
     case 'call': return callSearchText(entry.call, config);
     case 'group': return [entry.group.text, ...entry.group.calls.map(call => callSearchText(call, config))].join('\n');
     case 'message': return entry.message.content;

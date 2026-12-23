@@ -359,16 +359,16 @@ export function TranscriptViewport<T extends { key: string }>({
       </Box>
     </FollowingLatest.Provider>
     {query !== null ? (
-      <Box columnGap={HINT_GAP} width={width} height={1}>
+      <Box columnGap={HINT_GAP} width={width} height={1} paddingX={1}>
         <Box flexShrink={1}>
           <Text wrap="truncate-start">Find {query}{typing && <Text {...theme.cursor}> </Text>}</Text>
         </Box>
         <Box flexShrink={0}><Text {...theme.muted}>{matches.length ? matchIndex + 1 : 0}/{matches.length}</Text></Box>
         <Box flexShrink={0}><AmbientHints hints={FIND_HINTS} width={Math.floor(width / 2)}/></Box>
       </Box>
-    ) : browsing && !held && <Box columnGap={HINT_GAP} width={width} height={1}>
+    ) : browsing && !held && <Box columnGap={HINT_GAP} width={width} height={1} paddingX={1}>
       {hasNewer && <Box flexShrink={1}><Text {...theme.info} wrap="truncate-end">{NEW_ACTIVITY}</Text></Box>}
-      <AmbientHints hints={BROWSING_HINTS} width={width - (hasNewer ? NEW_ACTIVITY.length + HINT_GAP : 0)}/>
+      <AmbientHints hints={BROWSING_HINTS} width={width - 2 - (hasNewer ? NEW_ACTIVITY.length + HINT_GAP : 0)}/>
     </Box>}
   </Box>;
 }

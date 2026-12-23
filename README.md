@@ -83,8 +83,9 @@ Resize the window at any point, including while editing a draft or reviewing an 
 | `tab` | Complete a command, path or argument. |
 | `shift+tab` | Change the permission mode. |
 | `ctrl+b` | Move running commands to the background. |
-| `esc` | Stop the current turn. Queued messages stay and wait for you. |
-| `ctrl+c` | Clear the draft, then stop the current turn, then exit on a second press. In a menu it goes back one step. |
+| `esc` | Stop the current turn. Queued messages stay and wait for you. In the conversation of an agent, go back to main and let it work. |
+| `esc esc` | Go back to an earlier message while Ally is idle, like `/rewind`. |
+| `ctrl+c` | Clear the draft, then stop the current turn or the agent in view, then exit on a second press. In a menu it goes back one step. |
 
 `shift+enter` adds a line in a terminal that supports the kitty keyboard protocol, such as iTerm2,
 Ghostty, kitty or WezTerm. `ctrl+j`, or `\` before `enter`, adds one in any terminal.
@@ -109,8 +110,7 @@ Use `/config set show_image_previews=false` to turn previews off.
 Successful edits show the filename and line counts when a preview is available.
 Open tool details to inspect the diff. Large changes may exceed the preview limit.
 Ally groups routine lookups, shows retries and confirmations in the status area,
-and keeps failures and approval requests visible. Open an agent in the fleet to
-read its conversation. Internal tool receipts and image observations stay out of chat.
+and keeps failures and approval requests visible. Internal tool receipts and image observations stay out of chat.
 
 The live view holds up to 500 messages (4 MiB) and 500 completed calls. These limits apply to browsing and search.
 
@@ -302,6 +302,12 @@ be reached, the task is not sent elsewhere unless `connection` is set. An
 unknown name never runs a similar model: it returns the closest IDs and their
 connections. The task keeps its
 model when you switch with `/model`, and does not fail over to backups.
+
+While agents run, a line below the prompt counts them. Press `↓` on an empty prompt to
+open their list, also after they have ended: `enter` opens the conversation of an agent and
+`x` stops it. In that conversation, what you write goes to the agent, `esc` goes back to main
+and lets it work, and `ctrl+c` stops it. When you leave Ally with agents or background
+commands running, it says what will stop.
 
 Delegated agents always run in the background. Ally receives task IDs immediately
 and can continue working while they run. Use `send-message` to communicate with

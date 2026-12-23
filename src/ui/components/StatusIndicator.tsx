@@ -15,7 +15,7 @@ import { useTheme } from '../theme/ThemeProvider.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { useKeyOwner } from '../keys/KeyRouter.js';
+import { useKeyOwner, useLiveHints } from '../keys/KeyRouter.js';
 import { padAnsiToWidth, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { joined, SEPARATOR } from '@utils/format.js';
 
@@ -36,8 +36,19 @@ interface StatusIndicatorProps {
   /** Draw nothing but keep the timing. A request in front already says what the agent waits for. */
   hidden?: boolean;
   activityStream?: ActivityStream;
-  hideTodos?: boolean;
+  /** The conversation is one of an agent, which Escape leaves and Ctrl+C stops. */
+  child?: boolean;
+  /** Something is written, which Ctrl+C clears first. */
+  hasDraft?: boolean;
 }
+
+const INTERRUPT = hint('composer', 'interrupt');
+const STOP_AGENT = hint('app', 'interrupt', 'stop');
+/** On the way out of the conversation of an agent. */
+export const LEAVE_AGENT = hint('composer', 'interrupt', 'back to main');
+const BACK = hint('composer', 'interrupt', 'back');
+/** Columns for a hint in full beside the others. */
+const ROOMY_WIDTH = 60;
 
 /** What typing does in the meantime, at the right edge as far as it fits. */
 const STEERING_HINTS = [hint('composer', 'send', 'steer'), hint('composer', 'queue')];
@@ -91,16 +102,20 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   activeToolCalls = [],
   hidden = false,
   activityStream: selectedActivityStream,
-  hideTodos = false,
+  child = false,
+  hasDraft = false,
 }) => {
   const theme = useTheme();
   const { reviewing } = usePermissionSnapshot('manual');
   // Hints name only what the keys would do right now.
-  const escOwner = useKeyOwner('esc');
   const enterOwner = useKeyOwner('enter');
   const ownParentId = selectedActivityStream?.getParentId();
   const active = isProcessing || isCompacting || isCancelling || isRunningCommand;
   const width = useContentWidth();
+  const keys = useLiveHints([
+    ...(isCancelling ? [] : child ? hasDraft ? [] : [STOP_AGENT] : [INTERRUPT]),
+    ...(child ? [width >= ROOMY_WIDTH ? LEAVE_AGENT : BACK] : []),
+  ]);
   const [todos, setTodos] = useState<TodoItem[]>([]);
   const [startedAt, setStartedAt] = useState(Date.now());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -134,7 +149,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
       const registry = ServiceRegistry.getInstance();
       const todoManager = registry.get('todo_manager');
       const activityStream = selectedActivityStream ?? registry.get('activity_stream');
-      if (hideTodos) {
+      if (child) {
         setTodos([]);
         return undefined;
       }
@@ -144,7 +159,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     } catch {
       return undefined;
     }
-  }, [hideTodos, selectedActivityStream]);
+  }, [child, selectedActivityStream]);
 
   // Terminal-tab progress is external to the Ink frame. Polling here does not
   // cause React renders and only emits when the long-running state changes.
@@ -185,11 +200,10 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   // back; the arc means output is actually arriving.
   const showBlink = isUnanswered && !activity && !reviewing && !workLabel && !isCancelling && !isCompacting;
   const time = formatElapsed(elapsedSeconds);
-  const showInterrupt = escOwner === 'composer' && !isCancelling && width >= 32;
   const suffix = [
     todoProgress,
     width >= 24 && time,
-    showInterrupt && hintText(hint('composer', 'interrupt')),
+    ...(width >= 32 ? keys.map(hintText) : []),
   ].filter(Boolean).map(value => SEPARATOR + value).join('');
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.
