@@ -24,9 +24,9 @@ PROMPT = "Type a message"
 PATIENCE = 45
 # Nothing else changes for this long once a screen is final.
 QUIET = 0.4
-# What moves for as long as something runs: the spinner and how long it took so far.
 # A request takes answers half a second after it came up, because until then a key may have been meant for the prompt.
 ARMING = 0.8
+# What moves for as long as something runs: the spinner and how long it took so far.
 SPINNER = re.compile("[◠◡◜◝◞◟]")
 ELAPSED = re.compile(r"\b(\d+m )?\d+s\b")
 ESCAPE_SEQUENCE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
