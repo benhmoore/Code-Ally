@@ -566,7 +566,7 @@ describe('AnthropicClient activity', () => {
     expect(events.some(e => e.type === ActivityEventType.MODEL_STREAM_RESET)).toBe(true);
   });
 
-  it('reports an abort as an interruption and keeps credit-balance errors intact', async () => {
+  it('reports an abort as an interruption and explains a credit-balance error without retrying', async () => {
     const controller = new AbortController();
     const aborted = setup();
     aborted.queue.push(new Anthropic.APIUserAbortError());
@@ -577,7 +577,9 @@ describe('AnthropicClient activity', () => {
     const credit = setup();
     const error = Object.assign(new Error('400 Your credit balance is too low to access the Anthropic API'), { status: 400 });
     credit.queue.push(error);
-    await expect(credit.client.send([{ id: 'u', role: 'user', content: 'x' }], base)).rejects.toBe(error);
+    await expect(credit.client.send([{ id: 'u', role: 'user', content: 'x' }], base)).rejects.toMatchObject({
+      name: 'ModelRequestError', cause: error, message: expect.stringContaining('Add credits to the account'),
+    });
     expect(credit.stream).toHaveBeenCalledTimes(1);
   });
 });

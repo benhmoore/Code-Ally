@@ -4,7 +4,7 @@ import { ActivityEventType } from '../types/index.js';
 export interface ModelRetryActivity {
   requestId: string;
   label: string;
-  delaySeconds: string;
+  delayMs: number;
   attempt: number;
   parentId?: string;
 }
@@ -36,6 +36,6 @@ export function emitModelRetryActivity(
     type: ActivityEventType.STATUS_MESSAGE,
     timestamp,
     parentId: activity.parentId,
-    data: { transient: 'retry', severity: 'warning', message: `${activity.label}, retrying in ${activity.delaySeconds}s…` },
+    data: { transient: 'retry', severity: 'warning', message: activity.label, until: timestamp + activity.delayMs },
   });
 }

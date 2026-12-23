@@ -1,6 +1,6 @@
 /** Where a message is written: the text, its history, its suggestions and the keys that send it. */
-import React, { useMemo } from 'react';
-import { Box } from 'ink';
+import React, { useMemo, useRef } from 'react';
+import { Box, useBoxMetrics, type DOMElement } from 'ink';
 import type { Agent } from '@agent/Agent.js';
 import { IMAGE_PREVIEW } from '@config/constants.js';
 import type { CommandHistory } from '@services/CommandHistory.js';
@@ -25,6 +25,8 @@ import { usePromptHistory } from './usePromptHistory.js';
 
 /** Terminals shorter than this have no rows to spare for a border. */
 const BORDER_ROWS = 14;
+/** The status and the footer around the prompt, the end of the conversation, and the last row of the terminal. */
+const ROWS_AROUND = 7;
 
 export interface ComposerProps {
   draft: EditorState;
@@ -71,6 +73,8 @@ export function Composer({
   const layout = useBottomLayout();
   const rows = useTerminalRows();
   const { innerWidth } = useTerminalDimensions();
+  const input = useRef<DOMElement>(null);
+  const { height: inputRows } = useBoxMetrics(input);
   const attachedImages = useAttachedImages(draft.text);
   // Looking for mentions reads the disk, and a reply streaming in renders the prompt again and again.
   const { mode } = useMemo(() => parsePrompt(draft.text), [draft.text]);
@@ -134,21 +138,23 @@ export function Composer({
       {rows >= IMAGE_PREVIEW.MIN_PROMPT_TERMINAL_ROWS && (
         <ImageStrip images={attachedImages} width={innerWidth} paddingLeft={2} marginTop={1}/>
       )}
-      <TextInput
-        value={draft}
-        onChange={onDraftChange}
-        onSubmit={() => submit('send')}
-        transformPaste={paste}
-        atoms={imageTokenSpans}
-        showCursor={focused}
-        multiline
-        placeholder="Type a message…"
-        bordered={rows >= BORDER_ROWS}
-        tone={tone}
-        maxVisibleRows={Math.max(1, Math.min(5, Math.floor(rows / 6)))}
-        showPrompt
-      />
-      {menu.menu && <CompletionList {...menu.menu} maxHeight={Math.max(1, Math.min(4, Math.floor(rows / 8)))}/>}
+      <Box ref={input}>
+        <TextInput
+          value={draft}
+          onChange={onDraftChange}
+          onSubmit={() => submit('send')}
+          transformPaste={paste}
+          atoms={imageTokenSpans}
+          showCursor={focused}
+          multiline
+          placeholder="Type a message…"
+          bordered={rows >= BORDER_ROWS}
+          tone={tone}
+          maxVisibleRows={Math.max(1, Math.floor(rows / 3))}
+          showPrompt
+        />
+      </Box>
+      {menu.menu && <CompletionList menu={menu.menu} room={rows - inputRows - ROWS_AROUND}/>}
     </Box>
   );
 }

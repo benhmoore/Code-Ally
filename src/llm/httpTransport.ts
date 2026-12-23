@@ -84,13 +84,15 @@ function parseRetryAfter(value?: string | null): number | undefined {
   return undefined;
 }
 
-function extractHttpErrorDetail(responseBody: string): string {
+/** What a server says about its refusal, out of the JSON it is often in. */
+export function extractHttpErrorDetail(responseBody: string): string {
   const trimmed = responseBody.trim();
   if (!trimmed) return '';
 
   try {
     const parsed = JSON.parse(trimmed);
     if (typeof parsed?.error === 'string') return parsed.error;
+    if (typeof parsed?.error?.message === 'string') return parsed.error.message;
     if (typeof parsed?.message === 'string') return parsed.message;
   } catch {
     // The body is plain text; surface it as received.
@@ -151,31 +153,6 @@ export function classifyHttpError(error: any): ErrorClass {
   if (error?.cause && error.cause !== error) return classifyHttpError(error.cause);
 
   return 'non_retryable';
-}
-
-/** Protocol-level recovery advice, including errors wrapped by retry ceilings. */
-export function httpRecoverySuggestions(error: unknown): string[] | undefined {
-  const seen = new Set<unknown>();
-  let current = error;
-  while (current && typeof current === 'object' && !seen.has(current)) {
-    seen.add(current);
-    const failure = current as { httpStatus?: number; status?: number; statusCode?: number; cause?: unknown };
-    const status = failure.httpStatus ?? failure.status ?? failure.statusCode;
-    if (status === 429) {
-      return [
-        'Check the provider response for rate limits or exhausted usage quota',
-        'Resume after the limit resets or account capacity becomes available',
-      ];
-    }
-    if (status === 400 && /credit balance/i.test(String((failure as { message?: unknown }).message ?? ''))) {
-      return ['Add credits or upgrade the plan for this provider account, then retry'];
-    }
-    if (status === 401 || status === 403) {
-      return ['Check endpoint credentials and account access permissions'];
-    }
-    current = failure.cause;
-  }
-  return undefined;
 }
 
 /** True for either a silent socket or a live socket with no model progress. */
@@ -356,7 +333,7 @@ export async function runWithRetries<T>(params: {
   /** Build the terminal response for a non-retryable / budget-exhausted error. */
   onError: (error: any) => T;
   /** Notified before each backoff sleep, for user-visible status. */
-  onRetry?: (label: string, delaySeconds: string, attemptNum: number) => void;
+  onRetry?: (label: string, delayMs: number, attemptNum: number) => void;
   /** Owner signal also cancels an in-progress backoff. */
   signal?: AbortSignal;
   /** Infinity is valid for a foreground objective owned by a live process. */
@@ -405,7 +382,7 @@ export async function runWithRetries<T>(params: {
           return onError(new RetryDeadlineExceededError(maxTotalMs, error));
         }
         const delayMs = Math.min(requestedDelayMs, remainingMs);
-        onRetry?.(retryLabel(errorClass, error?.httpStatus), (delayMs / 1000).toFixed(1), attemptNum + 1);
+        onRetry?.(retryLabel(errorClass, error?.httpStatus), delayMs, attemptNum + 1);
         try {
           await sleep(delayMs, signal);
         } catch (sleepError: any) {

@@ -5,11 +5,11 @@ import type { Config, ToolCallAnnotation, ToolCallTreeNode } from '@shared/index
 import { isAgentDelegationTool } from '@config/constants.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { DiffDisplay, diffSettings } from '../components/DiffDisplay.js';
-import type { CompactionNotice } from '../contexts/AppContext.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { hint, hintText } from '../keys/KeyHints.js';
 import { plural, joined, SEPARATOR } from '@utils/format.js';
+import { checkFinding } from '@utils/toolResultContent.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { Style } from '@utils/terminalStyle.js';
 import { useTheme } from '../theme/ThemeProvider.js';
@@ -33,7 +33,6 @@ export interface CallViewProps {
   call: ToolCallTreeNode;
   width: number;
   config?: Partial<Config>;
-  compactionNotices?: readonly CompactionNotice[];
   /** Below the row of another call. */
   nested?: boolean;
   onToggle?: (id: string) => void;
@@ -59,12 +58,14 @@ function Details(props: CallViewProps) {
   const open = isOpen(call, config);
   const agent = isAgentDelegationTool(call.toolName);
   const output = open ? callOutput(call) : '';
+  // What the user ran themselves was run to be read.
+  const read = !open && call.userCommand === true && call.expanded !== false;
   const line = (text: string, style: Style = theme.muted) => <Lines text={text} width={width} gutter={GUTTER} style={style}/>;
 
   const review = permissionDecisionText(call.permissionDecision);
   // Whoever was asked has decided, or is about to in the dialog, which says why it asks.
   const decided = call.permissionDecision?.verdict === 'deny' || call.permissionDecision?.source === 'shadow';
-  const check = call.result?.file_check;
+  const check = checkFinding(call.result?.file_check);
   const prompt = open && agent ? stripAnsi(String(call.arguments?.task_prompt ?? call.arguments?.task ?? '')).trim() : '';
   const parameters = config?.show_tool_parameters_in_chat && !call.hideToolName ? callParameters(call) : '';
   // The dialog shows what it asks about, and an answered call has nothing new to show until it runs.
@@ -76,8 +77,8 @@ function Details(props: CallViewProps) {
     {parameters && line(parameters)}
     {prompt && prompt !== callTarget(call) && line(prompt)}
     {/* A skipped check may need the user's config fixed. Failed checks are the model's to fix. */}
-    {check?.skipped ? line(`File check skipped: ${stripAnsi(String(check.skipped))}`, theme.warning)
-      : open && check?.passed === false && line(`${GLYPHS.failed} ${['File check failed', check.errors?.[0]?.message].filter(Boolean).join(': ')}`, theme.danger)}
+    {check?.skipped ? line(`File check skipped: ${stripAnsi(check.skipped)}`, theme.warning)
+      : open && check?.errors && line(`${GLYPHS.failed} File check failed: ${stripAnsi(check.errors[0]!.message)}`, theme.danger)}
     {call.diffPreview && config?.diff_display_enabled !== false && (open || applying) && (
       <Box>
         <Box flexShrink={0}><Text>{marks.decoration(' '.repeat(GUTTER.length))}</Text></Box>
@@ -86,14 +87,14 @@ function Details(props: CallViewProps) {
       </Box>
     )}
     {output && line(output)}
-    {!open && call.userCommand && call.expanded !== false && <UserCommandOutput call={call} width={width}/>}
-    <FailureView call={call} open={open} output={output} width={width}/>
+    {read && <UserCommandOutput call={call} width={width}/>}
+    <FailureView call={call} open={open} shown={read ? callOutput(call) : output} width={width}/>
     <Below {...props} open={open}/>
     {open && agent && !!call.toolUseCount && line(plural(call.toolUseCount, 'tool use'))}
   </>;
 }
 
-/** What the user ran themselves was run to be read. */
+/** The beginning of the output, and how much more there is. */
 function UserCommandOutput({ call, width }: { call: ToolCallTreeNode; width: number }) {
   const theme = useTheme();
   const marks = useCopyMarks();
@@ -109,19 +110,25 @@ function UserCommandOutput({ call, width }: { call: ToolCallTreeNode; width: num
   </>;
 }
 
-function FailureView({ call, open, output, width }: { call: ToolCallTreeNode; open: boolean; output: string; width: number }) {
+function FailureView({ call, open, shown, width }: {
+  call: ToolCallTreeNode;
+  open: boolean;
+  /** The output that stands above it. */
+  shown: string;
+  width: number;
+}) {
   const theme = useTheme();
   const marks = useCopyMarks();
   const { role = 'muted' } = outcomeOf(call);
   if (open) {
     const text = failureText(call);
     // Some tools fail with their output.
-    return text && !output.includes(text) ? <Lines text={text} width={width} gutter={GUTTER} style={theme[role]}/> : null;
+    return text && !shown.includes(text) ? <Lines text={text} width={width} gutter={GUTTER} style={theme[role]}/> : null;
   }
   const failure = summarizeFailure(call, Math.max(1, width - GUTTER.length));
   if (!failure) return null;
   const rows = layoutLines(failure.text, { width, gutter: GUTTER }, marks);
-  const more = failure.shortened || callOutput(call) ? DETAILS_HINT : '';
+  const more = failure.shortened || (!shown && callOutput(call)) ? DETAILS_HINT : '';
   const beside = more && visibleLength(rows.at(-1)!) + visibleLength(more) + 3 <= width;
   return <>
     <Text {...theme[role]}>{rows.join('\n')}{beside && <Text {...theme.muted}>{marks.decoration(`${SEPARATOR}${more}`)}</Text>}</Text>
@@ -131,12 +138,11 @@ function FailureView({ call, open, output, width }: { call: ToolCallTreeNode; op
 
 type Item =
   | { type: 'call'; call: ToolCallTreeNode; timestamp: number }
-  | { type: 'direction'; direction: ToolCallAnnotation; timestamp: number }
-  | { type: 'compaction'; notice: CompactionNotice; timestamp: number };
+  | { type: 'direction'; direction: ToolCallAnnotation; timestamp: number };
 
-/** Calls, directions and compactions that belong to a call, in the order they happened. */
+/** Calls and directions that belong to a call, in the order they happened. */
 function Below({ call, open, ...props }: CallViewProps & { open: boolean }) {
-  const { width, compactionNotices = [] } = props;
+  const { width } = props;
   const quiet = !open && (call.collapsed === true || isAgentDelegationTool(call.toolName));
   const children = call.children ?? [];
   const items: Item[] = [
@@ -144,15 +150,12 @@ function Below({ call, open, ...props }: CallViewProps & { open: boolean }) {
     ...(quiet ? children.filter(child => ['awaiting_user', 'error', 'denied'].includes(child.status)) : children)
       .map(child => ({ type: 'call' as const, call: child, timestamp: child.startTime })),
     ...(call.interjections ?? []).map(direction => ({ type: 'direction' as const, direction, timestamp: direction.timestamp })),
-    ...(quiet ? [] : compactionNotices.filter(notice => notice.parentId === call.id))
-      .map(notice => ({ type: 'compaction' as const, notice, timestamp: notice.timestamp })),
   ];
   items.sort((a, b) => a.timestamp - b.timestamp);
 
   return <>{items.map((item, index) => {
     switch (item.type) {
       case 'call': return <CallView key={item.call.id} {...props} call={item.call} nested/>;
-      case 'compaction': return <Text key={item.notice.id}>{GLYPHS.done} Compacted</Text>;
       case 'direction': {
         const until = items[index + 1]?.timestamp ?? Infinity;
         const answer = call.acknowledgments?.find(({ timestamp }) => timestamp > item.timestamp && timestamp < until);

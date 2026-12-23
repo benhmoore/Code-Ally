@@ -13,11 +13,9 @@
 import type { CommandHandler } from '@agent/CommandHandler.js';
 import { confirmationOf } from '../pages/commandResult.js';
 import { redactSensitiveConfigCommand, redactSensitiveConfigCommandsInText } from '@config/configCommandPrivacy.js';
-import { PERMISSION_MESSAGES } from '@config/constants.js';
 import { grantUserReferencedPaths } from '@security/UserReferencedPaths.js';
 import type { CommandHistory } from '@services/CommandHistory.js';
 import { confirmActivity } from '@services/confirmActivity.js';
-import { isSubmittedPrompt } from '@services/conversationBounds.js';
 import type { ConversationRoute } from '@services/ConversationRoute.js';
 import { hasImageAttachments, resolveImageAttachments } from '@services/ImageAttachments.js';
 import { logger } from '@services/Logger.js';
@@ -25,7 +23,7 @@ import { ModelCapabilitiesIndex } from '@services/ModelCapabilitiesIndex.js';
 import { saveMemory } from '@services/projectMemory.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { UserToolRunner } from '@services/UserToolRunner.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import { ActivityEventType, type ConversationArrival, type Message } from '@shared/index.js';
 import { formatError } from '@utils/errorUtils.js';
 import { generateMessageId } from '@utils/id.js';
 import { fileToBase64 } from '@utils/imageUtils.js';
@@ -65,7 +63,7 @@ export interface Submitter {
   /** Give an agent an instruction, which is a message whatever it begins with. */
   instruct(text: string, route: ConversationRoute): Promise<void>;
   /** Start a turn the user did not ask for, about work that has finished. */
-  wake(text: string, route: ConversationRoute): Promise<void>;
+  wake(text: string, work: readonly ConversationArrival[], route: ConversationRoute): Promise<void>;
 }
 
 export const NO_MODEL = 'Choose a model: /config setup';
@@ -75,7 +73,8 @@ type Execute = (text: string, signal: AbortSignal) => Promise<void>;
 
 /** What sets a message apart from one that the user wrote as it is. */
 interface MessageOrigin {
-  taskWake?: boolean;
+  /** The work it is about, where nobody wrote it. */
+  taskWake?: readonly ConversationArrival[];
   /** The command it comes from, which the conversation shows in its place. */
   command?: string;
   allowedTools?: readonly string[];
@@ -135,7 +134,7 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
 
   /** Send a message and see its turn through. */
   async function converse(text: string, mentions: readonly Mention[], route: ConversationRoute, signal: AbortSignal,
-    { taskWake = false, command, allowedTools }: MessageOrigin = {}): Promise<void> {
+    { taskWake, command, allowedTools }: MessageOrigin = {}): Promise<void> {
     if (signal.aborted) return;
     if (!route.isAvailable()) {
       notify(FINISHED, { failed: true });
@@ -194,16 +193,8 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
       }, encoded);
       returned = true;
 
-      // An interruption can carry a reason of its own, such as a watchdog's.
-      // Nothing else shows these, and the conversation would just go quiet.
-      const { terminationReason, state } = agent.getTurnSnapshot();
-      const failed = response === PERMISSION_MESSAGES.USER_FACING_DENIAL || response === PERMISSION_MESSAGES.USER_FACING_INTERRUPTION
-        || terminationReason === 'interrupted' || state === 'failed';
-      if (failed && !isExplained()) {
-        showError(route, response === PERMISSION_MESSAGES.USER_FACING_INTERRUPTION && await hasChangedFiles(route)
-          ? 'Interrupted. Tell Ally what to do instead. Use /undo to revert a change or press escape twice to rewind the conversation.'
-          : response);
-      }
+      // An interruption leaves its own mark. Nothing else shows a failure, and the conversation would just go quiet.
+      if (agent.getTurnSnapshot().state === 'failed' && !isExplained()) showError(route, response);
 
       // What the model still has in view, which after a compaction is less than the transcript.
       const tokens = agent.getTokenManager();
@@ -225,12 +216,6 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
       logger.debug('[SUBMIT] Assuming the model takes images:', error);
       return true;
     }
-  }
-
-  async function hasChangedFiles({ agent }: ConversationRoute): Promise<boolean> {
-    const since = agent.getMessages().findLast(isSubmittedPrompt)?.timestamp;
-    const patches = since && await registry.get('patch_manager')?.getPatchesSinceTimestamp(since);
-    return !!patches && patches.length > 0;
   }
 
   /** New files usually belong to the next thing to do, so the list moves along. */
@@ -298,8 +283,8 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
       return report(deliver(text, route, intent !== 'queue' && !attachments, perform(route)));
     },
     instruct: (text, route) => report(deliver(text, route, true, (message, signal) => converse(message, [], route, signal))),
-    wake: (text, route) => route.agent.getSession().submit(text, {
-      mode: 'internal', execute: (message, signal) => converse(message, [], route, signal, { taskWake: true }),
+    wake: (text, work, route) => route.agent.getSession().submit(text, {
+      mode: 'internal', execute: (message, signal) => converse(message, [], route, signal, { taskWake: work }),
     }).then(() => undefined),
   };
 }

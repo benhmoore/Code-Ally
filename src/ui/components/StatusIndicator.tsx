@@ -7,6 +7,7 @@ import { ActivityEventType, ToolCallState } from '@shared/index.js';
 import { ProgressIndicator } from './ProgressIndicator.js';
 import { FreshnessLabel } from './FreshnessLabel.js';
 import { formatElapsed } from '@utils/time.js';
+import { useSecondsLeft } from '../hooks/useSecondsLeft.js';
 import { setTerminalProgress, clearTerminalProgress } from '@utils/terminal.js';
 import { UI_DELAYS } from '@config/constants.js';
 import { fitHints, hint, hintText, KeyHints } from '../keys/KeyHints.js';
@@ -14,17 +15,21 @@ import { useTheme } from '../theme/ThemeProvider.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { useKeyOwner } from '../keys/KeyRouter.js';
+import { useKeyOwner, useLiveHints } from '../keys/KeyRouter.js';
 import { padAnsiToWidth, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
-import { SEPARATOR } from '@utils/format.js';
+import { joined, SEPARATOR } from '@utils/format.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
+  /** When the turn began, which may be long before it is looked at. */
+  workingSince?: number;
   /** A request is out, or about to be, and nothing has come back. */
   isUnanswered?: boolean;
   /** Since when the model has sent nothing, while it owes something. */
   getQuietSince?: () => number | undefined;
   activity?: string;
+  /** The request failed as `activity` says, and is sent again then. */
+  retryAt?: number;
   isCompacting?: boolean;
   isCancelling?: boolean;
   /** A command the user started with `!` is running, with or without a turn. */
@@ -33,8 +38,19 @@ interface StatusIndicatorProps {
   /** Draw nothing but keep the timing. A request in front already says what the agent waits for. */
   hidden?: boolean;
   activityStream?: ActivityStream;
-  hideTodos?: boolean;
+  /** The conversation is one of an agent, which Escape leaves and Ctrl+C stops. */
+  child?: boolean;
+  /** Something is written, which Ctrl+C clears first. */
+  hasDraft?: boolean;
 }
+
+const INTERRUPT = hint('composer', 'interrupt');
+const STOP_AGENT = hint('app', 'interrupt', 'stop');
+/** On the way out of the conversation of an agent. */
+export const LEAVE_AGENT = hint('composer', 'interrupt', 'back to main');
+const BACK = hint('composer', 'interrupt', 'back');
+/** Columns for a hint in full beside the others. */
+const ROOMY_WIDTH = 60;
 
 /** What typing does in the meantime, at the right edge as far as it fits. */
 const STEERING_HINTS = [hint('composer', 'send', 'steer'), hint('composer', 'queue')];
@@ -45,6 +61,10 @@ const WAITING_HINTS = [hint('composer', 'send', 'queue')];
  * step; padding it to the widest keeps elapsed time and 'esc interrupt' still.
  */
 const LABEL_WIDTH = 'Running tools'.length;
+/** Shortened further, a label says nothing. */
+const SHORT_LABEL = 'Thinking'.length;
+/** Less of the reason for a retry says nothing. */
+const REASON_WIDTH = 16;
 /** One cell of right padding keeps the steering hint off the last column. */
 const RIGHT_GUTTER = 1;
 const HINT_GAP = 2;
@@ -54,6 +74,8 @@ const HINT_GAP = 2;
 const isInView = (call: ToolCallState, parentId?: string) => !call.parentId || call.parentId === parentId;
 /** What the user runs themselves says nothing about the agent. */
 const isOwnCall = (call: ToolCallState, parentId?: string) => !call.userCommand && isInView(call, parentId);
+
+const secondsSince = (time: number): number => Math.max(0, Math.floor((Date.now() - time) / 1000));
 
 function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): string | undefined {
   const executing = toolCalls.filter(call => isOwnCall(call, parentId) && call.status === 'executing');
@@ -78,28 +100,36 @@ function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): str
  */
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   isProcessing,
+  workingSince,
   isUnanswered = false,
   getQuietSince,
   activity,
+  retryAt,
   isCompacting = false,
   isCancelling = false,
   isRunningCommand = false,
   activeToolCalls = [],
   hidden = false,
   activityStream: selectedActivityStream,
-  hideTodos = false,
+  child = false,
+  hasDraft = false,
 }) => {
   const theme = useTheme();
   const { reviewing } = usePermissionSnapshot('manual');
   // Hints name only what the keys would do right now.
-  const escOwner = useKeyOwner('esc');
   const enterOwner = useKeyOwner('enter');
   const ownParentId = selectedActivityStream?.getParentId();
   const active = isProcessing || isCompacting || isCancelling || isRunningCommand;
   const width = useContentWidth();
+  const keys = useLiveHints([
+    ...(isCancelling ? [] : child ? hasDraft ? [] : [STOP_AGENT] : [INTERRUPT]),
+    ...(child ? [width >= ROOMY_WIDTH ? LEAVE_AGENT : BACK] : []),
+  ]);
   const [todos, setTodos] = useState<TodoItem[]>([]);
-  const [startedAt, setStartedAt] = useState(Date.now());
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [phaseStartedAt, setPhaseStartedAt] = useState(Date.now());
+  // Compacting and stopping are timed on their own.
+  const startedAt = isCompacting || isCancelling ? phaseStartedAt : workingSince ?? phaseStartedAt;
+  const [elapsedSeconds, setElapsedSeconds] = useState(() => secondsSince(startedAt));
   const toolCallsRef = useRef(activeToolCalls);
 
   toolCallsRef.current = activeToolCalls;
@@ -112,15 +142,13 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   }, [getQuietSince, ownParentId]);
 
   useEffect(() => {
-    if (!active) return;
-    const now = Date.now();
-    setStartedAt(now);
-    setElapsedSeconds(0);
+    if (active) setPhaseStartedAt(Date.now());
   }, [active, isCompacting, isCancelling]);
 
   useEffect(() => {
     if (!active) return undefined;
-    const update = () => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    const update = () => setElapsedSeconds(secondsSince(startedAt));
+    update();
     const interval = setInterval(update, 5000);
     return () => clearInterval(interval);
   }, [active, startedAt]);
@@ -130,7 +158,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
       const registry = ServiceRegistry.getInstance();
       const todoManager = registry.get('todo_manager');
       const activityStream = selectedActivityStream ?? registry.get('activity_stream');
-      if (hideTodos) {
+      if (child) {
         setTodos([]);
         return undefined;
       }
@@ -140,7 +168,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     } catch {
       return undefined;
     }
-  }, [hideTodos, selectedActivityStream]);
+  }, [child, selectedActivityStream]);
 
   // Terminal-tab progress is external to the Ink frame. Polling here does not
   // cause React renders and only emits when the long-running state changes.
@@ -167,27 +195,31 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   useEffect(() => () => clearTerminalProgress(), []);
 
   const completedCount = todos.filter(todo => todo.status === 'completed').length;
-  const todoProgress = todos.length > 0 ? `${completedCount}/${todos.length}` : null;
+  const todoProgress = todos.length > 0 ? `todo ${completedCount}/${todos.length}` : null;
+  const secondsLeft = useSecondsLeft(retryAt);
+  const retrying = secondsLeft === undefined ? undefined : secondsLeft > 0 ? `Retrying in ${secondsLeft}s` : 'Retrying';
   const workLabel = foregroundWorkLabel(activeToolCalls, ownParentId);
-  const label = isCancelling
+  const state = isCancelling
     ? 'Canceling'
     : isCompacting
       ? 'Compacting conversation'
-      : (reviewing ? 'Reviewing operation' : activity ?? workLabel ?? (isProcessing ? 'Thinking' : 'Running command'));
+      : (reviewing ? 'Reviewing operation' : retrying ?? activity ?? workLabel ?? (isProcessing ? 'Thinking' : 'Running command'));
 
   // A hollow circle flashing on and off while the request is out with nothing
   // back; the arc means output is actually arriving.
   const showBlink = isUnanswered && !activity && !reviewing && !workLabel && !isCancelling && !isCompacting;
   const time = formatElapsed(elapsedSeconds);
-  const showInterrupt = escOwner === 'composer' && !isCancelling && width >= 32;
-  const suffix = [
-    todoProgress,
-    width >= 24 && time,
-    showInterrupt && hintText(hint('composer', 'interrupt')),
-  ].filter(Boolean).map(value => SEPARATOR + value).join('');
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.
-  const labelWidth = Math.max(1, width - 3 - RIGHT_GUTTER - visibleLength(suffix));
+  const besideSuffix = (text: string) => width - 3 - RIGHT_GUTTER - visibleLength(text);
+  const suffixWith = (...times: string[]) => [todoProgress, ...times, ...(width >= 32 ? keys.map(hintText) : [])]
+    .filter(Boolean).map(value => SEPARATOR + value).join('');
+  const timed = suffixWith(time);
+  // What it is doing says more than for how long.
+  const suffix = besideSuffix(timed) < Math.min(SHORT_LABEL, visibleLength(state)) ? suffixWith() : timed;
+  const labelWidth = Math.max(1, besideSuffix(suffix));
+  // Why it failed is worth a place only where enough of it can be read.
+  const label = state === retrying && labelWidth >= visibleLength(state) + SEPARATOR.length + REASON_WIDTH ? joined(state, activity) : state;
   const truncatedLabel = truncateAnsiToWidth(label.replace(/\s+/g, ' '), labelWidth);
   const visibleLabel = suffix
     ? padAnsiToWidth(truncatedLabel, Math.min(LABEL_WIDTH, labelWidth))

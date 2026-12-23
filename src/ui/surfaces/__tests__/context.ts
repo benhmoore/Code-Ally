@@ -17,9 +17,7 @@ export function contextOf(services: Record<string, unknown>, { agent = {} }: { a
     // What every surface has: the commands it runs, and the conversation they are given in.
     registry: registryOf({ command_registry: createCommandRegistry(), activity_stream: new ActivityStream(), agent, ...services }),
     agent: agent as Agent,
-    actions: {
-      clearRewindNotices: vi.fn(), resetTranscriptView: vi.fn(), setContextUsage: vi.fn(), addRewindNotice: vi.fn(),
-    } as unknown as AppActions,
+    actions: { resetTranscriptView: vi.fn(), setContextUsage: vi.fn() } as unknown as AppActions,
     child: false,
     insert: vi.fn<(text: string) => void>(),
     resume: vi.fn<(id: string) => Promise<void>>(async () => {}),

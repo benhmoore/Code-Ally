@@ -1,12 +1,16 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Agent } from '@agent/Agent.js';
+import type { CommandHandler } from '@agent/CommandHandler.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { parsePrompt } from '@utils/parsePrompt.js';
 import { mount, settle } from '../../components/__tests__/helpers/keys.js';
 import { edit } from '../editor.js';
 import { usePrompt, type Prompt } from '../usePrompt.js';
+
+const exit = vi.hoisted(() => vi.fn());
+vi.mock('ink', async original => ({ ...await original<typeof import('ink')>(), useApp: () => ({ exit }) }));
 
 const sent: string[] = [];
 const agentNamed = (id: string): Agent => ({
@@ -23,12 +27,15 @@ const notify = vi.fn();
 
 beforeEach(() => {
   sent.length = 0;
+  exit.mockClear();
   notify.mockClear();
   ServiceRegistry.getInstance().registerInstance('background_agent_manager', {
     listTasks: () => [{ id: 'agent-one', subAgent: child }], getTask: (id: string) => id === 'agent-one' ? { status: 'running' } : undefined,
   } as never);
 });
 afterEach(() => ServiceRegistry.getInstance().registerInstance('background_agent_manager', undefined as never));
+
+const commands = { handleCommand: async () => ({ kind: 'exit' }) } as unknown as CommandHandler;
 
 /** The prompt as the conversation in view changes. */
 async function setup() {
@@ -41,14 +48,14 @@ async function setup() {
     draws++;
     prompt = usePrompt({
       conversationId: id, primaryAgent: main, foregroundAgent: id === 'main' ? main : child, foregroundAgentId: id,
-      activityStream: stream, commands: null, history: null, open, resume, notify,
+      activityStream: stream, commands, history: null, open, resume, notify,
     });
     return null;
   }
   const press = mount(<View id="main"/>);
   await settle();
   const act = async (change: (prompt: Prompt) => void) => { change(prompt); await settle(); };
-  return { act, look: async (id: string) => { press.rerender(<View id={id}/>); await settle(); }, read: () => prompt, draws: () => draws };
+  return { act, open, look: async (id: string) => { press.rerender(<View id={id}/>); await settle(); }, read: () => prompt, draws: () => draws };
 }
 
 it('keeps a draft for each conversation, and gives it back', async () => {
@@ -73,6 +80,19 @@ it('says what was put there until it is edited, and brings back what is cleared'
   expect(read().isEmpty).toBe(true);
   await act(prompt => prompt.drafts.set('main', edit(prompt.drafts.get('main'), { type: 'undo' })));
   expect(read().drafts.get('main').text).toBe('Saved prompt!');
+});
+
+it('gives back the draft that a rewind or a saved prompt was put over', async () => {
+  const { act, look, read } = await setup();
+  await act(prompt => prompt.drafts.replace('main', 'half written'));
+  await look('agent-one');
+  await act(prompt => prompt.drafts.replace('agent-one', 'for the agent'));
+  await act(prompt => prompt.drafts.insert('An earlier message'));
+  await look('main');
+  expect(read().drafts.get('main').text).toBe('An earlier message');
+  await act(prompt => prompt.drafts.set('main', edit(prompt.drafts.get('main'), { type: 'undo' })));
+  expect(read().drafts.get('main').text).toBe('half written');
+  expect(read().drafts.get('agent-one').text).toBe('for the agent');
 });
 
 it('sends to the conversation in view, and an answer to the agent that asked', async () => {
@@ -100,4 +120,22 @@ it('draws what is around the prompt again only when the prompt fills or empties'
   expect(draws()).toBe(drawn);
   await act(prompt => prompt.drafts.replace('main', ''));
   expect(draws()).toBe(drawn + 1);
+});
+
+it('leaves at once when nothing runs, and asks first when something would stop', async () => {
+  const { act, open } = await setup();
+  await act(prompt => prompt.submit('send', parsePrompt('/exit')));
+  expect(exit).toHaveBeenCalledOnce();
+  exit.mockClear();
+  ServiceRegistry.getInstance().registerInstance('background_task_registry', {
+    list: () => [{ status: 'running' }], arrivalOf: () => ({ kind: 'arrival', from: 'agent', subject: 'Review the parser' }),
+  } as never);
+  try {
+    await act(prompt => prompt.submit('send', parsePrompt('/exit')));
+    expect(exit).not.toHaveBeenCalled();
+    const { confirmation } = open.mock.lastCall![0];
+    expect(confirmation).toMatchObject({ question: 'Exit and stop 1 agent?', verb: 'Exit', details: { text: 'Review the parser' } });
+    await confirmation.run();
+    expect(exit).toHaveBeenCalledOnce();
+  } finally { ServiceRegistry.getInstance()['_services'].delete('background_task_registry'); }
 });

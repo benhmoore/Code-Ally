@@ -43,6 +43,15 @@ describe('BashTool', () => {
       expect(result.return_code).toBe(0);
     });
 
+    it.each([
+      ['a failure', 'echo out; echo warned >&2; exit 3', false],
+      ['a success', 'echo out; echo warned >&2', true],
+    ])('shows both streams of %s as a terminal does, and names them only for the model', async (_name, command, success) => {
+      const result = await bashTool.execute({ command });
+      expect(result).toMatchObject({ success, content: 'out\n', stderr: 'warned\n', display_content: 'out\nwarned\n' });
+      expect(bashTool.getPersistableOutput(result)).toBe('stdout:\nout\nstderr:\nwarned\n');
+    });
+
     it('flags a failed && chain masked by cleanup without skipping cleanup or changing the status', async () => {
       const result = await bashTool.execute({
         command: 'true && (exit 7) && echo skipped; echo cleanup-status=$?',

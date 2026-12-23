@@ -251,7 +251,6 @@ describe('ConversationView terminal stability', () => {
         messages={[]}
         activeToolCalls={activeToolCalls}
         compactionNotices={[]}
-        rewindNotices={[]}
         statusMessages={[]}
         transcriptViewKey={0}
         isThinking
@@ -296,7 +295,6 @@ describe('ConversationView terminal stability', () => {
               messages={[{ id: 'review-request', role, content }]}
               activeToolCalls={[]}
               compactionNotices={[]}
-              rewindNotices={[]}
               statusMessages={[]}
               transcriptViewKey={0}
               streamingContent="working"
@@ -324,7 +322,6 @@ describe('ConversationView terminal stability', () => {
       messages,
       activeToolCalls: [],
       compactionNotices: [],
-      rewindNotices: [],
       statusMessages: [],
       transcriptViewKey: 0,
       config: { show_thinking_in_chat: false },
@@ -367,7 +364,6 @@ describe('ConversationView terminal stability', () => {
           activeToolCalls={[toolCall]}
           expandTools
           compactionNotices={[]}
-          rewindNotices={[]}
           statusMessages={[]}
           transcriptViewKey={0}
           config={{ show_thinking_in_chat: false }}

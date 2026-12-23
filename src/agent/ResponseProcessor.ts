@@ -50,7 +50,7 @@ import {
 class ModelStreamRecoveryError extends Error {
   readonly code = 'model_stream_recovery_exhausted';
   constructor(reason: string) {
-    super(`Model stream failed after one recovery attempt: ${reason}`);
+    super(`The reply broke off twice: ${reason}. Send a message to go on.`);
     this.name = 'ModelStreamRecoveryError';
   }
 }
@@ -119,9 +119,9 @@ export interface ResponseContext {
   reclaimContext: () => Promise<void>;
 }
 
-/** What a recorded reply keeps of the reasoning before it. */
-const reasoningOf = ({ thinking, thoughtTiming }: LLMResponse): Pick<Message, 'thinking' | 'thinkingStartTime' | 'thinkingEndTime'> =>
-  ({ thinking, ...thoughtTiming });
+/** When a reply was made, and the reasoning before it. Its text began before now, and stays above what was done meanwhile. */
+const historyOf = ({ thinking, thoughtTiming, repliedAt }: LLMResponse): Pick<Message, 'thinking' | 'thinkingStartTime' | 'thinkingEndTime' | 'timestamp'> =>
+  ({ thinking, ...thoughtTiming, timestamp: repliedAt ?? Date.now() });
 
 /**
  * Processes LLM responses and coordinates validation/retry logic
@@ -177,11 +177,11 @@ export class ResponseProcessor {
       // potentially incomplete tool calls.
       if (response.content || response.thinking) {
         this.conversationManager.addMessage({
-          role: 'assistant', content: response.content || '', ...reasoningOf(response),
-          timestamp: Date.now(), metadata: { agentName: context.agentName, partial: true },
+          role: 'assistant', content: response.content || '', ...historyOf(response),
+          metadata: { agentName: context.agentName, partial: true },
         });
       }
-      throw new ModelStreamRecoveryError(response.error_message || 'Connection lost before the response completed');
+      throw new ModelStreamRecoveryError(response.error_message || 'the connection was closed');
     }
 
     // GAP 2: Partial response due to HTTP error (mid-stream interruption)
@@ -208,8 +208,7 @@ export class ResponseProcessor {
               arguments: tc.function.arguments,
             },
           })),
-          ...reasoningOf(response),
-          timestamp: Date.now(),
+          ...historyOf(response),
           metadata: {
             agentName: context.agentName,
             partial: true,
@@ -259,8 +258,7 @@ export class ResponseProcessor {
             arguments: tc.function.arguments,
           },
         })),
-        ...reasoningOf(response),
-        timestamp: Date.now(),
+        ...historyOf(response),
         metadata: {
           agentName: context.agentName,
         },
@@ -333,8 +331,7 @@ export class ResponseProcessor {
         role: 'assistant',
         content: '', // Truly empty - no content, no tool calls
         // No tool_calls since toolCalls.length === 0
-        ...reasoningOf(response),
-        timestamp: Date.now(),
+        ...historyOf(response),
         metadata: {
           agentName: context.agentName,
         },
@@ -396,8 +393,7 @@ export class ResponseProcessor {
       const assistantMessage: Message = {
         role: 'assistant',
         content,
-        ...reasoningOf(response),
-        timestamp: Date.now(),
+        ...historyOf(response),
         metadata: {
           agentName: context.agentName,
           outputLimited: true,
@@ -521,8 +517,7 @@ export class ResponseProcessor {
       role: 'assistant',
       content: response.content || '',
       tool_calls: toolCallsForMessage,
-      ...reasoningOf(response),
-      timestamp: Date.now(),
+      ...historyOf(response),
       metadata: {
         ...(Object.keys(tool_visibility).length > 0 ? { tool_visibility } : {}),
         ...(Object.keys(tool_context).length > 0 ? { tool_context } : {}),
@@ -877,7 +872,7 @@ export class ResponseProcessor {
       role: 'assistant',
       content: content,
       ...response.thoughtTiming,
-      timestamp: Date.now(),
+      timestamp: response.repliedAt ?? Date.now(),
       metadata: {
         // Models are not sent the reasoning of a finished answer again, so it is not in `thinking`.
         ...(response.thinking && { shownThinking: response.thinking }),

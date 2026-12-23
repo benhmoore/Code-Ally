@@ -37,7 +37,7 @@ export class UserToolRunner {
     // It is on screen from the start, and part of the conversation once it cannot split a call from its result.
     agent.getSession().addDisplayMessage(typed);
     const call = await this.run({
-      toolName: 'bash', args: { command }, description: 'Execute user command', userCommand: true,
+      toolName: 'bash', args: { command }, description: command, userCommand: true,
     }, signal);
     await agent.recordTogether([typed, ...call]);
   }

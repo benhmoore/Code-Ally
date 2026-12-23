@@ -26,7 +26,8 @@ import { logger } from '../services/Logger.js';
 import { API_TIMEOUTS, ID_GENERATION, RETRY_CONFIG } from '../config/constants.js';
 import { reasoningRequestFields, resolveModelProfile } from './modelProfile.js';
 import { buildRequestHeaders } from './requestHeaders.js';
-import { createHttpResponseError, httpRecoverySuggestions, readResponseJsonWithTimeout, readResponseTextWithTimeout, readWithTimeout, runWithRetries, StreamProgressDeadline } from './httpTransport.js';
+import { createHttpResponseError, readResponseJsonWithTimeout, readResponseTextWithTimeout, readWithTimeout, runWithRetries, StreamProgressDeadline } from './httpTransport.js';
+import { brokenReply, failedResponse } from './modelFailure.js';
 import { validateToolCalls } from './toolCalls.js';
 import { imageInputUnavailable, isImageInputRejection, prepareMessageImages } from './messageImages.js';
 import { emitModelRetryActivity } from './retryActivity.js';
@@ -165,19 +166,19 @@ export class OpenAICompatClient extends ModelClient {
         signal,
         maxFailures: options.retryPolicy === 'foreground' ? RETRY_CONFIG.MAX_CONSECUTIVE_FAILURES : 3,
         maxTotalMs: RETRY_CONFIG.MAX_TOTAL_REQUEST_TIME,
-        onRetry: (label, delaySec, attemptNum) => {
-          logger.debug(`[OPENAI_COMPAT] ${label} on request ${requestId}, retrying in ${delaySec}s (attempt ${attemptNum})...`);
+        onRetry: (label, delayMs, attemptNum) => {
+          logger.debug(`[OPENAI_COMPAT] ${label} on request ${requestId}, retrying in ${Math.round(delayMs)}ms (attempt ${attemptNum})...`);
           emitModelRetryActivity(eventStream, {
             requestId,
             label,
-            delaySeconds: delaySec,
+            delayMs,
             attempt: attemptNum,
             parentId,
           });
         },
         onInterrupted: () => ({ role: 'assistant', content: '', interrupted: true }),
         onError: (error: any) => {
-          return this.handleRequestError(error);
+          return failedResponse(error, this._endpoint);
         },
         attempt: async (attempt) => {
           const execute = async (): Promise<LLMResponse> => validateToolCalls(
@@ -548,7 +549,7 @@ export class OpenAICompatClient extends ModelClient {
         thinking: thinking || undefined,
         error: true,
         partial: true,
-        error_message: `Response interrupted: ${error.message}`,
+        error_message: brokenReply(error),
         _content_was_streamed: contentWasStreamed,
       } as LLMResponse;
     } finally {
@@ -632,20 +633,4 @@ export class OpenAICompatClient extends ModelClient {
 
     return result;
   }
-
-  private handleRequestError(error: any): LLMResponse {
-    const errorMsg = error?.message || String(error);
-    const suggestions = httpRecoverySuggestions(error) ?? [
-      'Verify the endpoint exposes an OpenAI-compatible /v1/chat/completions API',
-      'Check the api_key / Authorization header if the endpoint requires auth',
-      'Confirm the model name matches one served by the endpoint',
-    ];
-    return {
-      role: 'assistant',
-      content: `Error communicating with OpenAI-compatible endpoint: ${errorMsg}\n\nSuggested fixes:\n${suggestions.map(s => `- ${s}`).join('\n')}`,
-      error: true,
-      suggestions,
-    };
-  }
-
 }

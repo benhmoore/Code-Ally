@@ -7,7 +7,7 @@
 
 import { ChildProcess } from 'child_process';
 import { logger } from './Logger.js';
-import type { StatusReminder } from '../types/index.js';
+import type { StatusReminder, TaskEnd } from '../types/index.js';
 import { formatDuration } from '../utils/time.js';
 import { signalBashProcess, waitForBashClose } from '../utils/bashProcess.js';
 
@@ -125,6 +125,8 @@ export interface ProcessInfo {
   pid: number;
   /** Original command that was executed */
   command: string;
+  /** What it is for, in the words of whoever ran it */
+  description?: string;
   /** ChildProcess instance */
   process: ChildProcess;
   /** Circular buffer containing process output */
@@ -144,6 +146,19 @@ export interface ProcessInfo {
   /** Unix timestamp when process exited (null while running) */
   exitTime: number | null;
 }
+
+/** How a process ended, or that it has not. One that was told to stop did not fail. */
+export function processOutcome(info: ProcessInfo): { status: 'running' } | TaskEnd {
+  if (info.status !== 'exited') return { status: 'running' };
+  const endTime = info.exitTime ?? Date.now();
+  if (info.exitSignal || info.terminationSignal) return { status: 'cancelled', endTime };
+  return info.exitCode === 0 ? { status: 'done', endTime }
+    : { status: 'error', endTime, error: commandFailure(info.exitCode) };
+}
+
+/** Why a command that ran to its end counts as failed. */
+export const commandFailure = (exitCode: number | null): string =>
+  exitCode === null ? 'Command terminated without an exit code' : `Command exited with code ${exitCode}`;
 
 /**
  * Manages a collection of background bash processes

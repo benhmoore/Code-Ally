@@ -60,6 +60,14 @@ describe('ReadTool', () => {
   });
 
   describe('execute', () => {
+    it.each([['a\nb\n', 2], ['a\nb', 2], ['a\n\n', 2], ['\n', 1], ['', 1]])('counts the lines of %j', async (content, lines) => {
+      await fs.writeFile(testFile, content);
+      const result = await readTool.execute({ file_path: testFile });
+      expect(result.total_lines).toBe(lines);
+      expect(result.content).toContain(`[${lines} line${lines === 1 ? '' : 's'}]`);
+      expect(String(result.display_content).split('\n')).toHaveLength(lines);
+    });
+
     it('checks formatted output against the conversation allowance without a batch', async () => {
       const { ContextBudgetService } = await import('@services/ContextBudgetService.js');
       const budgets = new ContextBudgetService();
@@ -319,7 +327,7 @@ describe('ReadTool', () => {
 
       expect(result.success).toBe(false); // Tool fails when ALL files fail
       expect(result.error).toBeDefined();
-      expect(result.error).toContain('Failed to read');
+      expect(result.error).toBe(`File not found: ${path.join(tempDir, 'nonexistent.txt')}`);
     });
 
     it('should require file_path parameter', async () => {

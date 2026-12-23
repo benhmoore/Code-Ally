@@ -77,7 +77,7 @@ describe('a command after !', () => {
     await runner.runCommand('echo hi', '!echo hi', signal);
     const [name, args, id, isRetry, passed, isUserInitiated, isContextFile, agentName, context] = executeTool.mock.calls[0]!;
     expect({ name, args, isRetry, isUserInitiated, isContextFile, agentName }).toEqual({
-      name: 'bash', args: { command: 'echo hi', description: 'Execute user command' },
+      name: 'bash', args: { command: 'echo hi', description: 'echo hi' },
       isRetry: false, isUserInitiated: true, isContextFile: false, agentName: 'main',
     });
     expect(id).toBe(recorded[1]!.tool_calls![0]!.id);

@@ -28,10 +28,11 @@ afterEach(() => {
 function setup() {
   const task = {
     id: 'agent-review', agentType: 'review', mode: 'background', status: 'done',
-    startTime: 1, endTime: 2, result: 'important findings', error: null, consumed: false, ownerId: undefined as string | undefined,
+    description: 'Review the parser', taskPrompt: 'Review', startTime: 1, endTime: 2, result: 'important findings', error: null, consumed: false, ownerId: undefined as string | undefined,
   };
   const manager = {
     listTasks: () => [task],
+    findTask: () => task,
     drainCompletedResults: vi.fn(() => {
       if (task.consumed) return [];
       task.consumed = true;
@@ -99,7 +100,8 @@ describe('useTaskWake', () => {
     await new Promise((resolve) => setTimeout(resolve, 80));
 
     expect(submit).toHaveBeenCalledOnce();
-    expect(submit).toHaveBeenCalledWith(expect.stringContaining('important findings'));
+    expect(submit).toHaveBeenCalledWith(expect.stringContaining('important findings'),
+      [{ kind: 'arrival', from: 'agent', status: 'done', subject: 'Review the parser' }]);
     expect(manager.acknowledgeCompletedResults).toHaveBeenCalledWith([task.id]);
     expect(taskRegistry.isWatched(task.id)).toBe(false);
   });

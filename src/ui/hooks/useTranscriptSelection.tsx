@@ -7,16 +7,12 @@
  * and can extend past what is visible.
  */
 
-import React, { useContext, useEffect, useRef, useState } from 'react';
-import { Box, renderToString, type DOMElement } from 'ink';
-import { logger } from '@services/Logger.js';
+import { useEffect, useRef, useState } from 'react';
+import type { DOMElement } from 'ink';
 import type { MouseEvent, TerminalInputStream } from '@utils/terminalInput.js';
-import { CopyMarksContext, createCopyMarks } from '../contexts/CopyMarksContext.js';
-import { TerminalContext, useTerminalDimensions } from '../contexts/TerminalContext.js';
-import { TerminalImagesContext } from '../contexts/TerminalImagesContext.js';
 import { absoluteLayout, type LayoutNode } from '../utils/pointer.js';
-import { continuesBelow, highlightSpan, parseRendered, selectedText, wordAt,
-  type RenderedText, type RowRange, type Span } from '../utils/textSelection.js';
+import { continuesBelow, highlightSpan, selectedText, wordAt, type RowRange, type Span } from '../utils/textSelection.js';
+import type { TextOf } from './useRenderedEntries.js';
 
 /** Null when the drag began where there is no conversation text. */
 export type SelectionHandler = (text: string | null) => void;
@@ -64,49 +60,24 @@ const EDGE_SCROLL_MS = 50;
 const EDGE_SCROLL_MAX_ROWS = 3;
 const NO_HIGHLIGHTS: ReadonlyMap<string, readonly Span[]> = new Map();
 
-export function useTranscriptSelection<T extends { key: string }>({ input, width, renderItem, onSelect }: {
+export function useTranscriptSelection<T extends { key: string }>({ input, width, textOf, onSelect }: {
   input: TerminalInputStream | undefined;
   width: number;
-  renderItem: (entry: T) => React.ReactNode;
+  textOf: TextOf<T>;
   onSelect: SelectionHandler | undefined;
 }) {
   const [highlights, setHighlights] = useState(NO_HIGHLIGHTS);
   const view = useRef<SelectionView<T> | null>(null);
-  const terminal = useTerminalDimensions();
-  const images = useContext(TerminalImagesContext);
-  const latest = useRef({ width, renderItem, onSelect, terminal, images });
-  latest.current = { width, renderItem, onSelect, terminal, images };
+  const latest = useRef({ width, onSelect });
+  latest.current = { width, onSelect };
 
   const [controller] = useState(() => {
-    let rendered = new WeakMap<T, { text: RenderedText; width: number; renderItem: unknown }>();
     let drag: Drag | undefined;
     let selection: { range: Range; text: string; width: number } | undefined;
     let shown = '';
     let edgeTimer: ReturnType<typeof setInterval> | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     let lastPress = { at: 0, count: 0, row: -1, column: -1 };
-
-    /** An entry as it is drawn, whether or not it is on screen. Must not run during a React commit. */
-    const textOf = (entry: T): RenderedText => {
-      const { width, renderItem, terminal, images } = latest.current;
-      const known = rendered.get(entry);
-      if (known && known.width === width && known.renderItem === renderItem) return known.text;
-      let text: RenderedText = { rows: [], indent: 0 };
-      try {
-        text = parseRendered(renderToString(
-          <TerminalContext.Provider value={terminal}>
-            <TerminalImagesContext.Provider value={images}>
-              <CopyMarksContext.Provider value={createCopyMarks()}>
-                <Box width={width} flexDirection="column">{renderItem(entry)}</Box>
-              </CopyMarksContext.Provider>
-            </TerminalImagesContext.Provider>
-          </TerminalContext.Provider>, { columns: width }));
-      } catch (error) {
-        logger.warn('[SELECTION] Could not read the text of an entry:', error);
-      }
-      rendered.set(entry, { text, width, renderItem });
-      return text;
-    };
 
     const entryIndex = (key: string) => view.current?.entries.findIndex(entry => entry.key === key) ?? -1;
 
@@ -292,7 +263,6 @@ export function useTranscriptSelection<T extends { key: string }>({ input, width
         clearTimeout(refreshTimer);
         refreshTimer = undefined;
         drag = undefined;
-        rendered = new WeakMap();
       },
     };
   });

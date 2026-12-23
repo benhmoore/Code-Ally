@@ -314,12 +314,10 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     emit(E.COMPACTION_COMPLETE, { oldContextUsage: 42, newContextUsage: 10, threshold: 80 });
     expect(store.getSnapshot()).toMatchObject({ contextUsage: 10, isCompacting: false,
       statusMessages: [{ id: 'retry', message: 'retry two' }],
-      compactionNotices: [{ oldContextUsage: 42, threshold: 80 }],
     });
     emit(E.COMPACTION_START);
     emit(E.COMPACTION_COMPLETE, { error: true });
     expect(store.getSnapshot().isCompacting).toBe(false);
-    expect(store.getSnapshot().compactionNotices).toHaveLength(1);
   });
 
   it('never declares a call successful without a result and settles missing outcomes at turn end', () => {

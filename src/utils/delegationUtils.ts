@@ -108,7 +108,7 @@ export function cancelRunningBackgroundAgents(): void {
   }
   for (const task of manager.listTasks()) {
     if (task.status === 'running') {
-      manager.cancelTask(task.id);
+      manager.cancelTask(task.id, true);
     }
   }
 }

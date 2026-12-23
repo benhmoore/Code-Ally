@@ -27,7 +27,8 @@ import { logger } from '../services/Logger.js';
 import { API_TIMEOUTS, ID_GENERATION, RETRY_CONFIG } from '../config/constants.js';
 import { reasoningRequestFields, resolveModelProfile } from './modelProfile.js';
 import { buildRequestHeaders } from './requestHeaders.js';
-import { createHttpResponseError, httpRecoverySuggestions, isStreamTimeoutError, readResponseJsonWithTimeout, readResponseTextWithTimeout, readWithTimeout, runWithRetries, StreamProgressDeadline } from './httpTransport.js';
+import { createHttpResponseError, isStreamTimeoutError, readResponseJsonWithTimeout, readResponseTextWithTimeout, readWithTimeout, runWithRetries, StreamProgressDeadline } from './httpTransport.js';
+import { brokenReply, failedResponse } from './modelFailure.js';
 import { normalizeOllamaMessages, type OllamaMessage } from './ollamaMessages.js';
 import { imageInputUnavailable, isImageInputRejection } from './messageImages.js';
 import { validateToolCalls } from './toolCalls.js';
@@ -303,12 +304,12 @@ export class OllamaClient extends ModelClient {
         signal,
         maxFailures: options.retryPolicy === 'foreground' ? RETRY_CONFIG.MAX_CONSECUTIVE_FAILURES : 3,
         maxTotalMs: RETRY_CONFIG.MAX_TOTAL_REQUEST_TIME,
-        onRetry: (label, delaySec, attemptNum) => {
-          logger.debug(`[OLLAMA_CLIENT] ${label} on request ${requestId}, retrying in ${delaySec}s (attempt ${attemptNum})...`);
+        onRetry: (label, delayMs, attemptNum) => {
+          logger.debug(`[OLLAMA_CLIENT] ${label} on request ${requestId}, retrying in ${Math.round(delayMs)}ms (attempt ${attemptNum})...`);
           emitModelRetryActivity(eventStream, {
             requestId,
             label,
-            delaySeconds: delaySec,
+            delayMs,
             attempt: attemptNum,
             parentId,
           });
@@ -323,7 +324,7 @@ export class OllamaClient extends ModelClient {
         },
         onError: (error: any) => {
           logger.debug(`[OLLAMA_CLIENT] Non-retryable error on request ${requestId}`);
-          return this.handleRequestError(error);
+          return failedResponse(error, this._endpoint);
         },
         attempt: async (attempt) => {
           const execute = async (): Promise<LLMResponse> => {
@@ -780,7 +781,7 @@ export class OllamaClient extends ModelClient {
             thinking: aggregatedThinking || undefined,
             error: true,
             partial: true,
-            error_message: `Response interrupted: ${error.message}`,
+            error_message: brokenReply(error),
             _content_was_streamed: contentWasStreamed,
           } as LLMResponse;
         }
@@ -887,62 +888,4 @@ export class OllamaClient extends ModelClient {
       logger.warn('Failed to convert function_call to tool_calls:', error);
     }
   }
-
-  /**
-   * Handle request errors and generate user-friendly responses
-   */
-  private handleRequestError(error: any): LLMResponse {
-    const errorMsg = error.message || String(error);
-    logger.debug('[OLLAMA_CLIENT] handleRequestError called');
-    logger.debug('[OLLAMA_CLIENT] Error message:', errorMsg);
-    logger.debug('[OLLAMA_CLIENT] Error type:', error.constructor.name);
-    logger.debug('[OLLAMA_CLIENT] HTTP status:', error.httpStatus);
-
-    let suggestions: string[];
-
-    const protocolSuggestions = httpRecoverySuggestions(error);
-    if (protocolSuggestions) {
-      suggestions = protocolSuggestions;
-    } else if (errorMsg.includes('ECONNREFUSED')) {
-      suggestions = [
-        'Start Ollama service: `ollama serve`',
-        'Check if another process is using port 11434',
-      ];
-    } else if (errorMsg.includes('404')) {
-      suggestions = [
-        'Check if the model is available: `ollama list`',
-        `Pull the model if needed: \`ollama pull ${this._modelName}\``,
-      ];
-    } else if (errorMsg.includes('timeout')) {
-      suggestions = [
-        'Try increasing the timeout in configuration',
-        'Check your internet connection',
-        'Verify Ollama server is running properly',
-      ];
-    } else if (error instanceof SyntaxError) {
-      suggestions = [
-        'Try restarting Ollama: `ollama serve`',
-        'Check if the model supports function calling',
-        'Verify model compatibility with Code Ally',
-      ];
-    } else {
-      suggestions = [
-        'Check that Ollama is running: `ollama serve`',
-        'Verify Ollama is accessible at the configured endpoint',
-        'Check the Ollama logs for errors',
-      ];
-    }
-
-    const errorContent = `Error communicating with Ollama: ${errorMsg}\n\nSuggested fixes:\n${suggestions.map(s => `- ${s}`).join('\n')}`;
-    logger.debug('[OLLAMA_CLIENT] Error response content length:', errorContent.length);
-    logger.debug('[OLLAMA_CLIENT] Error response preview:', errorContent.substring(0, 150));
-
-    return {
-      role: 'assistant',
-      content: errorContent,
-      error: true,
-      suggestions,
-    };
-  }
-
 }

@@ -43,6 +43,15 @@ describe('RunSupervisor', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
+  it('keeps keys out of the journal', async () => {
+    const supervisor = createSupervisor();
+    const run = await supervisor.startRun('reach the server', policy);
+    await supervisor.block('The server refused the key sk-fixture0123456789abcdef');
+    const state = await new RunJournalStore(dir).replay(run.runId);
+    expect(JSON.stringify(state)).toContain('The server refused the key');
+    expect(JSON.stringify(state)).not.toContain('sk-fixture');
+  });
+
   it('retains the complete tool claim in snapshots and journal replay', async () => {
     const supervisor = createSupervisor();
     const run = await supervisor.startRun('verify all required behavior', policy);

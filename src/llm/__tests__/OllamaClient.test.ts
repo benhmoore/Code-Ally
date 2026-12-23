@@ -395,7 +395,7 @@ describe('OllamaClient', () => {
       expect(result.content).toBe('Success');
     });
 
-    it('should provide helpful suggestions for 404 errors', async () => {
+    it('says what the server answered and what to do about it', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 404,
@@ -406,7 +406,8 @@ describe('OllamaClient', () => {
 
       const result = await client.send(messages, { stream: false, signal: new AbortController().signal });
 
-      expect(result.suggestions?.some(s => s.includes('ollama list'))).toBe(true);
+      expect(result).toEqual({ role: 'assistant', error: true,
+        content: `${client.endpoint} answered with HTTP 404: Not found. Choose a model that the server has with /model.` });
     });
   });
 

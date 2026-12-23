@@ -141,6 +141,55 @@ export function highlightSpan(range: RowRange): Span | undefined {
   };
 }
 
+/** The cells to read in a row, and what separates them from the row before when it continues that one. */
+const readableCells = (row: CellRow) => row.filter(cell => cell.mark?.kind !== 'decoration');
+
+/** Every place where the text is drawn, in upper or lower case, also across rows that wrapping split. */
+export function findOccurrences(text: RenderedText, needle: string): Span[][] {
+  const wanted = needle.toLowerCase();
+  if (!wanted) return [];
+  const found: Span[][] = [];
+  for (let row = 0; row < text.rows.length;) {
+    let line = '';
+    /** The cell of every character. A space that wrapping dropped has none. */
+    const places: ({ cell: Cell; row: number } | undefined)[] = [];
+    do {
+      const cells = readableCells(text.rows[row]!);
+      const start = line ? cells.findIndex(lineOf) : 0;
+      if (line && lineOf(cells[start])?.spaced) {
+        line += ' ';
+        places.push(undefined);
+      }
+      for (const cell of cells.slice(start)) {
+        const shown = cell.text.toLowerCase();
+        line += shown;
+        places.push(...Array(shown.length).fill({ cell, row }));
+      }
+    } while (continuesBelow(text, row++));
+    for (let at = line.indexOf(wanted); at >= 0; at = line.indexOf(wanted, at + wanted.length)) {
+      const spans: Span[] = [];
+      for (const { cell, row } of new Set(places.slice(at, at + wanted.length).filter(place => place !== undefined))) {
+        const last = spans.at(-1);
+        if (last?.row === row) last.text += cell.text;
+        else spans.push({ row, column: cell.column, text: cell.text });
+      }
+      found.push(spans);
+    }
+  }
+  return found;
+}
+
+/** All text of the first row that has any. */
+export function firstRowSpan({ rows }: RenderedText): Span | undefined {
+  const row = rows.findIndex(cells => cells.some(cell => cell.text !== ' '));
+  const cells = rows[row] ?? [];
+  const first = cells.find(cell => cell.text !== ' ');
+  return first && {
+    row, column: first.column,
+    text: cells.filter(cell => cell.column >= first.column).map(cell => cell.text).join('').trimEnd(),
+  };
+}
+
 /** Characters a double click takes together, so that paths, flags and identifiers come whole. */
 const WORD = /^[\p{L}\p{M}\p{N}_\-+~./\\@%]/u;
 

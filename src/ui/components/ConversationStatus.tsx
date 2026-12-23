@@ -3,17 +3,19 @@ import { Box, Text } from 'ink';
 import { visibleLength } from '@utils/terminalText.js';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { AmbientHints, hint } from '../keys/KeyHints.js';
+import { useKeyOwner } from '../keys/KeyRouter.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import type { BackgroundAgentStatus } from '@services/BackgroundAgentManager.js';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
-import { StatusIndicator } from './StatusIndicator.js';
+import { AgentState, agentStateWord } from './AgentState.js';
+import { LEAVE_AGENT, StatusIndicator } from './StatusIndicator.js';
 import { useConversationSelector, selectActivity, shallowEqual, type ConversationSnapshot, type ConversationSource } from '../hooks/useConversationSelector.js';
 import { joined } from '@utils/format.js';
 
 const selectStatus = (view: ConversationSnapshot) => {
   const { isThinking: isProcessing, ...activity } = selectActivity(view);
-  return { ...activity, isProcessing, isUnanswered: view.request?.answered === false, activity: view.progress?.message, activeToolCalls: view.activeToolCalls };
+  return { ...activity, isProcessing, workingSince: view.workingSince, isUnanswered: view.request?.answered === false, activity: view.progress?.message, retryAt: view.progress?.until, activeToolCalls: view.activeToolCalls };
 };
 type Props = Omit<React.ComponentProps<typeof StatusIndicator>, keyof ReturnType<typeof selectStatus> | 'getQuietSince'> & {
   source: ConversationSource;
@@ -30,32 +32,37 @@ export const ConversationStatus = React.memo(function ConversationStatus({ sourc
 const selectFallback = (view: ConversationViewSnapshot) => view.fallback;
 
 const IDLE_HINTS = [hint('transcript', 'pageUp', 'history'), hint('composer', 'find'), hint('app', 'details')];
+/** A glyph and the space behind it. */
+const GLYPH_WIDTH = 2;
 /** Between the state and the hints. */
 const GAP = 2;
 
-/** How the run of an agent ended. */
-const OUTCOMES = {
-  done: `${GLYPHS.done} Completed`,
-  error: `${GLYPHS.failed} Failed`,
-  cancelled: `${GLYPHS.canceled} Canceled`,
-} as const satisfies Record<Exclude<BackgroundAgentStatus, 'running'>, string>;
+const selectHasHistory = (view: ConversationViewSnapshot) => view.messages.length > 0 || view.activeToolCalls.length > 0;
 
 interface IdleStatusProps {
-  agentName?: string;
-  /** The conversation has ended, and how. */
-  outcome?: keyof typeof OUTCOMES;
+  source: ConversationSource;
+  /** How the work of an agent ended, in its own conversation. */
+  outcome?: Exclude<BackgroundAgentStatus, 'running'>;
+  /** The conversation is one of an agent, which Escape leaves. */
+  child?: boolean;
   /** Nothing can answer yet, which comes before anything else there is to say. */
   noModel?: boolean;
 }
 
-export function IdleStatus({ agentName, outcome, noModel }: IdleStatusProps) {
+export function IdleStatus({ source, outcome, child, noModel }: IdleStatusProps) {
   const theme = useTheme();
   const width = useInnerWidth() - 1;
-  const state = noModel ? joined('No model yet', '/config setup') : joined(outcome ? OUTCOMES[outcome] : `${GLYPHS.waiting} Ready`, agentName);
+  const hasHistory = useConversationSelector(source, selectHasHistory);
+  // Scrolled back, the row above this one says how to scroll.
+  const browsing = useKeyOwner('esc') === 'browsing';
+  const hints = [...(hasHistory ? IDLE_HINTS.slice(Number(browsing)) : []), ...(child ? [LEAVE_AGENT] : [])];
+  const state = noModel ? joined('No model yet', '/config setup') : outcome ? agentStateWord(outcome) : 'Ready';
   return (
     <Box paddingX={1} columnGap={GAP} justifyContent="space-between">
-      <Text {...(noModel ? theme.warning : theme.muted)} wrap="truncate-end">{state}</Text>
-      <AmbientHints hints={IDLE_HINTS} width={width - visibleLength(state) - GAP}/>
+      <Text {...(noModel ? theme.warning : theme.muted)} wrap="truncate-end">
+        {!noModel && <>{outcome ? <AgentState status={outcome}/> : GLYPHS.waiting} </>}{state}
+      </Text>
+      <AmbientHints hints={hints} width={width - visibleLength(state) - (noModel ? 0 : GLYPH_WIDTH) - GAP}/>
     </Box>
   );
 }

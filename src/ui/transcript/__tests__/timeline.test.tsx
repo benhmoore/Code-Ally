@@ -43,10 +43,8 @@ describe('buildTimeline', () => {
       messages: [user('Go', 1), reply('Done', 6)],
       calls: [failed('b', 4), call('a', 2, { toolName: 'agent' }), call('running', 5, { status: 'executing' })],
       statusMessages: [{ id: 'offline', timestamp: 3, message: 'Offline' }],
-      compactionNotices: [{ id: 'c', timestamp: 7, oldContextUsage: 80, threshold: 80 },
-        { id: 'inner', timestamp: 7, oldContextUsage: 80, threshold: 80, parentId: 'a' }],
-      rewindNotices: [{ id: 'r', timestamp: 8, targetMessageIndex: 0 }],
-    })).toEqual(['message-1', 'call-a', 'notice-offline', 'call-b', 'message-6', 'compaction-c', 'rewind-r']);
+      marks: [{ kind: 'compaction', id: 'c', timestamp: 7 }, { kind: 'rewind', id: 'r', timestamp: 8 }],
+    })).toEqual(['message-1', 'call-a', 'notice-offline', 'call-b', 'call-running', 'message-6', 'mark-c', 'mark-r']);
   });
 
   it('keeps the entry of a message as it is while calls change, so that it is not drawn again', () => {
@@ -59,6 +57,15 @@ describe('buildTimeline', () => {
     after.forEach((message, index) => expect(message).toBe(before[index]));
   });
 
+  it('begins the conversation of an agent with what it was asked, and a later run below the earlier ones', () => {
+    const run = { id: 'one', subject: 'Review it', instruction: 'Look at **a.ts**', status: 'running' as const, startTime: 5, endTime: null };
+    const [first] = timeline({ run });
+    expect(first).toMatchObject({ type: 'agent', key: 'agent-one' });
+    expect(searchText(first!)).toBe('Review it\nLook at **a.ts**');
+    expect(keys({ run, messages: [reply('Earlier', 2), reply('Now', 6)], calls: [call('a', 5)] }))
+      .toEqual(['message-2', 'agent-one', 'call-a', 'message-6']);
+  });
+
   it('leaves out what is for the model or shown in another place', () => {
     expect(timeline({
       messages: [
@@ -66,9 +73,30 @@ describe('buildTimeline', () => {
         user('Look at the tests', 2, { metadata: { isInterjection: true, parentId: 'agent-1' } }),
         reply('', 3, { tool_calls: [{ id: 'a', type: 'function', function: { name: 'bash', arguments: {} } }] }),
       ],
-      calls: [call('hidden', 4, { visibleInChat: false }),
-        call('rejected', 5, { toolName: 'write', status: 'error', error: 'Unread lines', error_type: 'validation_error' })],
+      calls: [call('hidden', 4, { visibleInChat: false })],
     })).toEqual([]);
+  });
+
+  it('tells of a rejected edit when the turn ends, unless the file was edited after all', () => {
+    const edit = (id: string, startTime: number, file_path?: string, more: Partial<ToolCallState> = {}) =>
+      call(id, startTime, { toolName: 'write', arguments: { file_path }, ...more });
+    const rejection = { status: 'error', error: 'Unread lines', error_type: 'validation_error' } as const;
+    const calls = [edit('a', 2, 'a.ts', rejection), edit('b', 3, 'b.ts', rejection), edit('nameless', 4, undefined, rejection), edit('a-again', 5, 'a.ts')];
+    const messages = [user('Go', 1)];
+    expect(keys({ messages, calls })).toEqual(['message-1', 'call-b', 'call-a-again']);
+    expect(keys({ messages, calls: calls.slice(0, 1) })).toEqual(['message-1', 'call-a']);
+    // The agent may still correct it.
+    expect(keys({ messages, calls: calls.slice(0, 1), turnRunning: true })).toEqual(['message-1']);
+    // An edit in a later turn is about something else.
+    expect(keys({ messages: [...messages, user('Again', 4)], calls: [calls[0]!, calls[3]!] })).toEqual(['message-1', 'call-a', 'message-4', 'call-a-again']);
+    expect(keys({ messages, calls, expanded: true })).toHaveLength(5);
+  });
+
+  it('keeps a call where it began, whatever comes after it and whatever becomes of it', () => {
+    const others = [call('read', 1, { toolName: 'read', status: 'error' }), failed('b', 3)];
+    const states = (['pending', 'awaiting_user', 'scheduled', 'executing', 'success', 'denied'] as const)
+      .map(status => keys({ calls: [...others, call('slow', 2, { status })], turnRunning: true }));
+    expect(new Set(states.map(String))).toEqual(new Set(['call-read,call-slow,call-b']));
   });
 
   it('shows a steering message where it was sent, without starting a new turn', () => {
@@ -125,9 +153,9 @@ describe('buildTimeline', () => {
     expect(keys({ calls, config: { show_full_tool_output: true } })).toEqual(['call-a', 'call-b']);
   });
 
-  it('leaves routine calls of a running batch to the live region', () => {
+  it('has one row for the routine calls of a running batch, where the first of them began', () => {
     const calls = [call('a', 1), failed('b', 2), call('c', 3, { status: 'executing' })];
-    expect(keys({ calls, turnRunning: true, batch: { id: 'batch', calls } })).toEqual(['call-b']);
+    expect(keys({ calls, turnRunning: true, batch: { id: 'batch', calls } })).toEqual(['batch', 'call-b']);
   });
 
   it('gives entries that would share a key different ones', () => {
@@ -208,6 +236,10 @@ describe('a resumed conversation', () => {
     const config = { ...DEFAULT_CONFIG, model: 'fixture' };
     const agent = new Agent(model as never, tools, stream, { config }, undefined, new PermissionManager(trust));
     await agent.sendMessage('Fix the notes');
+    // Approved, and stopped by the user after it had begun.
+    replies.push({ tool_calls: [request('stopped', 'bash', { command: 'echo begun; sleep 30', description: 'Wait for it' })] });
+    stream.subscribe(E.TOOL_OUTPUT_CHUNK, event => { if (event.id === 'stopped') agent.interrupt({ kind: 'user_cancel' }); });
+    await agent.sendMessage('Now wait');
     await agent.cleanup();
     trust.cleanup();
     await sessions.forceSave();
@@ -222,17 +254,18 @@ describe('a resumed conversation', () => {
     const resumed = new ConversationViewStore(new ActivityStream(), () => prepareConversationResume(saved).state.transcript, reconstruct);
 
     const entriesOf = (store: ConversationViewStore, expanded: boolean) => {
-      const { messages, activeToolCalls } = store.getSnapshot();
-      return timeline({ messages, calls: activeToolCalls, expanded }).map(({ key, type, timestamp }) => ({ key, type, timestamp }));
+      const { messages, activeToolCalls, marks } = store.getSnapshot();
+      return timeline({ messages, calls: activeToolCalls, marks, expanded }).map(({ key, type, timestamp }) => ({ key, type, timestamp }));
     };
     const drawn = (store: ConversationViewStore, columns: number, expandTools: boolean) => {
-      const { messages, activeToolCalls } = store.getSnapshot();
+      const { messages, activeToolCalls, marks } = store.getSnapshot();
       return renderToString(
         <TerminalContext.Provider value={deriveWidths(columns, 200)}>
-          <ConversationView messages={messages} activeToolCalls={activeToolCalls} transcriptViewKey={0} expandTools={expandTools}/>
+          <ConversationView messages={messages} activeToolCalls={activeToolCalls} marks={marks} transcriptViewKey={0} expandTools={expandTools}/>
         </TerminalContext.Provider>, { columns });
     };
-    expect(entriesOf(resumed, false).map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message', 'call', 'call', 'thought', 'message']);
+    expect(entriesOf(resumed, false).map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message', 'call', 'call', 'thought', 'message', 'message', 'call', 'mark']);
+    expect(drawn(resumed, 100, true)).toContain('begun');
     for (const expanded of [false, true]) {
       expect(entriesOf(resumed, expanded)).toEqual(entriesOf(live, expanded));
       for (const columns of [100, 44]) expect(drawn(resumed, columns, expanded)).toBe(drawn(live, columns, expanded));

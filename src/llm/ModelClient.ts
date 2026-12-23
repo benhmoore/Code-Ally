@@ -118,6 +118,8 @@ export interface LLMResponse {
   thinking?: string;
   /** When the reasoning started and ended, for clients that report it. */
   thoughtTiming?: { thinkingStartTime?: number; thinkingEndTime: number };
+  /** When its text began to arrive. What the user does while it is written comes after it. */
+  repliedAt?: number;
   /** Internal flag indicating content was streamed */
   _content_was_streamed?: boolean;
   /** Internal flag for UI coordination */
@@ -126,8 +128,6 @@ export interface LLMResponse {
   interrupted?: boolean;
   /** Indicates if an error occurred */
   error?: boolean;
-  /** Error suggestions for the user */
-  suggestions?: string[];
   /** Validation errors for tool calls */
   validation_errors?: string[];
   /** Flag indicating tool call validation failed */

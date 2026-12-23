@@ -53,6 +53,24 @@ describe('BackgroundAgentManager', () => {
     expect(a).not.toBe(b);
   });
 
+  it('notes in the conversation of an ended agent how a command ended that it left running', () => {
+    const call = { id: 'command', toolName: 'bash', status: 'success', arguments: {}, startTime: 1, task: { id: 'shell-1', status: 'running' } };
+    const other = { ...call, id: 'other' };
+    const completedView = { messages: [], activeToolCalls: [call, other], isThinking: false, isCompacting: false, contextUsage: 0, statusMessages: [], marks: [] };
+    const ended = makeTask('t1', { status: 'done', completedView: completedView as never });
+    const unrelated = makeTask('t2', { status: 'done', completedView: { ...completedView, activeToolCalls: [other] } as never });
+    const untouched = unrelated.completedView;
+    manager.addTask(ended);
+    manager.addTask(unrelated);
+    manager.recordTaskEnd('command', { status: 'error', endTime: 9, error: 'Command exited with code 3' });
+    expect(ended.completedView!.activeToolCalls.map(({ task }) => task)).toEqual([
+      { id: 'shell-1', status: 'error', endTime: 9, error: 'Command exited with code 3' }, { id: 'shell-1', status: 'running' },
+    ]);
+    // A new object, because that is how a frozen conversation is seen to change.
+    expect(ended.completedView).not.toBe(completedView);
+    expect(unrelated.completedView).toBe(untouched);
+  });
+
   it('adds, gets, and lists tasks', () => {
     const t = makeTask('t1');
     manager.addTask(t);

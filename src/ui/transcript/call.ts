@@ -7,7 +7,8 @@ import { defaultSubtextFilePath, type BaseTool } from '@tools/BaseTool.js';
 import { stripAnsi } from '@utils/terminalText.js';
 import { isModelOnlyToolOutput } from '@utils/toolResultContent.js';
 import { formatDisplayName, plural } from '@utils/format.js';
-import { commandSummary } from '../utils/permissionPresentation.js';
+import { commandSummary, permissionDecisionText } from '../utils/permissionPresentation.js';
+import { outcomeOf } from './outcome.js';
 
 export interface DetailSettings {
   show_full_tool_output?: boolean;
@@ -17,10 +18,7 @@ export interface DetailSettings {
 export const isOpen = (call: ToolCallState, settings?: DetailSettings): boolean =>
   settings?.show_full_tool_output === true || call.expanded === true || call.alwaysShowFullOutput === true;
 
-/**
- * An edit rejected before it touched the file. The model gets the reason and
- * corrects its own arguments, so the user only needs it when inspecting details.
- */
+/** An edit rejected before it touched the file. The model gets the reason and corrects its own arguments. */
 export const isRejectedEdit = (call: ToolCallState): boolean =>
   call.status === 'error' && call.error_type === 'validation_error'
   && (call.toolName === 'apply-patch' || call.toolName === 'write') && !call.interjections?.length;
@@ -91,6 +89,9 @@ const stripTrailing = (text: string): string => text.replace(/^(?:[ \t]*\n)+/, '
 
 /** Everything a search should find a call by. */
 export const callSearchText = (call: ToolCallState, settings?: DetailSettings): string => [
-  callName(call), callTarget(call), oneLine(call.arguments?.description), oneLine(call.arguments?.command),
-  call.diffPreview?.filePath, call.mcp?.warning, call.error, isOpen(call, settings) ? callOutput(call) : '',
+  outcomeOf(call).word, callName(call), callTarget(call), oneLine(call.arguments?.description), oneLine(call.arguments?.command),
+  call.diffPreview?.filePath, call.mcp?.warning, call.error, call.task?.error, permissionDecisionText(call.permissionDecision),
+  call.userCommand || isOpen(call, settings) ? callOutput(call) : '',
+  ...isOpen(call, settings) ? [callParameters(call), call.arguments?.task_prompt, call.arguments?.task,
+    call.diffPreview?.patch, call.diffPreview?.oldContent, call.diffPreview?.newContent] : [],
 ].filter(Boolean).join('\n');

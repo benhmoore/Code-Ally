@@ -7,7 +7,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import type { Message } from '../types/index.js';
+import type { Message, UndoneFile } from '../types/index.js';
 import type {
   PatchMetadata,
   UndoFileEntry,
@@ -30,7 +30,7 @@ export interface UndoPatchManager {
 /** Subset of Agent the rewind flow depends on */
 export interface RewindableAgent {
   getMessages(): readonly Message[];
-  rewindToMessage(userMessageIndex: number): Promise<string>;
+  rewindToMessage(userMessageIndex: number, files?: UndoReport): Promise<string>;
   noteUndoneFiles(filePaths: readonly string[]): void;
 }
 
@@ -63,21 +63,10 @@ export interface RewindTarget {
   message: Message;
 }
 
-/** Everything the UI needs to repaint itself after a successful rewind */
-export interface RewindOutcome {
-  /** Its place among the submitted messages. */
-  targetIndex: number;
-  targetTimestamp?: number;
-  targetMessageContent: string;
+/** What became of the files in a rewind. */
+export interface UndoReport {
   undoneFiles: UndoneFile[];
   failedRestorations: string[];
-}
-
-/** What becomes of a file when its changes are undone. */
-export type UndoOutcome = 'restored' | 'recreated' | 'deleted';
-export interface UndoneFile {
-  path: string;
-  outcome: UndoOutcome;
 }
 
 /** What undoing does to one file, however many changes it takes. */
@@ -209,39 +198,29 @@ export class UndoCoordinator {
   }
 
   /**
-   * Restore files (when requested) and rewind conversation history.
+   * Go back to a message, and return its text so that it can be sent again.
    *
    * A file that cannot be restored is reported, and never stops the rewind.
    */
-  async performRewind(id: string, restoreFiles: boolean): Promise<RewindOutcome> {
+  async performRewind(id: string, restoreFiles: boolean): Promise<string> {
     const agent = this.deps.getAgent();
     const target = this.rewindTargets().find(candidate => candidate.id === id);
     if (!target) throw new Error(STALE_REWIND_TARGET_MESSAGE);
     const targetTimestamp = target.message.timestamp;
 
-    const { undoneFiles, failedRestorations } = restoreFiles && targetTimestamp !== undefined
-      ? await this.restoreFiles(targetTimestamp)
-      : { undoneFiles: [], failedRestorations: [] };
+    const files = restoreFiles && targetTimestamp !== undefined ? await this.restoreFiles(targetTimestamp) : undefined;
 
     // Filesystem work can yield. Resolve again immediately before truncation.
     // Agent.rewindToMessage counts every user-role turn, including model input.
     const allUsers = agent.getMessages().filter(message => message.role === 'user');
     const submitted = allUsers.filter(isSubmittedPrompt);
-    const targetIndex = identifyTargets(submitted).indexOf(id);
-    const current = submitted[targetIndex];
+    const current = submitted[identifyTargets(submitted).indexOf(id)];
     if (!current) throw new Error(STALE_REWIND_TARGET_MESSAGE);
-    const original = await agent.rewindToMessage(allUsers.indexOf(current));
-
-    return {
-      targetIndex,
-      targetTimestamp,
-      targetMessageContent: current.metadata?.submittedContent ?? original,
-      undoneFiles,
-      failedRestorations,
-    };
+    const original = await agent.rewindToMessage(allUsers.indexOf(current), files);
+    return current.metadata?.submittedContent ?? original;
   }
 
-  private async restoreFiles(timestamp: number): Promise<Pick<RewindOutcome, 'undoneFiles' | 'failedRestorations'>> {
+  private async restoreFiles(timestamp: number): Promise<UndoReport> {
     try {
       if (!(await this.patches.getPatchesSinceTimestamp(timestamp)).length) return { undoneFiles: [], failedRestorations: [] };
       const { files: planned } = await this.previewRewind(timestamp);

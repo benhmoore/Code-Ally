@@ -1,15 +1,17 @@
-import type { Completion } from '@services/completion.js';
+import { applyCompletion, type Completion } from '@services/completion.js';
 
 export type CompletionKey = 'enter' | 'tab';
 
 /**
  * What a key does with a suggestion: the one policy for the keys and the hints.
  * Enter may run a complete slash command, or leave what is typed alone when
- * that is already valid. Tab always completes. `chosen` is a suggestion the
- * user went to with the arrows, which says that it is meant.
+ * that is already valid, or is the suggestion itself. Tab always completes.
+ * `chosen` is a suggestion the user went to with the arrows, which says that it
+ * is meant.
  */
-export function completionEffect(completion: Completion, key: CompletionKey, chosen: boolean): 'send' | 'run' | 'insert' {
+export function completionEffect(completion: Completion, key: CompletionKey, chosen: boolean, typed: string): 'send' | 'run' | 'insert' {
   if (key === 'tab') return 'insert';
   if (completion.settled && !chosen) return 'send';
-  return completion.complete ? 'run' : 'insert';
+  if (completion.complete) return 'run';
+  return applyCompletion(typed, completion, false).text.trimEnd() === typed.trimEnd() ? 'send' : 'insert';
 }

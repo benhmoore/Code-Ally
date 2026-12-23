@@ -1,5 +1,6 @@
 import type { UndoFileEntry } from '@services/PatchManager.js';
-import { UndoCoordinator, type UndoOutcome } from '@services/UndoCoordinator.js';
+import type { UndoOutcome } from '@shared/index.js';
+import { UndoCoordinator } from '@services/UndoCoordinator.js';
 import { confirmationPage } from '../pages/confirmation.js';
 import { page, type PageSource } from '../pages/page.js';
 import { displayPath } from '@utils/pathUtils.js';

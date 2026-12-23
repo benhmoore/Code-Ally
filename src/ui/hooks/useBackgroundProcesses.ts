@@ -1,63 +1,34 @@
-/**
- * useBackgroundProcesses Hook
- *
- * Provides real-time count of running background bash processes.
- * Subscribes to activity events to update when processes start/stop.
- */
-
-import { useState, useEffect } from 'react';
+/** The number of commands running in the background, whichever agent started them. */
+import { useEffect, useState } from 'react';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { useActivityStreamContext } from '../contexts/ActivityContext.js';
 import { ActivityEventType } from '@shared/index.js';
 
-/**
- * Hook to get the count of running background bash processes
- *
- * @returns Number of currently running background processes
- */
+/** Lets the process manager settle first. */
+const SETTLE_MS = 50;
+
+const countRunning = (): number =>
+  ServiceRegistry.getInstance().get('bash_process_manager')?.listProcesses().filter(({ status }) => status === 'running').length ?? 0;
+
 export function useBackgroundProcesses(): number {
-  const [processCount, setProcessCount] = useState(0);
+  const [count, setCount] = useState(countRunning);
   const activityStream = useActivityStreamContext();
 
   useEffect(() => {
-    // Get initial count
-    const updateCount = () => {
-      const registry = ServiceRegistry.getInstance();
-      const processManager = registry.get('bash_process_manager');
-
-      if (processManager) {
-        const processes = processManager.listProcesses();
-        const runningCount = processes.filter(p => p.status === 'running').length;
-        setProcessCount(runningCount);
-      }
-    };
-
-    // Update initial count
-    updateCount();
-
-    // Subscribe to activity events to update count when tools complete
-    // TOOL_CALL_END events fire when bash commands start/complete
-    const unsubscribeToolEnd = activityStream.subscribe(ActivityEventType.TOOL_CALL_END, (event) => {
-      const toolName = event.data?.toolName;
-      // Update count when bash-related tools execute
-      if (toolName === 'bash' || toolName === 'kill-shell') {
-        // Small delay to let process manager update
-        setTimeout(updateCount, 50);
-      }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => setCount(countRunning());
+    update();
+    // An agent has a stream of its own, which only the whole tree of streams includes.
+    const stop = activityStream.observeTree(({ type }) => {
+      if (type !== ActivityEventType.TOOL_CALL_END && type !== ActivityEventType.BACKGROUND_PROCESS_EXIT) return;
+      clearTimeout(timer);
+      timer = setTimeout(update, SETTLE_MS);
     });
-
-    // Subscribe to background process exit events
-    // This ensures the count updates when processes exit on their own
-    const unsubscribeProcessExit = activityStream.subscribe(ActivityEventType.BACKGROUND_PROCESS_EXIT, () => {
-      // Update count when background process exits
-      setTimeout(updateCount, 50);
-    });
-
     return () => {
-      unsubscribeToolEnd();
-      unsubscribeProcessExit();
+      clearTimeout(timer);
+      stop();
     };
   }, [activityStream]);
 
-  return processCount;
+  return count;
 }

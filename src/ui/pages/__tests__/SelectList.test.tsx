@@ -43,15 +43,15 @@ describe('moving', () => {
   it('pages by what fits and goes to the first and last row', async () => {
     const press = mount(<Harness rows={many(30)} height={10}/>);
     await press(KEY.pageDown);
-    expect(selectedLine(press.frame())).toBe('> Row 8');
+    expect(selectedLine(press.frame())).toBe('> Row 9');
     await press('\x1b[F');
     expect(selectedLine(press.frame())).toBe('> Row 29');
-    expect(press.frame()).toContain('↑ 22 more');
+    expect(press.frame()).toContain('↑ 21 more');
     await press(KEY.pageUp);
-    expect(selectedLine(press.frame())).toBe('> Row 21');
+    expect(selectedLine(press.frame())).toBe('> Row 20');
     await press('\x1b[H');
     expect(selectedLine(press.frame())).toBe('> Row 0');
-    expect(press.frame()).toContain('↓ 22 more');
+    expect(press.frame()).toContain('↓ 21 more');
   });
 
   it('skips rows that cannot be used and says why', async () => {

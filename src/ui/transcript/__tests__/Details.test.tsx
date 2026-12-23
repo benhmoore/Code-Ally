@@ -38,6 +38,13 @@ describe('the output of a command the user ran', () => {
     expect(ran(15, { expanded: true })).not.toContain('more');
     expect(ran(15, { expanded: false })).not.toContain('row 1');
   });
+
+  it('is all there is to see of a short one that failed', () => {
+    const failed = { status: 'error', error: 'Exited with code 1' } as const;
+    expect(ran(2, failed)).toBe('✕ Bash\n  ↳ row 1\n    row 2\n  ↳ Exited with code 1');
+    expect(ran(15, failed)).toMatch(/ctrl\+o shows all\n {2}↳ Exited with code 1$/);
+    expect(ran(2, { ...failed, expanded: false })).toBe('✕ Bash\n  ↳ Exited with code 1 · ctrl+o details');
+  });
 });
 
 describe('CallView', () => {
@@ -135,6 +142,17 @@ describe('CallView', () => {
       expect(drawn(edit({ status: 'executing', executionStartTime: Date.now() }))).not.toContain('added 39');
       expect(drawn(edit())).toBe('✓ Write · a.ts · +40 −0');
       expect(drawn(edit({ expanded: true }))).toContain('added 39');
+    });
+
+    it('says what a check found that the edit is to blame for, and nothing about errors from before', () => {
+      const checked = (file_check: object) => drawn(edit({ expanded: true, diffPreview: undefined,
+        result: { success: true, error: '', file_check: file_check as never } }));
+      const before = { passed: false, errors: [], pre_existing_errors: 59, message: 'This edit introduced no new errors.' };
+      expect(checked(before)).toBe('✓ Write');
+      expect(checked({ passed: true, errors: [] })).toBe('✓ Write');
+      expect(checked({ ...before, errors: [{ line: 2, message: "Cannot find name 'x'" }, { line: 3, message: 'More' }] }))
+        .toBe("✓ Write\n  ↳ ✕ File check failed: Cannot find name 'x'");
+      expect(checked({ passed: false, skipped: 'No tsconfig.json', errors: [] })).toBe('✓ Write\n  ↳ File check skipped: No tsconfig.json');
     });
 
     it('is copied without line numbers and gutters, and long lines in one piece', () => {

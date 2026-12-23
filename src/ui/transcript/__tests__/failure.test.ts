@@ -19,6 +19,14 @@ describe('summarizeFailure', () => {
     expect(summarizeFailure(call('Tests failed\n  at line 3'), 80)).toEqual({ text: 'Tests failed', shortened: true });
   });
 
+  it('shortens a long path in the middle rather than losing the cause behind it', () => {
+    const path = `/private/${'a-long-directory-name/'.repeat(6)}missing.txt`;
+    const failure = summarizeFailure(call(`Failed to read ${path}: File not found`), 40)!;
+    expect(failure.shortened).toBe(true);
+    expect(failure.text).toMatch(/^Failed to read \/private\/a-long.*….*\/missing\.txt: File not found$/);
+    expect(summarizeFailure(call(`Failed to read ${path}: File not found`), 200)).toMatchObject({ shortened: false });
+  });
+
   it('stops after three rows', () => {
     const failure = summarizeFailure(call(words(40)), 20)!;
     expect(failure.shortened).toBe(true);
@@ -50,6 +58,15 @@ describe('failureText', () => {
     const denied = { status: 'denied', error_type: 'permission_denied' } as const;
     expect(failureText(call('The user denied permission for bash. Ask the user what to do instead.', denied))).toBe('');
     expect(failureText(call('Access outside the project is not allowed', denied))).toBe('Access outside the project is not allowed');
+  });
+
+  it('leaves out a reason that only repeats the state', () => {
+    const interrupted = { status: 'cancelled', error_type: 'interrupted' } as const;
+    for (const text of ['Permission request interrupted', 'Command interrupted by user', 'Tool execution interrupted by user'])
+      expect(failureText(call(text, interrupted))).toBe('');
+    expect(failureText(call('Form canceled by user', { status: 'cancelled', error_type: 'form_cancelled' }))).toBe('');
+    const told = 'Tool execution interrupted before the edit was committed.';
+    expect(failureText(call(told, interrupted))).toBe(told);
   });
 
   it('does not run terminal codes from a command', () => {

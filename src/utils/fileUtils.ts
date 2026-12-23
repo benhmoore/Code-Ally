@@ -43,3 +43,10 @@ export function isBinaryContent(content: string, sampleSize: number = BUFFER_SIZ
   // Binary if >10% are control characters
   return controlCount / sample.length > 0.1;
 }
+
+/** The lines of a text. The line break that ends the last one does not begin another. */
+export function linesOf(content: string): string[] {
+  const lines = content.split('\n');
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
+  return lines;
+}

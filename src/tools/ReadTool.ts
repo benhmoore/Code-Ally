@@ -13,7 +13,7 @@ import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import { resolvePath } from '../utils/pathUtils.js';
 import { validateIsFile, isBlockedDevicePath } from '../utils/pathValidator.js';
-import { isBinaryContent } from '../utils/fileUtils.js';
+import { isBinaryContent, linesOf } from '../utils/fileUtils.js';
 import { isImageFile, loadImageForModel } from '../utils/imageUtils.js';
 import { formatError } from '../utils/errorUtils.js';
 import { TOOL_OUTPUT_ESTIMATES, TOOL_LIMITS } from '../config/toolDefaults.js';
@@ -25,6 +25,12 @@ import * as readline from 'readline';
 import { plural, joined } from '../utils/format.js';
 
 const BINARY_DISPLAY = 'Binary file, not shown';
+
+/** Most reasons name the file already. */
+function readFailure(filePath: string, error: unknown): string {
+  const reason = formatError(error);
+  return reason.includes(resolvePath(filePath)) ? reason : `Failed to read ${filePath}: ${reason}`;
+}
 
 export class ReadTool extends BaseTool {
   readonly name = 'read';
@@ -255,7 +261,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
         return await this.readImage(filePath, executionContext);
       } catch (error) {
         return this.formatErrorResponse(
-          `Failed to read ${filePath}: ${formatError(error)}`,
+          readFailure(filePath, error),
           'file_error'
         );
       }
@@ -284,7 +290,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       read = await this.readFile(filePath, selection, allowance, executionContext);
     } catch (error) {
       return this.formatErrorResponse(
-        `Failed to read ${filePath}: ${formatError(error)}`,
+        readFailure(filePath, error),
         'file_error'
       );
     }
@@ -682,8 +688,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       };
     }
 
-    // Split into lines
-    const lines = content.split('\n');
+    const lines = linesOf(content);
     const totalLines = lines.length;
 
     // Calculate actual start line

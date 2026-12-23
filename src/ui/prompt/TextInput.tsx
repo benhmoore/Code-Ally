@@ -1,18 +1,17 @@
 /** An editable text: draws the state of an editor and turns keys into changes of it. */
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { Box, Text } from 'ink';
 import { truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { useSurfaceColumns, useSurfaceFocus, useSurfaceInputRows } from '../contexts/SurfaceViewportContext.js';
+import { useListWindow, WindowedList } from '../components/ListWindow.js';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { useKeys, useKeyScope } from '../keys/KeyRouter.js';
 import { resolveEditing, type EditingAction, type KeyPress } from '../keys/keymap.js';
 import type { Style } from '@utils/terminalStyle.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { slideWindow } from '../utils/layout.js';
 import {
   edit, editableText, layoutRows, nextBoundary, onOneLine, rowOf, verticalTarget, type EditAction, type EditorState, type Motion, type Span,
 } from './editor.js';
-import { joined } from '@utils/format.js';
 
 const MOTIONS: Partial<Record<EditingAction, { type: 'move' | 'delete' | 'cut'; to: Motion }>> = {
   left: { type: 'move', to: 'left' },
@@ -56,6 +55,7 @@ export interface TextInputProps {
   promptText?: string;
   /** Stands for every character of a secret. */
   mask?: string;
+  /** Rows for the text and the lines that count what is out of view. */
   maxVisibleRows?: number;
   /** Available columns when nested inside a narrower interaction surface. */
   availableWidth?: number;
@@ -75,11 +75,12 @@ export function TextInput({
   const promptWidth = bordered || showPrompt ? visibleLength(promptText) : 0;
   // The border and its padding, or the margin of an inline input.
   const overhead = bordered ? 4 : 1;
-  const width = Math.max(promptWidth + 1, (availableWidth ?? surfaceWidth ?? innerWidth) - overhead);
+  // The prompt has a column of its own, so that every row of the text starts in the same place.
+  const width = Math.max(1, (availableWidth ?? surfaceWidth ?? innerWidth) - overhead - promptWidth);
 
   // One mask for each index, so that a place in the text is a place on screen.
   const shown = mask ? text.replace(/[^\n]/g, mask) : text;
-  const rows = useMemo(() => layoutRows({ text: shown, cursor }, width, width - promptWidth), [shown, cursor, width, promptWidth]);
+  const rows = useMemo(() => layoutRows({ text: shown, cursor }, width), [shown, cursor, width]);
   const cursorRow = rowOf(rows, cursor);
 
   const apply = (action: EditAction): boolean => {
@@ -126,26 +127,19 @@ export function TextInput({
   useKeys(useKeyScope(), handleKey, isActive);
 
   const surfaceRows = useSurfaceInputRows() ?? Infinity;
-  const size = Math.max(1, Math.min(maxVisibleRows ?? rows.length, surfaceRows, rows.length));
-  const scroll = useRef(0);
-  scroll.current = slideWindow({ start: scroll.current, size, count: rows.length, selected: cursorRow });
-  const first = scroll.current;
-  const below = rows.length - first - size;
-  // Text out of sight is counted, where that does not cost the last row of text.
-  const hidden = size > 1 && size < surfaceRows
-    ? joined(first > 0 && `↑ ${first} more`, below > 0 && `↓ ${below} more`) : '';
-  const focusRef = useSurfaceFocus(isActive, cursorRow - first);
+  const view = useListWindow({ count: rows.length, room: Math.max(1, Math.min(maxVisibleRows ?? Infinity, surfaceRows)), selected: cursorRow });
+  const counter = view.above > 0 ? 1 : 0;
+  const focusRef = useSurfaceFocus(isActive, counter + cursorRow - view.start);
 
-  const content = rows.slice(first, first + size).map(({ start, end }, index) => {
-    const row = first + index;
+  const content = rows.slice(view.start, view.end).map(({ start, end }, index) => {
+    const row = view.start + index;
     const isPlaceholder = !text;
-    const line = isPlaceholder ? truncateAnsiToWidth(placeholder, width - promptWidth) : shown.slice(start, end);
+    const line = isPlaceholder ? truncateAnsiToWidth(placeholder, width) : shown.slice(start, end);
     const style = isPlaceholder ? theme.muted : undefined;
     const at = cursor - start;
     const after = row === cursorRow && showCursor ? nextBoundary(line, at) : -1;
     return (
       <Box key={row}>
-        {promptWidth > 0 && row === 0 && <Text {...(tone ?? (showCursor ? theme.accent : theme.muted))}>{promptText}</Text>}
         {/* An empty text takes no row, and what is below would move once the cursor is here. */}
         {after < 0 ? <Text {...style}>{line || ' '}</Text> : (
           <Text>
@@ -161,14 +155,17 @@ export function TextInput({
   return (
     <Box ref={focusRef} flexDirection="column" width="100%">
       <Box
-        flexDirection="column"
         width="100%"
         {...(bordered
           ? { borderStyle: 'round' as const, borderColor: tone?.color, borderDimColor: !tone, paddingX: 1 }
           : { marginLeft: showPrompt ? 0 : 1 })}
       >
-        {content}
-        {hidden && <Text {...theme.muted} wrap="truncate-end">{hidden}</Text>}
+        {promptWidth > 0 && (
+          <Box width={promptWidth} flexShrink={0} marginTop={counter}>
+            <Text {...(tone ?? (showCursor ? theme.accent : theme.muted))}>{promptText}</Text>
+          </Box>
+        )}
+        <Box flexDirection="column" flexGrow={1}><WindowedList window={view}>{content}</WindowedList></Box>
       </Box>
     </Box>
   );

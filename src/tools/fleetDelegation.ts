@@ -4,14 +4,14 @@
  * Launch returns after admission; only an explicit wait joins the child run.
  */
 
-import { BackgroundAgentManager, BackgroundAgentStatus, type BackgroundAgentTask } from '../services/BackgroundAgentManager.js';
+import { agentTaskEnd, BackgroundAgentManager, BackgroundAgentStatus, type BackgroundAgentTask } from '../services/BackgroundAgentManager.js';
 import { agentProgress } from '../services/agentProgress.js';
 import { Agent } from '../agent/Agent.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityEventType } from '../types/index.js';
 import { PERMISSION_MESSAGES } from '../config/constants.js';
-import { formatError } from '../utils/errorUtils.js';
+import { describeError } from '../utils/errorUtils.js';
 import type { AgentMessagingService } from '../services/AgentMessagingService.js';
 import { logger } from '../services/Logger.js';
 
@@ -62,7 +62,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     if (admittedTask) {
       admittedTask.status = 'error';
       admittedTask.acceptingMessages = false;
-      admittedTask.error = formatError(error);
+      admittedTask.error = describeError(error);
       admittedTask.endTime = Date.now();
       admittedTask.consumed = true;
       p.manager.removeTask(admittedTask.id);
@@ -75,6 +75,11 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
   const stopRouteTracking = p.subAgent.getActivityStream?.().subscribe(ActivityEventType.STATUS_MESSAGE, event => {
     if (event.data?.route) task.routedModel = event.data.route.model;
   });
+  // The call that started this in the parent's conversation, unless it was a message.
+  const caller = p.publishCompletion === false ? undefined : p.parentAgent;
+  const childView = p.subAgent.getConversationView?.();
+  const stopWatchingApprovals = caller && childView?.subscribe(() => caller.getConversationView?.().setTaskWaiting(p.callId,
+    childView.getSnapshot().activeToolCalls.some(call => call.status === 'awaiting_user')));
   // Defer execution until the complete settlement promise has been installed.
   const execute = async () => { task.result = await p.run(); };
   const execution = task.inputQueue
@@ -96,7 +101,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
         status = 'cancelled';
       }
     } catch (error) {
-      task.error = formatError(error);
+      task.error = describeError(error);
       status = 'error';
     }
     task.acceptingMessages = false;
@@ -110,13 +115,14 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     const view = p.subAgent.getConversationView?.().getSnapshot();
     if (view) task.completedView = structuredClone(view);
     stopRouteTracking?.();
+    stopWatchingApprovals?.();
     task.completedModel = task.routedModel ?? p.subAgent.getModelClient?.().modelName;
     const cleanupFailures: unknown[] = [];
     try { await p.cleanup(); }
     catch (error) {
       cleanupFailures.push(error);
       status = 'error';
-      task.error = [task.error, `Delegation cleanup failed: ${formatError(error)}`].filter(Boolean).join('\n');
+      task.error = [task.error, `Delegation cleanup failed: ${describeError(error)}`].filter(Boolean).join('\n');
     }
     if (cleanupFailures.length) {
       task.finalizationError = new AggregateError(cleanupFailures, 'Delegation cleanup failed');
@@ -128,8 +134,10 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     task.status = status;
     task.endTime = Date.now();
     task.inputQueue?.leaveUnsent();
-    if (p.publishCompletion !== false && p.parentAgent && p.messaging) {
-      p.messaging.publishCompletion(task, p.parentAgent);
+    if (caller) {
+      caller.recordTaskEnd?.(p.callId, agentTaskEnd(task));
+      p.manager.recordTaskEnd(p.callId, agentTaskEnd(task));
+      p.messaging?.publishCompletion(task, caller);
     }
     try {
       {
@@ -157,7 +165,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
       }
     } catch (error) {
       task.status = 'error';
-      task.error = [task.error, `Delegation publication failed: ${formatError(error)}`].filter(Boolean).join('\n');
+      task.error = [task.error, `Delegation publication failed: ${describeError(error)}`].filter(Boolean).join('\n');
       task.finalizationError = new AggregateError([...cleanupFailures, error], 'Delegation finalization failed');
       throw task.finalizationError;
     }

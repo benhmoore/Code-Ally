@@ -13,19 +13,21 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ChildProcess } from 'child_process';
 import { TIMEOUT_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { formatError } from '../utils/errorUtils.js';
-import { CircularBuffer } from '../services/BashProcessManager.js';
+import { CircularBuffer, commandFailure, processOutcome } from '../services/BashProcessManager.js';
 import { spawnBashCommand, waitForBashClose, waitForBashSpawn } from '../utils/bashProcess.js';
 import { safeShellEnvironment } from '../utils/shellEnvironment.js';
 
 const MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_CHUNK_BYTES = 64 * 1024;
 
-function combineOutputStreams(stdout: string, stderr: string): string {
-  if (stdout && stderr) {
-    return `stdout:\n${stdout}${stdout.endsWith('\n') ? '' : '\n'}stderr:\n${stderr}`;
-  }
-  return stdout || stderr;
-}
+const endLine = (text: string): string => !text || text.endsWith('\n') ? text : `${text}\n`;
+
+/** Both streams as a terminal shows them. */
+const shownOutput = (stdout: string, stderr: string): string => stderr ? endLine(stdout) + stderr : stdout;
+
+/** Both streams with their names, for a file that is searched later. */
+const namedOutput = (stdout: string, stderr: string): string =>
+  stdout && stderr ? `stdout:\n${endLine(stdout)}stderr:\n${stderr}` : stdout || stderr;
 
 class BoundedOutputBuffer {
   private chunks: string[] = [];
@@ -301,11 +303,11 @@ export class BashTool extends BaseTool {
 
     // Branch on execution mode
     if (runInBackground) {
-      return this.executeCommand(command, workingDir, Infinity, this.currentAbortSignal, readPlan, true, blocksCompletion);
+      return this.executeCommand(command, workingDir, Infinity, this.currentAbortSignal, readPlan, true, blocksCompletion, args.description);
     } else {
       // Existing foreground execution
       try {
-        const result = await this.executeCommand(command, workingDir, timeout, this.currentAbortSignal, readPlan);
+        const result = await this.executeCommand(command, workingDir, timeout, this.currentAbortSignal, readPlan, false, false, args.description);
         return result;
       } catch (error) {
         return this.formatErrorResponse(
@@ -397,6 +399,7 @@ export class BashTool extends BaseTool {
     readPlan?: ReadCommandPlan,
     initiallyBackground = false,
     blocksCompletion = false,
+    description?: string,
   ): Promise<ToolResult> {
     const stdoutBuffer = new BoundedOutputBuffer();
     const stderrBuffer = new BoundedOutputBuffer();
@@ -409,6 +412,7 @@ export class BashTool extends BaseTool {
     const backgroundOutput = new CircularBuffer(10000, MAX_CAPTURE_BYTES);
     const shellId = `shell-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const startTime = Date.now();
+    const callId = this.currentCallId;
 
     // Check for known interactive patterns
     const interactiveCheck = this.checkInteractiveCommand(command);
@@ -449,7 +453,7 @@ export class BashTool extends BaseTool {
         if (backgrounded || closed || !child.pid || child.exitCode !== null || child.signalCode !== null
           || cancellation.signal.aborted || abortSignal?.aborted || !processManager) return false;
         try {
-          processManager.addProcess({ id: shellId, ownerId, pid: child.pid, command, process: child,
+          processManager.addProcess({ id: shellId, ownerId, pid: child.pid, command, description, process: child,
             outputBuffer: backgroundOutput, startTime, status: 'running', exitCode: null,
             exitSignal: null, terminationSignal: null, blocksCompletion, exitTime: null });
         } catch (error) { admissionError = formatError(error); throw error; }
@@ -460,7 +464,7 @@ export class BashTool extends BaseTool {
         abortSignal?.removeEventListener('abort', abortHandler);
         unregisterForeground?.();
         registry.get('background_task_registry')?.markWatched(shellId);
-        resolve(this.formatSuccessResponse({ shell_id: shellId, pid: child.pid, command,
+        resolve(this.formatSuccessResponse({ _task: shellId, shell_id: shellId, pid: child.pid, command,
           message: `Command continues in background: ${shellId}`, blocks_completion: blocksCompletion }));
         return true;
       };
@@ -526,6 +530,11 @@ export class BashTool extends BaseTool {
         info.exitCode = code;
         info.exitSignal = child.signalCode;
         info.exitTime = Date.now();
+        const outcome = processOutcome(info);
+        if (callId && outcome.status !== 'running') {
+          registry.get('agent')?.recordTaskEnd(callId, outcome);
+          registry.get('background_agent_manager')?.recordTaskEnd(callId, outcome);
+        }
         activityStream.emit({ id: `bg-exit-${shellId}`, type: ActivityEventType.BACKGROUND_PROCESS_EXIT,
           timestamp: Date.now(), data: { shellId, exitCode: code, exitSignal: child.signalCode, command } });
       };
@@ -567,7 +576,7 @@ export class BashTool extends BaseTool {
               {
                 content: stdout,
                 stderr,
-                display_content: combineOutputStreams(stdout, stderr),
+                display_content: shownOutput(stdout, stderr),
                 return_code: returnCode,
               },
             )
@@ -585,7 +594,7 @@ export class BashTool extends BaseTool {
             {
               content: stdout,
               stderr,
-              display_content: combineOutputStreams(stdout, stderr),
+              display_content: shownOutput(stdout, stderr),
               return_code: returnCode,
             },
           ));
@@ -598,9 +607,9 @@ export class BashTool extends BaseTool {
 
         // Only an observed zero exit code establishes success.
         if (returnCode !== 0) {
-          const reason = returnCode === null
-            ? `Command terminated ${child.signalCode ? `by signal ${child.signalCode}` : 'without an exit code'}`
-            : `Command exited with code ${returnCode}`;
+          const reason = returnCode === null && child.signalCode
+            ? `Command terminated by signal ${child.signalCode}`
+            : commandFailure(returnCode);
           resolve(
             this.formatErrorResponse(
               reason,
@@ -609,7 +618,7 @@ export class BashTool extends BaseTool {
               {
                 content: stdout,
                 stderr,
-                display_content: combineOutputStreams(stdout, stderr),
+                display_content: shownOutput(stdout, stderr),
                 return_code: returnCode,
               },
             )
@@ -621,6 +630,7 @@ export class BashTool extends BaseTool {
             this.formatSuccessResponse({
               content: stdout,
               stderr: stderr, // Warnings/info that appeared on stderr
+              ...(stderr && { display_content: shownOutput(stdout, stderr) }),
               return_code: returnCode ?? 0,
               ...(intermediateNonzero && {
                 warning: `An earlier step returned nonzero (${intermediateNonzero.status}, at or after \`${intermediateNonzero.step}\`) ` +
@@ -687,7 +697,7 @@ export class BashTool extends BaseTool {
     const stdout = typeof result.content === 'string' ? result.content : '';
     const stderr = typeof result.stderr === 'string' ? result.stderr : '';
 
-    const combined = combineOutputStreams(stdout, stderr);
+    const combined = namedOutput(stdout, stderr);
     if (combined) return combined;
 
     return super.getPersistableOutput(result);

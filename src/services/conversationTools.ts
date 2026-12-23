@@ -1,8 +1,10 @@
 import { boundPreview, isModelOnlyMessage } from './conversationBounds.js';
 import { editTargets } from '../utils/editTargets.js';
 import { toolEndStatus } from '../utils/toolStatus.js';
-import type { Message, ToolCallAnnotation, ToolCallState } from '../types/index.js';
+import type { CallTask, Message, TaskEnd, ToolCallAnnotation, ToolCallState } from '../types/index.js';
+import type { BackgroundTask } from './BackgroundTaskRegistry.js';
 import type { ToolManager } from '../tools/ToolManager.js';
+import { marksOf } from '../utils/conversationMarks.js';
 import { resolveDisplayContent } from '../utils/toolResultContent.js';
 
 /** Merge replayed and live annotations without depending on a mounted row. */
@@ -15,6 +17,26 @@ export function mergeToolAnnotations(...groups: ReadonlyArray<readonly ToolCallA
     merged.push(entry);
   }
   return merged.sort((left, right) => left.timestamp - right.timestamp);
+}
+
+/** How the work ended that calls left running, by the call. */
+export function taskEndsIn(messages: readonly Message[]): Map<string, TaskEnd> {
+  return new Map(messages.flatMap(message => marksOf(message).flatMap(mark => {
+    if (mark.kind !== 'task') return [];
+    const { kind: _kind, callId, ...end } = mark;
+    return [[callId, end] as const];
+  })));
+}
+
+/** The calls once the work that one of them left running has ended. */
+export const withTaskEnd = (calls: readonly ToolCallState[], callId: string, end: TaskEnd): ToolCallState[] =>
+  calls.map(call => call.id === callId && call.task ? { ...call, task: { ...call.task, ...end, awaitingUser: undefined } } : call);
+
+/** Work that nobody saw end, and that this process does not know, ended with the process that ran it. */
+function taskState(id: string, end: TaskEnd | undefined, known: BackgroundTask | undefined): CallTask {
+  if (end) return { id, ...end };
+  if (!known) return { id, status: 'interrupted' };
+  return { id, status: known.status, ...(known.endTime && { endTime: known.endTime }), ...(known.error && { error: known.error }) };
 }
 
 /**
@@ -30,11 +52,17 @@ export function mergeToolAnnotations(...groups: ReadonlyArray<readonly ToolCallA
  *
  * @param messages - Array of messages from the session
  * @param serviceRegistry - Service registry to look up tool definitions
+ * @param findTask - Looks up background work of this process, which may still run
  * @returns Array of reconstructed ToolCallState objects
  */
-export function reconstructToolCallsFromMessages(messages: Message[], serviceRegistry: { get: (name: 'tool_manager') => ToolManager | null | undefined }): ToolCallState[] {
+export function reconstructToolCallsFromMessages(
+  messages: Message[],
+  serviceRegistry: { get: (name: 'tool_manager') => ToolManager | null | undefined },
+  findTask?: (id: string) => BackgroundTask | undefined,
+): ToolCallState[] {
   const toolCalls: ToolCallState[] = [];
   const interjections = new Map<string, ToolCallAnnotation[]>();
+  const taskEnds = taskEndsIn(messages);
   const toolResultsMap = new Map<string, {
     output: string;
     error?: string;
@@ -171,9 +199,10 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
         }
 
         const facts = status === 'success' ? {
-          ...(edited && display?.file_check?.passed === false && { file_check: display.file_check }),
+          ...(edited && display?.file_check && { file_check: display.file_check }),
           ...(display?.files_read !== undefined && { files_read: display.files_read }),
           ...(display?.total_lines !== undefined && { total_lines: display.total_lines }),
+          ...(display?.total_matches !== undefined && { total_matches: display.total_matches }),
         } : {};
 
         const toolCallState: ToolCallState = {
@@ -208,6 +237,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           ...(agentModel !== undefined && { agentModel }),
           ...(assistantToolContext?.userCommand && { userCommand: true as const }),
           ...(target !== undefined && { target }),
+          ...(display?.task && { task: taskState(display.task, taskEnds.get(tc.id), findTask?.(display.task)) }),
         };
 
         toolCalls.push(toolCallState);

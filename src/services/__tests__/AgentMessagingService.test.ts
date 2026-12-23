@@ -18,7 +18,7 @@ async function tick() { await new Promise<void>(resolve => setImmediate(resolve)
 function actor(id: string) {
   let busy = false;
   const messages: Array<{ text: string; context: any }> = [];
-  const interjections: Array<{ text: string; source: unknown }> = [];
+  const mail: Array<{ text: string; source: unknown; settle: (read: boolean) => void }> = [];
   const queue = new ConversationInputQueue(() => busy);
   const view = new ConversationViewStore(new ActivityStream(), () => [], () => []);
   resources.push(() => { queue.close(); view.close(); });
@@ -29,8 +29,8 @@ function actor(id: string) {
   const value = {
     getInstanceId: () => id, getInputQueue: () => queue, getConversationView: () => view,
     canAcceptSteering: () => busy && steering,
-    addUserInterjection: vi.fn((text: string, source: unknown) => interjections.push({ text, source })),
-    interrupt: vi.fn(),
+    recordTogether: vi.fn(async (_messages: unknown) => {}),
+    mail, interruptionManager: { announceArrival: vi.fn() }, interrupt: vi.fn(),
     sendMessage: vi.fn(async (text: string, context: any = {}) => {
       if (busy) throw new Error('Concurrent agent turn');
       busy = true;
@@ -45,7 +45,7 @@ function actor(id: string) {
   };
   const runtime = new SessionRuntime({ view, input: queue, isProcessing: () => busy, isInterruptible: () => busy, steer: () => false,
     execute: text => value.sendMessage(text), cancel: () => queue.cancel(), resume: () => {}, close: async () => queue.close() });
-  return { agent: value as unknown as Agent, messages, interjections, queue,
+  return { agent: value as unknown as Agent, messages, mail, recorded: value.recordTogether, interrupt: value.interrupt, queue,
     setOperation: (next?: () => Promise<void>) => { operation = next; },
     allowSteering: () => { steering = true; }, maxConcurrent: () => maxConcurrent };
 }
@@ -94,7 +94,7 @@ describe('agent message ownership', () => {
     await f.service.cleanup();
   });
 
-  it('steers an active recipient with agent provenance and no concurrent turn', async () => {
+  it('waits for the next step of an active recipient, with agent provenance and no concurrent turn', async () => {
     const f = fixture();
     const running = deferred();
     f.child.setOperation(() => running.promise);
@@ -102,8 +102,12 @@ describe('agent message ownership', () => {
     const task = await f.launch();
     await tick();
     const receipt = await f.service.send(f.main.agent, 'child', 'new finding');
-    expect(receipt.status).toBe('delivered');
-    expect(f.child.interjections[0]!.source).toMatchObject({ messageId: receipt.message_id, sender: 'main' });
+    expect(receipt.status).toBe('queued');
+    expect(f.child.interrupt).not.toHaveBeenCalled();
+    expect(f.child.mail[0]!.source).toMatchObject({ messageId: receipt.message_id, sender: 'main', arrival: { from: 'message', subject: 'Ally' } });
+    f.child.mail[0]!.settle(true);
+    await tick();
+    expect(f.service.getDelivery(receipt.message_id)?.status).toBe('delivered');
     expect(f.child.messages).toHaveLength(1);
     running.resolve();
     await f.manager.getTask(task.taskId)!.promise;
@@ -235,6 +239,20 @@ describe('agent message ownership', () => {
       await vi.waitFor(() => expect(f.main.messages).toHaveLength(1));
       await f.service.cleanup();
     });
+  });
+
+  it.each([[true, 0], [false, 1]])('wakes the owner for an agent that was stopped, unless the user stopped both: %s', async (withOwner, turns) => {
+    const f = fixture();
+    const task = f.manager.createTask({ agentType: 'agent', taskPrompt: 'work', callId: 'call', subAgent: f.child.agent, pooledAgent: null });
+    f.manager.addTask(task);
+    f.manager.cancelTask(task.id, withOwner);
+    task.status = 'cancelled';
+    f.service.publishCompletion(task, f.main.agent);
+    await vi.waitFor(() => expect(task.consumed).toBe(true));
+    await f.main.queue.whenIdle();
+    expect(f.main.messages).toHaveLength(turns);
+    expect(f.main.recorded).toHaveBeenCalledTimes(1 - turns);
+    await f.service.cleanup();
   });
 
   it('retains a cancelled completion until a later successful canonical admission', async () => {

@@ -200,10 +200,11 @@ describe('an instruction for an agent', () => {
 describe('a turn nobody asked for', () => {
   it('is not in the queue that can be edited, and is told apart from a prompt', async () => {
     const ui = setup({ busy: true });
-    void ui.submitter.wake('The build finished', ui.route);
+    const work = [{ kind: 'arrival', from: 'command', status: 'done', subject: 'npm run build' }] as const;
+    void ui.submitter.wake('The build finished', work, ui.route);
     expect(ui.session.getSnapshot().pendingInputs).toEqual([]);
     await ui.endTurn();
-    expect(ui.agent.sendMessage).toHaveBeenCalledExactlyOnceWith('The build finished', { taskWake: true }, undefined);
+    expect(ui.agent.sendMessage).toHaveBeenCalledExactlyOnceWith('The build finished', { taskWake: work }, undefined);
     expect(ui.history.addCommand).not.toHaveBeenCalled();
   });
 });
@@ -375,21 +376,5 @@ describe('what comes with a message', () => {
     todo_manager.getInProgressTodo.mockReturnValue(todos[1]);
     await ui.submit(`see @${path.join(directory, 'a.ts')}`);
     expect(todo_manager.setTodos).toHaveBeenCalledOnce();
-  });
-});
-
-describe('an interrupted turn', () => {
-  it('offers to undo what was changed since the last prompt, ignoring what nobody wrote', async () => {
-    const getPatchesSinceTimestamp = vi.fn(async () => [{}]);
-    const ui = setup({ services: { patch_manager: { getPatchesSinceTimestamp } } });
-    ui.recorded.push(
-      { role: 'user', content: 'Edit', timestamp: 10 },
-      { role: 'user', content: 'Evidence', timestamp: 20, metadata: { visionObservation: true } } as Message,
-    );
-    ui.agent.getTurnSnapshot.mockReturnValue({ terminationReason: 'interrupted' });
-    ui.agent.sendMessage.mockResolvedValueOnce(PERMISSION_MESSAGES.USER_FACING_INTERRUPTION);
-    await ui.submit('Edit');
-    expect(getPatchesSinceTimestamp).toHaveBeenCalledWith(10);
-    expect(ui.conversation().at(-1)![1]).toContain('/undo');
   });
 });

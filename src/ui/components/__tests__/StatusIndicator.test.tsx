@@ -8,8 +8,10 @@ import { deriveWidths, TerminalContext } from '../../contexts/TerminalContext.js
 import type { ToolCallState } from '@shared/index.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { ActivityStream } from '@services/ActivityStream.js';
+import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ConversationViewStore } from '@services/ConversationViewStore.js';
 import { ActivityEventType } from '@shared/index.js';
+import type { Scope } from '../../keys/keymap.js';
 import { SPINNERS } from '../../theme/glyphs.js';
 
 class FakeStdout extends EventEmitter {
@@ -40,15 +42,60 @@ describe('StatusIndicator layout invariant', () => {
     expect(renderFrames(false)).toHaveLength(0);
   });
 
-  test('the idle row names the agent and what the keys do, the state first', () => {
-    const idle = (columns: number, props = {}) => renderToString(
-      <TerminalContext.Provider value={deriveWidths(columns, 30)}><IdleStatus {...props}/></TerminalContext.Provider>, { columns });
+  const talk = frozenConversation({ ...EMPTY_CONVERSATION, messages: [{ role: 'user', content: 'Hello' }] });
+  const idle = (columns: number, props: Partial<React.ComponentProps<typeof IdleStatus>> = {}, scope: Scope = 'composer') => renderToString(
+    <TerminalContext.Provider value={deriveWidths(columns, 30)}>
+      <Owner scope="composer"/><Owner scope="transcript"/><Owner scope="app"/><Owner scope={scope}/><IdleStatus source={talk} {...props}/>
+    </TerminalContext.Provider>, { columns });
+
+  test('the idle row says what the keys do, the state first', () => {
     expect(idle(100)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find · ctrl\+o details$/);
-    expect(idle(100, { outcome: 'done', agentName: 'review' })).toContain('✓ Completed · review');
-    expect(idle(100, { outcome: 'error', agentName: 'review' })).toContain('✕ Failed · review');
-    expect(idle(100, { outcome: 'cancelled', agentName: 'review' })).toContain('⊘ Canceled · review');
-    expect(idle(44, { noModel: true })).toContain('No model yet · /config setup');
     expect(idle(44)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find$/);
+    expect(idle(44, { noModel: true })).toContain('No model yet · /config setup');
+  });
+
+  test('the idle row offers nothing to read before there is a conversation', () => {
+    expect(idle(100, { source: frozenConversation() }).trim()).toBe('○ Ready');
+  });
+
+  test('the idle row leaves scrolling to the row of a transcript that is scrolled back', () => {
+    expect(idle(100, {}, 'browsing')).toMatch(/^ ○ Ready +ctrl\+f find · ctrl\+o details$/);
+  });
+
+  test('the idle row of an agent says how it ended and always how to leave', () => {
+    expect(idle(100, { child: true, outcome: 'done' })).toMatch(/^ ✓ Completed .* · esc back to main$/);
+    expect(idle(100, { child: true, outcome: 'error' })).toContain('✕ Failed');
+    expect(idle(44, { child: true, outcome: 'cancelled' })).toMatch(/^ ⊘ Canceled .*esc back to main$/);
+  });
+
+  test('progress through the todo list says what it counts', () => {
+    const registry = ServiceRegistry.getInstance();
+    registry.registerInstance('todo_manager', { getTodos: () => [{ status: 'completed' }, { status: 'pending' }, { status: 'pending' }] } as never);
+    try {
+      expect(renderFrames(true).at(-1)).toContain('Thinking      · todo 1/3 · 0s · esc interrupt');
+      // The time gives way before the label does.
+      expect(renderToString(<TerminalContext.Provider value={deriveWidths(44, 16)}><Owner scope="composer"/><StatusIndicator isProcessing/></TerminalContext.Provider>,
+        { columns: 44 })).toMatch(/Thinking +· todo 1\/3 · esc interrupt$/);
+    }
+    finally { registry['_services'].delete('todo_manager'); }
+  });
+
+  test('a running agent in view shows both how to stop it and how to leave it', () => {
+    const status = (columns: number, props = {}) => renderToString(<TerminalContext.Provider value={deriveWidths(columns, 30)}>
+      <Owner scope="composer"/><Owner scope="app"/><StatusIndicator isProcessing child {...props}/></TerminalContext.Provider>, { columns });
+    expect(status(100)).toContain('ctrl+c stop · esc back to main');
+    expect(status(44)).toMatch(/Thinking · 0s · ctrl\+c stop · esc back$/);
+    // Ctrl+C clears what is written first.
+    expect(status(100, { hasDraft: true })).not.toContain('ctrl+c');
+    expect(status(100, { isCancelling: true })).toMatch(/Canceling .* · esc back to main/);
+    expect(status(100)).not.toContain('esc interrupt');
+  });
+
+  test('the reason for a retry gives way before it is cut to nothing', () => {
+    const retrying = (columns: number) => renderToString(<TerminalContext.Provider value={deriveWidths(columns, 30)}><Owner scope="composer"/>
+      <StatusIndicator isProcessing retryAt={Date.now() + 4000} activity="Could not reach http://127.0.0.1:1"/></TerminalContext.Provider>, { columns });
+    expect(retrying(100)).toContain('Retrying in 4s · Could not reach http://127.0.0.1:1 · 0s');
+    expect(retrying(44)).toMatch(/Retrying in 4s · 0s · esc interrupt$/);
   });
 
   test('the footer identifies the active connection during failover', () => {
@@ -184,7 +231,6 @@ describe('selected conversation work status', () => {
       <ConversationStatus
         source={frozenConversation({ ...EMPTY_CONVERSATION, isThinking: thinking, activeToolCalls: calls })}
         activityStream={stream}
-        hideTodos
       />
     );
     const instance = render(view([call('wait', { task_ids: ['agent-one'] }), call('read', {}, 'child-call')]), {
@@ -214,7 +260,6 @@ describe('selected conversation work status', () => {
             activeToolCalls: [call('wait', { task_ids: ['agent-grandchild'] }, 'outer-delegation')],
           })}
           activityStream={childStream}
-          hideTodos
         />
       );
       await see('Waiting for agent');
@@ -226,7 +271,6 @@ describe('selected conversation work status', () => {
             activeToolCalls: [call('wait', { task_ids: ['agent-descendant'] }, 'grandchild-delegation')],
           })}
           activityStream={childStream}
-          hideTodos
         />
       );
       await see('Thinking');
@@ -239,14 +283,14 @@ describe('selected conversation work status', () => {
 });
 
 describe('status owner identity', () => {
-  test('resets elapsed and request phase when navigating between active owners', async () => {
+  test('shows the elapsed time and request phase of the owner in view', async () => {
     vi.useFakeTimers();
     const stdout = new FakeStdout();
     const first = new ActivityStream('first');
     const second = new ActivityStream('second');
-    const sources = new Map([first, second].map(stream => [stream, conversationOn(stream)]));
+    const sources = new Map([[first, conversationOn(first)]]);
     const view = (ownerId: string, activityStream: ActivityStream) => (
-      <ConversationStatus ownerId={ownerId} source={sources.get(activityStream)!} activityStream={activityStream} hideTodos/>
+      <ConversationStatus ownerId={ownerId} source={sources.get(activityStream)!} activityStream={activityStream}/>
     );
     const instance = render(view('first', first), { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, patchConsole: false, exitOnCtrlC: false });
@@ -261,11 +305,13 @@ describe('status owner identity', () => {
       instance.rerender(view('first', first));
       await vi.advanceTimersByTimeAsync(50);
       expect(stripAnsi(stdout.frames.at(-1) ?? '')).toContain('10s');
+      sources.set(second, conversationOn(second));
+      await vi.advanceTimersByTimeAsync(3000);
       instance.rerender(view('second', second));
       await vi.advanceTimersByTimeAsync(50);
       frame = stripAnsi(stdout.frames.at(-1) ?? '');
-      expect(frame).toContain('0s');
-      expect(frame).not.toContain('10s');
+      // It went on before it was looked at.
+      expect(frame).toContain('· 3s');
       expectBlinking(frame);
       first.emit({ id: 'old-output', type: ActivityEventType.ASSISTANT_CHUNK, timestamp: Date.now(), data: { chunk: 'old' } } as never);
       await vi.advanceTimersByTimeAsync(50);

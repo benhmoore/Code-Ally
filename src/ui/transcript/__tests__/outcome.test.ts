@@ -21,7 +21,18 @@ describe('outcomeOf', () => {
     ['cancelled', 'approval_cancelled', GLYPHS.canceled, 'Withdrawn', 'muted', true],
     ['cancelled', 'approval_conflict', GLYPHS.canceled, 'Skipped', 'muted', true],
   ])('tells %s %s apart', (status, error_type, glyph, word, role, finished) => {
-    expect(outcomeOf({ status, error_type })).toEqual({ glyph, finished, ...(word && { word }), ...(role && { role }) });
+    expect(outcomeOf({ status, error_type })).toEqual({ glyph, finished, running: status === 'executing', ...(word && { word }), ...(role && { role }) });
+  });
+
+  it('tells the state of the work that a call left running, once the call itself has succeeded', () => {
+    const of = (task: ToolCallState['task'], status: ToolStatus = 'success') => outcomeOf({ status, task });
+    expect(of({ id: 't', status: 'running' })).toMatchObject({ running: true, finished: false });
+    expect(of({ id: 't', status: 'running', awaitingUser: true })).toMatchObject({ glyph: GLYPHS.needsYou, word: 'Awaiting approval' });
+    expect(of({ id: 't', status: 'done' })).toMatchObject({ glyph: GLYPHS.done, finished: true });
+    expect(of({ id: 't', status: 'error' })).toMatchObject({ glyph: GLYPHS.failed });
+    expect(of({ id: 't', status: 'cancelled' })).toMatchObject({ glyph: GLYPHS.canceled, word: 'Canceled' });
+    expect(of({ id: 't', status: 'interrupted' })).toMatchObject({ glyph: GLYPHS.canceled, word: 'Interrupted' });
+    expect(of({ id: 't', status: 'done' }, 'error')).toMatchObject({ glyph: GLYPHS.failed });
   });
 
   it('colors notices by their severity', () => {

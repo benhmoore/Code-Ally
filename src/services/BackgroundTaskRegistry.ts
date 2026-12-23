@@ -16,10 +16,10 @@
  * events). The registry only tracks the watched set + emits BACKGROUND_TASK_COMPLETE.
  */
 
-import { BackgroundAgentManager, type BackgroundAgentTask } from './BackgroundAgentManager.js';
-import { BashProcessManager, type ProcessInfo } from './BashProcessManager.js';
+import { agentArrival, BackgroundAgentManager, type BackgroundAgentTask } from './BackgroundAgentManager.js';
+import { BashProcessManager, processOutcome } from './BashProcessManager.js';
 import { ActivityStream } from './ActivityStream.js';
-import { ActivityEventType } from '../types/index.js';
+import { ActivityEventType, type ConversationArrival } from '../types/index.js';
 import { logger } from './Logger.js';
 
 export type BackgroundTaskKind = 'agent' | 'shell' | 'watcher';
@@ -96,12 +96,6 @@ const COMPLETION_EVENTS: ReadonlySet<ActivityEventType> = new Set([
   ActivityEventType.BACKGROUND_TASK_COMPLETE,
 ]);
 
-function shellStatus(process: ProcessInfo): BackgroundTaskStatus {
-  if (process.status !== 'exited') return 'running';
-  if (process.exitSignal || process.terminationSignal) return 'cancelled';
-  return process.exitCode === 0 ? 'done' : 'error';
-}
-
 export class BackgroundTaskRegistry {
   private readonly watchers = new Map<string, WatcherTask>();
   /** Task ids whose completion should auto-wake the idle main agent. */
@@ -149,16 +143,17 @@ export class BackgroundTaskRegistry {
     }
 
     for (const p of this.bashManager.listProcesses()) {
+      const outcome = processOutcome(p);
       tasks.push({
         id: p.id,
         kind: 'shell',
         ownerId: p.ownerId,
         label: p.command,
-        status: shellStatus(p),
+        status: outcome.status,
         startTime: p.startTime,
         endTime: p.exitTime,
         result: null,
-        error: null,
+        error: outcome.status === 'running' ? null : outcome.error ?? null,
         watched: this.watchedIds.has(p.id),
         blocksCompletion: p.blocksCompletion,
         resultPending: p.status === 'exited' && !this.bashManager.isResultAcknowledged(p.id),
@@ -192,6 +187,16 @@ export class BackgroundTaskRegistry {
   getResult(id: string): BackgroundTask | undefined {
     const task = this.get(id);
     return task ? this.withOutput(task) : undefined;
+  }
+
+  /** What a conversation says when it is told that a task has ended. */
+  arrivalOf({ id, kind, status, label }: BackgroundTask): ConversationArrival {
+    const agent = kind === 'agent' ? this.agentManager.findTask(id) : undefined;
+    return agent ? agentArrival(agent) : {
+      kind: 'arrival', from: kind === 'shell' ? 'command' : kind === 'agent' ? 'agent' : 'watch',
+      subject: (kind === 'shell' && this.bashManager.getProcess(id)?.description) || label,
+      ...(status !== 'running' && { status }),
+    };
   }
 
   private withOutput(task: BackgroundTask): BackgroundTask {

@@ -41,6 +41,15 @@ describe('GlobTool', () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
+  it('leaves out build folders below the search path, not a project that is inside one', async () => {
+    const project = path.join(tempDir, 'build', 'my [project]');
+    await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+    await fs.writeFile(path.join(project, 'main.ts'), '');
+    await fs.writeFile(path.join(project, 'dist', 'main.ts'), '');
+    const result = await globTool.execute({ patterns: ['**/*.ts', './main.ts'], path: project });
+    expect(result.files).toEqual([expect.stringMatching(/my \[project\]\/main\.ts$/)]);
+  });
+
   describe('basic properties', () => {
     it('should have correct name', () => {
       expect(globTool.name).toBe('glob');

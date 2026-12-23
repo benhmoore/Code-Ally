@@ -110,6 +110,10 @@ export function useBackgroundAgents(): BackgroundAgentInfo[] {
     const unsubStart = activityStream.subscribe(ActivityEventType.AGENT_START, onChange);
     const unsubEnd = activityStream.subscribe(ActivityEventType.AGENT_END, onChange);
     const unsubComplete = activityStream.subscribe(ActivityEventType.AGENT_BACKGROUND_COMPLETE, onChange);
+    // A command can outlive the agent that started it, and is told of on the stream of that agent.
+    const unsubExit = activityStream.observeTree(({ type }) => {
+      if (type === ActivityEventType.BACKGROUND_PROCESS_EXIT) onChange();
+    });
 
     // Shared 1s tick for live elapsed + token counts.
     const interval = hasRunningAgents ? setInterval(refresh, POLLING_INTERVALS.STATUS_FAST) : undefined;
@@ -119,6 +123,7 @@ export function useBackgroundAgents(): BackgroundAgentInfo[] {
       unsubStart();
       unsubEnd();
       unsubComplete();
+      unsubExit();
       clearInterval(interval);
       clearTimeout(refreshTimer);
     };

@@ -3,6 +3,9 @@ import { VisionInspector } from './VisionInspector.js';
 import { attachDeferredResults } from './deferredResults.js';
 import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
+import { isMarkRecord, markRecord, marksOf } from '../utils/conversationMarks.js';
+import { isSubmittedPrompt } from '../services/conversationBounds.js';
+import { agentArrival } from '../services/BackgroundAgentManager.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
 import { route, slotEffort, withoutRoute } from '../config/modelConnections.js';
 import type { ThoroughnessLevel } from '../config/thoroughness.js';
@@ -82,10 +85,11 @@ import {
   PhraseRepetitionPattern,
   SentenceRepetitionPattern,
 } from './patterns/loopPatterns.js';
-import { Message, ActivityEventType, Config, type FunctionDefinition } from '../types/index.js';
+import { Message, ActivityEventType, Config, type ConversationArrival, type ConversationMark, type FunctionDefinition, type MessageMetadata, type TaskEnd } from '../types/index.js';
 import { generateMessageId } from '../utils/id.js';
 import { logger } from '../services/Logger.js';
-import { formatError } from '../utils/errorUtils.js';
+import { describeError, formatError } from '../utils/errorUtils.js';
+import { redactSensitiveText } from '../utils/redaction.js';
 import { POLLING_INTERVALS, TEXT_LIMITS, PERMISSION_MESSAGES, PERMISSION_DENIED_TOOL_RESULT, AGENT_CONFIG, ID_GENERATION, TOKEN_MANAGEMENT, THINKING_LOOP_DETECTOR, RESPONSE_LOOP_DETECTOR } from '../config/constants.js';
 import {
   createInterruptionReminder,
@@ -123,11 +127,30 @@ export interface IParentAgent {
  * @property maxDuration - Maximum duration in minutes for this invocation
  * @property thoroughness - Thoroughness level: 'quick' | 'medium' | 'very thorough' | 'uncapped'
  */
-export interface AgentMessageSource { messageId: string; sender: string; }
+export interface AgentMessageSource {
+  messageId: string;
+  sender: string;
+  /** What the conversation says of it. */
+  arrival?: ConversationArrival;
+  /** False once the recipient knows it already. */
+  isCurrent?: () => boolean;
+  /** It tells of what the user did themselves, so it is there for the next turn and begins none. */
+  forNextTurn?: boolean;
+}
+
+interface WaitingMail { text: string; source: AgentMessageSource; settle: (read: boolean) => void }
+
+/** Message metadata of something that came without the user. */
+const provenance = ({ messageId, sender, arrival }: AgentMessageSource): MessageMetadata =>
+  ({ agentMessage: { messageId, sender }, source: 'agent', ...(arrival && { marks: [arrival] }) });
+
+const agentTurn = (content: string, source: AgentMessageSource): Message =>
+  ({ role: 'user', content, timestamp: Date.now(), metadata: provenance(source) });
 
 export interface AgentExecutionContext {
   agentMessage?: AgentMessageSource;
-  taskWake?: boolean;
+  /** The turn is about work that has ended, and not a prompt. */
+  taskWake?: readonly ConversationArrival[];
   onMessageAdmitted?: () => void;
   /** What the user typed, which the conversation shows, where the message says more than that. */
   submittedContent?: string;
@@ -301,6 +324,8 @@ export class Agent {
   private closing = false;
   private cleanupPromise?: Promise<void>;
   private nativeCompactionPending = false;
+  /** Messages for the turn in progress, until its next step. */
+  private readonly mail: WaitingMail[] = [];
   private lastRequestFunctions: FunctionDefinition[] = [];
   /** Advertisement of tools whose schemas were withheld from the last request. */
   private deferredTools: readonly DeferredToolInfo[] = [];
@@ -308,6 +333,7 @@ export class Agent {
   private streamedReply = '';
   /** When the reply being generated was reasoned about, as the conversation shows it. */
   private thoughtTiming: LLMResponse['thoughtTiming'];
+  private repliedAt: LLMResponse['repliedAt'];
   private readonly toolSurfaceStabilizer = new ToolSurfaceStabilizer();
   private readonly systemPromptLatch = new SystemPromptLatch();
   private readonly repositoryTracker = new RepositoryTracker();
@@ -375,8 +401,9 @@ export class Agent {
     logger.debug('[AGENT_CONTEXT]', this.instanceId, 'ConversationManager created');
     this.conversationView = new ConversationViewStore(
       activityStream,
-      () => this.getMessages(),
-      messages => reconstructToolCallsFromMessages(messages, { get: () => this.toolManager }),
+      () => this.conversationManager.getTranscript(),
+      messages => reconstructToolCallsFromMessages(messages, { get: () => this.toolManager },
+        id => ServiceRegistry.getInstance().get('background_task_registry')?.get(id)),
       this.instanceId,
     );
     this.promptCacheKeeper = new PromptCacheKeeper({
@@ -1127,6 +1154,8 @@ export class Agent {
         if (this.conversationOperations.hasWork) await this.conversationOperations.drain();
         if (this.invocationState.requestInProgress) await this.cleanupRequestState();
       } finally {
+        // A turn that failed before it began can have mail too, and whoever sent it waits to hear.
+        this.settleMail(false);
         this.turnAdmissionActive = false;
         finishTurn();
         this.sessionRuntime?.refresh();
@@ -1231,8 +1260,8 @@ export class Agent {
         images,
         metadata: {
           ...(submittedContent === message ? {} : { submittedContent }),
-          ...(executionContext?.agentMessage ? { agentMessage: executionContext.agentMessage, source: 'agent' } : {}),
-          ...(executionContext?.taskWake ? { taskWake: true, backgroundTaskResult: true } : {}),
+          ...(executionContext?.agentMessage && provenance(executionContext.agentMessage)),
+          ...(executionContext?.taskWake && { taskWake: true, backgroundTaskResult: true, marks: [...executionContext.taskWake] }),
         },
       };
       this.addMessage(userMessage);
@@ -1312,10 +1341,19 @@ export class Agent {
         return false;
       };
 
+      // The reply is whole. What arrived while it was written is the next step.
+      const continueWithMail = async (): Promise<boolean> => {
+        if (!this.mail.length || this.interruptionManager.isInterrupted()) return false;
+        this.startActivityMonitoring();
+        const continuation = await this.getLLMResponse(responseContext);
+        finalResponse = await this.processLLMResponse(continuation, responseContext);
+        return true;
+      };
+
       while (true) {
         if (this.conversationOperations.hasWork) await this.conversationOperations.drain();
         await this.adoptPendingNativeCompaction();
-        if (await continuePendingInterruption()) continue;
+        if (await continuePendingInterruption() || await continueWithMail()) continue;
         if (this.interruptionManager.isInterrupted()) {
           this.turnController.finish('interrupted');
           return await this.handleInterruption();
@@ -1326,7 +1364,7 @@ export class Agent {
           this.conversationManager.getMessages(),
           (ids) => this.queueCleanup(ids)
         );
-        if (await continuePendingInterruption()) continue;
+        if (await continuePendingInterruption() || await continueWithMail()) continue;
         if (this.interruptionManager.isInterrupted()) {
           this.turnController.finish('interrupted');
           return await this.handleInterruption();
@@ -1354,7 +1392,7 @@ export class Agent {
       logger.debug('[AGENT]', this.instanceId, 'sendMessage caught exception:', error instanceof Error ? error.message : String(error));
       // Mark delegation as failed for parent activity monitoring
       delegationSucceeded = false;
-      this.turnController.finish(isPermissionDeniedError(error) ? 'interrupted' : 'failed', formatError(error));
+      this.turnController.finish(isPermissionDeniedError(error) ? 'interrupted' : 'failed', describeError(error));
 
       // Handle permission denial - check if user provided instructions via INSTRUCT option
       if (isPermissionDeniedError(error)) {
@@ -1374,20 +1412,14 @@ export class Agent {
         }
 
         // No interjection - treat as critical interruption
-        // Ensure interruption is marked
-        this.interruptionManager.markRequestAsInterrupted();
-
-        this.emitAgentEnd(true);
-
-        // Return concise message to user
-        return error.notice;
+        return this.endInterrupted(error.notice);
       }
 
       if (this.interruptionManager.isInterrupted()) {
         // Handle interruption (user cancel or unexpected interruption during error)
         // Note: Activity timeouts are handled in processLLMResponse, not here,
         // because they return successfully with interrupted:true rather than throwing
-        return this.handleInterruption();
+        return await this.handleInterruption();
       }
       this.recordTurnFailure(formatError(error));
       throw error;
@@ -1397,7 +1429,8 @@ export class Agent {
       // handlers that already called emitAgentEnd(true) won't cause a second emission here.
       this.emitAgentEnd(!delegationSucceeded);
 
-      await this.cleanupRequestState();
+      try { await this.cleanupRequestState(); }
+      finally { this.settleMail(delegationSucceeded && this.turnController.snapshot().state === 'completed'); }
     }
   }
 
@@ -1408,17 +1441,16 @@ export class Agent {
    * For user interruptions or main agent, returns a message.
    */
   private async handleInterruption(): Promise<string> {
-    this.interruptionManager.markRequestAsInterrupted();
-
     const cause = this.interruptionManager.getCause();
-    const message = cause && 'reason' in cause ? cause.reason : PERMISSION_MESSAGES.USER_FACING_INTERRUPTION;
+    const failed = isRecoverableInterruption(cause);
+    const message = failed ? cause.reason : PERMISSION_MESSAGES.USER_FACING_INTERRUPTION;
 
     if (!this.config.isDelegatedAgent) {
       await ServiceRegistry.getInstance().get('run_supervisor')?.cancel(message);
     }
 
     this.turnController.finish(cause?.kind === 'activity_timeout' && this.config.isDelegatedAgent ? 'failed' : 'interrupted', message);
-    this.emitAgentEnd(true, cause?.kind);
+    await this.endInterrupted(message, { cause: cause?.kind, failed });
 
     // Clear interruption state
     this.interruptionManager.reset();
@@ -1430,6 +1462,27 @@ export class Agent {
 
     // User interruptions return message gracefully
     return message;
+  }
+
+  /** Say in the conversation that the turn stopped here, end it, and return what was said. */
+  private async endInterrupted(text: string, { cause, failed = false }: { cause?: string; failed?: boolean } = {}): Promise<string> {
+    this.interruptionManager.markRequestAsInterrupted();
+    if (!this.invocationState.agentEndEmitted) {
+      const changedFiles = !failed && await this.hasChangedFiles();
+      // An agent is done once it stops, so it does not ask what to do instead.
+      const said = this.config.isDelegatedAgent && !failed ? 'Interrupted.' : text;
+      this.conversationManager.recordMark({ kind: 'interrupted', text: said, ...(failed && { failed }), ...(changedFiles && { changedFiles }) });
+      this.emitAgentEnd(true, cause);
+    }
+    return text;
+  }
+
+  /** Whether this turn has changed files, which the user can take back. */
+  private async hasChangedFiles(): Promise<boolean> {
+    if (this.config.isDelegatedAgent) return false;
+    const since = this.getMessages().findLast(isSubmittedPrompt)?.timestamp;
+    const patches = since && await ServiceRegistry.getInstance().get('patch_manager')?.getPatchesSinceTimestamp(since);
+    return !!patches && patches.length > 0;
   }
 
   /**
@@ -1492,8 +1545,8 @@ export class Agent {
   }
 
   /**
-   * Add user interjection message
-   * Called when user submits message mid-response
+   * Add a message to the turn in progress: what the user said, or at the next
+   * step what an agent did.
    */
   addUserInterjection(message: string, agentMessage?: AgentMessageSource): void {
     this.turnController.acceptDirection();
@@ -1504,7 +1557,7 @@ export class Agent {
       role: 'user',
       content: message,
       timestamp: Date.now(),
-      metadata: { isInterjection: true, ...(agentMessage ? { agentMessage, source: 'agent' } : {}) },
+      metadata: { isInterjection: true, ...(agentMessage && provenance(agentMessage)) },
     });
 
     // An interjection is new external evidence, just like the user input that
@@ -1521,14 +1574,22 @@ export class Agent {
     logger.debug('[AGENT_INTERJECTION]', this.instanceId, 'User interjection added:', message.substring(0, 50));
   }
 
-  /** Agent communication uses the same serialized owner as human input, with explicit provenance. */
+  /**
+   * Agent communication uses the same serialized owner as human input, with
+   * explicit provenance. Unlike the user's word it waits for the next step of a
+   * turn, and never cuts a reply short.
+   */
   receiveAgentMessage(message: string, source: AgentMessageSource): {
     kind: 'delivered' | 'queued'; admitted: Promise<boolean>; completion: Promise<import('../services/SessionRuntime.js').SubmissionResult<string>>;
   } {
     if (this.canAcceptSteering()) {
-      this.addUserInterjection(message, source);
-      this.interrupt({ kind: 'user_interjection', sender: source.sender });
-      return { kind: 'delivered', admitted: Promise.resolve(true), completion: Promise.resolve({ kind: 'steered' }) };
+      const read = new Promise<boolean>(settle => { this.mail.push({ text: message, source, settle }); });
+      this.interruptionManager.announceArrival(source.sender);
+      return { kind: 'queued', admitted: read, completion: read.then(() => ({ kind: 'steered' })) };
+    }
+    if (source.forNextTurn) {
+      const recorded = this.recordTogether([agentTurn(message, source)]).then(() => true, () => false);
+      return { kind: 'queued', admitted: recorded, completion: recorded.then(() => ({ kind: 'steered' })) };
     }
     let acknowledge!: (accepted: boolean) => void;
     const admitted = new Promise<boolean>(resolve => { acknowledge = resolve; });
@@ -1539,6 +1600,38 @@ export class Agent {
     });
     void completion.then(() => acknowledge(false), () => acknowledge(false));
     return { kind: 'queued', admitted, completion };
+  }
+
+  /** Between two steps, take in what arrived during the last one. */
+  private readMail(): void {
+    this.interruptionManager.acknowledgeArrivals();
+    for (const { text, source, settle } of this.mail.splice(0)) {
+      if (source.isCurrent?.() !== false) this.addUserInterjection(text, source);
+      settle(true);
+    }
+  }
+
+  /** What arrived after the last step begins a turn of its own. Where the user or a failure ended this one, the next turn finds it. */
+  private settleMail(completed: boolean): void {
+    this.interruptionManager.acknowledgeArrivals();
+    for (const { text, source, settle } of this.mail.splice(0)) {
+      if (completed && !source.forNextTurn && source.isCurrent?.() !== false) {
+        void this.receiveAgentMessage(text, source).admitted.then(settle);
+        continue;
+      }
+      if (source.isCurrent?.() !== false) {
+        this.conversationManager.addMessage(agentTurn(text, source));
+      }
+      settle(true);
+    }
+  }
+
+  /**
+   * Note how work ended that a call started, if the conversation is still the one with that call.
+   * Work that ends with Ally was interrupted, which needs no note.
+   */
+  recordTaskEnd(callId: string, end: TaskEnd): void {
+    if (!this.closing && this.conversationView.hasCall(callId)) this.conversationManager.recordMark({ kind: 'task', callId, ...end });
   }
 
   /** Re-arm per-turn safeguards before processing queued user direction. */
@@ -1567,7 +1660,10 @@ export class Agent {
     return this.interruptionManager.getToolAbortSignal();
   }
 
-  /** Signal passive tools can observe to yield on an interjection. */
+  getWaitSignal(): AbortSignal {
+    return this.interruptionManager.getWaitSignal();
+  }
+
   getTurnInterruptionSignal(): AbortSignal | undefined {
     return this.interruptionManager.getTurnInterruptionSignal();
   }
@@ -1738,6 +1834,7 @@ export class Agent {
   private async getLLMResponse(executionContext: AgentExecutionContext): Promise<LLMResponse> {
     if (this.toolOrchestrator.hasPendingApprovals) await this.resumeApprovals(false);
     if (this.conversationOperations.hasWork) await this.conversationOperations.drain();
+    this.readMail();
     // Per-turn round-trip backstop: stop a runaway loop (e.g. a model that keeps
     // emitting empty/malformed output or never satisfies a requirement) before it
     // fills the context window. Returns a plain text response with no tool calls,
@@ -1798,7 +1895,7 @@ export class Agent {
           role: 'system',
           content: report.slice(-200_000),
           timestamp: Date.now(),
-          metadata: { backgroundTaskResult: true, persistent: true },
+          metadata: { backgroundTaskResult: true, persistent: true, marks: completed.map(agentArrival) },
         });
       }
     }
@@ -2063,6 +2160,7 @@ export class Agent {
       this.promptCacheKeeper.requestStarted(requestStartedAt);
       const response = await this.modelClient.send(sentMessages, requestOptions);
       if (this.thoughtTiming) response.thoughtTiming = this.thoughtTiming;
+      if (this.repliedAt) response.repliedAt = this.repliedAt;
       // Keep the cache warm across an idle gap; the exact request is replayed (before the
       // ephemeral reminders are stripped below and with the providerState that was sent).
       if (!response.interrupted && !response.error && !response.nativeCompaction) {
@@ -2122,7 +2220,7 @@ export class Agent {
         id: this.generateId(),
         type: ActivityEventType.ERROR,
         timestamp: Date.now(),
-        data: { error: formatError(error) },
+        data: { error: describeError(error) },
       });
 
       throw error;
@@ -2143,7 +2241,8 @@ export class Agent {
   }
 
   /** Keep terminal failures inspectable after a delegated agent is released. */
-  private recordTurnFailure(reason: string): void {
+  private recordTurnFailure(failure: string): void {
+    const reason = redactSensitiveText(failure);
     const id = this.generateId();
     this.conversationManager.addMessage({
       id, role: 'assistant', content: reason, timestamp: Date.now(),
@@ -2171,7 +2270,6 @@ export class Agent {
 
     if (response.error && !response.partial && !response.tool_call_validation_failed) {
       const reason = response.error_message || response.content || 'Non-retryable model endpoint error';
-      this.turnController.finish('failed', reason);
       this.recordTurnFailure(reason);
       if (!this.config.isDelegatedAgent) {
         await ServiceRegistry.getInstance().get('run_supervisor')?.block(
@@ -2217,13 +2315,8 @@ export class Agent {
           return await this.continueAfterRecovery(cause, executionContext);
         }
 
-        // Regular cancel - mark as interrupted for next request
         logger.debug('[AGENT]', this.instanceId, 'Returning USER_FACING_INTERRUPTION (regular cancel after timeout)');
-        this.interruptionManager.markRequestAsInterrupted();
-
-        this.emitAgentEnd(true, cause?.kind);
-
-        return PERMISSION_MESSAGES.USER_FACING_INTERRUPTION;
+        return this.endInterrupted(PERMISSION_MESSAGES.USER_FACING_INTERRUPTION, { cause: cause?.kind });
       }
     }
 
@@ -2255,13 +2348,8 @@ export class Agent {
       } else if (isRecoverableInterruption(interruptionCause)) {
         return await this.continueAfterRecovery(interruptionCause, executionContext);
       } else {
-        // Regular cancel - mark as interrupted for next request
         logger.debug('[AGENT]', this.instanceId, 'Returning USER_FACING_INTERRUPTION (interrupted after ResponseProcessor)');
-        this.interruptionManager.markRequestAsInterrupted();
-
-        this.emitAgentEnd(true, interruptionCause?.kind);
-
-        return PERMISSION_MESSAGES.USER_FACING_INTERRUPTION;
+        return this.endInterrupted(PERMISSION_MESSAGES.USER_FACING_INTERRUPTION, { cause: interruptionCause?.kind });
       }
     }
 
@@ -2587,20 +2675,22 @@ export class Agent {
    * threshold reads would drift until the next full recount.
    */
   private onMessageAdded(message: Message): void {
-    // Incremental: O(1) rather than re-counting the whole conversation.
-    this.tokenManager.addMessageTokens(message);
+    if (!isMarkRecord(message)) {
+      // Incremental: O(1) rather than re-counting the whole conversation.
+      this.tokenManager.addMessageTokens(message);
 
-    const contextUsage = this.tokenManager.getContextUsagePercentage();
-    this.emitEvent({
-      id: this.generateId(),
-      type: ActivityEventType.CONTEXT_USAGE_UPDATE,
-      timestamp: Date.now(),
-      data: {
-        contextUsage,
-        // Include parentCallId for delegated agents so UI can update the tool call
-        parentCallId: this.config.isDelegatedAgent ? this.activeExecutionContext.parentCallId : undefined,
-      },
-    });
+      const contextUsage = this.tokenManager.getContextUsagePercentage();
+      this.emitEvent({
+        id: this.generateId(),
+        type: ActivityEventType.CONTEXT_USAGE_UPDATE,
+        timestamp: Date.now(),
+        data: {
+          contextUsage,
+          // Include parentCallId for delegated agents so UI can update the tool call
+          parentCallId: this.config.isDelegatedAgent ? this.activeExecutionContext.parentCallId : undefined,
+        },
+      });
+    }
 
     this.emitEvent({
       id: this.generateId(),
@@ -2657,13 +2747,9 @@ export class Agent {
     return this.conversationManager.getMessages();
   }
 
-  /**
-   * Get a copy of the conversation history for mutation
-   *
-   * @returns Copy of message array
-   */
-  getMessagesCopy(): Message[] {
-    return this.conversationManager.getTranscriptCopy();
+  /** What the user can read again: the messages and the marks between them. */
+  getTranscript(): readonly Message[] {
+    return this.conversationManager.getTranscript();
   }
 
   /**
@@ -2909,9 +2995,10 @@ export class Agent {
    * The selected message will be available for editing and re-submission.
    *
    * @param userMessageIndex - Index of the user message in the filtered user messages array
+   * @param files - What became of the files, for the mark that stays in the conversation
    * @returns The content of the target message for pre-filling the input
    */
-  async rewindToMessage(userMessageIndex: number): Promise<string> {
+  async rewindToMessage(userMessageIndex: number, files?: Omit<Extract<ConversationMark, { kind: 'rewind' }>, 'kind'>): Promise<string> {
     const transcript = this.conversationManager.getTranscript();
     const userMessages = transcript.filter(m => m.role === 'user');
 
@@ -2932,7 +3019,14 @@ export class Agent {
     }
 
     const systemMessage = this.conversationManager.getSystemMessage()?.role === 'system' ? this.conversationManager.getSystemMessage() : null;
-    const truncatedMessages = transcript.slice(0, cutoffIndex);
+    const kept = transcript.slice(0, cutoffIndex);
+    // Only the last of several rewinds to the same place is news.
+    while (kept.length && marksOf(kept.at(-1)!)[0]?.kind === 'rewind') kept.pop();
+    const calls = new Set(kept.flatMap(message => message.tool_calls?.map(call => call.id) ?? []));
+    const ends = transcript.slice(cutoffIndex).filter(message =>
+      marksOf(message).some(mark => mark.kind === 'task' && calls.has(mark.callId)));
+    const nextTranscript = [...kept, ...ends.filter(isMarkRecord), markRecord({ kind: 'rewind', ...files })];
+    const truncatedMessages = kept.filter(message => !isMarkRecord(message));
     const nextMessages = systemMessage ? [systemMessage, ...truncatedMessages] : truncatedMessages;
     const nextProviderState = { kind: 'chat' } as const;
 
@@ -2941,7 +3035,7 @@ export class Agent {
     // without this durable replacement, resume resurrects the rewound turn.
     const persisted = await this.sessionPersistence.replaceConversation(
       nextMessages,
-      truncatedMessages,
+      nextTranscript,
       nextProviderState,
       targetMessage.id,
     );
@@ -2949,9 +3043,7 @@ export class Agent {
       throw new Error('Could not persist rewound conversation; no history was changed');
     }
 
-    this.conversationManager.setMessages(nextMessages);
-    this.conversationManager.setCheckpoint(null);
-    this.conversationManager.setProviderState(nextProviderState);
+    this.conversationManager.loadConversation(nextMessages, nextTranscript);
 
     // Recalculate token count after rewind
     this.tokenManager.updateTokenCount(this.conversationManager.getMessages());
@@ -3056,12 +3148,17 @@ export class Agent {
     const forget = () => {
       this.streamedReply = '';
       this.thoughtTiming = undefined;
+      this.repliedAt = undefined;
       clock.clearAll();
     };
     forget();
     const isOwn = (owner?: string) => !owner || owner === parentId || owner === this.activityStream.getParentId();
     const stops = [
-      this.activityStream.subscribe(ActivityEventType.ASSISTANT_CHUNK, event => { this.streamedReply += event.data?.chunk ?? ''; }),
+      this.activityStream.subscribe(ActivityEventType.ASSISTANT_CHUNK, ({ data, timestamp }) => {
+        if (!data?.chunk) return;
+        this.repliedAt ??= timestamp;
+        this.streamedReply += data.chunk;
+      }),
       this.activityStream.subscribe(ActivityEventType.MODEL_STREAM_RESET, forget),
       this.activityStream.subscribe(ActivityEventType.THOUGHT_CHUNK, ({ data, parentId: owner, timestamp }) => {
         if (!isOwn(owner)) return;
@@ -3090,7 +3187,7 @@ export class Agent {
       role: 'assistant',
       content,
       ...this.thoughtTiming,
-      timestamp: Date.now(),
+      timestamp: this.repliedAt ?? Date.now(),
       metadata: { partial: true, agentName: this.agentName },
     });
   }
@@ -3253,9 +3350,7 @@ export class Agent {
 
     // Exceeded retry limit
     logger.warn('[AGENT]', this.instanceId, `Exceeded maximum interjection retries (${AGENT_CONFIG.MAX_INTERJECTION_RETRIES})`);
-    this.interruptionManager.markRequestAsInterrupted();
-    this.emitAgentEnd(true);
-    return PERMISSION_MESSAGES.USER_FACING_DENIAL;
+    return this.endInterrupted(PERMISSION_MESSAGES.USER_FACING_DENIAL);
   }
 
   /**

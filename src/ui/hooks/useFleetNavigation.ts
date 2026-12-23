@@ -5,7 +5,6 @@ import type { AppActions } from '../contexts/AppContext.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { useBackgroundAgents } from './useBackgroundAgents.js';
 import type { Notify } from '../shell/notices.js';
-import { plural } from '@utils/format.js';
 import { frozenConversation } from './useConversationSelector.js';
 
 const NOTHING_TO_BACKGROUND = 'No command is running';
@@ -103,7 +102,7 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     }
     const owner = isChildSelected ? foregroundAgent : primaryAgent;
     const count = ServiceRegistry.getInstance().get('bash_process_manager')?.backgroundForeground(owner.getInstanceId()) ?? 0;
-    notify(count > 0 ? `Moved ${plural(count, 'command')} to the background` : NOTHING_TO_BACKGROUND);
+    notify(!count ? NOTHING_TO_BACKGROUND : `Moved ${count > 1 ? `${count} commands ` : ''}to the background`);
   }, [notify, completedChild, isChildSelected, foregroundAgentId, activeAgentId, foregroundAgent, primaryAgent]);
   const handleKillAgent = useCallback(
     (index: number) => {

@@ -1,5 +1,5 @@
 /** What the state of a tool call is, and what it is called wherever it is named. */
-import type { ErrorType, ToolStatus } from '../types/index.js';
+import type { CallTask, ErrorType, ToolCallState, ToolStatus } from '../types/index.js';
 
 // Neither a pending receipt nor a skipped conflict represents execution.
 export function isApprovalDelay(errorType?: ErrorType): boolean {
@@ -20,6 +20,17 @@ const FINISHED: ReadonlySet<ToolStatus> = new Set(['success', 'error', 'cancelle
 /** Whether a call has ended, so it no longer belongs with the running ones. */
 export function isFinishedToolStatus(status: ToolStatus): boolean {
   return FINISHED.has(status);
+}
+
+const TASK_STATUS: Record<CallTask['status'], ToolStatus> = {
+  running: 'executing', done: 'success', error: 'error', cancelled: 'cancelled', interrupted: 'cancelled',
+};
+
+/** The state to show: of the work that a call started and left running, or else of the call. */
+export function shownStatus({ status, error_type, task }: Pick<ToolCallState, 'status' | 'error_type' | 'task'>): Pick<ToolCallState, 'status' | 'error_type'> {
+  if (status !== 'success' || !task) return { status, error_type };
+  if (task.status === 'running' && task.awaitingUser) return { status: 'awaiting_user' };
+  return { status: TASK_STATUS[task.status], ...(task.status === 'interrupted' && { error_type: 'interrupted' }) };
 }
 
 const WORDS: Partial<Record<ToolStatus, string>> = {

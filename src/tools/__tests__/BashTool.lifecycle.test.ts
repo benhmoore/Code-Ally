@@ -6,6 +6,7 @@ import type { ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as bashProcess from '../../utils/bashProcess.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
+import { ActivityEventType } from '../../types/index.js';
 import { BashTool } from '../BashTool.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { BashProcessManager } from '../../services/BashProcessManager.js';
@@ -33,6 +34,23 @@ describe('shell lifecycle', () => {
       expect(info.exitCode).toBe(0);
       expect(info.outputBuffer.getLines().join('')).toBe('readydone');
       expect(spawn).toHaveBeenCalledOnce();
+    } finally { await manager.shutdown(); }
+  });
+
+  it('tells the conversation that started it how a background command ended, and the copy of one that ended before', async () => {
+    const manager = new BashProcessManager();
+    const agent = { recordTaskEnd: vi.fn() };
+    const agents = { recordTaskEnd: vi.fn() };
+    const services: Record<string, unknown> = { bash_process_manager: manager, agent, background_agent_manager: agents };
+    vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(name => (services[name] ?? null) as never);
+    const stream = new ActivityStream();
+    const exited = new Promise<void>(resolve => stream.subscribe(ActivityEventType.BACKGROUND_PROCESS_EXIT, () => resolve()));
+    try {
+      await new BashTool(stream).execute({ command: 'exit 3', run_in_background: true }, 'call');
+      await exited;
+      const end = { status: 'error', endTime: expect.any(Number), error: 'Command exited with code 3' };
+      expect(agent.recordTaskEnd).toHaveBeenCalledExactlyOnceWith('call', end);
+      expect(agents.recordTaskEnd).toHaveBeenCalledExactlyOnceWith('call', end);
     } finally { await manager.shutdown(); }
   });
 

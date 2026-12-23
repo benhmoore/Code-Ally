@@ -1,5 +1,6 @@
 import { agentProgress } from './agentProgress.js';
-import type { StatusReminder } from '../types/index.js';
+import { withTaskEnd } from './conversationTools.js';
+import type { ConversationArrival, StatusReminder, TaskEnd } from '../types/index.js';
 import type { WriteScope } from '../security/WriteScope.js';
 import type { ConversationViewSnapshot } from './ConversationViewStore.js';
 import type { ConversationInputQueue } from './ConversationInputQueue.js';
@@ -41,6 +42,8 @@ export interface BackgroundAgentTask {
   /** Messages arriving during finalization wait for the next task lease. */
   acceptingMessages: boolean;
   cancellationRequested?: boolean;
+  /** The user stopped the work of its owner, and this with it. */
+  stoppedWithOwner?: boolean;
   deliveryPending?: boolean;
   /** Agent instance that owns completion delivery. */
   ownerId?: string;
@@ -222,6 +225,15 @@ export class BackgroundAgentManager {
     return this.claims.get(id)?.released;
   }
 
+  /** Note how work ended that an agent left running when it ended itself. Its conversation is a copy by then. */
+  recordTaskEnd(callId: string, end: TaskEnd): void {
+    for (const task of this.tasks.values()) {
+      const view = task.completedView;
+      if (!view?.activeToolCalls.some(call => call.id === callId)) continue;
+      task.completedView = { ...view, activeToolCalls: withTaskEnd(view.activeToolCalls, callId, end) };
+    }
+  }
+
   listTasks(): BackgroundAgentTask[] {
     return Array.from(this.tasks.values());
   }
@@ -258,9 +270,10 @@ export class BackgroundAgentManager {
    * release and the completion events are owned by the detached run itself,
    * which unwinds once the interrupt takes effect — so this never double-frees.
    *
+   * @param withOwner - The user stopped everything rather than this one agent
    * @returns true if the agent was found and cancellation was requested
    */
-  cancelTask(id: string): boolean {
+  cancelTask(id: string, withOwner = false): boolean {
     const task = this.tasks.get(id);
     if (!task) {
       logger.debug(`[BackgroundAgentManager] Background agent ${id} not found for cancel`);
@@ -269,6 +282,7 @@ export class BackgroundAgentManager {
 
     if (task.status === 'running') {
       task.cancellationRequested = true;
+      task.stoppedWithOwner ||= withOwner;
       task.inputQueue?.interrupt();
       try {
         task.subAgent.interrupt({ kind: 'user_cancel' });
@@ -397,6 +411,18 @@ export class BackgroundAgentManager {
     return false;
   }
 }
+
+/** What a conversation says when it is told of a task that ended. */
+export const agentArrival = (task: BackgroundAgentTask): ConversationArrival => ({
+  kind: 'arrival', from: 'agent', subject: summarizeTask(task),
+  ...(task.status !== 'running' && { status: task.status }),
+});
+
+/** How a task ended, for the call that started it. */
+export const agentTaskEnd = (task: BackgroundAgentTask): TaskEnd => ({
+  status: task.status === 'running' ? 'cancelled' : task.status, endTime: task.endTime ?? Date.now(),
+  ...(task.error && { error: task.error }),
+});
 
 /** One-line task label: the delegator's description, else the prompt's first non-empty line. */
 function summarizeTask(task: Pick<BackgroundAgentTask, 'description' | 'taskPrompt'>): string {

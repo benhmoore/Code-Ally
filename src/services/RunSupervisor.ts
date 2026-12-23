@@ -11,6 +11,7 @@ import { RunJournalStore } from './RunJournalStore.js';
 import { RunExecution } from './RunExecution.js';
 import { isResumableRunStatus, reduceRunEvent, type RunState } from './RunState.js';
 import { logger } from './Logger.js';
+import { redactSensitiveText } from '../utils/redaction.js';
 
 export type RunStatus = 'running' | 'waiting_retry' | 'completed' | 'blocked' | 'cancelled' | 'failed' | 'interrupted';
 /** The agent's completion claim, retained without treating it as independent verification. */
@@ -256,9 +257,10 @@ export class RunSupervisor {
     });
   }
 
-  async block(reason: string): Promise<void> { await this.finish('run_blocked', { reason }); }
-  async fail(error: string): Promise<void> { await this.finish('run_failed', { error }); }
-  async cancel(reason: string): Promise<void> { await this.finish('run_cancelled', { reason }); }
+  // What a server or a command said can hold a key, and the journal stays on disk.
+  async block(reason: string): Promise<void> { await this.finish('run_blocked', { reason: redactSensitiveText(reason) }); }
+  async fail(error: string): Promise<void> { await this.finish('run_failed', { error: redactSensitiveText(error) }); }
+  async cancel(reason: string): Promise<void> { await this.finish('run_cancelled', { reason: redactSensitiveText(reason) }); }
   private async finish(type: string, data: Record<string, unknown>): Promise<void> {
     return this.serialize(async () => { if (this.isRunning()) await this.commit(type, data); });
   }

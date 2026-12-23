@@ -1,4 +1,4 @@
-import { isModelOnlyToolOutput } from '../utils/toolResultContent.js';
+import { checkFinding, isModelOnlyToolOutput } from '../utils/toolResultContent.js';
 import { isAgentDelegationTool } from '../config/constants.js';
 import { createTwoFilesPatch } from 'diff';
 import { isActualUserMessage, isAgentMessage } from '../utils/messagePersistence.js';
@@ -164,9 +164,8 @@ function boundTool(call: ToolCallState): ToolCallState {
       ...(call.mcp && { mcp: call.mcp }),
     };
   }
-  if (call.result?.file_check?.passed === false && result.result?.file_check?.passed !== false) {
-    result = { ...result, result: { ...result.result!, file_check: { passed: false, ...(call.result.file_check.skipped && { skipped: call.result.file_check.skipped }) } } };
-  }
+  const finding = checkFinding(call.result?.file_check);
+  if (finding && !checkFinding(result.result?.file_check)) result = { ...result, result: { ...result.result!, file_check: finding } };
   // Keep real edit targets available to the header and hyperlink even when
   // a large patch forced the generic argument projection to elide strings.
   const path = call.arguments?.file_path;

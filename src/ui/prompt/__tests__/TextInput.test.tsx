@@ -96,11 +96,21 @@ it('puts a character of the mask for each of a secret', async () => {
   expect(ui.frame()).not.toContain('sk');
 });
 
-it('counts the rows that do not fit', async () => {
-  const ui = editor(Array.from({ length: 9 }, (_, index) => `line ${index}`).join('\n'), { maxVisibleRows: 3 });
+it('counts the rows that do not fit where they are, and keeps the prompt beside the text', async () => {
+  const ui = editor(Array.from({ length: 9 }, (_, index) => `line ${index}`).join('\n'), { maxVisibleRows: 4, showPrompt: true });
   await ui.press();
-  expect(ui.frame()).toContain('↑ 6 more');
+  expect(ui.frame().trimEnd()).toBe('  ↑ 6 more\n> line 6\n  line 7\n  line 8');
   await ui.press(...Array(4).fill(KEY.up));
   expect(ui.text()).toContain('line 4|');
-  expect(ui.frame()).toContain('↑ 4 more · ↓ 2 more');
+  expect(ui.frame().trimEnd().split('\n').map(line => line.trimEnd())).toEqual(['  ↑ 4 more', '> line 4', '  line 5', '  ↓ 3 more']);
+  await ui.press(...Array(4).fill(KEY.up));
+  expect(ui.frame().trimEnd().split('\n').map(line => line.trimEnd())).toEqual(['> line 0', '  line 1', '  line 2', '  ↓ 6 more']);
+});
+
+it('starts every row of a long line in the same column', async () => {
+  const ui = editor('this is a longer draft that wraps over the end of the row', { showPrompt: true, bordered: true }, { columns: 36, rows: 24 });
+  await ui.press();
+  const [, first, second] = ui.frame().split('\n');
+  expect(first).toMatch(/^│ > this /);
+  expect(second).toMatch(/^│ {3}\S/);
 });

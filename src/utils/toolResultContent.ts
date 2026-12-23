@@ -35,6 +35,11 @@ export function isModelOnlyToolOutput(name: string): boolean {
  */
 export const DISPLAY_ONLY_RESULT_FIELDS = ['display_content', 'files_read', 'total_lines'] as const;
 
+type DisplayRecord = NonNullable<NonNullable<Message['metadata']>['tool_result']>[string];
+
+/** Characters of a check's error that a session and the transcript keep. */
+const MAX_FINDING_LENGTH = 300;
+
 /** Minimal shape the display gateway reads — keeps UI call sites free of the full ToolResult type. */
 export interface DisplayableResult {
   content?: string;
@@ -56,17 +61,26 @@ export function resolveDisplayContent(result: DisplayableResult | null | undefin
  * its message. A curated text replaces the content, which the wire text already
  * has. An MCP result shows both.
  */
-export function displayRecord(result: ToolResult): NonNullable<NonNullable<Message['metadata']>['tool_result']>[string] {
-  const { content, display_content, files_read, total_lines, error, error_type, _mcp } = result;
+export function displayRecord(result: ToolResult): DisplayRecord {
+  const { content, display_content, files_read, total_lines, total_matches, error, error_type, _mcp, _task } = result;
   return {
     ...((display_content === undefined || _mcp) && { content }),
     ...(display_content !== undefined && { display_content }),
     ...(_mcp && { mcp: _mcp }),
     ...(files_read !== undefined && { files_read }),
     ...(total_lines !== undefined && { total_lines }),
+    ...(total_matches !== undefined && { total_matches }),
     ...(error && { error }),
     ...(error_type !== undefined && { error_type }),
+    ...(_task && { task: _task }),
   };
+}
+
+/** What a check says about an edit: why it was skipped, or the first error the edit introduced. Errors from before are not its doing. */
+export function checkFinding(check: ToolResult['file_check']): DisplayRecord['file_check'] {
+  if (check?.skipped) return { passed: false, skipped: String(check.skipped) };
+  const first = check?.passed === false && check.errors?.[0]?.message;
+  return first ? { passed: false, errors: [{ message: String(first).slice(0, MAX_FINDING_LENGTH) }] } : undefined;
 }
 
 /**

@@ -83,7 +83,7 @@ export function SelectList({ view, height, filter: typed = '', paged = true, bus
   const move = (by: number) => go(by > 0
     ? usable.find(at => at >= Math.min(index + by, end ?? 0))
     : usable.findLast(at => at <= index + by) ?? usable[0]);
-  useWheel(by => list.counted && move(by), paged && !busy);
+  useWheel(by => list.end - list.start < listed.length && move(by), paged && !busy);
   useKeys('surface', (action, press) => {
     if (busy) return false;
     const step = list.end - list.start;

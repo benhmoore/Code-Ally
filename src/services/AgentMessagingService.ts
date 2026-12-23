@@ -1,6 +1,6 @@
 import type { Agent, AgentMessageSource } from '../agent/Agent.js';
 import type { AgentPoolService } from './AgentPoolService.js';
-import type { BackgroundAgentManager, BackgroundAgentTask } from './BackgroundAgentManager.js';
+import { agentArrival, type BackgroundAgentManager, type BackgroundAgentTask } from './BackgroundAgentManager.js';
 import type { ActivityStream } from './ActivityStream.js';
 import { runFleetDelegation } from '../tools/fleetDelegation.js';
 import { logger } from './Logger.js';
@@ -53,6 +53,12 @@ export class AgentMessagingService {
     return this.addresses.get(agent) ?? agent.getInstanceId();
   }
 
+  /** Whom a reader knows an agent as: by its work, since every agent has the same name. */
+  private nameOf(agent: Agent): string {
+    const task = this.manager.listTasks().findLast(candidate => candidate.subAgent === agent);
+    return task ? agentArrival(task).subject : 'Ally';
+  }
+
   getDelivery(messageId: string): Readonly<AgentMessageDelivery> | undefined { return this.deliveries.get(messageId); }
 
   send(sender: Agent, recipient: string, message: string): Promise<AgentMessageReceipt> {
@@ -71,7 +77,10 @@ export class AgentMessagingService {
     if (!target) throw new Error(`Agent not found: ${recipient}. Use main, parent, a task ID, or a returned agent_id.`);
     if (target.agent === sender) throw new Error('Choose another agent; self-messaging is not supported.');
     const messageId = randomUUID();
-    const source = { messageId, sender: this.addressOf(sender) };
+    const source: AgentMessageSource = {
+      messageId, sender: this.addressOf(sender),
+      arrival: { kind: 'arrival', from: 'message', subject: this.nameOf(sender) },
+    };
     const text = fenceText('agent-message', { from: source.sender }, message);
     const receipt: AgentMessageReceipt = { message_id: messageId, recipient_id: target.address, status: 'queued' };
     const delivery: AgentMessageDelivery = { receipt, status: 'queued' };
@@ -123,7 +132,12 @@ export class AgentMessagingService {
     }
     task.deliveryPending = true;
     const sender = this.addressOf(task.subAgent);
-    const source = { messageId: `result:${task.id}`, sender };
+    const source: AgentMessageSource = {
+      messageId: `result:${task.id}`, sender, arrival: agentArrival(task),
+      // An explicit wait can take the result while this one is on its way.
+      isCurrent: () => !task.consumed,
+      forNextTurn: task.stoppedWithOwner && task.status === 'cancelled',
+    };
     const text = fenceText('agent-result', { agent: sender, task: task.id, status: task.status },
       task.error ?? task.result ?? '(no output)');
     let retryAfterSettlement = false;

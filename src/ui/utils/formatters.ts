@@ -1,5 +1,5 @@
 /** Text shared by lists and previews. */
-import type { UndoneFile, UndoOutcome } from '@services/UndoCoordinator.js';
+import type { UndoneFile, UndoOutcome } from '@shared/index.js';
 import { plural } from '@utils/format.js';
 import { displayPath } from '@utils/pathUtils.js';
 import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
