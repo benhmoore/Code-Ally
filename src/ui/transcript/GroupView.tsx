@@ -20,18 +20,16 @@ export function GroupView({ group, open, width, config, onToggle, onToggleCall }
   onToggleCall?: (id: string) => void;
 }) {
   const theme = useTheme();
-  const { text, failures, targets, calls, sentence } = group;
+  const { text, failures, targets, calls } = group;
   const [before, after] = failures ? text.split(failures) : [text];
-  const room = width - visibleLength(`${GLYPHS.done} ${text}`);
-  const named = fitTargets(targets, room - SEPARATOR.length);
-  const end = named ? SEPARATOR + named : sentence && room > 0 ? '.' : '';
+  const named = fitTargets(targets, width - visibleLength(`${GLYPHS.done} ${text}${SEPARATOR}`));
   return (
     <Box flexDirection="column" width={width} flexShrink={0}>
       <Clickable flexShrink={0} width={width} onPress={onToggle}>
         <Text wrap="truncate-end">
           {GLYPHS.done} <Text {...theme.muted}>{before}</Text>
           {failures && <><Text {...theme.danger}>{failures}</Text><Text {...theme.muted}>{after}</Text></>}
-          {end && <Text {...theme.muted}>{end}</Text>}
+          {named && <Text {...theme.muted}>{SEPARATOR}{named}</Text>}
         </Text>
       </Clickable>
       {open && (

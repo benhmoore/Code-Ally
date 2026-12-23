@@ -49,6 +49,16 @@ describe('buildTimeline', () => {
     })).toEqual(['message-1', 'call-a', 'notice-offline', 'call-b', 'message-6', 'compaction-c', 'rewind-r']);
   });
 
+  it('keeps the entry of a message as it is while calls change, so that it is not drawn again', () => {
+    const messages = [user('Go', 1), reply('Looking', 3, { thinkingStartTime: 1, thinkingEndTime: 2 })];
+    const messagesOf = (calls: ToolCallState[]) =>
+      timeline({ messages, calls }).flatMap(entry => entry.type === 'message' ? [entry.message] : []);
+    const before = messagesOf([call('a', 4)]);
+    const after = messagesOf([call('a', 4), call('b', 5)]);
+    expect(after).toHaveLength(2);
+    after.forEach((message, index) => expect(message).toBe(before[index]));
+  });
+
   it('leaves out what is for the model or shown in another place', () => {
     expect(timeline({
       messages: [

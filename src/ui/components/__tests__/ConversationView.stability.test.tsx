@@ -53,7 +53,7 @@ describe('ConversationView terminal stability', () => {
     const frame = () => stdout.frames.at(-1) ?? '';
     await vi.waitFor(() => expect(frame()).toContain('Example / Search · 2 calls'));
     expect(frame()).toContain('Partial response');
-    expect(frame()).toContain('Made 1 Other call, made 2 Example calls.');
+    expect(frame()).toContain('Made 1 Other call, made 2 Example calls');
     expect(frame()).not.toContain('payload');
     instance.rerender(view(true));
     await vi.waitFor(() => expect(frame()).toContain('raw-detail'));
@@ -92,7 +92,7 @@ describe('ConversationView terminal stability', () => {
     const frame = () => stdout.frames.at(-1) ?? '';
     await vi.waitFor(() => expect(frame()).toContain('Command exited with code 1'));
     instance.rerender(view([failed, next]));
-    await vi.waitFor(() => expect(frame()).toContain('Ran 2 commands (1 failed).'));
+    await vi.waitFor(() => expect(frame()).toContain('Ran 2 commands (1 failed)'));
     expect(frame()).not.toContain('Command exited with code 1');
     instance.rerender(view([failed, next], true));
     await vi.waitFor(() => expect(frame()).toContain('Command exited with code 1'));
@@ -120,7 +120,7 @@ describe('ConversationView terminal stability', () => {
     await vi.waitFor(() => expect(frame()).toMatch(/4\/8 .*Step 4/));
     expect(frame().match(/Step/g)).toHaveLength(1);
     instance.rerender(view(8));
-    await vi.waitFor(() => expect(frame()).toContain('✓ Ran 2 commands, made 3 web searches, read 3 files.'));
+    await vi.waitFor(() => expect(frame()).toContain('✓ Ran 2 commands, made 3 web searches, read 3 files'));
   });
 
   test('shows a queued batch as one progress row that becomes its summary', async () => {
@@ -158,7 +158,7 @@ describe('ConversationView terminal stability', () => {
     expect(frame()).not.toContain('2/4');
 
     instance.rerender(view(['success', 'success', 'success', 'success']));
-    await vi.waitFor(() => expect(frame()).toContain('✓ Ran 4 commands.'));
+    await vi.waitFor(() => expect(frame()).toContain('✓ Ran 4 commands'));
     expect(frame()).not.toMatch(/[━─]|4\/4/);
   });
 

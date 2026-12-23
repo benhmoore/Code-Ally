@@ -116,8 +116,6 @@ export interface CallGroup {
   calls: ToolCallTreeNode[];
   /** What was done, with the numbers. */
   text: string;
-  /** The text is a sentence rather than the name of a tool. */
-  sentence: boolean;
   /** The part of the text that tells of failures, so that it can stand out. */
   failures?: string;
   /** What it was done to, each once. */
@@ -128,7 +126,7 @@ export function describeGroup(calls: ToolCallTreeNode[]): CallGroup {
   const { id, mcp } = calls[0]!;
   // A run of one MCP tool can still name it.
   if (mcp && calls.every(call => call.mcp?.label === mcp.label)) {
-    return { id, calls, text: `${mcp.label} · ${plural(calls.length, 'call')}`, sentence: false, targets: [] };
+    return { id, calls, text: `${mcp.label} · ${plural(calls.length, 'call')}`, targets: [] };
   }
 
   const servers = new Map<string, Kind>();
@@ -156,7 +154,7 @@ export function describeGroup(calls: ToolCallTreeNode[]): CallGroup {
   const targets = [...new Set(calls.flatMap(call => call.mcp ? [] : KINDS[call.toolName]?.targets?.(call.arguments ?? {}, call) ?? [])
     .map(target => stripAnsi(String(target)).replace(/\s+/g, ' ').trim()).filter(Boolean))];
   const text = phrases.join(', ');
-  return { id, calls, text: text.charAt(0).toUpperCase() + text.slice(1), sentence: true, failures, targets };
+  return { id, calls, text: text.charAt(0).toUpperCase() + text.slice(1), failures, targets };
 }
 
 /** Up to three names and the number of the others, in the cells there are. */
@@ -214,7 +212,7 @@ export function findActiveBatch(messages: readonly Message[], calls: readonly To
   const byId = new Map(calls.map(call => [call.id, call]));
   const members = request.tool_calls.flatMap(({ id }) => {
     const call = byId.get(id);
-    return call && !call.expanded && call.status !== 'awaiting_user' && !isAgentDelegationTool(call.toolName) ? [call] : [];
+    return call && !call.expanded && call.status !== 'awaiting_user' && !call.approvedByUser && !isAgentDelegationTool(call.toolName) ? [call] : [];
   });
   if (members.length < 2 || members.every(call => isFinishedToolStatus(call.status) || needsOwnRow(call))) return undefined;
   return { id: `batch-${request.tool_calls[0]!.id}`, calls: members };

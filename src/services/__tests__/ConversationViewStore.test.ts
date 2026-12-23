@@ -73,6 +73,24 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     expect(statuses()).toEqual(['scheduled', 'awaiting_user']);
     store.refresh();
     expect(statuses()).toEqual(['scheduled', 'awaiting_user']);
+    emit(E.TOOL_EXECUTION_START, {}, 'a');
+    expect(store.getSnapshot().activeToolCalls.map(call => call.approvedByUser)).toEqual([true, undefined]);
+  });
+
+  it('reads the same live and resumed when a turn ends while it waits for the user', () => {
+    const { store, messages, emit } = setup(parent);
+    messages.push({ id: 'request', role: 'assistant', content: '', timestamp: 1,
+      tool_calls: [{ id: 'a', type: 'function', function: { name: 'write', arguments: {} } }] },
+    { id: 'receipt', role: 'tool', tool_call_id: 'a', content: '', timestamp: 2,
+      metadata: { tool_result: { a: { error: 'Awaiting user approval.', error_type: 'permission_pending' } } } });
+    for (const message of messages) emit(E.CONVERSATION_MESSAGE_ADDED, { message });
+    emit(E.TOOL_CALL_END, { success: false, error: 'Permission request interrupted',
+      result: { success: false, error: 'Permission request interrupted', error_type: 'interrupted' } }, 'a');
+    const shown = () => store.getSnapshot().activeToolCalls.map(({ status, error, error_type }) => ({ status, error, error_type }));
+    const live = shown();
+    expect(live).toEqual([{ status: 'cancelled', error: 'Permission request interrupted', error_type: 'interrupted' }]);
+    store.refresh(true);
+    expect(shown()).toEqual(live);
   });
 
   it('keeps deferred wire output and read reminders out of chat and tool annotations on append and restore', () => {

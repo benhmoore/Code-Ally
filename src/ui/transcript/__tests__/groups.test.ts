@@ -81,7 +81,7 @@ describe('describeGroup', () => {
     ])).toMatchObject({ text: 'Made 2 edits, fetched 2 web pages', targets: ['a.ts', 'example.com'] });
   });
 
-  it('sets failures apart in the sentence', () => {
+  it('sets failures apart in the text', () => {
     const { text, failures } = describeGroup([call('a', 'bash'), call('b', 'bash', { status: 'error', error_type: 'command_failed' })]);
     expect(text).toBe('Ran 2 commands (1 failed)');
     expect(failures).toBe('(1 failed)');
@@ -136,9 +136,9 @@ describe('groupCalls', () => {
       mcp('mcp-2', 'Studio / Begin Task'), mcp('mcp-3', 'Studio / Create Collection'), mcp('mcp-4', 'Tracker / Search'), warned,
       mcp('mcp-6', 'Studio / Search Catalog'), mcp('mcp-7', 'Studio / Search Catalog'), message(8), mcp('mcp-9', 'Studio / Finish Task'),
     ])).toMatchObject([
-      { type: 'group', group: { text: 'Loaded 10 tools, made 2 Studio calls, made 1 Tracker call', sentence: true } },
+      { type: 'group', group: { text: 'Loaded 10 tools, made 2 Studio calls, made 1 Tracker call' } },
       warned,
-      { type: 'group', group: { text: 'Studio / Search Catalog · 2 calls', sentence: false } },
+      { type: 'group', group: { text: 'Studio / Search Catalog · 2 calls' } },
       message(8),
       { type: 'call', call: { id: 'mcp-9' } },
     ]);
@@ -193,6 +193,13 @@ describe('a running batch', () => {
     const messages = asking(['a-1', 'b-2', 'c-3']);
     expect(findActiveBatch(messages, [calls[0]!, { ...calls[1]!, expanded: true }, calls[2]!])?.calls.map(node => node.id)).toEqual(['a-1', 'c-3']);
     expect(findActiveBatch(messages, [{ ...calls[0]!, toolName: 'agent' }, { ...calls[1]!, status: 'awaiting_user' }, calls[2]!])).toBeUndefined();
+  });
+
+  it('does not take back the row of a call the user approved, nor those of its finished siblings', () => {
+    const messages = asking(['a-1', 'b-2', 'c-3']);
+    const approved = { ...calls[1]!, approvedByUser: true };
+    expect(findActiveBatch(messages, [calls[0]!, approved, { ...calls[2]!, status: 'success' }])).toBeUndefined();
+    expect(findActiveBatch(messages, [calls[0]!, approved, calls[2]!])?.calls.map(node => node.id)).toEqual(['a-1', 'c-3']);
   });
 
   it('gives calls with something to show a row beside it', () => {

@@ -20,7 +20,7 @@ describe('GroupView', () => {
     [100, '✓ Read 4 files · application.ts, view.ts, store.ts +1'],
     [44, '✓ Read 4 files · application.ts, view.ts +2'],
     [30, '✓ Read 4 files · applicati… +3'],
-    [20, '✓ Read 4 files.'],
+    [20, '✓ Read 4 files'],
   ])('names what fits into %i columns', (width, row) => {
     expect(drawn(files, width)).toEqual([row]);
   });

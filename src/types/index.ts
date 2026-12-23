@@ -486,6 +486,8 @@ export interface ToolCallAnnotation {
 export interface ToolCallState {
   mcp?: MCPPresentation;
   permissionDecision?: PermissionDecision;
+  /** The user was asked about this call, so it had a row of its own and keeps it while it runs. */
+  approvedByUser?: boolean;
   id: string;
   status: ToolStatus;
   toolName: string;

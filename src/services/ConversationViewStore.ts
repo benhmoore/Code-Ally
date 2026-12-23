@@ -3,6 +3,7 @@ import { ThinkingClock } from './ThinkingClock.js';
 import { ActivityEventType, type ActivityEvent, type Message, type NoticeSeverity, type ToolCallState } from '../types/index.js';
 import type { ActivityStream } from './ActivityStream.js';
 import { boundVisibleMessages, boundToolCalls, isModelOnlyMessage } from './conversationBounds.js';
+import { PERMISSION_INTERRUPTED } from '../security/PathSecurity.js';
 import { resolveDisplayContent } from '../utils/toolResultContent.js';
 import { generateMessageId } from '../utils/id.js';
 import { isFinishedToolStatus, toolEndStatus } from '../utils/toolStatus.js';
@@ -37,6 +38,9 @@ function withoutRecordedThoughts(messages: Message[], recorded: readonly Message
 /** The recorded receipt still says that a call waits for approval after it has been answered. */
 const isAnswered = ({ status }: ToolCallState): boolean =>
   status === 'scheduled' || status === 'executing' || isFinishedToolStatus(status);
+
+/** A turn waits for its approvals, so one that ended without an answer was interrupted. */
+const UNANSWERED = { status: 'cancelled', error: PERMISSION_INTERRUPTED, error_type: 'interrupted' } as const;
 
 /** A conversation's live projection survives UI subscriptions and foreground changes. */
 export class ConversationViewStore {
@@ -130,7 +134,7 @@ export class ConversationViewStore {
       if (recorded.status === 'awaiting_user') {
         if (live && isAnswered(live)) continue;
         if (!live && !this.snapshot.isThinking) {
-          calls.set(recorded.id, { ...recorded, status: 'cancelled', error: 'Approval expired', error_type: undefined });
+          calls.set(recorded.id, { ...recorded, ...UNANSWERED });
           continue;
         }
       }
@@ -305,7 +309,7 @@ export class ConversationViewStore {
           this.publish({ fallback: undefined, progress: undefined, isThinking: false, isCompacting: false, streamingContent: undefined,
             activeToolCalls: this.snapshot.activeToolCalls.map(call =>
               isFinishedToolStatus(call.status) ? call : call.status === 'awaiting_user' ? {
-                ...call, status: 'cancelled', endTime: event.timestamp, error: 'Approval expired', error_type: undefined,
+                ...call, ...UNANSWERED, endTime: event.timestamp,
               } : {
                 ...call, status: data.interrupted ? 'cancelled' : 'error', endTime: event.timestamp,
                 error: call.error ?? 'Tool did not report completion',
@@ -382,7 +386,7 @@ export class ConversationViewStore {
         break;
       }
       case ActivityEventType.TOOL_APPROVED:
-        this.updateTool(event.id, { status: 'scheduled', error_type: undefined });
+        this.updateTool(event.id, { status: 'scheduled', approvedByUser: true, error_type: undefined });
         break;
       case ActivityEventType.TOOL_PERMISSION_DECISION:
         this.updateTool(event.id, { permissionDecision: data.decision });

@@ -107,7 +107,16 @@ export function buildTimeline({
   return entries.map(entry => previews.has(entry.key) ? { ...entry, previews: previews.get(entry.key) } : entry);
 }
 
-function messageItems(message: Message): Item[] {
+/** Messages do not change once made. Keeping their entries spares drawing them all again whenever a call changes. */
+const itemsOfMessage = new WeakMap<Message, readonly Item[]>();
+
+function messageItems(message: Message): readonly Item[] {
+  let items = itemsOfMessage.get(message);
+  if (!items) itemsOfMessage.set(message, items = splitMessage(message));
+  return items;
+}
+
+function splitMessage(message: Message): Item[] {
   if (isModelOnlyMessage(message)) return [];
   const { role, content, metadata, thinkingStartTime, thinkingEndTime, timestamp = 0 } = message;
   // A direction to a running agent is shown below its call.
