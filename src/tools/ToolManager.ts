@@ -74,21 +74,6 @@ export class ToolManager {
   }
 
   /**
-   * Register additional tools at runtime
-   *
-   * @param tools - Array of tools to register
-   */
-  registerTools(tools: BaseTool[]): void {
-    // Validate the entire batch before publishing any replacement.
-    for (const tool of tools) this.validateRegistration(tool);
-    for (const tool of tools) {
-      this.tools.set(tool.name, tool);
-    }
-    // Clear cache after bulk registration
-    this.functionDefinitionsCache.clear();
-  }
-
-  /**
    * Register a single contextual tool at runtime
    *
    * Contextual tools are dynamically added based on the current context

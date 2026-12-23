@@ -2,8 +2,7 @@ import React from 'react';
 import { PassThrough } from 'node:stream';
 import { Text, render } from 'ink';
 import { describe, expect, it } from 'vitest';
-import { TerminalProvider } from '../../contexts/TerminalContext.js';
-import { useTerminalWidth } from '../../hooks/useTerminalWidth.js';
+import { TerminalProvider, useTerminalDimensions } from '../../contexts/TerminalContext.js';
 import { useTerminalRows } from '../../hooks/useTerminalRows.js';
 
 class Output extends PassThrough {
@@ -20,7 +19,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 60));
 // Ink otherwise turns off resize handling whenever CI is set.
 const interactive = true;
 function Dimensions() {
-  return <Text>{useTerminalWidth()}x{useTerminalRows()}</Text>;
+  return <Text>{useTerminalDimensions().width}x{useTerminalRows()}</Text>;
 }
 
 describe('terminal measurements', () => {

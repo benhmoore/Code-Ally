@@ -1,0 +1,6 @@
+{
+  "name": "release-notes",
+  "version": "1.0.0",
+  "description": "Write release notes from the Git history",
+  "author": { "name": "Code Ally" }
+}

@@ -565,19 +565,6 @@ export class FuzzyFilePathMatcher {
   }
 
   /**
-   * Update the root directory for subsequent searches
-   *
-   * @param rootDir - New root directory
-   */
-  setRootDir(rootDir: string): void {
-    this.rootDir = rootDir;
-    // Clear cached gitignore patterns since we changed directory
-    this.gitignorePatterns.clear();
-    // Invalidate file index since directory changed
-    this.indexValid = false;
-  }
-
-  /**
    * Clear all caches (gitignore patterns and file index)
    *
    * Useful if .gitignore file has been modified or files have changed

@@ -332,21 +332,6 @@ export function createAgentPersistenceReminder(agentId: string): {
   };
 }
 
-/**
- * Create plan accepted notification
- * Returns object with both reminder text and persistence flag
- */
-export function createPlanAcceptedReminder(): {
-  system_reminder: string;
-  system_reminder_persist: boolean;
-} {
-  const config = SYSTEM_REMINDERS.TOOLS.PLAN_ACCEPTED;
-  return {
-    system_reminder: resolveReminderText(config),
-    system_reminder_persist: config.persist,
-  };
-}
-
 
 // ===========================================
 // TODO LIST REMINDERS

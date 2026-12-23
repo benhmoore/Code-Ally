@@ -12,6 +12,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
+import { displayPath } from '../ui/theme/format.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import {
   KNOWN_MARKETPLACES_FILE,
@@ -63,7 +64,7 @@ export class MarketplaceManager implements IService {
     const manifest = await this.readMarketplaceManifest(location);
     if (!manifest) {
       throw new Error(
-        `No valid .claude-plugin/marketplace.json found at ${location}`
+        `There is no valid .claude-plugin/marketplace.json in ${displayPath(location)}`
       );
     }
 
@@ -72,7 +73,7 @@ export class MarketplaceManager implements IService {
     // Check for name collision
     if (this.knownMarketplaces[name]) {
       throw new Error(
-        `Marketplace '${name}' is already registered. Remove it first to re-add.`
+        `The marketplace ${name} was added already. Remove it first to add it from somewhere else.`
       );
     }
 
@@ -92,7 +93,7 @@ export class MarketplaceManager implements IService {
    */
   async removeMarketplace(name: string): Promise<void> {
     if (!this.knownMarketplaces[name]) {
-      throw new Error(`Marketplace '${name}' is not registered`);
+      throw new Error(`No marketplace "${name}". Use /marketplace to see them.`);
     }
 
     delete this.knownMarketplaces[name];
@@ -106,25 +107,10 @@ export class MarketplaceManager implements IService {
   async syncMarketplace(name: string): Promise<void> {
     const entry = this.knownMarketplaces[name];
     if (!entry) {
-      throw new Error(`Marketplace '${name}' is not registered`);
+      throw new Error(`No marketplace "${name}". Use /marketplace to see them.`);
     }
 
-    if (entry.source.type === 'github') {
-      const cloneDir = join(MARKETPLACE_CACHE_DIR, name);
-      try {
-        await access(join(cloneDir, '.git'), constants.F_OK);
-        // Already cloned, pull
-        await execFileAsync('git', ['-C', cloneDir, 'pull', '--ff-only']);
-        logger.info(`[MarketplaceManager] Synced marketplace '${name}' via git pull`);
-      } catch {
-        // Not cloned yet, clone
-        await mkdir(cloneDir, { recursive: true });
-        const repoUrl = `https://github.com/${entry.source.repo}.git`;
-        await execFileAsync('git', ['clone', repoUrl, cloneDir]);
-        entry.installLocation = cloneDir;
-        logger.info(`[MarketplaceManager] Cloned marketplace '${name}' from ${repoUrl}`);
-      }
-    }
+    entry.installLocation = await this.resolveSourceLocation(entry.source);
 
     // Re-validate the manifest
     const manifest = await this.readMarketplaceManifest(entry.installLocation);
@@ -265,7 +251,7 @@ export class MarketplaceManager implements IService {
       try {
         await access(source.path, constants.R_OK);
       } catch {
-        throw new Error(`Directory not accessible: ${source.path}`);
+        throw new Error(`Could not read the folder ${displayPath(source.path)}`);
       }
       return source.path;
     }
@@ -275,17 +261,11 @@ export class MarketplaceManager implements IService {
         throw new Error('GitHub source requires a repo (owner/name)');
       }
       // Clone to cache dir
-      const name = source.repo.replace('/', '-');
-      const cloneDir = join(MARKETPLACE_CACHE_DIR, name);
-      try {
-        await access(join(cloneDir, '.git'), constants.F_OK);
-        // Already exists, pull
-        await execFileAsync('git', ['-C', cloneDir, 'pull', '--ff-only']);
-      } catch {
-        await mkdir(cloneDir, { recursive: true });
-        const repoUrl = `https://github.com/${source.repo}.git`;
-        await execFileAsync('git', ['clone', repoUrl, cloneDir]);
-      }
+      const cloneDir = join(MARKETPLACE_CACHE_DIR, source.repo.replace('/', '-'));
+      const cloned = await access(join(cloneDir, '.git'), constants.F_OK).then(() => true, () => false);
+      await execFileAsync('git', cloned
+        ? ['-C', cloneDir, 'pull', '--ff-only']
+        : ['clone', `https://github.com/${source.repo}.git`, cloneDir]);
       return cloneDir;
     }
 

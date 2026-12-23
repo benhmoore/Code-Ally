@@ -281,14 +281,6 @@ otherwise continue directly.`,
         `Agent persists as ${agentId}. For related follow-ups, USE send-message(recipient_id="${agentId}", message="...") - dramatically more efficient than starting fresh. Start new agents only for unrelated problems.`,
       persist: false,
     },
-
-    /** Plan acceptance notification */
-    // PERSIST: false - Ephemeral: One-time notification about plan activation
-    // Cleaned up after turn since agent should acknowledge and move on
-    PLAN_ACCEPTED: {
-      text: "The plan has been automatically accepted and todos activated.",
-      persist: false,
-    },
   },
 
   // ===========================================

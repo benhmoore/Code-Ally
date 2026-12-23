@@ -1,0 +1,13 @@
+{
+  "name": "ally-examples",
+  "description": "Examples of Code Ally plugins",
+  "owner": { "name": "Code Ally" },
+  "plugins": [
+    {
+      "name": "release-notes",
+      "source": "./release-notes",
+      "description": "Write release notes from the Git history",
+      "version": "1.0.0"
+    }
+  ]
+}

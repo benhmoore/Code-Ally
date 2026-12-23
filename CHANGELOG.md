@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- What a plugin adds can be used as soon as `/marketplace` installs or enables
+  it, and is gone as soon as it is disabled or removed. No restart is needed.
+- `allowed-tools` in a plugin command is honored for the turn it starts.
+- `/help <command>` shows every form of a command, and a mistyped command names
+  the closest one. A message that starts with a path is sent as a message.
+- `/config show changed`, `/todo complete <number>`, `/processes stop <id>` and
+  `/project remove`.
+- `ally --help` is grouped and shows examples. After a conversation, Ally prints
+  the command that continues it.
 - `terminal` runs full-screen and interactive programs in a real terminal. Ally
   can type, press keys, resize the window, read the screen as text and record
   each screen drawn, for example to check a terminal app for flicker. Starting a
@@ -38,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   below the tool row, once per turn and limited in number. Other terminals are
   unchanged. `show_image_previews` (default on) turns them off.
 - Files in the user's temporary directory (`$TMPDIR`) can be read without
-  `/add-dir`. Auto mode still asks unless your message names the file.
+  `/dirs add`. Auto mode still asks unless your message names the file.
 - Choose the model for a delegated task. `agent` accepts `model` and
   `connection`; the model is checked before the task starts, stays fixed when
   the primary model changes, and is named in the tool result. Without them a
@@ -121,7 +130,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Structured output: `--json-schema` registers a required `structured-output`
   tool for the run and reports the validated payload on the `result` event.
 
+- Undo, redo and yank in every text field (`ctrl+z`, `alt+z`, `ctrl+y`), and keys
+  that work on the line.
+- Colors for a light or a dark background, taken from the terminal or chosen with
+  `theme`. `NO_COLOR` is honored.
+- Edit and remove saved prompts from their list.
+
 ### Changed
+- Requests from Ally wait in a queue and none is lost: permission requests,
+  questions and plans appear one at a time, and a confirmation always starts at
+  Cancel. Lists, menus and forms all take the same keys.
+- Esc stops the turn and keeps what was already written and what you queued.
+  Ctrl+C clears the draft, then stops the turn, then exits on a second press.
+- Every tool call is one row that reads the same live and in a resumed session.
+- Commands renamed. The old names say what to use for one more version:
+  `/task` is `/processes`, `/init` is `/config setup`, `/defocus` is
+  `/focus clear`, and `/add-dir`, `/remove-dir` and `/list-dirs` are `/dirs add`,
+  `/dirs remove` and `/dirs`. `/model service` is `/model background`. One thing
+  is always taken away with `remove`, and a list is emptied with `clear`.
+  `/history` is gone; scroll the conversation instead.
+- `ally --configs`, `--sessions` and `--profiles` are now a part of `--help`, and
+  `--config-reset` asks before it resets every setting (`--yes` answers it).
+- An unknown option, profile or session, a missing model or a missing terminal is
+  one line on stderr and exit code 2.
+- `--no-session` saves nothing, `--resume <id>` works with `--once`, and
+  `--session <name>` works in a conversation.
+- The plugin guide and the example describe the marketplace format that Ally
+  loads.
 - Tool results reach the model as plain text instead of JSON, and messages from
   tools and other agents are clearly marked where they begin and end.
 - `read` returns the part of a file that fits and says where to continue,
@@ -188,7 +223,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   evaluator. Their deny-by-default behavior is unchanged.
 - The test runner no longer collects agent worktree checkouts.
 
+### Removed
+- Idle messages, which were written in the background and never shown, with their
+  two settings.
+
 ### Fixed
+- `ally --once scheduler` answers the message instead of starting the scheduler.
+- A marketplace added from a relative folder is found again after Ally is started
+  in another one.
 - `grep` context lines between two matches were attributed to the first one,
   which could give them wrong line numbers and count lines Ally never saw, even
   in another file, as read before an edit.

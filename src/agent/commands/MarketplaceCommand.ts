@@ -1,5 +1,6 @@
 import { displayPath, plural } from '@ui/theme/format.js';
 import { formatError } from '@utils/errorUtils.js';
+import { resolvePath } from '@utils/pathUtils.js';
 import type { InstalledPlugin, PluginLifecycle, PluginUpdate } from '../../marketplace/PluginLifecycle.js';
 import type { MarketplaceSource } from '../../marketplace/types.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
@@ -14,7 +15,7 @@ const PLUGIN = { name: 'plugin', complete: 'plugin' } as const;
 const TRUST = 'A plugin can run its own programs on this computer, so install only what you trust.';
 
 const sourceOf = (typed: string): MarketplaceSource =>
-  typed.startsWith('github:') ? { type: 'github', repo: typed.slice('github:'.length) } : { type: 'directory', path: unquote(typed) };
+  typed.startsWith('github:') ? { type: 'github', repo: typed.slice('github:'.length) } : { type: 'directory', path: resolvePath(unquote(typed)) };
 const describeSource = ({ type, path, repo }: MarketplaceSource) => type === 'directory' ? displayPath(path ?? '') : `github:${repo}`;
 
 function withPlugin(context: CommandContext, name: string, then: (plugin: InstalledPlugin, plugins: PluginLifecycle) => CommandResult | Promise<CommandResult>) {

@@ -10,14 +10,19 @@ Run Code Ally unattended and read its output as JSON.
 | `--output-format` | `text`, `json`, `stream-json` | `text` | What stdout carries. |
 | `--input-format` | `text`, `stream-json` | `text` | Where turns come from. |
 | `--session-id <id>` | safe file name | - | Create this run's session under a caller-chosen id. |
+| `--resume <id>` | session id | - | Go on with a session. |
+| `--no-session` | - | - | Save nothing. |
 | `--json-schema <schema>` | inline JSON or `@path` | - | Schema the final answer must satisfy. Needs a json output format and a headless run. |
 
 `--session-id` is `--session <name>` with a caller-chosen name: same code path,
 plus a check that the id is a single safe file name of letters, digits, dot,
 dash and underscore. It is the id reported as `session_id` on every event.
 
-`text` keeps the existing behavior: the final response on stdout, then
-`[Session: <name>]` when the run used a session.
+`text` writes the final response to stdout, then `[Session: <name>]` when the run
+used a session.
+
+A run needs a model. If the profile has none, set one with `ally --init` in a
+terminal or pass `--model`.
 
 ## Wire events
 
@@ -125,6 +130,11 @@ From the run outcome, the same mapping every automatic run uses.
 | `cancelled` | 130 |
 
 With stream-json input the exit code comes from the last turn.
+
+A command line that cannot be used, such as an unknown option, a profile or
+session that does not exist, or a missing model, prints one line to stderr and
+exits with 2 before anything is sent. `ally` without a terminal and without
+`--once` or stream-json input does the same.
 
 ## Example
 

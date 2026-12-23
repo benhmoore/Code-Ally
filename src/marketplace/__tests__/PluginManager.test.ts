@@ -101,13 +101,13 @@ describe('PluginManager', () => {
     it('fails for unknown marketplace', async () => {
       const result = await pluginManager.install('nonexistent', 'test-plugin');
       expect(result.success).toBe(false);
-      expect(result.error).toContain('not found');
+      expect(result.error).toContain('cannot be read');
     });
 
     it('fails for unknown plugin', async () => {
       const result = await pluginManager.install('test-mkt', 'nonexistent-plugin');
       expect(result.success).toBe(false);
-      expect(result.error).toContain('not found');
+      expect(result.error).toContain('has no plugin');
     });
   });
 

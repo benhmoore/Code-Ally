@@ -1,16 +1,14 @@
-# Plugin Examples
+# Example plugins
 
-See [docs/plugins.md](../../docs/plugins.md) for the full development guide.
+This folder is a marketplace with one plugin. Add it and install the plugin from
+a conversation in this repository:
 
-## Examples
-
-- **example-py/** - Minimal Python plugin (string reversal)
-- **example-node/** - Minimal Node.js/TypeScript plugin
-- **math-expert-plugin/** - A collection of 16 math tools
-
-## Quick Test
-
-```bash
-cp -r examples/plugins/example-py ~/.ally/profiles/default/plugins/reverse-string
-ally
 ```
+/marketplace add examples/plugins
+/marketplace install release-notes
+/release-notes v1.0..HEAD
+```
+
+`release-notes` has a command and the skill that the command uses. See the
+[plugin guide](../../docs/plugins.md) for hooks, MCP servers and the format of
+each file.

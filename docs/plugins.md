@@ -1,223 +1,124 @@
-# Plugin Development Guide
+# Plugin guide
 
-Create custom tools for Code Ally.
+A plugin adds slash commands, skills, hooks and MCP servers to Code Ally. It is a
+folder that a marketplace lists. The format is the one Claude Code uses, so most
+of its plugins can be installed as they are.
 
-## Quick Start
+[examples/plugins](../examples/plugins) is a marketplace with one small plugin.
 
-### Create a Tool
+## Install and manage plugins
 
-**1. Create plugin directory:**
-```bash
-mkdir -p ~/.ally/profiles/default/plugins/my-plugin
-cd ~/.ally/profiles/default/plugins/my-plugin
+```
+/marketplace add examples/plugins            # a folder
+/marketplace add github:owner/repository     # or a repository on GitHub
+/marketplace install release-notes
+/marketplace update release-notes
+/marketplace disable release-notes
+/marketplace remove release-notes            # a plugin, or a marketplace
 ```
 
-**2. Create manifest (`plugin.json`):**
+`/marketplace` alone opens a list that does the same. Every change counts at
+once: the commands, skills, hooks and servers of a plugin appear when it is
+installed or enabled and are gone when it is disabled or removed. Updating
+replaces them. If a part of a plugin cannot be used, Ally says which and why, and
+the rest works.
+
+Installed plugins are kept in `~/.ally/plugins` and are shared by all profiles. A
+plugin can run its own programs on your computer, so Ally asks before it installs
+or updates one.
+
+## Files
+
+```
+my-marketplace/
+├── .claude-plugin/marketplace.json     # Lists the plugins
+└── my-plugin/
+    ├── .claude-plugin/plugin.json      # Name, version and description
+    ├── commands/<name>.md              # Slash commands
+    ├── skills/<name>/SKILL.md          # Skills
+    ├── hooks/hooks.json                # Hooks
+    └── .mcp.json                       # MCP servers
+```
+
+Only the two files in `.claude-plugin` are required.
+
+`marketplace.json`; `source` is the folder of the plugin, seen from the
+marketplace:
+
 ```json
 {
-  "name": "my-plugin",
-  "version": "1.0.0",
-  "description": "My custom plugin",
-  "runtime": "python3",
-  "activationMode": "tagged",
-  "tools": [{
-    "name": "my-tool",
-    "description": "Does something useful",
-    "command": "python3",
-    "args": ["tool.py"],
-    "schema": {
-      "type": "object",
-      "properties": {
-        "input": { "type": "string", "description": "Input value" }
-      },
-      "required": ["input"]
+  "name": "my-marketplace",
+  "description": "What is in it",
+  "owner": { "name": "Your name" },
+  "plugins": [
+    {
+      "name": "my-plugin",
+      "source": "./my-plugin",
+      "description": "What it is for",
+      "version": "1.0.0"
     }
-  }]
-}
-```
-
-**3. Create tool (`tool.py`):**
-```python
-#!/usr/bin/env python3
-import json
-import sys
-
-def main():
-    request = json.loads(sys.stdin.read())
-    result = f"Processed: {request.get('input', '')}"
-    print(json.dumps({'success': True, 'result': result}))
-
-if __name__ == '__main__':
-    main()
-```
-
-**4. Use it:**
-```bash
-ally
-+my-plugin              # Activate plugin
-"Use my-tool with input 'test'"
-```
-
-## Tools
-
-### Communication Protocol
-
-Tools receive JSON via stdin and write JSON to stdout.
-
-**Request (stdin):**
-```json
-{"param1": "value1", "param2": 42}
-```
-
-**Success response (stdout):**
-```json
-{"success": true, "result": "your result"}
-```
-
-**Error response (stdout):**
-```json
-{"success": false, "error": "Error description", "error_type": "validation_error"}
-```
-
-Error types: `validation_error`, `user_error`, `system_error`, `permission_error`
-
-### Tool Schema
-
-Define parameters with JSON Schema:
-```json
-{
-  "schema": {
-    "type": "object",
-    "properties": {
-      "file_path": { "type": "string", "description": "Path to file" },
-      "limit": { "type": "number", "description": "Max results" },
-      "recursive": { "type": "boolean", "description": "Search recursively" },
-      "patterns": {
-        "type": "array",
-        "items": { "type": "string" },
-        "description": "Patterns to match"
-      }
-    },
-    "required": ["file_path"]
-  }
-}
-```
-
-### Multiple Tools
-
-One plugin can provide multiple tools:
-```json
-{
-  "tools": [
-    {"name": "search", "command": "python3", "args": ["tool.py", "search"]},
-    {"name": "index", "command": "python3", "args": ["tool.py", "index"]}
   ]
 }
 ```
 
-```python
-import sys
-command = sys.argv[1] if len(sys.argv) > 1 else 'search'
-if command == 'search':
-    result = do_search(request)
-elif command == 'index':
-    result = do_index(request)
-```
-
-### Node.js Tools
+`plugin.json`:
 
 ```json
 {
-  "runtime": "node",
-  "tools": [{
-    "name": "my-tool",
-    "command": "npx",
-    "args": ["tsx", "tool.ts"]
-  }]
+  "name": "my-plugin",
+  "version": "1.0.0",
+  "description": "What it is for"
 }
 ```
 
-```typescript
-async function main(): Promise<void> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(chunk as Buffer);
-  }
-  const request = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
+`/marketplace update` installs a plugin again when its version has changed, so
+raise the version with every release.
 
-  const result = { success: true, result: `Processed: ${request.input}` };
-  console.log(JSON.stringify(result));
-}
-main();
-```
+## Commands
 
+`commands/release-notes.md` is the command `/release-notes`. Its text is sent to
+the model as your message. The conversation shows the command you typed.
+
+```markdown
+---
+description: Write release notes for a range of commits
+allowed-tools: Bash(git log:*), Read
 ---
 
-## Configuration
-
-### Dependencies
-
-**Python (`requirements.txt`):**
-```json
-{
-  "runtime": "python3",
-  "dependencies": {"file": "requirements.txt"}
-}
+Write release notes for these commits: $ARGUMENTS
 ```
 
-**Node.js (`package.json`):**
+- `description` appears in completion and in `/help`.
+- `$ARGUMENTS` is what was typed after the command.
+- `allowed-tools` names what the command may use without asking, as a list or with
+  commas between the names. `Bash(git log:*)` allows shell commands that start with
+  `git log`, and not a chain of several commands. This lasts for the turn that the
+  command starts. It does not keep Ally from using other tools, which ask as usual.
+  Sensitive commands, protected files and anything outside the project always ask.
+
+A command cannot take the name of a built-in command or of a command from another
+plugin.
+
+## MCP servers
+
+`.mcp.json` names the servers, on their own or under `mcpServers`:
+
 ```json
 {
-  "runtime": "node",
-  "dependencies": {"file": "package.json"}
-}
-```
-
-Dependencies install to `~/.ally/plugin-envs/[plugin-name]/` on first load.
-
-### Plugin Configuration
-
-Prompt users for config values:
-```json
-{
-  "config": {
-    "type": "object",
-    "properties": {
-      "api_key": {
-        "type": "string",
-        "description": "API key",
-        "secret": true
-      },
-      "endpoint": {
-        "type": "string",
-        "default": "https://api.example.com"
-      }
-    },
-    "required": ["api_key"]
+  "mcpServers": {
+    "tracker": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.mjs"],
+      "env": { "TRACKER_TOKEN": "${TRACKER_TOKEN}" }
+    }
   }
 }
 ```
 
-Access in tool via environment:
-```python
-api_key = os.environ.get('PLUGIN_CONFIG_API_KEY')
-```
-
-Use `/marketplace` to manage installed plugins.
-
-### Activation Modes
-
-**Always:** Tools always available
-```json
-{"activationMode": "always"}
-```
-
-**Tagged:** User activates with `+plugin-name`
-```json
-{"activationMode": "tagged"}
-```
-
----
+`${CLAUDE_PLUGIN_ROOT}` is the folder where the plugin is installed. Any other
+`${NAME}` is an environment variable. A server with a `url` is reached over HTTP.
+The tools of a plugin's server ask before each call. A server name that is
+already in use is left out.
 
 ## Skills
 
@@ -351,106 +252,9 @@ conversation event, dimmed and below the plugin and MCP counts. It shows only
 on the header, so a session that already has messages does not repeat it. In a
 headless run it goes to stderr, which keeps stdout carrying only wire events.
 
----
+## Finding out what went wrong
 
-## Testing & Debugging
-
-### Manual Testing
-
-```bash
-# Python
-echo '{"input": "test"}' | python3 tool.py
-
-# Node.js
-echo '{"input": "test"}' | npx tsx tool.ts
-```
-
-### Debug Mode
-
-```bash
-ally --debug
-```
-
-### Plugin Commands
-
-```bash
-/marketplace list     # Browse plugin sources
-/marketplace status   # Check installed plugins
-```
-
-### Common Issues
-
-**Plugin not loading:**
-- Validate JSON: `cat plugin.json | jq`
-- Check required fields
-
-**Tool not executing:**
-- Test manually: `echo '{}' | python3 tool.py`
-- Check runtime: `which python3`
-
-**Dependencies failing:**
-- Force reinstall: `rm -rf ~/.ally/plugin-envs/my-plugin/`
-- Restart ally
-
----
-
-## Best Practices
-
-### Tools
-
-- Use clear, descriptive names (kebab-case: `my-tool`, `data-processor`)
-- Write concise descriptions (LLM sees them)
-- Validate parameters thoroughly
-- Return structured results
-- Keep outputs under 10KB
-
-### Security
-
-- Validate all parameters
-- Sanitize file paths
-- Use `"requiresConfirmation": true` for destructive operations
-- Mark sensitive config fields as `"secret": true`
-
-### Naming Convention
-
-All tool names must be kebab-case:
-- Valid: `my-tool`, `data-processor`, `api-client`
-- Invalid: `my_tool`, `myTool`, `My-Tool`
-
----
-
-## Examples
-
-See `examples/plugins/` for complete working examples:
-
-- **example-py/** - Python string reverser
-- **example-node/** - Node.js string reverser
-- **math-expert-plugin/** - A collection of math tools
-
-### Complete Plugin Example
-
-**plugin.json:**
-```json
-{
-  "name": "database-tools",
-  "version": "1.0.0",
-  "description": "Database tools",
-  "runtime": "python3",
-  "activationMode": "tagged",
-  "dependencies": {"file": "requirements.txt"},
-
-  "tools": [{
-    "name": "query-db",
-    "description": "Execute SQL query",
-    "command": "python3",
-    "args": ["query.py"],
-    "schema": {
-      "type": "object",
-      "properties": {
-        "query": {"type": "string", "description": "SQL query"}
-      },
-      "required": ["query"]
-    }
-  }]
-}
-```
+- `/marketplace status` lists the installed plugins and the state of their servers.
+- `ally --debug` prints what was left out at startup and why.
+- A marketplace added from a folder is read from that folder, but an installed
+  plugin is a copy. Raise the version and use `/marketplace update` to try a change.

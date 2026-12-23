@@ -174,7 +174,7 @@ function isSafeTempDirectory(tempDir: string): boolean {
 
 /**
  * Check if a path is within the current working directory, temp directory,
- * or any directory added via /add-dir
+ * or any directory added via /dirs add
  *
  * @param checkPath Path to validate
  * @returns true if path is within an allowed directory, false otherwise
@@ -224,7 +224,7 @@ export function isPathWithinCwd(checkPath: string): boolean {
     try {
       const registry = ServiceRegistry.getInstance();
 
-      // Check additional directories added via /add-dir
+      // Check additional directories added via /dirs add
       const additionalDirsManager = registry.get('additional_dirs_manager');
       if (additionalDirsManager?.isPathInAdditionalDirectory(absPath)) {
         return true;

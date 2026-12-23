@@ -102,12 +102,12 @@ def config_pass():
             "/config show context_size",
             "/config reset madeup",
             "/model",
-            "/model service",
+            "/model background",
         ]
     ):
         command(cmd)
         capture(f"config-{i:02d}")
-        if cmd in ["/model", "/model service"]:
+        if cmd in ["/model", "/model background"]:
             key("Down", "Up", "Escape")
             capture(f"config-{i:02d}-cancel")
     command("/prompt add")
@@ -165,7 +165,7 @@ def seeded_pass():
             "/prompt add",
             "/project init",
             "/model",
-            "/model service",
+            "/model background",
             "/config setup",
         ][i % 6]
         command(cmd)

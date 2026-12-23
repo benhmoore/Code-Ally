@@ -7,10 +7,9 @@ import type { Config } from '../types/index.js';
 import { UserError } from '../utils/UserError.js';
 import { VERSION } from '../utils/version.js';
 
-export const OUTPUT_FORMATS = ['text', 'json', 'stream-json'] as const;
+const OUTPUT_FORMATS = ['text', 'json', 'stream-json'] as const;
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
-export const INPUT_FORMATS = ['text', 'stream-json'] as const;
-export type InputFormat = (typeof INPUT_FORMATS)[number];
+const INPUT_FORMATS = ['text', 'stream-json'] as const;
 
 interface OptionSpec<T> {
   /** `<name>` when it is required, `[name]` when it can be left out. */
@@ -95,13 +94,13 @@ const SETTING_OPTIONS = {
 };
 
 const PROFILE_OPTIONS = {
-  profile: value('<name>', 'Use this profile. Each has settings, plugins and prompts of its own'),
+  profile: value('<name>', 'Use this profile. Each has settings and prompts of its own'),
   profileList: flag('List the profiles'),
   profileInfo: value('<name>', 'Show a profile'),
   profileCreate: value('<name>', 'Create a profile'),
   profileFrom: value('<name>', 'With --profile-create: start as a copy of this one'),
   profileDelete: value('<name>', 'Delete a profile'),
-  profileDeleteForce: flag('With --profile-delete: also when it has settings, plugins or prompts'),
+  profileDeleteForce: flag('With --profile-delete: also when it has settings or prompts'),
 };
 
 const LOG_OPTIONS = {

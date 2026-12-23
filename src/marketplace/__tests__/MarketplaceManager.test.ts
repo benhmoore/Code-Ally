@@ -78,7 +78,7 @@ describe('MarketplaceManager', () => {
 
       await manager.addMarketplace({ type: 'directory', path: mktDir });
       await expect(manager.addMarketplace({ type: 'directory', path: mktDir }))
-        .rejects.toThrow(/already registered/);
+        .rejects.toThrow(/added already/);
     });
 
     it('rejects invalid marketplace (no manifest)', async () => {
@@ -88,14 +88,14 @@ describe('MarketplaceManager', () => {
       await fs.mkdir(emptyDir, { recursive: true });
 
       await expect(manager.addMarketplace({ type: 'directory', path: emptyDir }))
-        .rejects.toThrow(/No valid/);
+        .rejects.toThrow(/no valid/);
     });
 
     it('rejects non-existent directory', async () => {
       await manager.initialize();
 
       await expect(manager.addMarketplace({ type: 'directory', path: '/nonexistent/path' }))
-        .rejects.toThrow(/not accessible/);
+        .rejects.toThrow(/Could not read the folder/);
     });
   });
 
@@ -119,7 +119,7 @@ describe('MarketplaceManager', () => {
 
     it('throws for unknown marketplace', async () => {
       await manager.initialize();
-      await expect(manager.removeMarketplace('nonexistent')).rejects.toThrow(/not registered/);
+      await expect(manager.removeMarketplace('nonexistent')).rejects.toThrow(/No marketplace/);
     });
   });
 

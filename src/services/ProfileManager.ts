@@ -1,7 +1,7 @@
 /**
  * ProfileManager - Profile management service
  *
- * Manages user profiles with isolated configurations, plugins and prompts.
+ * Manages user profiles with isolated configurations and prompts.
  * Each profile maintains its own directory structure and settings.
  *
  * Features:
@@ -11,6 +11,7 @@
  */
 
 import { UserError } from '../utils/UserError.js';
+import { plural } from '../ui/theme/format.js';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { PROFILES_DIR } from '../config/paths.js';
@@ -34,8 +35,6 @@ export class ProfileManager implements IService {
 
   // Profile subdirectories
   private static readonly SUBDIRECTORIES = [
-    'plugins',
-    'plugin-envs',
     'prompts',
     'cache',
   ] as const;
@@ -162,7 +161,6 @@ export class ProfileManager implements IService {
    * Copy profile data from source to target
    *
    * Copies: config.json, prompts/
-   * Does NOT copy: plugin-envs/ (to avoid environment conflicts)
    *
    * @param sourceName - Source profile name
    * @param targetName - Target profile name
@@ -249,11 +247,11 @@ export class ProfileManager implements IService {
       return profile;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new UserError(`Profile '${name}' does not exist`, { cause: error });
+        throw new UserError(`No profile "${name}"`, { cause: error });
       }
 
       if (error instanceof SyntaxError) {
-        throw new UserError(`Profile '${name}' has corrupted metadata: ${error.message}`, { cause: error });
+        throw new UserError(`The profile ${name} cannot be read: ${error.message}`, { cause: error });
       }
 
       logger.error(`Failed to load profile ${name}:`, error);
@@ -401,13 +399,13 @@ export class ProfileManager implements IService {
       entry.name.toLowerCase() === nameLower
     );
     if (duplicate) {
-      throw new UserError(`Profile '${duplicate.name}' already exists (case-insensitive match)`);
+      throw new UserError(`There is already a profile ${duplicate.name}`);
     }
 
     // If cloning, verify source exists
     if (options.cloneFrom) {
       if (!(await this.profileExists(options.cloneFrom))) {
-        throw new UserError(`Source profile '${options.cloneFrom}' does not exist`);
+        throw new UserError(`No profile "${options.cloneFrom}" to copy`);
       }
     }
 
@@ -450,24 +448,20 @@ export class ProfileManager implements IService {
   async deleteProfile(name: string, force: boolean = false): Promise<void> {
     // Prevent deletion of default profile
     if (ProfileManager.SPECIAL_PROFILES.includes(name)) {
-      throw new UserError(`Cannot delete '${name}' profile`);
+      throw new UserError(`The profile ${name} cannot be deleted`);
     }
 
     // Check if profile exists
     if (!(await this.profileExists(name))) {
-      throw new UserError(`Profile '${name}' does not exist`);
+      throw new UserError(`No profile "${name}"`);
     }
 
     // If not forcing, check if profile has data
     if (!force) {
-      const stats = await this.getProfileStats(name);
-      const hasData = stats.plugin_count > 0 ||
-                      stats.prompt_count > 0 ||
-                      stats.config_overrides > 0;
-
-      if (hasData) {
+      const { prompt_count, config_overrides } = await this.getProfileStats(name);
+      if (prompt_count || config_overrides) {
         throw new UserError(
-          `Profile '${name}' contains data (${stats.plugin_count} plugins, ${stats.prompt_count} prompts). Use force=true to delete anyway.`
+          `The profile ${name} has ${plural(config_overrides, 'setting')} and ${plural(prompt_count, 'prompt')} of its own. Add --profile-delete-force to delete it.`
         );
       }
     }
@@ -510,7 +504,6 @@ export class ProfileManager implements IService {
             name: profile.name,
             description: profile.description,
             created_at: profile.created_at,
-            plugin_count: stats.plugin_count,
             prompt_count: stats.prompt_count,
           });
         } catch (error) {
@@ -540,11 +533,7 @@ export class ProfileManager implements IService {
   async getProfileStats(name: string): Promise<ProfileStats> {
     const profilePath = this.getProfilePath(name);
 
-    // Count plugins
-    const pluginCount = await this.countDirectoryEntries(join(profilePath, 'plugins'));
-
-    // Count prompts
-    const promptCount = await this.countDirectoryEntries(join(profilePath, 'prompts'));
+    const promptCount = await this.countPrompts(join(profilePath, 'prompts', 'library.json'));
 
     // Count config overrides (values that differ from defaults)
     let configOverrides = 0;
@@ -564,29 +553,17 @@ export class ProfileManager implements IService {
     }
 
     return {
-      plugin_count: pluginCount,
       prompt_count: promptCount,
       config_overrides: configOverrides,
     };
   }
 
-  /**
-   * Count entries in a directory
-   *
-   * @param dirPath - Directory path
-   * @returns Number of entries (files and directories, excluding hidden files)
-   */
-  private async countDirectoryEntries(dirPath: string): Promise<number> {
+  private async countPrompts(libraryPath: string): Promise<number> {
     try {
-      const entries = await fs.readdir(dirPath, { withFileTypes: true });
-      // Filter out hidden files (starting with .)
-      return entries.filter(entry => !entry.name.startsWith('.')).length;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return 0;
-      }
-      throw error;
+      const { prompts } = JSON.parse(await fs.readFile(libraryPath, 'utf-8')) as { prompts?: unknown };
+      return Array.isArray(prompts) ? prompts.length : 0;
+    } catch {
+      return 0;
     }
   }
-
 }

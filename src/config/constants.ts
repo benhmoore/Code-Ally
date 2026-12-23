@@ -26,9 +26,6 @@ export const API_TIMEOUTS = {
   /** Ollama endpoint validation timeout (5 seconds) */
   OLLAMA_ENDPOINT_VALIDATION: 5000,
 
-  /** Ollama model validation timeout (10 seconds) */
-  OLLAMA_MODEL_VALIDATION: 10000,
-
   /** Base timeout for LLM requests (6 minutes) */
   LLM_REQUEST_BASE: 360000,
 
@@ -40,9 +37,6 @@ export const API_TIMEOUTS = {
 
   /** Additional timeout per retry attempt (1 minute) */
   LLM_REQUEST_RETRY_INCREMENT: 60000,
-
-  /** Maximum wait time for cleanup operations (5 seconds) */
-  CLEANUP_MAX_WAIT: 5000,
 
   /** TypeScript project check timeout (30 seconds) */
   TSC_PROJECT_CHECK_TIMEOUT: 30000,
@@ -64,9 +58,6 @@ export const API_TIMEOUTS = {
 
   /** Ollama model validation chat timeout (10 seconds) */
   OLLAMA_VALIDATION_CHAT_TIMEOUT: 10000,
-
-  /** Process SIGTERM grace period before SIGKILL (2 seconds) */
-  PROCESS_KILL_GRACE_PERIOD: 2000,
 
   /**
    * Soft timeout for an unanswered permission prompt (2 minutes). It does not
@@ -107,17 +98,8 @@ export const RETRY_CONFIG = {
  * Intervals for polling and cleanup operations
  */
 export const POLLING_INTERVALS = {
-  /** Cleanup polling interval for background tasks (100ms) */
-  CLEANUP: 100,
-
-  /** Todo display polling interval (500ms) */
-  TODO_DISPLAY: 500,
-
   /** Fast status polling (1 second) */
   STATUS_FAST: 1000,
-
-  /** Standard status/idle polling interval (64 seconds) */
-  STATUS_POLLING: 64000,
 
   /** Cooldown after model response before idle tasks can run (10 seconds) */
   IDLE_TASK_COOLDOWN: 10000,
@@ -181,9 +163,6 @@ export const BYTE_CONVERSIONS = {
 
   /** Bytes per megabyte */
   BYTES_PER_MB: 1024 * 1024,
-
-  /** Bytes per gigabyte */
-  BYTES_PER_GB: 1024 * 1024 * 1024,
 } as const;
 
 // ===========================================
@@ -247,12 +226,6 @@ export const FORMATTING = {
   /** Duration display decimal places (1 = tenths of a second) */
   DURATION_DECIMAL_PLACES: 1,
 
-  /** File size display decimal places (e.g., 2.5 MB) */
-  FILE_SIZE_DECIMAL_PLACES: 1,
-
-  /** Percentage display decimal places (e.g., 85.5%) */
-  PERCENTAGE_DECIMAL_PLACES: 1,
-
   /** ls tool column width for size and permissions */
   LS_COLUMN_WIDTH: 10,
 
@@ -301,17 +274,8 @@ export const UI_DELAYS = {
   /** Escape key reset timer (500ms) */
   ESC_RESET: 500,
 
-  /** Tool update throttle window (2 seconds) */
-  TOOL_UPDATE_THROTTLE: 2000,
-
-  /** Tool call batch flush delay - one frame at 60fps (16ms) */
-  TOOL_CALL_BATCH_FLUSH: 16,
-
   /** Save operation debounce delay (100ms) */
   SAVE_DEBOUNCE: 100,
-
-  /** Streaming content batch flush delay (100ms) */
-  STREAMING_CONTENT_BATCH_FLUSH: 100,
 
   /** Tool call duration display threshold - show duration after this time (5 seconds) */
   TOOL_DURATION_DISPLAY_THRESHOLD: 5000,
@@ -327,21 +291,6 @@ export const UI_DELAYS = {
 export const ANIMATION_TIMING = {
   /** Calm shared animation cadence (5fps). Fast enough to signal progress without visual churn. */
   FRAME_RATE: 200,
-
-  /** Thinking indicator animation speed (500ms) */
-  THINKING_SPEED: 500,
-
-  /** Todo update animation interval (1 second) */
-  TODO_UPDATE: 1000,
-
-  /** Reasoning thought lifetime (5 seconds) */
-  REASONING_THOUGHT_LIFETIME: 5000,
-
-  /** Reasoning thought throttle delay (200ms) */
-  REASONING_THROTTLE: 200,
-
-  /** Reasoning stream cleanup interval (500ms) */
-  REASONING_CLEANUP_INTERVAL: 500,
 } as const;
 
 // ===========================================
@@ -352,9 +301,6 @@ export const ANIMATION_TIMING = {
  * Buffer sizes and queue limits
  */
 export const BUFFER_SIZES = {
-  /** Maximum todo items to display */
-  MAX_TODO_DISPLAY_ITEMS: 3,
-
   /** Default list/preview size for displaying items (10 items) */
   DEFAULT_LIST_PREVIEW: 10,
 
@@ -384,9 +330,6 @@ export const BUFFER_SIZES = {
 
   /** Number of recent agent messages to include in summary */
   AGENT_RECENT_MESSAGES: 3,
-
-  /** Maximum file paths to display in todo items */
-  TODO_FILE_PATHS_DISPLAY: 2,
 
   /** Statistics call count reset threshold */
   STATS_RESET_THRESHOLD: 100,
@@ -506,20 +449,6 @@ export const TOOL_GUIDANCE = {
    * in checkpoint reminders to conserve context budget.
    */
   CHECKPOINT_MAX_PROMPT_TOKENS: 150,
-
-  /**
-   * Time reminder thresholds (percentages)
-   *
-   * Escalating urgency thresholds for agents with max duration:
-   * - 50%: Gentle reminder that time is half gone
-   * - 75%: Warning to start wrapping up
-   * - 90%: Urgent - finish current work
-   * - 100%: Critical - time exceeded, wrap up immediately
-   */
-  TIME_REMINDER_50_PERCENT: 50,
-  TIME_REMINDER_75_PERCENT: 75,
-  TIME_REMINDER_90_PERCENT: 90,
-  TIME_REMINDER_100_PERCENT: 100,
 } as const;
 
 // ===========================================
@@ -679,7 +608,6 @@ export const TEXT_LIMITS = {
 
   /** ISO datetime string length (YYYY-MM-DD HH:MM:SS format) */
   ISO_DATETIME_LENGTH: 19,
-
 } as const;
 
 // ===========================================
@@ -845,9 +773,6 @@ export const BACKGROUND_AGENT = {
 
   /** Longest task label a per-request status reminder carries for one agent */
   STATUS_LABEL_MAX_CHARS: 100,
-
-  /** Completed agents remain visible in the fleet list this long before auto-dismissing (10s) */
-  FLEET_DISMISS_MS: 10 * 1000,
 } as const;
 
 // ===========================================
@@ -868,12 +793,6 @@ export const THINKING_LOOP_DETECTOR = {
 
   /** Check every 5 seconds during thinking for loop patterns */
   CHECK_INTERVAL_MS: 5000,
-
-  /** Question/action must appear 3+ times to be considered repetitive */
-  REPETITION_THRESHOLD: 3,
-
-  /** Word overlap threshold (0.7 = 70%) for considering patterns similar */
-  SIMILARITY_THRESHOLD: 0.7,
 } as const;
 
 /**
@@ -899,7 +818,6 @@ export const RESPONSE_LOOP_DETECTOR = {
 
   /** Unchanged prose sentence must appear 3+ times consecutively */
   SENTENCE_REPETITION_THRESHOLD: 3,
-
 } as const;
 
 // ===========================================
@@ -1054,9 +972,6 @@ export const AUTO_TOOL_CLEANUP = {
 
   /** Minimum interval between cleanup analyses (5 minutes) */
   MIN_INTERVAL: 5 * 60 * 1000,
-
-  /** Preserve all tool calls from the last assistant turn (boolean flag) */
-  PRESERVE_LAST_ASSISTANT_TURN: true,
 
   /** Analyze oldest X% of eligible tool calls (0.5 = oldest 50%) - recent calls more likely relevant */
   ANALYSIS_RATIO: 0.5,

@@ -132,13 +132,6 @@ describe('ToolManager', () => {
       expect(() => empty.registerTool(tool)).toThrow('Failed to register tool');
       expect(empty.getAllTools()).toEqual([]);
     });
-
-    it('rejects an invalid bulk registration without partially publishing the batch', () => {
-      const empty = new ToolManager([]);
-      Object.defineProperty(writeTool, 'name', { value: 'not a name' });
-      expect(() => empty.registerTools([readTool, writeTool])).toThrow('Failed to register tool');
-      expect(empty.getAllTools()).toEqual([]);
-    });
   });
 
   describe('getTool', () => {

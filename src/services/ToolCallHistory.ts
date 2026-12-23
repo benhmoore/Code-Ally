@@ -63,15 +63,6 @@ export class ToolCallHistory {
   }
 
   /**
-   * Get the last N tool calls
-   */
-  getLastN(n: number): ToolCallState[] {
-    if (n < 0) return [];
-    const count = Math.min(n, this.history.length);
-    return this.history.slice(-count);
-  }
-
-  /**
    * Get all tool calls in history
    */
   getAll(): ToolCallState[] {
@@ -83,12 +74,5 @@ export class ToolCallHistory {
    */
   clear(): void {
     this.history = [];
-  }
-
-  /**
-   * Get total number of calls in history
-   */
-  getCount(): number {
-    return this.history.length;
   }
 }

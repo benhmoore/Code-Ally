@@ -1,7 +1,7 @@
 /** What a plugin brings into a running session, with everything real but the network. */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { commandSession } from '@agent/commands/__tests__/helpers/commandSession.js';
 import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
@@ -156,3 +156,14 @@ it('says what of it cannot be used, and why', async () => {
   expect(text).toContain('- The server absent did not start');
   expect(await session.run('/help')).toEqual({ kind: 'open', surface: { kind: 'help' } });
 }, 30_000);
+
+it('installs the example, from a folder named the way a shell does', async () => {
+  await session.run('/marketplace add examples/plugins');
+  const known = await session.registry.get('marketplace_manager')!.listMarketplaces();
+  // The next launch may be in another folder.
+  expect(known.find(({ name }) => name === 'ally-examples')?.source.path).toBe(resolve('examples/plugins'));
+  expect(resultText(await session.confirm('/marketplace install release-notes'))).toBe('Installed release-notes 1.0.0. It adds /release-notes, 1 skill.');
+  const started = await session.run('/release-notes v1.0..HEAD');
+  expect(started).toMatchObject({ kind: 'submit', allowedTools: ['Bash(git log:*)', 'Bash(git diff:*)', 'Read'] });
+  expect(JSON.stringify(started)).toContain('for these commits: v1.0..HEAD');
+});

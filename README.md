@@ -162,79 +162,72 @@ areas. Choose with `/config set theme=light` or `theme=dark`. `NO_COLOR=1` turns
 
 Type `/` to browse commands for the active conversation. Use the arrow keys to
 select a suggestion. Tab completes it without running it. Enter runs a complete
-command or fills in a command that needs more input. Destructive commands
-require confirmation in the interactive terminal. Enter on Cancel or press Esc
-to leave the action unchanged.
+command or fills in a command that needs more input. A command that deletes
+something asks first, with Cancel chosen. A command that does not exist is not
+sent to the model: Ally says so and names the closest one. A path such as
+`/tmp/x.log` is an ordinary message.
 
 Open a manager with the bare command, or enter a subcommand directly. In a
 manager, Esc goes back one level. `pgup` and `pgdn` scroll longer reports.
 
-### Core
+`/help <command>` shows every form of a command. The most used ones are:
+
+### Conversation
 
 | Command | Description |
 |---------|-------------|
-| `/help [topic]` | Search commands or show help for a topic |
-| `/config` | Browse settings or use `/config set key=value` to modify a value |
-| `/connections [add]` | Manage model endpoints and fallback order |
-| `/model [service\|vision] [name] [--connection <name>] [--effort <level>]` | Choose the primary, background, or vision model and its reasoning effort |
-| `/model effort [level\|default]` | Show or change the reasoning effort of the current model |
-| `/compact [instructions]` | Create a durable semantic checkpoint and free model context |
-| `/undo` | Revert file changes (interactive selector) |
-| `/rewind` | Go back to earlier message |
-| `/resume [session]` | Resume previous session |
-| `/clear` | Clear conversation history |
-| `/init` | Run setup wizard |
-| `/exit` | Exit the application |
+| `/resume [session]` | Continue a saved session |
+| `/rename <title>` | Rename this session |
+| `/rewind` | Go back to an earlier message |
+| `/undo` | Undo file changes |
+| `/compact [instructions]` | Summarize the conversation to free context |
+| `/clear` | Clear the conversation |
+| `/run` | See and resume interrupted objectives |
+| `/exit` | Exit Ally |
 
-### Skills
+### Models and settings
 
 | Command | Description |
 |---------|-------------|
-| `/skill` | Browse skills |
-| `/skill list` | List available skills |
-| `/skill show <name>` | View skill details |
-| `/skill reload` | Reload skills from disk |
+| `/config` | See and change settings |
+| `/config setup` | Set up a model server, key and model |
+| `/config set <setting=value>` | Change a setting |
+| `/connections [add]` | Manage model servers and their backups |
+| `/model [primary\|background\|vision] [model]` | Choose the primary, background or vision model. Takes `--connection <name>`, `--effort <level>` and `--reset` |
+| `/model effort [level\|default]` | Set the reasoning effort of the primary model |
+| `/instructions` | Read and edit the instructions of this profile |
+| `/debug` | Look into what Ally did: recent tool calls, errors, and files to attach to a report |
 
 ### Project
 
 | Command | Description |
 |---------|-------------|
-| `/project` | Manage project instructions |
-| `/project init` | Describe the project in ALLY.md, or add to or replace what is there |
-| `/project view` | View project context |
-| `/project edit` | Edit ALLY.md |
-| `/focus <path>` | Restrict operations to directory |
-| `/defocus` | Clear focus restriction |
-| `/add-dir <path>` | Add working directory |
-| `/remove-dir <path>` | Remove working directory |
-| `/list-dirs` | List working directories |
+| `/project` | Read and edit the instructions of this project (`init`, `view`, `edit`, `remove`) |
+| `/focus <path>` | Limit file access to one directory. `/focus clear` lifts it |
+| `/dirs` | List the directories outside the project that Ally may work in |
+| `/dirs add <path>`, `/dirs remove <path>` | Change that list |
+| `/open [path]` | Open a file or web address in its default app |
+| `/memory` | See and manage what Ally remembers about this project |
 
-### Other
+### Work
 
 | Command | Description |
 |---------|-------------|
-| `/todo` | View todo list |
-| `/todo add <task>` | Add task |
-| `/prompt` | Browse saved prompts |
-| `/prompt add` | Save new prompt |
-| `/instructions` | View or edit profile instructions |
-| `/run` | Review and resume interrupted objectives |
-| `/history [older\|latest]` | Read older messages |
-| `/rename <title>` | Rename this conversation |
-| `/open [path]` | Open a file or URL in the default app |
-| `/task list` | List background tasks |
-| `/task kill <id>` | Kill background task |
-| `/marketplace` | Browse sources and manage installed plugins |
-| `/marketplace status` | List installed plugins |
-| `/task` | Inspect background commands |
-| `/schedule` | Manage scheduled tasks |
-| `/memory` | Inspect project memory |
-| `/mcp` | Manage servers and browse discovered tools |
-| `/mcp list` | List MCP servers with status |
-| `/mcp add [url\|name]` | Add an MCP server (URL, preset, `key=value`, or pasted JSON) |
-| `/mcp start <name>` | Connect a server and discover its tools |
-| `/mcp tools [name]` | List discovered MCP tools |
-| `/debug` | Debug tools (`enable`, `disable`, `calls`, `errors`, `dump`) |
+| `/todo` | See and change the todo list |
+| `/todo add <task>`, `/todo complete <number>` | Add a todo, or complete one by its number in the list |
+| `/processes` | See and stop background commands |
+| `/schedule` | See and manage scheduled tasks |
+| `/prompt [id]` | Choose a saved prompt, or put one in the input |
+
+### Extensions
+
+| Command | Description |
+|---------|-------------|
+| `/skill` | See the skills Ally can use |
+| `/marketplace` | Find, install and manage plugins |
+| `/mcp` | See and manage MCP servers and their tools |
+| `/mcp add [server]` | Add a server from a URL, a preset, `key=value` pairs or JSON |
+| `/mcp tools [name]` | List the tools of one server or of all |
 
 ## Input Modes
 
@@ -360,14 +353,14 @@ Restrict file operations to a specific directory:
 
 ```
 /focus src/components    # Only operate within src/components
-/defocus                 # Remove restriction
+/focus clear             # Remove restriction
 ```
 
 Add directories beyond cwd:
 ```
-/add-dir ../shared-lib   # Allow access to sibling directory
-/list-dirs               # Show all allowed directories
-/remove-dir ../shared-lib
+/dirs add ../shared-lib   # Allow access to sibling directory
+/dirs                     # Show the added directories
+/dirs remove ../shared-lib
 ```
 
 ## Sessions
@@ -376,7 +369,6 @@ Sessions auto-save under `~/.ally/projects/` and include:
 - The full visible transcript in integrity-checked, content-addressed segments
 - The compact model window and its durable semantic checkpoint
 - Todo list
-- Active plugins
 - Project context
 
 ```bash
@@ -418,13 +410,13 @@ Launch without temporary endpoint or provider overrides when editing them.
 With one connection, choosing a model uses it. With several, choose where it
 runs, on its own or with backups in order. **Enter a model name…** takes an exact
 model ID that no server lists, and Ally asks once before using it. Use
-`/model service` for background work such as titles, or choose **Follow the
+`/model background` for background work such as titles, or choose **Follow the
 primary model and its backups** to restore inheritance.
 
 ```text
 /model unique-model
 /model shared-model --connection workstation
-/model service small-model --connection laptop
+/model background small-model --connection laptop
 ```
 
 ### Reasoning effort
@@ -740,7 +732,9 @@ running tool. Interrupting the turn withdraws all outstanding requests.
 ally --config-show              # Show all settings
 ally --config-show model        # Show specific setting
 ally --config-set model=llama3.2
-ally --config-reset             # Reset to defaults
+ally --config-reset model       # Reset one setting
+ally --config-reset             # Reset them all, once you agree
+ally --config-reset --yes       # The same from a script
 ```
 
 ## Profiles
@@ -750,30 +744,28 @@ Profiles provide isolated environments for different contexts:
 ```bash
 ally --profile-create work    # Create profile
 ally --profile work           # Switch to profile
-ally --profiles               # Show profile commands
+ally --profile-list           # List the profiles
 ```
 
 Each profile has separate:
 - Configuration (`~/.ally/profiles/<name>/config.json`)
-- Plugins (`~/.ally/profiles/<name>/plugins/`)
 - Prompts
 
 ## Plugin System
 
-Plugins extend functionality through custom tools.
+A plugin adds commands, skills, hooks and MCP servers. Plugins come from a
+marketplace, which is a folder or a GitHub repository:
 
 ```
-~/.ally/profiles/<profile>/plugins/my-plugin/
-├── plugin.json          # Manifest
-├── tool.py              # Implementation
-└── requirements.txt     # Dependencies (optional)
+/marketplace add github:owner/repository
+/marketplace install <plugin>
 ```
 
-**Activation modes:**
-- `always` — Auto-activated every session
-- `tagged` — Activate with `+plugin-name` in message
+What a plugin adds can be used at once, and is gone as soon as the plugin is
+disabled or removed. A plugin can run its own programs on your computer, so
+install only what you trust. Plugins are shared by all profiles.
 
-See [docs/plugins.md](docs/plugins.md) for the full development guide.
+See [docs/plugins.md](docs/plugins.md) for how to write one.
 
 ## MCP Servers
 
@@ -819,7 +811,7 @@ Use `/mcp` to see connection status and tool counts. Move with ↑/↓, press En
 
 Choose **Restart and refresh tools** to reconnect and discover changed tools. Browsing reads the tools discovered on connection. Profile servers support removal with confirmation in the panel. Manage project and plugin definitions at their source.
 
-Other commands: `/mcp list`, `/mcp status`, `/mcp stop|restart <name>`, `/mcp remove <name>`.
+Other commands: `/mcp list`, `/mcp stop|restart <name>`, `/mcp remove <name>`.
 
 **Config files** use the same format as Task Ally:
 
@@ -858,7 +850,7 @@ CLI → Ink UI / Headless → SessionRuntime → Agent → LLM/Tools
 **Core components:**
 - **Agent** (`src/agent/`) — LLM orchestration, tool coordination, context management
 - **Tools** (`src/tools/`) — File operations, shell commands, search utilities
-- **Plugins** (`src/plugins/`) — Extensible tool system with activation management
+- **Plugins** (`src/marketplace/`) — Commands, skills, hooks and MCP servers from a marketplace
 - **UI** (`src/ui/`) — React/Ink terminal interface
 - **Services** (`src/services/`) — Configuration, sessions, focus management
 
@@ -882,13 +874,14 @@ npm run build      # Build
 **Project structure:**
 ```
 src/
-├── agent/      # Agent orchestration, commands
-├── llm/        # LLM client implementation
-├── tools/      # Built-in tools
-├── plugins/    # Plugin system
-├── ui/         # React/Ink terminal UI
-├── services/   # Core services
-└── cli.ts      # Entry point
+├── agent/        # Agent orchestration, commands
+├── llm/          # LLM client implementation
+├── tools/        # Built-in tools
+├── marketplace/  # Plugins and where they come from
+├── ui/           # React/Ink terminal UI
+├── services/     # Core services
+├── cli/          # Options, startup and exit
+└── cli.ts        # Entry point
 ```
 
 **Stack:** TypeScript, React 19, Ink, Vitest, JSON Schema tool validation

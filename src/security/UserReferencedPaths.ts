@@ -10,7 +10,7 @@
  * - It comes only from text the user submitted, never from model output, tool
  *   results or files the agent read, so the model cannot widen its own scope.
  * - It is read-only: `BaseTool` honours it only for invocations whose sole
- *   capability is `FsRead`. Writes still need the project or `/add-dir`.
+ *   capability is `FsRead`. Writes still need the project or `/dirs add`.
  * - A file grants that file; a directory grants what is inside it.
  * - Only paths that exist when the message is submitted are granted.
  */

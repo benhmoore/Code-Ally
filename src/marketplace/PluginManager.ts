@@ -9,6 +9,7 @@ import { readFile, mkdir, rm, cp } from 'fs/promises';
 import { join } from 'path';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
+import { displayPath } from '../ui/theme/format.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import {
   INSTALLED_PLUGINS_FILE,
@@ -67,7 +68,7 @@ export class PluginManager implements IService {
         marketplace,
         version: '',
         installPath: '',
-        error: `Plugin '${pluginKey}' is blocked`,
+        error: `${pluginName} is on the list of blocked plugins`,
       };
     }
 
@@ -80,7 +81,7 @@ export class PluginManager implements IService {
         marketplace,
         version: '',
         installPath: '',
-        error: `Marketplace '${marketplace}' not found or has no manifest`,
+        error: `The marketplace ${marketplace} cannot be read. Remove it and add it again.`,
       };
     }
 
@@ -92,7 +93,7 @@ export class PluginManager implements IService {
         marketplace,
         version: '',
         installPath: '',
-        error: `Plugin '${pluginName}' not found in marketplace '${marketplace}'`,
+        error: `${marketplace} has no plugin "${pluginName}"`,
       };
     }
 
@@ -109,7 +110,7 @@ export class PluginManager implements IService {
         marketplace,
         version: pluginEntry.version,
         installPath: '',
-        error: `Could not resolve source path for '${pluginName}'`,
+        error: `${marketplace} does not say where ${pluginName} is`,
       };
     }
 
@@ -122,7 +123,7 @@ export class PluginManager implements IService {
         marketplace,
         version: pluginEntry.version,
         installPath: '',
-        error: `No valid .claude-plugin/plugin.json at ${sourcePath}`,
+        error: `There is no valid .claude-plugin/plugin.json in ${displayPath(sourcePath)}`,
       };
     }
 
@@ -157,7 +158,7 @@ export class PluginManager implements IService {
         marketplace,
         version,
         installPath: '',
-        error: `Failed to copy plugin: ${formatError(error)}`,
+        error: `Could not copy the plugin: ${formatError(error)}`,
       };
     }
 
@@ -196,7 +197,7 @@ export class PluginManager implements IService {
   async uninstall(pluginKey: string): Promise<PluginUninstallResult> {
     const resolvedKey = this.resolvePluginKey(pluginKey);
     if (!resolvedKey) {
-      return { success: false, pluginName: pluginKey, error: `Plugin '${pluginKey}' is not installed` };
+      return { success: false, pluginName: pluginKey, error: `No plugin "${pluginKey}" is installed` };
     }
 
     const entry = this.getInstalledEntry(resolvedKey);
@@ -229,7 +230,7 @@ export class PluginManager implements IService {
         marketplace: '',
         version: '',
         installPath: '',
-        error: `Plugin '${pluginKey}' is not installed`,
+        error: `No plugin "${pluginKey}" is installed`,
       };
     }
 
@@ -241,7 +242,7 @@ export class PluginManager implements IService {
         marketplace: '',
         version: '',
         installPath: '',
-        error: `Plugin '${pluginKey}' has no install entry`,
+        error: `No plugin "${pluginKey}" is installed`,
       };
     }
 
