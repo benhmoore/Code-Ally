@@ -16,7 +16,7 @@ import {
 } from '../services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from '../services/SchedulerInstaller.js';
 import { ToolCapability } from './ToolCapability.js';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 import { describeScheduledTasks, formatSchedule, runScheduledTaskNow, uninstallIdleScheduler } from '../services/scheduledRuns.js';
 
 const ACTIONS = ['list', 'create', 'update', 'delete', 'delete_all', 'enable', 'disable', 'run_now'] as const;

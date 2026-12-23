@@ -5,7 +5,7 @@ import type { AppActions } from '../contexts/AppContext.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { useBackgroundAgents } from './useBackgroundAgents.js';
 import type { Notify } from '../shell/notices.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { frozenConversation } from './useConversationSelector.js';
 
 const NOTHING_TO_BACKGROUND = 'No command is running';

@@ -82,3 +82,18 @@ export function classifyPath(pathStr: string): PathKind | undefined {
     return undefined;
   }
 }
+
+/** `~` under home, otherwise absolute. For a place that is not read from the project, such as the project itself. */
+export function homePath(file: string, home = homedir()): string {
+  if (file === home) return '~';
+  return file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file;
+}
+
+/** Relative inside the project, `~` under home, otherwise absolute. */
+export function displayPath(file: string, { cwd = process.cwd(), home = homedir() } = {}): string {
+  if (!path.isAbsolute(file)) return file;
+  const inProject = path.relative(cwd, file);
+  if (!inProject) return '.';
+  if (inProject !== '..' && !inProject.startsWith(`..${path.sep}`) && !path.isAbsolute(inProject)) return inProject;
+  return homePath(file, home);
+}

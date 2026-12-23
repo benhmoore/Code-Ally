@@ -23,7 +23,7 @@ import { Agent } from '../agent/Agent.js';
 import { PooledAgent } from './AgentPoolService.js';
 import { BACKGROUND_AGENT } from '../config/constants.js';
 import { logger } from './Logger.js';
-import { formatDuration } from '../ui/utils/timeUtils.js';
+import { formatDuration } from '../utils/time.js';
 
 export type BackgroundAgentStatus = 'running' | 'done' | 'error' | 'cancelled';
 

@@ -13,7 +13,7 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ensureRegistryInitialized, getDefaultRegistry } from '../checkers/CheckerRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
-import { displayPath } from '../ui/theme/format.js';
+import { displayPath } from '../utils/pathUtils.js';
 
 interface FileCheckResult {
   file_path: string;

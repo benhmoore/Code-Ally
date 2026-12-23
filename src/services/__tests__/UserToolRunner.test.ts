@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ToolManager } from '@tools/ToolManager.js';
 import { ActivityEventType, type ActivityEvent, type Message } from '@shared/index.js';
-import type { Mention } from '../../ui/prompt/parsePrompt.js';
+import type { Mention } from '@utils/parsePrompt.js';
 import { ActivityStream } from '../ActivityStream.js';
 import { ConversationViewStore } from '../ConversationViewStore.js';
 import { UserToolRunner, type UserToolTarget } from '../UserToolRunner.js';

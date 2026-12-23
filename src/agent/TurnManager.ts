@@ -13,7 +13,7 @@
  */
 
 import { logger } from '../services/Logger.js';
-import { formatElapsed } from '../ui/utils/timeUtils.js';
+import { formatElapsed } from '../utils/time.js';
 
 /**
  * Configuration for TurnManager

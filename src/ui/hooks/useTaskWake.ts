@@ -19,7 +19,7 @@ import { useEffect, useRef } from 'react';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { useActivityStreamContext } from '../contexts/ActivityContext.js';
 import { ActivityEventType, ActivityEvent } from '@shared/index.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 
 export interface UseTaskWakeParams {
   /** True while the main agent is processing a turn. */

@@ -25,7 +25,7 @@ import { appendAgentResponseSuffix, resolveSubstantiveResponse } from '../utils/
 import { FORMATTING } from '../config/constants.js';
 import { getProjectSessionsDir } from '../config/paths.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
-import { getThoroughnessDuration } from '../ui/utils/timeUtils.js';
+import { getThoroughnessDuration } from '../config/thoroughness.js';
 import { createAgentPersistenceReminder } from '../utils/messageUtils.js';
 import * as path from 'path';
 import * as fs from 'fs/promises';

@@ -1,6 +1,6 @@
 /** Shell commands that go on in the background. */
-import { plural } from '@ui/theme/format.js';
-import { formatDuration } from '@ui/utils/timeUtils.js';
+import { plural } from '@utils/format.js';
+import { formatDuration } from '@utils/time.js';
 import { ask, failure, notice, open, report } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 

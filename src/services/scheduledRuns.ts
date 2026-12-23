@@ -1,6 +1,6 @@
 /** What the user, Ally and the command line all do with scheduled tasks, in the same words. */
 import { spawn } from 'node:child_process';
-import { homePath } from '../ui/theme/format.js';
+import { homePath } from '../utils/pathUtils.js';
 import { formatError } from '../utils/errorUtils.js';
 import type { ScheduledTask, ScheduledTaskManager } from './ScheduledTaskManager.js';
 import { SchedulerInstaller, type SchedulerInstallStatus } from './SchedulerInstaller.js';

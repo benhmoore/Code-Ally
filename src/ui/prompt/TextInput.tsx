@@ -6,7 +6,7 @@ import { useSurfaceColumns, useSurfaceFocus, useSurfaceInputRows } from '../cont
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { useKeys, useKeyScope } from '../keys/KeyRouter.js';
 import { resolveEditing, type EditingAction, type KeyPress } from '../keys/keymap.js';
-import type { Style } from '../theme/theme.js';
+import type { Style } from '@utils/terminalStyle.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { slideWindow } from '../utils/layout.js';
 import {

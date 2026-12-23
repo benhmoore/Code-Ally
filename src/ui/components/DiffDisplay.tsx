@@ -11,10 +11,13 @@ import { createTwoFilesPatch } from 'diff';
 import { FORMATTING } from '@config/constants.js';
 import type { Config, DiffLayout } from '@shared/index.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
-import { displayPath, plural, truncateMiddle } from '../theme/format.js';
-import type { Style, Theme } from '../theme/theme.js';
+import type { FileDiff } from '@utils/diffUtils.js';
+import { displayPath } from '@utils/pathUtils.js';
+import { plural } from '@utils/format.js';
+import type { Theme } from '../theme/theme.js';
+import type { Style } from '@utils/terminalStyle.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { stripAnsi, truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
+import { stripAnsi, truncateAnsiToWidth, wrapAnsiText, truncateMiddle } from '@utils/terminalText.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { fileHyperlink } from '../utils/fileLinks.js';
@@ -265,12 +268,6 @@ export const diffSettings = (config: Partial<Config> | undefined) => ({
   modifiedColor: config?.diff_display_color_modified,
   layout: config?.diff_display_layout,
 }) satisfies Partial<DiffDisplayProps>;
-
-export interface FileDiff {
-  path: string;
-  before: string;
-  after: string;
-}
 
 /** What happens to each of several files, in full. */
 export function DiffList({ files, ...settings }: { files: readonly FileDiff[] } & Partial<DiffDisplayProps>) {

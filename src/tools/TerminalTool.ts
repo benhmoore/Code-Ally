@@ -5,7 +5,7 @@ import { KEY_HELP } from '../services/terminalKeys.js';
 import type { TerminalFrame, TerminalSessions } from '../services/TerminalSessions.js';
 import type { FunctionDefinition, ToolResult } from '../types/index.js';
 import { formatError } from '../utils/errorUtils.js';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 
 const ACTIONS = ['start', 'send', 'screen', 'resize', 'stop'] as const;
 type Action = typeof ACTIONS[number];

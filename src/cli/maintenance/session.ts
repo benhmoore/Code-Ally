@@ -1,6 +1,6 @@
 import type { SessionManager } from '../../services/SessionManager.js';
-import { plural } from '../../ui/theme/format.js';
-import { formatRelativeTime } from '../../ui/utils/timeUtils.js';
+import { plural } from '../../utils/format.js';
+import { formatRelativeTime } from '../../utils/time.js';
 import { UserError } from '../../utils/UserError.js';
 import type { CLIOptions } from '../arguments.js';
 

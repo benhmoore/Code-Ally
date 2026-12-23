@@ -1,6 +1,5 @@
 import type { TodoItem, TodoManager } from '@services/TodoManager.js';
-import { plural } from '@ui/theme/format.js';
-import { GLYPHS } from '@ui/theme/glyphs.js';
+import { plural } from '@utils/format.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 
@@ -30,7 +29,7 @@ export const todoCommand: CommandSpec = {
         return report([
           '**Todos**', '',
           ...unfinished.map(({ task, status }, index) => `${index + 1}. ${task}${status === 'in_progress' ? ' (in progress)' : ''}`),
-          ...(completed.length ? ['', '**Completed**', '', ...completed.map(({ task }) => `- ${GLYPHS.todoDone} ${task}`)] : []),
+          ...(completed.length ? ['', '**Completed**', '', ...completed.map(({ task }) => `- [x] ${task}`)] : []),
         ].join('\n'));
       },
     }),
@@ -69,7 +68,7 @@ export const todoCommand: CommandSpec = {
           question: all ? 'Clear all todos?' : 'Clear completed todos?',
           effect: `${plural(cleared.length, 'todo')} will be removed from the list${unfinished ? `, ${unfinished} of them unfinished` : ''}.`,
           verb: 'Clear',
-          details: { text: cleared.map(({ status, task }) => `${status === 'completed' ? GLYPHS.todoDone : GLYPHS.todo} ${task}`).join('\n') },
+          details: { markdown: cleared.map(({ status, task }) => `- [${status === 'completed' ? 'x' : ' '}] ${task}`).join('\n') },
         }, async () => notice(`Cleared ${plural(todos.clearTodos(!!all), 'todo')}`));
       },
     }),

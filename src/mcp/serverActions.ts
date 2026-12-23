@@ -3,7 +3,7 @@ import { MCPTool } from './MCPTool.js';
 import type { MCPServerConfig } from './MCPConfig.js';
 import type { MCPServerSecrets } from './MCPCredentialStore.js';
 import { MCPServerStatus } from './types.js';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '@utils/format.js';
 
 export type ServerAction = 'start' | 'stop' | 'restart' | 'remove';
 

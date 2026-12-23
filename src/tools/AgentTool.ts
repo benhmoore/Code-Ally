@@ -7,12 +7,12 @@ import { ModelClient } from '../llm/ModelClient.js';
 import { logger } from '../services/Logger.js';
 import { ToolManager } from './ToolManager.js';
 import { formatError } from '../utils/errorUtils.js';
-import { BUFFER_SIZES, TEXT_LIMITS, ID_GENERATION, AGENT_CONFIG, PERMISSION_MESSAGES, applyLeafDelegationPolicy, THOROUGHNESS_LEVELS, VALID_THOROUGHNESS, CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
+import { BUFFER_SIZES, TEXT_LIMITS, ID_GENERATION, AGENT_CONFIG, PERMISSION_MESSAGES, applyLeafDelegationPolicy, CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
+import { THOROUGHNESS_LEVELS, getThoroughnessDuration, getThoroughnessMaxTokens, type ThoroughnessLevel } from '../config/thoroughness.js';
 import { ModelCapabilitiesIndex } from '../services/ModelCapabilitiesIndex.js';
 import { fileToBase64 } from '../utils/imageUtils.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
 import { runFleetDelegation, backgroundedMessage } from './fleetDelegation.js';
-import { getThoroughnessDuration, getThoroughnessMaxTokens } from '../ui/utils/timeUtils.js';
 import { createAgentPersistenceReminder } from '../utils/messageUtils.js';
 import { createModelClient } from '../llm/createModelClient.js';
 import { WriteScope } from '../security/WriteScope.js';
@@ -34,7 +34,7 @@ interface AgentExecutionParams {
   agentType: string;
   taskPrompt: string;
   description?: string;
-  thoroughness: string;
+  thoroughness: ThoroughnessLevel;
   callId: string;
   depth: number;
   initialMessages?: Message[];
@@ -227,9 +227,9 @@ Continue independent work after launching an agent; use wait only when you need 
     }
 
     // Validate thoroughness parameter
-    if (thoroughness !== undefined && !VALID_THOROUGHNESS.includes(thoroughness)) {
+    if (thoroughness !== undefined && !THOROUGHNESS_LEVELS.includes(thoroughness)) {
       return this.formatErrorResponse(
-        `thoroughness must be one of: ${VALID_THOROUGHNESS.join(', ')}`,
+        `thoroughness must be one of: ${THOROUGHNESS_LEVELS.join(', ')}`,
         'validation_error',
         'Example: agent(task_prompt="...", thoroughness="medium")'
       );
@@ -445,7 +445,7 @@ Continue independent work after launching an agent; use wait only when you need 
       agentType,
       taskPrompt,
       description,
-      thoroughness: thoroughness ?? (access === 'standard' ? THOROUGHNESS_LEVELS.UNCAPPED : THOROUGHNESS_LEVELS.MEDIUM),
+      thoroughness: thoroughness ?? (access === 'standard' ? 'uncapped' : 'medium'),
       callId,
       depth: newDepth,
       initialMessages,
@@ -545,7 +545,7 @@ Continue independent work after launching an agent; use wait only when you need 
     taskPrompt: string;
     callId: string;
     maxDuration: number | undefined;
-    thoroughness: string;
+    thoroughness: ThoroughnessLevel;
     images?: string[];
   }): Promise<string> {
     const { agent, taskPrompt, callId, maxDuration, thoroughness, images } = params;
@@ -668,7 +668,7 @@ Continue independent work after launching an agent; use wait only when you need 
     // Determine target model and create model client
     const config: Config = delegateModel?.config ?? appConfig;
     const targetModel = config.model;
-    const maxTokens = Math.min(config.max_tokens, getThoroughnessMaxTokens(thoroughness as any, config.max_tokens));
+    const maxTokens = getThoroughnessMaxTokens(thoroughness, config.max_tokens);
     logger.debug(`[AGENT_TOOL] Set maxTokens to ${maxTokens} for thoroughness: ${thoroughness}`);
 
     const dedicatedClient = delegateModel || maxTokens !== config.max_tokens ? await createModelClient({
@@ -679,7 +679,7 @@ Continue independent work after launching an agent; use wait only when you need 
     const modelClient = dedicatedClient ?? mainModelClient;
 
     // Map thoroughness to max duration
-    const maxDuration = getThoroughnessDuration(thoroughness as any);
+    const maxDuration = getThoroughnessDuration(thoroughness);
     logger.debug('[AGENT_TOOL] Set maxDuration to', maxDuration, 'minutes for thoroughness:', thoroughness);
 
     const permitted = access === 'plan' ? LOCAL_READ_TOOLS : access === 'read-only' ? READ_ONLY_TOOLS : undefined;

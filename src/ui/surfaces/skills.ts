@@ -1,6 +1,6 @@
 import { skillCommand } from '@agent/commands/SkillCommand.js';
 import { page, type PageSource } from '../pages/page.js';
-import { displayPath } from '../theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
 import { runCommand, type SurfaceContext } from './context.js';
 
 export const skillsPage = ({ registry }: SurfaceContext): PageSource => page('skills', async () => {

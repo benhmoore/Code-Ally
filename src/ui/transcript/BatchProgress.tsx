@@ -6,7 +6,7 @@ import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
 import { SPINNERS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { formatDuration } from '../utils/timeUtils.js';
+import { formatDuration } from '@utils/time.js';
 import { callName, callTarget } from './call.js';
 import { batchCells, type CallBatch } from './groups.js';
 import { outcomeOf } from './outcome.js';

@@ -2,7 +2,7 @@
 import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { getProjectInstructionsFile } from '@config/paths.js';
-import { displayPath } from '@ui/theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
 import { readTextIfExists } from '@utils/fileUtils.js';
 import { ask, failure, notice, open, report } from './CommandResult.js';
 import { openInApp } from './OpenCommand.js';

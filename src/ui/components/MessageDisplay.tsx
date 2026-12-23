@@ -5,13 +5,13 @@ import { isActualUserMessage } from '@utils/messagePersistence.js';
 import { ImageStrip } from './ImageStrip.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { formatDisplayName } from '../theme/format.js';
+import { formatDisplayName } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { Lines } from '../transcript/Lines.js';
 import { MarkdownText } from '../transcript/markdown/blocks.js';
 import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
-import { formatDuration } from '../utils/timeUtils.js';
+import { formatDuration } from '@utils/time.js';
 
 interface MessageDisplayProps {
   message: Message;

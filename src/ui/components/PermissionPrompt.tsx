@@ -16,7 +16,7 @@ import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useCommandExplanation } from '../hooks/useCommandExplanation.js';
 import { commandSummary, permissionChoiceLabel, permissionModeLabel, visiblePermissionText } from '../utils/permissionPresentation.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
-import { displayPath } from '../theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
 
 export interface PermissionRequest {
   requestId?: string;

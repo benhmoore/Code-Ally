@@ -12,7 +12,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
-import { displayPath } from '../ui/theme/format.js';
+import { displayPath } from '../utils/pathUtils.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import {
   KNOWN_MARKETPLACES_FILE,

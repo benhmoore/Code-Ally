@@ -8,7 +8,7 @@
 import { ChildProcess } from 'child_process';
 import { logger } from './Logger.js';
 import type { StatusReminder } from '../types/index.js';
-import { formatDuration } from '../ui/utils/timeUtils.js';
+import { formatDuration } from '../utils/time.js';
 import { signalBashProcess, waitForBashClose } from '../utils/bashProcess.js';
 
 /**

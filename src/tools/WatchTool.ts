@@ -19,7 +19,7 @@ import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
-import { formatDuration } from '../ui/utils/timeUtils.js';
+import { formatDuration } from '../utils/time.js';
 import { spawnBashCommand, waitForBashClose } from '../utils/bashProcess.js';
 
 const DEFAULT_INTERVAL_SECONDS = 10;

@@ -1,6 +1,6 @@
 /** Go through the pages of a surface as data: what they say and where their rows lead, not how they look. */
 import { afterEach, vi } from 'vitest';
-import type { Page, PageSource, Row, SurfaceRequest } from '../../page.js';
+import type { Page, PageSource, Row, OpenRequest } from '../../page.js';
 import { enter, moveTo, toggle } from '../../formState.js';
 import { PageStack } from '../../pageStack.js';
 
@@ -9,7 +9,7 @@ afterEach(() => open.splice(0).forEach(close => close()));
 
 export function walk(...sources: readonly PageSource[]) {
   const notices: string[] = [];
-  const opened: SurfaceRequest[] = [];
+  const opened: OpenRequest[] = [];
   const reports: string[] = [];
   const close = vi.fn();
   const stack = new PageStack(sources, {

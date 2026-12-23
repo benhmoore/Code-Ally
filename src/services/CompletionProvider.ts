@@ -6,7 +6,7 @@ import { promises as fs } from 'fs';
 import { dirname, basename } from 'path';
 import * as os from 'os';
 import { BUFFER_SIZES, CACHE_TIMEOUTS } from '../config/constants.js';
-import { parsePrompt } from '../ui/prompt/parsePrompt.js';
+import { parsePrompt } from '../utils/parsePrompt.js';
 import { formatError } from '../utils/errorUtils.js';
 import { classifyPath } from '../utils/pathUtils.js';
 import { completeCommand } from './commandCompletions.js';

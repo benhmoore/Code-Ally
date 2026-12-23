@@ -66,7 +66,6 @@ export default defineConfig({
       '@llm': resolve(import.meta.dirname, './src/llm'),
       '@security': resolve(import.meta.dirname, './src/security'),
       '@checkers': resolve(import.meta.dirname, './src/checkers'),
-      '@plugins': resolve(import.meta.dirname, './src/plugins'),
       '@marketplace': resolve(import.meta.dirname, './src/marketplace'),
       '@mcp': resolve(import.meta.dirname, './src/mcp'),
       '@ui': resolve(import.meta.dirname, './src/ui'),

@@ -1,6 +1,6 @@
 /** What a surface needs from the application, and what several surfaces share. */
 import type { Agent } from '@agent/Agent.js';
-import { confirmationOf, nextFrom, type Destination } from '@agent/commands/CommandResult.js';
+import { confirmationOf, nextFrom, type Destination } from '../pages/commandResult.js';
 import { actionNamed } from '@agent/commands/parseArgs.js';
 import type { CommandSpec, ParsedArgs } from '@agent/commands/spec.js';
 import { primaryRoute } from '@services/ConversationRoute.js';

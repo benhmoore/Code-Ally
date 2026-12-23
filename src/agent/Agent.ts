@@ -5,6 +5,7 @@ import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
 import { route, slotEffort, withoutRoute } from '../config/modelConnections.js';
+import type { ThoroughnessLevel } from '../config/thoroughness.js';
 import { SessionRuntime } from '../services/SessionRuntime.js';
 import { createHash } from 'node:crypto';
 import { decideContinuation } from './ContinuationPolicy.js';
@@ -136,7 +137,7 @@ export interface AgentExecutionContext {
   attach?: () => Promise<void>;
   parentCallId?: string;
   maxDuration?: number;
-  thoroughness?: string;
+  thoroughness?: ThoroughnessLevel;
 }
 
 const MODEL_TEXT_STREAM_COMPLETION_EVENTS = [

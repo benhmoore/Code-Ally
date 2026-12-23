@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createTheme, PROFILE_COLORS, profileColor, type Role } from '../theme.js';
+import { createTheme, type Role } from '../theme.js';
+import { PROFILE_COLORS } from '@config/profileColors.js';
 
 const STATES = ['success', 'warning', 'danger', 'info'] as const satisfies Role[];
 
@@ -33,13 +34,5 @@ describe('theme', () => {
     expect(theme.focus.bold).toBe(true);
     expect(theme.danger.bold).toBe(true);
     expect(theme.cursor.inverse).toBe(true);
-  });
-
-  it('reads a profile color that is no longer offered as its nearest replacement', () => {
-    expect(profileColor('cyan')).toBe('#6ca8ff');
-    expect(profileColor('#50fa7b')).toBe('#f1fa8c');
-    expect(profileColor('magenta')).toBe('magenta');
-    expect(profileColor('red')).toBe('yellow');
-    expect(profileColor(undefined)).toBe('yellow');
   });
 });

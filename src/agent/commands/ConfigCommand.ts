@@ -7,7 +7,7 @@ import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
 import { isSearchConfigField, readSearchConfiguration, updateSearchConfiguration, type SearchConfigField } from '@services/SearchConfiguration.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ActivityEventType, type Config } from '@shared/index.js';
-import { plural } from '@ui/theme/format.js';
+import { plural } from '@utils/format.js';
 import { formatError } from '@utils/errorUtils.js';
 import { SEARCH_PROVIDER_INFO } from '../../types/integration.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';

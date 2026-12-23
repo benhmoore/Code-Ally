@@ -4,7 +4,7 @@ import { getActiveProfile } from '../config/paths.js';
 import { logger } from '../services/Logger.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { shutdownApplication } from '../services/shutdownApplication.js';
-import { homePath } from '../ui/theme/format.js';
+import { homePath } from '../utils/pathUtils.js';
 import { writeDebugExport } from '../utils/debugExport.js';
 import { formatError } from '../utils/errorUtils.js';
 import { redactSensitiveText } from '../utils/redaction.js';

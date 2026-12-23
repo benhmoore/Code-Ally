@@ -1,11 +1,7 @@
-/**
- * Time utilities unit tests
- */
-
 import { describe, it, expect } from 'vitest';
-import { formatDuration, formatElapsed, formatRelativeTime } from '../timeUtils.js';
+import { formatDuration, formatElapsed, formatRelativeTime } from '../time.js';
 
-describe('timeUtils', () => {
+describe('time', () => {
   describe('formatDuration', () => {
     it('should format milliseconds', () => {
       expect(formatDuration(500)).toBe('500ms');

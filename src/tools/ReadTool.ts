@@ -22,7 +22,7 @@ import * as fs from 'fs/promises';
 import { createReadStream } from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 
 const BINARY_DISPLAY = 'Binary file, not shown';
 

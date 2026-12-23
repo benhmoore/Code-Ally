@@ -2,7 +2,7 @@ import { useCallback, useRef } from 'react';
 import { copyToClipboard } from '@utils/clipboard.js';
 import { nativeSelectionKey } from '@utils/terminal.js';
 import type { Notify } from '../shell/notices.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 
 /** Copies what is selected in the conversation and says so. */
 export function useSelectionCopy(notify: Notify, copy = copyToClipboard): (text: string | null) => void {

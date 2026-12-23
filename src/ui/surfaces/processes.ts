@@ -1,7 +1,7 @@
 import { processesCommand } from '@agent/commands/ProcessesCommand.js';
 import { ActivityEventType } from '@shared/index.js';
 import type { PageSource } from '../pages/page.js';
-import { formatDuration } from '../utils/timeUtils.js';
+import { formatDuration } from '@utils/time.js';
 import { onActivity, runCommand, type SurfaceContext } from './context.js';
 
 export const processesPage = ({ registry }: SurfaceContext): PageSource => ({

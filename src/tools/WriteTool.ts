@@ -8,12 +8,11 @@ import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { ToolExecutionContext, ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { resolvePath } from '../utils/pathUtils.js';
+import { resolvePath, displayPath } from '../utils/pathUtils.js';
 import { formatError } from '../utils/errorUtils.js';
 import { checkFileAfterModification } from '../utils/fileCheckUtils.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { fileMutationCoordinator } from '../services/FileMutationCoordinator.js';
-import { displayPath } from '../ui/theme/format.js';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 

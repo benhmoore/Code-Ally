@@ -10,7 +10,7 @@ import { DEFAULT_CONFIG } from '@config/defaults.js';
 import * as paths from '@config/paths.js';
 import { writeDebugExport } from '@utils/debugExport.js';
 import { openExternal } from '@utils/openExternal.js';
-import type { SurfaceRequest } from '../../pages/page.js';
+import type { OpenRequest } from '../../pages/page.js';
 import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { configPage } from '../config.js';
 import { diagnosticsPage } from '../diagnostics.js';
@@ -250,7 +250,7 @@ it('has a page for every surface', () => {
     { kind: 'projectInstructions' }, { kind: 'profileInstructions' }, { kind: 'diagnostics' }, { kind: 'help' },
     { kind: 'setup' }, { kind: 'project' }, { kind: 'promptEditor' },
     { kind: 'confirm', confirmation: { question: 'Sure?', effect: '', verb: 'Go', run: async () => ({ to: 'close' }) } },
-  ] satisfies SurfaceRequest[];
+  ] satisfies OpenRequest[];
   const context = contextOf({ config_manager: { getConfig: () => DEFAULT_CONFIG } });
   for (const request of requests) expect(surfacePages(request, context), request.kind).toHaveLength(1);
   // Going straight to adding still leaves the list to go back to.

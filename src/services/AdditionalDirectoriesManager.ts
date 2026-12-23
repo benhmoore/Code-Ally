@@ -8,8 +8,7 @@
 
 import { resolve, sep } from 'path';
 import { formatError } from '../utils/errorUtils.js';
-import { canonicalPath, findDirectory, resolvePath } from '../utils/pathUtils.js';
-import { homePath } from '../ui/theme/format.js';
+import { canonicalPath, findDirectory, resolvePath, homePath } from '../utils/pathUtils.js';
 
 export interface DirectoryResult {
   success: boolean;

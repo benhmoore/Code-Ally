@@ -495,27 +495,6 @@ export const SYSTEM_REMINDER = {
 } as const;
 
 // ===========================================
-// THOROUGHNESS LEVELS
-// ===========================================
-
-/**
- * Thoroughness levels for agent operations
- */
-export const THOROUGHNESS_LEVELS = {
-  QUICK: 'quick',
-  MEDIUM: 'medium',
-  VERY_THOROUGH: 'very thorough',
-  UNCAPPED: 'uncapped',
-} as const;
-
-export type ThoroughnessLevel = typeof THOROUGHNESS_LEVELS[keyof typeof THOROUGHNESS_LEVELS];
-
-/**
- * Valid thoroughness values array (for validation)
- */
-export const VALID_THOROUGHNESS = Object.values(THOROUGHNESS_LEVELS);
-
-// ===========================================
 // CONTEXT & TOKEN SIZES
 // ===========================================
 
@@ -846,22 +825,6 @@ export function isAgentDelegationTool(toolName: string | undefined | null): bool
 export function applyLeafDelegationPolicy(tools: string[], agentDepth: number): string[] {
   return agentDepth >= 1 ? tools.filter(t => !isAgentDelegationTool(t)) : tools;
 }
-
-// ===========================================
-// THOROUGHNESS LEVELS
-// ===========================================
-
-/**
- * Max token limits for thoroughness levels
- * Controls output verbosity based on agent thoroughness parameter
- */
-export const THOROUGHNESS_MAX_TOKENS = {
-  /** Quick agents: concise responses (3000 tokens) */
-  QUICK: 3000,
-  /** Medium agents: normal responses (6000 tokens) */
-  MEDIUM: 6000,
-  // Very thorough and uncapped agents use global config default (10000 tokens)
-} as const;
 
 // ===========================================
 // PERMISSION DENIAL MESSAGES

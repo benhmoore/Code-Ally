@@ -1,7 +1,7 @@
 import type { Message } from '../types/index.js';
 import { parsePatch } from 'diff';
 import { parseToolCallArguments } from '../llm/FunctionCalling.js';
-import { formatDuration } from '../ui/utils/timeUtils.js';
+import { formatDuration } from '../utils/time.js';
 import { combineFileDiffs } from '../utils/diffUtils.js';
 import { editTargets, isFileEditTool } from '../utils/editTargets.js';
 

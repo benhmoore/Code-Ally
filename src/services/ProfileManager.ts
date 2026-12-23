@@ -11,7 +11,7 @@
  */
 
 import { UserError } from '../utils/UserError.js';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { PROFILES_DIR } from '../config/paths.js';
@@ -20,7 +20,7 @@ import type { Profile, ProfileInfo, CreateProfileOptions, ProfileStats } from '.
 import { logger } from './Logger.js';
 import { FORMATTING } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
-import { DEFAULT_PROFILE_COLOR, PROFILE_COLORS, profileColor } from '../ui/theme/theme.js';
+import { DEFAULT_PROFILE_COLOR, PROFILE_COLORS, profileColor } from '../config/profileColors.js';
 
 /**
  * ProfileManager handles all profile operations

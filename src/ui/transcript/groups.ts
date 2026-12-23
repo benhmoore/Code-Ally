@@ -5,7 +5,7 @@ import { isAgentDelegationTool } from '@config/constants.js';
 import { editTargets } from '@utils/editTargets.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { permissionDecisionText } from '../utils/permissionPresentation.js';
 
 /** Targets named before the rest is a number. */

@@ -8,9 +8,8 @@
 
 import { resolve, relative, sep } from 'path';
 import { realpath } from 'fs/promises';
-import { displayPath } from '../ui/theme/format.js';
 import { formatError } from '../utils/errorUtils.js';
-import { findDirectory, resolvePath } from '../utils/pathUtils.js';
+import { findDirectory, resolvePath, displayPath } from '../utils/pathUtils.js';
 import { ServiceRegistry } from './ServiceRegistry.js';
 
 interface IAdditionalDirsManager {

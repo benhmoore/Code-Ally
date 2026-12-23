@@ -4,7 +4,7 @@ import { MODEL_DEFAULT_EFFORT } from '@config/constants.js';
 import { modelEffort, requireConnection, settings, type ModelRole } from '@config/modelConnections.js';
 import { EFFORT_LEVELS, effortLabel, parseEffortInput } from '@config/reasoningEffort.js';
 import { offeredEfforts } from '@llm/ProviderAdapter.js';
-import type { Question } from '@ui/pages/page.js';
+import type { Question } from '@shared/surface.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 

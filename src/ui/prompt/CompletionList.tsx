@@ -4,7 +4,7 @@ import { Box, Text } from 'ink';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { hint, KeyHints } from '../keys/KeyHints.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { completionEffect } from '../utils/completionUtils.js';

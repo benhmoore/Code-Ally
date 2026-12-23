@@ -12,7 +12,7 @@ import { bareAction, slotAt, unquote } from '../agent/commands/parseArgs.js';
 import type { ActionSpec, CompletionSource } from '../agent/commands/spec.js';
 import { MCP_PRESETS } from '../mcp/MCPPresets.js';
 import type { Config } from '../types/index.js';
-import { formatDuration, formatRelativeTime } from '../ui/utils/timeUtils.js';
+import { formatDuration, formatRelativeTime } from '../utils/time.js';
 import { formatError } from '../utils/errorUtils.js';
 import { settle, type PathArgument, type Suggestion } from './completion.js';
 import { logger } from './Logger.js';

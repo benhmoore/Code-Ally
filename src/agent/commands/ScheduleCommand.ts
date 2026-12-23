@@ -1,7 +1,7 @@
 import { describeScheduledTasks, describeScheduler, formatSchedule, runScheduledTaskNow, uninstallIdleScheduler } from '@services/scheduledRuns.js';
 import type { ScheduledTask, ScheduledTaskManager } from '@services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from '@services/SchedulerInstaller.js';
-import { plural } from '@ui/theme/format.js';
+import { plural } from '@utils/format.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 

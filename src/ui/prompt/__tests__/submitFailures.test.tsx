@@ -12,7 +12,7 @@ import { primaryRoute } from '../../../services/ConversationRoute.js';
 import { ServiceRegistry } from '../../../services/ServiceRegistry.js';
 import { MessageDisplay } from '../../components/MessageDisplay.js';
 import { useConversationSelector } from '../../hooks/useConversationSelector.js';
-import { parsePrompt } from '../parsePrompt.js';
+import { parsePrompt } from '@utils/parsePrompt.js';
 import { createSubmitter } from '../submit.js';
 
 vi.mock('../../../utils/terminal.js', async importOriginal => ({

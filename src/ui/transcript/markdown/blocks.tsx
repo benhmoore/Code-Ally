@@ -14,7 +14,7 @@ import { CulledColumn, culledPrefix, useCullingDistance } from '../../components
 import { useCopyMarks } from '../../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../../hooks/useContentWidth.js';
 import { GLYPHS, RULE } from '../../theme/glyphs.js';
-import { paint } from '../../theme/theme.js';
+import { paint } from '@utils/terminalStyle.js';
 import { useTheme } from '../../theme/ThemeProvider.js';
 import { IncrementalHighlight } from '../../utils/incrementalHighlight.js';
 import { IncrementalBlocks } from '../../utils/streamingMarkdown.js';

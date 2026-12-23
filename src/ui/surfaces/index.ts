@@ -1,6 +1,6 @@
 /** The pages of every surface. The last one is in front, and Esc goes back through the others. */
 import { confirm } from '../pages/confirmation.js';
-import type { PageSource, SurfaceRequest } from '../pages/page.js';
+import type { PageSource, OpenRequest } from '../pages/page.js';
 import { configPage } from './config.js';
 import { addConnectionPage, connectionsPage, modelPage } from './connections.js';
 import type { SurfaceContext } from './context.js';
@@ -23,7 +23,7 @@ import { skillsPage } from './skills.js';
 import { todosPage } from './todos.js';
 import { undoPage } from './undo.js';
 
-export function surfacePages(request: SurfaceRequest, context: SurfaceContext): readonly PageSource[] {
+export function surfacePages(request: OpenRequest, context: SurfaceContext): readonly PageSource[] {
   switch (request.kind) {
     case 'sessions': return [sessionsPage(context)];
     case 'model': return [modelPage(context, request.role)];

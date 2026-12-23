@@ -14,7 +14,7 @@ import { ModelCapabilitiesIndex } from '@services/ModelCapabilitiesIndex.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { SessionRuntime } from '@services/SessionRuntime.js';
 import { ActivityEventType, type ActivityEvent, type Message } from '@shared/index.js';
-import { parsePrompt } from '../parsePrompt.js';
+import { parsePrompt } from '@utils/parsePrompt.js';
 import { createSubmitter, NO_MODEL, type SubmitIntent } from '../submit.js';
 
 vi.mock('@utils/terminal.js', async importOriginal => ({

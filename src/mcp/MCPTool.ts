@@ -6,7 +6,7 @@
  * that delegates to MCPServerManager.
  */
 
-import { plural } from '../ui/theme/format.js';
+import { plural } from '@utils/format.js';
 import { presentMCPResult } from './presentation.js';
 import { BaseTool } from '@tools/BaseTool.js';
 import { normalizeToolSchema } from '@tools/jsonSchema.js';

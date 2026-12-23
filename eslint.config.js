@@ -4,6 +4,17 @@ import tsParser from '@typescript-eslint/parser';
 import prettier from 'eslint-config-prettier';
 import reactHooks from 'eslint-plugin-react-hooks';
 
+const ONE_KEY_LISTENER = {
+  name: 'ink',
+  importNames: ['useInput', 'usePaste'],
+  message: 'A second listener gives a key two owners. Use useKeys from src/ui/keys/KeyRouter.tsx.',
+};
+
+const NO_INTERFACE = {
+  regex: '^(@ui|(\\.{1,2}/)+ui)/',
+  message: 'The interface depends on the core, never the other way round. Put what both need in src/utils, src/config or src/types.',
+};
+
 export default [
   {
     ignores: ['dist/**', 'node_modules/**', 'coverage/**'],
@@ -59,18 +70,15 @@ export default [
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/ui/keys/KeyRouter.tsx'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: 'ink',
-              importNames: ['useInput', 'usePaste'],
-              message: 'A second listener gives a key two owners. Use useKeys from src/ui/keys/KeyRouter.tsx.',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { paths: [ONE_KEY_LISTENER] }],
+    },
+  },
+  {
+    // What starts the interface is the one place that knows it.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/ui/**', 'src/cli/interactive.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [ONE_KEY_LISTENER], patterns: [NO_INTERFACE] }],
     },
   },
   {

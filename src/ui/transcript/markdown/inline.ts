@@ -1,7 +1,8 @@
 /** Inline Markdown as styled text. */
 import { Marked, type Token, type Tokens } from 'marked';
 import { hyperlink } from '@utils/terminal.js';
-import { paint, type Role, type Theme } from '../../theme/theme.js';
+import type { Role, Theme } from '../../theme/theme.js';
+import { paint } from '@utils/terminalStyle.js';
 import { mathExtension, type MathToken } from './math.js';
 
 /** Markdown as this app reads it, apart from marked's shared instance. */

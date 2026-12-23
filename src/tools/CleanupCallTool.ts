@@ -12,7 +12,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import type { ToolRemovalResult } from '../agent/ConversationManager.js';
 import { formatError } from '../utils/errorUtils.js';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 
 /**
  * Tool for removing tool result messages from conversation history

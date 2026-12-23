@@ -10,7 +10,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { CompletionProvider } from '../CompletionProvider.js';
 import { commandSession } from '../../agent/commands/__tests__/helpers/commandSession.js';
-import { applyCompletion } from '../../ui/utils/completionUtils.js';
+import { applyCompletion } from '../completion.js';
 
 describe('CompletionProvider', () => {
   let tempDir: string;

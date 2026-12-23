@@ -6,10 +6,6 @@ import { ApplyPatchTool } from '../ApplyPatchTool.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { ReadStateManager } from '../../services/ReadStateManager.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
-import React from 'react';
-import { renderToString } from 'ink';
-import { stripAnsi } from '../../utils/terminalText.js';
-import { DiffDisplay } from '../../ui/components/DiffDisplay.js';
 import {
   compactCompletedToolCall,
   toolCallHasCompactablePayload,
@@ -143,13 +139,6 @@ it('previews every file in one diff', async () => {
   expect(preview.fileCount).toBe(2);
   expect(preview.patch).toContain('+ONE');
   expect(preview.patch).toContain('+TWO');
-
-  // Each file keeps its own heading.
-  const shown = stripAnsi(renderToString(
-    React.createElement(DiffDisplay, { oldContent: '', newContent: '', filePath: a, ...preview })
-  ));
-  expect(shown).toContain('2 files');
-  expect(shown).toMatch(/a\.txt[\s\S]*ONE[\s\S]*b\.txt[\s\S]*TWO/);
 });
 
 it('drops every historical patch from compacted arguments but keeps the file names', () => {

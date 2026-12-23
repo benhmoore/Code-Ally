@@ -10,7 +10,7 @@ import { choose, currentTarget, followPrimary, setEffort, setVision } from '@ser
 import { doubtAbout, enabledConnections, groupModels, problemOf } from '@services/modelCatalog.js';
 import { confirm } from '../pages/confirmation.js';
 import type { Next, PageSource, Row, Verb } from '../pages/page.js';
-import { fileSize, plural } from '../theme/format.js';
+import { fileSize, plural } from '@utils/format.js';
 import { question } from './context.js';
 import { CHECKING_MODEL, live, statusOf, type Endpoints } from './endpoints.js';
 

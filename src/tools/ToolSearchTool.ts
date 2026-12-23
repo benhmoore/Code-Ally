@@ -7,7 +7,7 @@
  * their native schemas, without duplicating those schemas in conversation text.
  */
 
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 import { BaseTool } from './BaseTool.js';
 import { ToolExecutionContext, ToolResult, FunctionDefinition, ErrorType } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';

@@ -874,14 +874,24 @@ npm run build      # Build
 **Project structure:**
 ```
 src/
+├── cli.ts        # Entry point
+├── cli/          # Options, startup, maintenance commands and exit
+├── ui/           # React/Ink terminal UI; nothing outside it but cli/interactive.ts imports it
+├── headless/     # Runs without a terminal
 ├── agent/        # Agent orchestration, commands
-├── llm/          # LLM client implementation
+├── prompts/      # What Ally tells the model about itself
+├── llm/          # Model clients
 ├── tools/        # Built-in tools
+├── checkers/     # Syntax and style checks behind the lint and format tools
+├── mcp/          # MCP servers and their tools
 ├── marketplace/  # Plugins and where they come from
-├── ui/           # React/Ink terminal UI
-├── services/     # Core services
-├── cli/          # Options, startup and exit
-└── cli.ts        # Entry point
+├── hooks/        # Commands that run on events
+├── security/     # Permission modes, policies and path access
+├── services/     # Sessions, configuration, processes, undo and other shared state
+├── config/       # Settings, defaults and limits
+├── utils/        # Text, paths, files and terminal helpers
+├── types/        # Shared types
+└── evals/        # Evaluations of models and of the harness
 ```
 
 **Stack:** TypeScript, React 19, Ink, Vitest, JSON Schema tool validation

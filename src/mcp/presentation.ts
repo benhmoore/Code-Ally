@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 import type { MCPPresentation } from '../types/index.js';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 
 function compact(value: string): string {
   const text = stripVTControlCharacters(value.slice(0, 4096)).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();

@@ -1,6 +1,7 @@
 import { BUFFER_SIZES, isAgentDelegationTool } from '@config/constants.js';
 import { logger, LogLevel } from '@services/Logger.js';
-import { displayPath, plural } from '@ui/theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
+import { plural } from '@utils/format.js';
 import { writeDebugExport } from '@utils/debugExport.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { describeActivity, describeAgentCalls, describeRequest, describeToolCalls } from './debugReports.js';

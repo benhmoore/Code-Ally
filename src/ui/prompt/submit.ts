@@ -11,7 +11,7 @@
  * With the intent `queue`, all of them wait for the end of the turn.
  */
 import type { CommandHandler } from '@agent/CommandHandler.js';
-import { confirmationOf } from '@agent/commands/CommandResult.js';
+import { confirmationOf } from '../pages/commandResult.js';
 import { redactSensitiveConfigCommand, redactSensitiveConfigCommandsInText } from '@config/configCommandPrivacy.js';
 import { PERMISSION_MESSAGES } from '@config/constants.js';
 import { grantUserReferencedPaths } from '@security/UserReferencedPaths.js';
@@ -31,15 +31,15 @@ import { generateMessageId } from '@utils/id.js';
 import { fileToBase64 } from '@utils/imageUtils.js';
 import { resolvePath } from '@utils/pathUtils.js';
 import { sendTerminalNotification } from '@utils/terminal.js';
-import type { SurfaceRequest } from '../pages/page.js';
+import type { OpenRequest } from '../pages/page.js';
 import type { Notify } from '../shell/notices.js';
-import { parsePrompt, type Mention, type ParsedPrompt } from './parsePrompt.js';
+import { parsePrompt, type Mention, type ParsedPrompt } from '@utils/parsePrompt.js';
 
 export type SubmitIntent = 'send' | 'queue' | 'background-and-send';
 
 /** What a command result can ask of the terminal. */
 export interface CommandTerminal {
-  open(surface: SurfaceRequest): void;
+  open(surface: OpenRequest): void;
   /** Put text in the prompt. */
   insert(text: string): void;
   /** Continue a saved session. Rejects with the reason when that fails. */

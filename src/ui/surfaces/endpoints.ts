@@ -6,7 +6,7 @@ import { offeredEfforts } from '@llm/ProviderAdapter.js';
 import { discoverConnection, enabledConnections, problemOf, type Discovery } from '@services/modelCatalog.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { Page, PageSource, TextField } from '../pages/page.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 
 const effortKey = ({ connection, model }: Target) => JSON.stringify([connection, model]);
 

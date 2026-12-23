@@ -6,7 +6,7 @@ import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { defaultSubtextFilePath, type BaseTool } from '@tools/BaseTool.js';
 import { stripAnsi } from '@utils/terminalText.js';
 import { isModelOnlyToolOutput } from '@utils/toolResultContent.js';
-import { formatDisplayName, plural } from '../theme/format.js';
+import { formatDisplayName, plural } from '@utils/format.js';
 import { commandSummary } from '../utils/permissionPresentation.js';
 
 export interface DetailSettings {

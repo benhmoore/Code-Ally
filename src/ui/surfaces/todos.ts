@@ -1,4 +1,4 @@
-import { nextFrom } from '@agent/commands/CommandResult.js';
+import { nextFrom } from '../pages/commandResult.js';
 import { completeTodo, todoCommand } from '@agent/commands/TodoCommand.js';
 import { ActivityEventType } from '@shared/index.js';
 import { unchanged } from '../pages/confirmation.js';

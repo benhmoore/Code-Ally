@@ -2,7 +2,7 @@ import { isSubmittedPrompt, withSubmittedContent } from '@services/conversationB
 import { promptCommand } from '@agent/commands/PromptCommand.js';
 import type { PromptInfo } from '@services/PromptLibraryManager.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
-import { formatMessageTime, formatRelativeTime } from '../utils/timeUtils.js';
+import { formatMessageTime, formatRelativeTime } from '@utils/time.js';
 import { runCommand, type SurfaceContext } from './context.js';
 import { promptEditorPage } from './promptEditor.js';
 

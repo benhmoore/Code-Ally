@@ -8,7 +8,7 @@ import type { CompactionNotice, RewindNotice, StatusMessage } from '../contexts/
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import type { ConnectionState } from '../hooks/useProviderDiagnostics.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { BatchProgress } from '../transcript/BatchProgress.js';
 import { CallView } from '../transcript/Details.js';

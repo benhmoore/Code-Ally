@@ -8,7 +8,7 @@ import { formatError } from '@utils/errorUtils.js';
 import { confirm } from '../pages/confirmation.js';
 import { textOf } from '../pages/formState.js';
 import { page, type Field, type FormPage, type Next, type PageSource, type Row, type Values } from '../pages/page.js';
-import { displayPath } from '../theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
 import type { SurfaceContext } from './context.js';
 
 type Mode = 'create' | 'add' | 'replace';

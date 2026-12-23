@@ -37,7 +37,7 @@ import { searchOutcome, type CycleInfo } from './LoopDetector.js';
 import { logger } from '../services/Logger.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError, createStructuredError, classifyToolError } from '../utils/errorUtils.js';
-import { formatMinutesSeconds } from '../ui/utils/timeUtils.js';
+import { formatMinutesSeconds } from '../utils/time.js';
 import { ID_GENERATION, isAgentDelegationTool, SYSTEM_REMINDER } from '../config/constants.js';
 import { createTimeReminder, createCycleWarning } from '../utils/messageUtils.js';
 import { TOOL_NAMES } from '../config/toolDefaults.js';

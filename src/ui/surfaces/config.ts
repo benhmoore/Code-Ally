@@ -6,7 +6,7 @@ import { readSearchConfiguration } from '@services/SearchConfiguration.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { Config } from '@shared/index.js';
 import { nested, page, type Next, type PageSource, type Row } from '../pages/page.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { connectionsPage, modelPage } from './connections.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
 import { setupPage } from './setup.js';

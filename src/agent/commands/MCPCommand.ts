@@ -4,7 +4,7 @@ import { MCP_PRESETS, buildConfigFromPreset } from '@mcp/MCPPresets.js';
 import { deriveServerName, parseImportPayload, parseKeyValuePairs, parseServerObject, type ParseResult } from '@mcp/MCPServerSpec.js';
 import { addAndConnectServer, runServerAction, type ServerAction } from '@mcp/serverActions.js';
 import { MCPServerStatus } from '@mcp/types.js';
-import { plural } from '@ui/theme/format.js';
+import { plural } from '@utils/format.js';
 import { formatError } from '@utils/errorUtils.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { tokenize, unquote } from './parseArgs.js';

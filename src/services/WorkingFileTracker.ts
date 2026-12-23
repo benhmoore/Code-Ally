@@ -10,8 +10,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Message } from '../types/index.js';
 import { createSystemReminder } from '../utils/messageUtils.js';
-import { displayPath } from '../ui/theme/format.js';
-import { resolvePath } from '../utils/pathUtils.js';
+import { resolvePath, displayPath } from '../utils/pathUtils.js';
 import { findRecordedEditors, type RecordedEditor } from './recordedEdits.js';
 
 const MAX_TRACKED_FILES = 300;

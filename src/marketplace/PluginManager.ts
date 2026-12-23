@@ -9,7 +9,7 @@ import { readFile, mkdir, rm, cp } from 'fs/promises';
 import { join } from 'path';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
-import { displayPath } from '../ui/theme/format.js';
+import { displayPath } from '../utils/pathUtils.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import {
   INSTALLED_PLUGINS_FILE,

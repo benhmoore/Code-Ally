@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
-import { displayPath } from '@ui/theme/format.js';
 import { openExternal } from '@utils/openExternal.js';
-import { resolvePath } from '@utils/pathUtils.js';
+import { resolvePath, displayPath } from '@utils/pathUtils.js';
 import { failure, notice, type CommandResult } from './CommandResult.js';
 import { unquote } from './parseArgs.js';
 import { action, type CommandSpec } from './spec.js';

@@ -1,6 +1,6 @@
-import { displayPath, plural } from '@ui/theme/format.js';
+import { plural } from '@utils/format.js';
 import { formatError } from '@utils/errorUtils.js';
-import { resolvePath } from '@utils/pathUtils.js';
+import { resolvePath, displayPath } from '@utils/pathUtils.js';
 import type { InstalledPlugin, PluginLifecycle, PluginUpdate } from '../../marketplace/PluginLifecycle.js';
 import type { MarketplaceSource } from '../../marketplace/types.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';

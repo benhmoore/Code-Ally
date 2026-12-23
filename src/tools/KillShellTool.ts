@@ -10,7 +10,7 @@ import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
-import { formatDuration } from '../ui/utils/timeUtils.js';
+import { formatDuration } from '../utils/time.js';
 import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 export class KillShellTool extends BaseTool {

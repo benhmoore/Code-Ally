@@ -335,3 +335,27 @@ function carryStyles(rows: string[]): string[] {
     return open + row + close;
   });
 }
+
+/** The end of a text, as much as fits. */
+function lastCells(text: string, width: number): string {
+  let kept = '';
+  let used = 0;
+  for (const character of Array.from(text).reverse()) {
+    used += visibleLength(character);
+    if (used > width) break;
+    kept = character + kept;
+  }
+  return kept;
+}
+
+/** Shorten from the middle. A path keeps its file name while there is room for it. */
+export function truncateMiddle(text: string, width: number): string {
+  if (visibleLength(text) <= width) return text;
+  if (width <= 1) return width === 1 ? '…' : '';
+  const room = width - 1;
+  const name = text.slice(text.lastIndexOf('/', text.length - 2));
+  const end = name.startsWith('/') && visibleLength(name) <= room ? Math.max(visibleLength(name), Math.floor(room / 2))
+    : Math.floor(room / 2);
+  const tail = lastCells(text, end);
+  return `${truncateAnsiToWidth(text, room - visibleLength(tail), '')}…${tail}`;
+}

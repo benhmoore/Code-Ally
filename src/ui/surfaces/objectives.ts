@@ -1,6 +1,6 @@
 import { runCommand as objectivesCommand } from '@agent/commands/RunCommand.js';
 import { page, type PageSource } from '../pages/page.js';
-import { formatRelativeTime } from '../utils/timeUtils.js';
+import { formatRelativeTime } from '@utils/time.js';
 import { runCommand, type SurfaceContext } from './context.js';
 
 export const objectivesPage = ({ registry }: SurfaceContext): PageSource => page('objectives', async () => {

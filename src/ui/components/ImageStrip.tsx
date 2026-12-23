@@ -3,7 +3,7 @@ import { Box, Text } from 'ink';
 import { IMAGE_PREVIEW } from '@config/constants.js';
 import type { TerminalImages } from '@services/TerminalImages.js';
 import { useTerminalImages, useThumbnail } from '../contexts/TerminalImagesContext.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 
 const GAP = 1;
 /** Room for "+999 more" after the last preview. */

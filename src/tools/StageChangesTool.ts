@@ -4,8 +4,8 @@ import { ToolCapability } from './ToolCapability.js';
 import { stageRecordedEdits, type StagingResult } from '../services/SessionStaging.js';
 import type { FunctionDefinition, ToolResult } from '../types/index.js';
 import { formatError } from '../utils/errorUtils.js';
-import { displayPath, plural } from '../ui/theme/format.js';
-import { resolvePath } from '../utils/pathUtils.js';
+import { plural } from '../utils/format.js';
+import { resolvePath, displayPath } from '../utils/pathUtils.js';
 
 /** Lets the model commit its own work from a folder that others are changing too. */
 export class StageChangesTool extends BaseTool {

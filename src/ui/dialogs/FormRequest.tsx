@@ -7,7 +7,7 @@ import { useKeys } from '../keys/KeyRouter.js';
 import { Fields, formHints, stepOf } from '../pages/Fields.js';
 import { proceed, startForm, valuesOf, type FormDraft } from '../pages/formState.js';
 import type { Field, Value } from '../pages/page.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { RequestAnswer } from './DialogController.js';
 

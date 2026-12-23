@@ -137,6 +137,13 @@ export function createPatchFileContent(
   return header + '\n' + diffContent;
 }
 
+/** A file before and after a change. */
+export interface FileDiff {
+  path: string;
+  before: string;
+  after: string;
+}
+
 /**
  * Diff statistics
  */

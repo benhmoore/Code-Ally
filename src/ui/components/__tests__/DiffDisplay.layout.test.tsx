@@ -2,6 +2,7 @@ import React from 'react';
 import { EventEmitter } from 'node:events';
 import { Box, render, renderToString } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { combineFileDiffs, createUnifiedDiff } from '@utils/diffUtils.js';
 import { stripAnsi } from '@utils/terminalText.js';
 import { boundToolCalls } from '../../../services/conversationBounds.js';
 import { DiffDisplay } from '../DiffDisplay.js';
@@ -86,4 +87,14 @@ it('reports oversized previews honestly and suppresses empty diffs', () => {
   const props = { oldContent: '', newContent: '', filePath: 'file.ts' };
   expect(renderToString(<DiffDisplay {...props}/>)).toBe('');
   expect(renderToString(<DiffDisplay {...props} tooLarge/>)).toContain('Diff too large to preview');
+});
+
+it('keeps a heading for each file of a combined diff', () => {
+  const patch = combineFileDiffs([
+    { label: 'a.txt', diff: createUnifiedDiff('one\n', 'ONE\n', 'a.txt') },
+    { label: 'b.txt', diff: createUnifiedDiff('two\n', 'TWO\n', 'b.txt') },
+  ]);
+  const shown = stripAnsi(renderToString(<DiffDisplay oldContent="" newContent="" filePath="a.txt" patch={patch} fileCount={2}/>));
+  expect(shown).toContain('2 files');
+  expect(shown).toMatch(/a\.txt[\s\S]*ONE[\s\S]*b\.txt[\s\S]*TWO/);
 });

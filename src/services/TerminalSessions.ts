@@ -11,7 +11,7 @@ import path from 'node:path';
 import xterm, { type Terminal } from '@xterm/headless';
 import type { IPty } from 'node-pty';
 import type { StatusReminder } from '../types/index.js';
-import { formatDuration } from '../ui/utils/timeUtils.js';
+import { formatDuration } from '../utils/time.js';
 import { safeShellEnvironment } from '../utils/shellEnvironment.js';
 import { encodeKey } from './terminalKeys.js';
 import { logger } from './Logger.js';

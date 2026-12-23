@@ -7,7 +7,7 @@
  */
 import type { Agent } from '../agent/Agent.js';
 import { createToolResultMessage } from '../llm/FunctionCalling.js';
-import type { Mention } from '../ui/prompt/parsePrompt.js';
+import type { Mention } from '../utils/parsePrompt.js';
 import { ActivityEventType, type ActivityEventData, type Message, type ToolResult } from '../types/index.js';
 import { createStructuredError, formatError } from '../utils/errorUtils.js';
 import { generateMessageId } from '../utils/id.js';

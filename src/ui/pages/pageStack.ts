@@ -6,7 +6,8 @@ import { formatError } from '@utils/errorUtils.js';
 import type { Notify } from '../shell/notices.js';
 import { confirm } from './confirmation.js';
 import { focusBy, isChanged, proceed, startForm, valuesOf, type FormDraft } from './formState.js';
-import { page, type FormPage, type Next, type Page, type PageSource, type Question, type Row, type SurfaceRequest, type Verb } from './page.js';
+import { page, type FormPage, type Next, type Page, type PageSource, type Row, type Verb, type OpenRequest } from './page.js';
+import type { Question } from '@shared/surface.js';
 import { filterRows, selectedRow } from './rows.js';
 
 /** Reading that finishes sooner is not worth a message. */
@@ -14,7 +15,7 @@ const SLOW_MS = 150;
 
 export interface PageHost {
   close(): void;
-  open(surface: SurfaceRequest): void;
+  open(surface: OpenRequest): void;
   notify: Notify;
   /** Put something to read in the conversation. */
   report(markdown: string): void;

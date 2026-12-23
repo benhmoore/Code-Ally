@@ -4,7 +4,8 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { MarketplaceInfo } from '../../marketplace/types.js';
 import { confirm } from '../pages/confirmation.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
-import { displayPath, plural } from '../theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
+import { plural } from '@utils/format.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
 
 const installedPlugins = (registry: ServiceRegistry) => registry.get('plugin_manager')?.getInstalledPlugins() ?? [];

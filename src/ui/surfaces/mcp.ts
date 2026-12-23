@@ -8,7 +8,7 @@ import { MCPServerStatus } from '@mcp/types.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { formatError } from '@utils/errorUtils.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
 
 type Context = Pick<SurfaceContext, 'registry'>;

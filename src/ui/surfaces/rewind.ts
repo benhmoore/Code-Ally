@@ -1,7 +1,8 @@
 import type { RewindTarget, UndoCoordinator } from '@services/UndoCoordinator.js';
 import { page, type Next, type PageSource } from '../pages/page.js';
-import { displayPath, plural } from '../theme/format.js';
-import { formatMessageTime } from '../utils/timeUtils.js';
+import { displayPath } from '@utils/pathUtils.js';
+import { plural } from '@utils/format.js';
+import { formatMessageTime } from '@utils/time.js';
 import type { SurfaceContext } from './context.js';
 import { undoCoordinator } from './undo.js';
 

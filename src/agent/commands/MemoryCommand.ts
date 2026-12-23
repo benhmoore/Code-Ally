@@ -1,5 +1,5 @@
 /** What Ally remembers about this project. It is kept in the profile folder, apart from ALLY.md. */
-import { displayPath } from '@ui/theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
 import { ask, failure, notice, open, report } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 

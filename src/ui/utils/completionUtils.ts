@@ -13,11 +13,3 @@ export function completionEffect(completion: Completion, key: CompletionKey, cho
   if (completion.settled && !chosen) return 'send';
   return completion.complete ? 'run' : 'insert';
 }
-
-/** The text with a suggestion in place of what it completes, ready for the next word unless there is more to add. */
-export function applyCompletion(text: string, completion: Completion, separate: boolean): { text: string; cursor: number } {
-  const { replaceStart, replaceEnd, insertText = completion.value } = completion;
-  const after = text.slice(replaceEnd);
-  const inserted = separate && !completion.continueInput && !/^\s/.test(after) ? `${insertText} ` : insertText;
-  return { text: text.slice(0, replaceStart) + inserted + after, cursor: replaceStart + inserted.length };
-}

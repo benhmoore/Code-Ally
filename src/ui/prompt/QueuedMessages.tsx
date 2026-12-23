@@ -6,7 +6,7 @@ import type { PendingConversationInput } from '@services/ConversationInputQueue.
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { AmbientHints, hint } from '../keys/KeyHints.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 

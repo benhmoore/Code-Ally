@@ -6,7 +6,7 @@ import {
   isSearchConfigField, readSearchConfiguration, updateSearchConfiguration, updateSearchConfigurationFromString,
 } from '../../services/SearchConfiguration.js';
 import type { Config } from '../../types/index.js';
-import { plural } from '../../ui/theme/format.js';
+import { plural } from '../../utils/format.js';
 import { UserError } from '../../utils/UserError.js';
 import type { CLIOptions } from '../arguments.js';
 import { confirm, hasTerminal } from '../terminal.js';

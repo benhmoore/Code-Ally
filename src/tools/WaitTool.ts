@@ -15,9 +15,9 @@ import { ToolResult, FunctionDefinition, ToolExecutionContext } from '../types/i
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { BackgroundTask, MissingBackgroundTasksError } from '../services/BackgroundTaskRegistry.js';
-import { formatDuration } from '../ui/utils/timeUtils.js';
+import { formatDuration } from '../utils/time.js';
 import { describeInterruptionCause, getSignalInterruptionCause } from '../agent/InterruptionManager.js';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 
 const DEFAULT_TIMEOUT_SECONDS = 300; // 5 minutes
 const MAX_TIMEOUT_SECONDS = 30 * 24 * 60 * 60; // 30 days while this process owns the work

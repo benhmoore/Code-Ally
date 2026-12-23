@@ -2,44 +2,15 @@
  * What a surface shows, as data. `PageView` draws every page and owns its keys;
  * a page says only what there is to read and what its rows do.
  */
-import type { ModelRole } from '@config/modelConnections.js';
-import type { FileDiff } from '../components/DiffDisplay.js';
+import type { Question, ReportBody, SurfaceRequest } from '@shared/surface.js';
 
-/** The surfaces a command or key can open. */
-export type SurfaceRequest =
-  | { kind: 'sessions' }
-  | { kind: 'model'; role: ModelRole }
-  | { kind: 'connections'; add?: boolean }
-  | { kind: 'config' }
-  | { kind: 'mcp'; add?: boolean }
-  | { kind: 'marketplace' }
-  | { kind: 'skills' }
-  | { kind: 'memory' }
-  | { kind: 'todos' }
-  | { kind: 'processes' }
-  | { kind: 'schedules' }
-  | { kind: 'objectives' }
-  | { kind: 'prompts' }
-  | { kind: 'newPrompt' }
-  /** Omit the id for a new prompt, which can start from some text. */
-  | { kind: 'promptEditor'; id?: string; content?: string }
-  | { kind: 'rewind' }
-  | { kind: 'undo' }
-  | { kind: 'setup' }
-  | { kind: 'project' }
-  | { kind: 'projectInstructions' }
-  | { kind: 'profileInstructions' }
-  | { kind: 'diagnostics' }
-  | { kind: 'help' }
-  | { kind: 'confirm'; confirmation: Confirmation };
+/** What the terminal opens: a surface by name, or a question on its own. */
+export type OpenRequest = SurfaceRequest | { kind: 'confirm'; confirmation: Confirmation };
 
 export interface Fact {
   label: string;
   value: string;
 }
-
-/** `text` is shown as it is written; `markdown` is formatted. */
-export type ReportBody = { text: string } | { markdown: string } | { diffs: readonly FileDiff[] };
 
 interface PageBase {
   title: string;
@@ -169,19 +140,9 @@ export type Next = {
   | { to: 'page'; page: PageSource; replace?: boolean }
   /** Something to read. It joins the conversation when the page that asked is gone. */
   | { to: 'report'; markdown: string; replace?: boolean }
-  | { to: 'surface'; surface: SurfaceRequest }
+  | { to: 'surface'; surface: OpenRequest }
 );
 
-/** What someone reads before something that is hard to reverse or leaves the machine. */
-export interface Question {
-  /** `Delete prompt "Release notes"?` */
-  question: string;
-  /** What it does, in one sentence. */
-  effect: string;
-  /** Repeats the verb of the question. */
-  verb: string;
-  details?: ReportBody;
-}
 export interface Confirmation extends Question, Pick<Verb<void>, 'abortable' | 'progress'> {
   run(signal: AbortSignal): Promise<Next>;
 }

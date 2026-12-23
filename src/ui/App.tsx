@@ -51,7 +51,7 @@ import { AmbientHints, hint } from './keys/KeyHints.js';
 import { Footer } from './shell/Footer.js';
 import { NoticeLine } from './shell/NoticeLine.js';
 import { useNotices } from './shell/notices.js';
-import { formatDisplayName } from './theme/format.js';
+import { formatDisplayName } from '@utils/format.js';
 import { ThemeProvider } from './theme/ThemeProvider.js';
 import { PointerProvider, shouldTrackPointer } from './contexts/PointerContext.js';
 import { TerminalImagesContext } from './contexts/TerminalImagesContext.js';

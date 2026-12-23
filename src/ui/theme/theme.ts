@@ -5,19 +5,9 @@
  * Text itself has no role: it keeps the terminal's own colour, which is the one
  * the user can read.
  */
-import chalk from 'chalk';
+import { DEFAULT_PROFILE_COLOR } from '@config/profileColors.js';
 import type { TerminalBackground } from '@utils/terminalInput.js';
-
-export interface Style {
-  color?: string;
-  backgroundColor?: string;
-  bold?: boolean;
-  dimColor?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  strikethrough?: boolean;
-  inverse?: boolean;
-}
+import type { Style } from '@utils/terminalStyle.js';
 
 export type Role =
   /** Secondary text. */
@@ -42,23 +32,6 @@ export type Role =
   | 'cursor';
 
 export type Theme = Readonly<Record<Role, Style>>;
-
-/** Colours a profile can have. None of them says that something succeeded, failed or informs. */
-export const PROFILE_COLORS = ['yellow', '#6ca8ff', '#bd93f9', 'magenta', '#f1fa8c', '#ff79c6'] as const;
-export const DEFAULT_PROFILE_COLOR = PROFILE_COLORS[0];
-
-/** Profiles saved with a colour that now has a meaning of its own. */
-const NEAREST_PROFILE_COLOR: Readonly<Record<string, string>> = {
-  cyan: '#6ca8ff',
-  '#8be9fd': '#6ca8ff',
-  '#50fa7b': '#f1fa8c',
-};
-
-export function profileColor(stored: unknown): string {
-  if (typeof stored !== 'string') return DEFAULT_PROFILE_COLOR;
-  const color = NEAREST_PROFILE_COLOR[stored] ?? stored;
-  return PROFILE_COLORS.find(known => known === color) ?? DEFAULT_PROFILE_COLOR;
-}
 
 /** Profile colours are pastels made for a dark background; these are their readable counterparts. */
 const ACCENT_ON_LIGHT: Readonly<Record<string, string>> = {
@@ -115,21 +88,4 @@ export function createTheme({ accent = DEFAULT_PROFILE_COLOR, color = true, back
     removedFill: { backgroundColor: fills?.removed },
     cursor: { inverse: true },
   };
-}
-
-const NAMED_COLORS = chalk as unknown as Record<string, ((text: string) => string) | undefined>;
-
-/** Style a string that is measured or wrapped before Ink draws it. */
-export function paint(text: string, style: Style): string {
-  let painted = text;
-  if (style.color) {
-    painted = style.color.startsWith('#') ? chalk.hex(style.color)(painted) : NAMED_COLORS[style.color]?.(painted) ?? painted;
-  }
-  if (style.bold) painted = chalk.bold(painted);
-  if (style.dimColor) painted = chalk.dim(painted);
-  if (style.italic) painted = chalk.italic(painted);
-  if (style.underline) painted = chalk.underline(painted);
-  if (style.strikethrough) painted = chalk.strikethrough(painted);
-  if (style.inverse) painted = chalk.inverse(painted);
-  return painted;
 }

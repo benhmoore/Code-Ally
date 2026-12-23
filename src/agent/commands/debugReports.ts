@@ -6,9 +6,9 @@ import type { Agent } from '@agent/Agent.js';
 import { LogLevel, logger, type LogEntry } from '@services/Logger.js';
 import { tokenCounter } from '@services/TokenCounter.js';
 import type { Message, ToolCallState } from '@shared/index.js';
-import { plural } from '@ui/theme/format.js';
-import { outcomeOf } from '@ui/transcript/outcome.js';
-import { formatDuration, formatRelativeTime } from '@ui/utils/timeUtils.js';
+import { plural } from '@utils/format.js';
+import { toolStatusWord } from '@utils/toolStatus.js';
+import { formatDuration, formatRelativeTime } from '@utils/time.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
 
 const ARGUMENT_CHARS = 500;
@@ -22,7 +22,7 @@ const asJson = (value: unknown) => JSON.stringify(value, null, 2) ?? 'undefined'
 const section = (title: string, body: string) => [LIGHT, title, LIGHT, body, ''].join('\n');
 
 const statusOf = (call: ToolCallState): string =>
-  call.status === 'error' ? `failed${call.error_type ? ` (${call.error_type})` : ''}` : outcomeOf(call).word ?? call.status;
+  call.status === 'error' ? `failed${call.error_type ? ` (${call.error_type})` : ''}` : toolStatusWord(call.status, call.error_type) ?? call.status;
 
 function timingOf(call: ToolCallState): string {
   if (!call.endTime) return 'running';

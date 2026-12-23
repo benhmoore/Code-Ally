@@ -1,61 +1,6 @@
-/**
- * Time formatting utilities for UI display and agent duration management
- */
-
-import { TIME_UNITS, THOROUGHNESS_MAX_TOKENS } from '@config/constants.js';
-import { plural } from '../theme/format.js';
-
-/**
- * Valid thoroughness levels for agent execution
- */
-export type ThoroughnessLevel = 'quick' | 'medium' | 'very thorough' | 'uncapped';
-
-/**
- * Duration constants for thoroughness levels (in minutes)
- */
-export const THOROUGHNESS_DURATIONS = {
-  QUICK_MINUTES: 1,
-  MEDIUM_MINUTES: 3,
-  VERY_THOROUGH_MINUTES: 6,
-} as const;
-
-/**
- * Map thoroughness level to maximum duration in minutes
- *
- * @param thoroughness - Thoroughness level
- * @returns Duration in minutes, or undefined for uncapped
- */
-export function getThoroughnessDuration(thoroughness: ThoroughnessLevel): number | undefined {
-  switch (thoroughness) {
-    case 'quick':
-      return THOROUGHNESS_DURATIONS.QUICK_MINUTES;
-    case 'medium':
-      return THOROUGHNESS_DURATIONS.MEDIUM_MINUTES;
-    case 'very thorough':
-      return THOROUGHNESS_DURATIONS.VERY_THOROUGH_MINUTES;
-    case 'uncapped':
-      return undefined;
-  }
-}
-
-/**
- * Calculate max tokens based on thoroughness level and config default
- *
- * @param thoroughness - Thoroughness level
- * @param configMaxTokens - Default max tokens from config
- * @returns Max tokens for the agent based on thoroughness level
- */
-export function getThoroughnessMaxTokens(thoroughness: ThoroughnessLevel, configMaxTokens: number): number {
-  switch (thoroughness) {
-    case 'quick':
-      return THOROUGHNESS_MAX_TOKENS.QUICK;
-    case 'medium':
-      return THOROUGHNESS_MAX_TOKENS.MEDIUM;
-    case 'very thorough':
-    case 'uncapped':
-      return configMaxTokens; // Use global default (10000)
-  }
-}
+/** Durations and moments as the user reads them. */
+import { TIME_UNITS } from '@config/constants.js';
+import { plural } from './format.js';
 
 /**
  * Format a duration in milliseconds to a human-readable string

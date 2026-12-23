@@ -1,7 +1,7 @@
 import type { ProfileManager } from '../../services/ProfileManager.js';
-import { plural } from '../../ui/theme/format.js';
-import { createTheme, paint } from '../../ui/theme/theme.js';
-import { formatRelativeTime } from '../../ui/utils/timeUtils.js';
+import { plural } from '../../utils/format.js';
+import { paint } from '../../utils/terminalStyle.js';
+import { formatRelativeTime } from '../../utils/time.js';
 import type { CLIOptions } from '../arguments.js';
 
 const when = (timestamp: string) => formatRelativeTime(new Date(timestamp));
@@ -30,7 +30,7 @@ async function show(profiles: ProfileManager, name: string, painted: (name: stri
 export async function runProfileMaintenance(options: CLIOptions, profiles: ProfileManager, color: boolean): Promise<boolean> {
   /** A profile is told apart by its color, in the conversation as here. */
   const painted = async (name: string) =>
-    paint(name, createTheme({ accent: await profiles.getProfileColor(name), color }).accent);
+    paint(name, color ? { color: await profiles.getProfileColor(name) } : { bold: true });
 
   if (options.profileList) {
     await list(profiles, painted);

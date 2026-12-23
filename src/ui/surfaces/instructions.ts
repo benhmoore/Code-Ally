@@ -4,7 +4,7 @@ import { instructionsCommand } from '@agent/commands/InstructionsCommand.js';
 import { projectCommand } from '@agent/commands/ProjectCommand.js';
 import { getActiveProfile, getProfileInstructionsFile, getProjectInstructionsFile } from '@config/paths.js';
 import { nested, page, type PageSource } from '../pages/page.js';
-import { displayPath } from '../theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
 import { runCommand, type SurfaceContext } from './context.js';
 import { projectPage } from './project.js';
 

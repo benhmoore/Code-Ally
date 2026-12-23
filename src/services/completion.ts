@@ -34,3 +34,11 @@ export function settle(suggestions: Suggestion[], typed: string, accepts: PathAr
   return kind && (accepts === 'any' || kind === accepts)
     ? suggestions.map(suggestion => ({ ...suggestion, settled: true })) : suggestions;
 }
+
+/** The text with a suggestion in place of what it completes, ready for the next word unless there is more to add. */
+export function applyCompletion(text: string, completion: Completion, separate: boolean): { text: string; cursor: number } {
+  const { replaceStart, replaceEnd, insertText = completion.value } = completion;
+  const after = text.slice(replaceEnd);
+  const inserted = separate && !completion.continueInput && !/^\s/.test(after) ? `${insertText} ` : insertText;
+  return { text: text.slice(0, replaceStart) + inserted + after, cursor: replaceStart + inserted.length };
+}

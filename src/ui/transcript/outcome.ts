@@ -1,6 +1,6 @@
 /** What the state of a call looks like and is called, everywhere it is shown. */
 import type { NoticeSeverity, ToolCallState, ToolStatus } from '../../types/index.js';
-import { isFinishedToolStatus } from '../../utils/toolStatus.js';
+import { isFinishedToolStatus, toolStatusWord } from '../../utils/toolStatus.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
 
@@ -14,30 +14,20 @@ export interface Outcome {
   finished: boolean;
 }
 
-const STATES: Record<ToolStatus, Omit<Outcome, 'finished'>> = {
+const STATES: Record<ToolStatus, Omit<Outcome, 'word' | 'finished'>> = {
   pending: { glyph: GLYPHS.waiting, role: 'muted' },
-  validating: { glyph: GLYPHS.waiting, role: 'muted', word: 'Checking' },
-  scheduled: { glyph: GLYPHS.waiting, role: 'muted', word: 'Queued' },
+  validating: { glyph: GLYPHS.waiting, role: 'muted' },
+  scheduled: { glyph: GLYPHS.waiting, role: 'muted' },
   executing: { glyph: GLYPHS.waiting, role: 'accent' },
-  awaiting_user: { glyph: GLYPHS.needsYou, role: 'warning', word: 'Awaiting approval' },
+  awaiting_user: { glyph: GLYPHS.needsYou, role: 'warning' },
   success: { glyph: GLYPHS.done },
   error: { glyph: GLYPHS.failed, role: 'danger' },
-  denied: { glyph: GLYPHS.denied, role: 'warning', word: 'Denied' },
-  cancelled: { glyph: GLYPHS.canceled, role: 'muted', word: 'Canceled' },
-};
-
-/** Why it ended, where the reason has a word of its own. */
-const REASONS: Partial<Record<NonNullable<ToolCallState['error_type']>, string>> = {
-  policy_denied: 'Policy denied',
-  approval_cancelled: 'Withdrawn',
-  approval_conflict: 'Skipped',
-  interrupted: 'Interrupted',
+  denied: { glyph: GLYPHS.denied, role: 'warning' },
+  cancelled: { glyph: GLYPHS.canceled, role: 'muted' },
 };
 
 export function outcomeOf({ status, error_type }: Pick<ToolCallState, 'status' | 'error_type'>): Outcome {
-  const state = STATES[status];
-  const reason = (status === 'denied' || status === 'cancelled') && error_type && REASONS[error_type];
-  return { ...state, ...(reason && { word: reason }), finished: isFinishedToolStatus(status) };
+  return { ...STATES[status], word: toolStatusWord(status, error_type), finished: isFinishedToolStatus(status) };
 }
 
 export const noticeRole = (severity: NoticeSeverity = 'info'): Role =>

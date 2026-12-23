@@ -3,11 +3,11 @@ import { expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { KEY, mountSurface } from '../../components/__tests__/helpers/keys.js';
 import { contextOf } from '../../surfaces/__tests__/context.js';
-import type { SurfaceRequest } from '../../pages/page.js';
+import type { OpenRequest } from '../../pages/page.js';
 import { SurfaceView } from '../SurfaceView.js';
 
 const saved = { id: 'notes', title: 'Release notes', content: 'Write the notes', createdAt: 1, tags: ['docs'] };
-function show(request: SurfaceRequest, library: object = {}, geometry = { columns: 100, rows: 34 }, services: object = {}) {
+function show(request: OpenRequest, library: object = {}, geometry = { columns: 100, rows: 34 }, services: object = {}) {
   const host = { close: vi.fn(), open: vi.fn(), notify: vi.fn(), report: vi.fn() };
   const press = mountSurface(<SurfaceView request={request} context={contextOf({ prompt_library_manager: library, ...services })} {...host}/>, geometry);
   return { ...host, press, see: (text: string) => vi.waitFor(() => expect(press.frame()).toContain(text)) };

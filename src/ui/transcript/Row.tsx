@@ -9,12 +9,12 @@ import { getToolCallTiming } from '@utils/toolTiming.js';
 import { Clickable } from '../components/Clickable.js';
 import { countDiffLines } from '../components/DiffDisplay.js';
 import { ProgressIndicator } from '../components/ProgressIndicator.js';
-import { plural } from '../theme/format.js';
+import { plural } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { linkFileNameIn } from '../utils/fileLinks.js';
-import { formatDuration } from '../utils/timeUtils.js';
+import { formatDuration } from '@utils/time.js';
 import { callFile, callName, callTarget } from './call.js';
 import { outcomeOf } from './outcome.js';
 

@@ -1,6 +1,6 @@
 import stringWidth from 'string-width';
 import { describe, expect, it } from 'vitest';
-import { expandTabsAnsiAware, padAnsiToWidth, stripAnsi, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '../terminalText.js';
+import { expandTabsAnsiAware, padAnsiToWidth, stripAnsi, truncateAnsiToWidth, truncateMiddle, visibleLength, wrapAnsiText } from '../terminalText.js';
 
 describe('terminalText', () => {
   it('strips ANSI escape sequences', () => {
@@ -133,5 +133,21 @@ describe('terminalText with OSC sequences', () => {
 
     expect(stripAnsi(truncated)).toBe('long-na…');
     expect(truncated).toMatch(/long-na\x1b\]8;;\x1b\\…/);
+  });
+});
+
+describe('truncateMiddle', () => {
+  it('leaves text that fits', () => {
+    expect(truncateMiddle('src/a.ts', 8)).toBe('src/a.ts');
+  });
+
+  it('keeps the file name of a path', () => {
+    expect(truncateMiddle('src/ui/components/ConversationStatus.tsx', 30)).toBe('src/ui…/ConversationStatus.tsx');
+    expect(truncateMiddle('/Users/ada/code/project-one', 16)).toMatch(/…\/project-one$/);
+  });
+
+  it.each([0, 1, 2, 5, 9, 14])('fits %i columns, wide characters included', width => {
+    for (const text of ['a/very/long/directory/name.ts', '文件/名称/很长的/文件名.ts', 'x'.repeat(40)])
+      expect(visibleLength(truncateMiddle(text, width))).toBeLessThanOrEqual(width);
   });
 });

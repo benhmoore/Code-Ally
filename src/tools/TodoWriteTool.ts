@@ -10,7 +10,7 @@
  * the todo list. No incremental operations, no state tracking complexity.
  */
 
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition } from '../types/index.js';

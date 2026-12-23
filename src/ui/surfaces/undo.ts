@@ -2,9 +2,10 @@ import type { UndoFileEntry } from '@services/PatchManager.js';
 import { UndoCoordinator } from '@services/UndoCoordinator.js';
 import { confirmationPage } from '../pages/confirmation.js';
 import { page, type PageSource } from '../pages/page.js';
-import { displayPath, formatDisplayName } from '../theme/format.js';
+import { displayPath } from '@utils/pathUtils.js';
+import { formatDisplayName } from '@utils/format.js';
 import { formatDiffStats } from '../utils/formatters.js';
-import { formatRelativeTime } from '../utils/timeUtils.js';
+import { formatRelativeTime } from '@utils/time.js';
 import type { SurfaceContext } from './context.js';
 
 export const undoCoordinator = ({ registry, agent }: Pick<SurfaceContext, 'registry' | 'agent'>): UndoCoordinator => new UndoCoordinator({

@@ -4,7 +4,7 @@ import {
 } from '../../services/scheduledRuns.js';
 import { ScheduledTaskManager, type ScheduledTask } from '../../services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from '../../services/SchedulerInstaller.js';
-import { plural } from '../../ui/theme/format.js';
+import { plural } from '../../utils/format.js';
 import { generateShortId } from '../../utils/id.js';
 import { UserError } from '../../utils/UserError.js';
 import type { SchedulerRequest } from '../arguments.js';

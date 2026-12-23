@@ -15,7 +15,7 @@ import { deriveServerName, isSecureOrLoopback, parseServerObject } from '../mcp/
 import { addAndConnectServer } from '../mcp/serverActions.js';
 import { formatError } from '../utils/errorUtils.js';
 import { InteractionUnavailableError } from '../services/RunPolicyManager.js';
-import { plural } from '../ui/theme/format.js';
+import { plural } from '../utils/format.js';
 
 const MAX_LISTED_TOOLS = 40;
 const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;

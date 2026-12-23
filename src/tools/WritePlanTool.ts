@@ -15,7 +15,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { getProjectPlansDir } from '../config/paths.js';
 import { logger } from '../services/Logger.js';
-import { displayPath } from '../ui/theme/format.js';
+import { displayPath } from '../utils/pathUtils.js';
 
 export class WritePlanTool extends BaseTool {
   readonly name = 'write-plan';

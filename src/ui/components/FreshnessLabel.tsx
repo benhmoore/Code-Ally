@@ -15,7 +15,7 @@
 import React, { useEffect, useState } from 'react';
 import { Text } from 'ink';
 import { AnimationTicker } from '@services/AnimationTicker.js';
-import type { Style } from '../theme/theme.js';
+import type { Style } from '@utils/terminalStyle.js';
 
 /** Output within this window reads as live; the label stays at full strength. */
 const FRESH_MS = 4_000;

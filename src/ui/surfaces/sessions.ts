@@ -1,7 +1,7 @@
 import { SessionRestoreCoordinator } from '@services/SessionRestoreCoordinator.js';
 import { page, type PageSource } from '../pages/page.js';
-import { plural } from '../theme/format.js';
-import { formatRelativeTime } from '../utils/timeUtils.js';
+import { plural } from '@utils/format.js';
+import { formatRelativeTime } from '@utils/time.js';
 import type { SurfaceContext } from './context.js';
 
 export const sessionsPage = ({ registry, resume }: SurfaceContext): PageSource => page('saved sessions', async () => {

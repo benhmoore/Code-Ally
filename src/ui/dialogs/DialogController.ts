@@ -8,7 +8,7 @@ import type { PermissionRequest } from '../components/PermissionPrompt.js';
 import type { PlanApprovalRequest } from '../components/PlanApprovalPrompt.js';
 import { useActivityStreamContext } from '../contexts/ActivityContext.js';
 import { useActivityEvent } from '../hooks/useActivityEvent.js';
-import type { SurfaceRequest } from '../pages/page.js';
+import type { OpenRequest } from '../pages/page.js';
 import { inboxReducer, type AgentRequest, type InboxAction } from './requestInbox.js';
 
 export interface RequestAnswer {
@@ -21,9 +21,9 @@ export interface RequestAnswer {
 export interface DialogController {
   readonly requests: readonly AgentRequest[];
   /** Every opening has an id of its own, so opening the same surface again starts it afresh. */
-  readonly surface?: { id: number; request: SurfaceRequest };
+  readonly surface?: { id: number; request: OpenRequest };
   /** Open a surface in place of the one that is open. */
-  open(surface: SurfaceRequest): void;
+  open(surface: OpenRequest): void;
   close(): void;
   /** Look at the next waiting request. */
   next(): void;
@@ -69,7 +69,7 @@ export function useDialogController(onInstruct: (instruction: string, agentId: s
   instruct.current = onInstruct;
 
   const [surface, setSurface] = useState<DialogController['surface']>();
-  const open = useCallback((request: SurfaceRequest) => setSurface(previous => ({ id: (previous?.id ?? 0) + 1, request })), []);
+  const open = useCallback((request: OpenRequest) => setSurface(previous => ({ id: (previous?.id ?? 0) + 1, request })), []);
   const close = useCallback(() => setSurface(undefined), []);
 
   return useMemo<DialogController>(() => {

@@ -3,7 +3,7 @@ import React from 'react';
 import { Text } from 'ink';
 import { expandTabsAnsiAware, stripAnsi, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 import { useCopyMarks, type CopyMarks } from '../contexts/CopyMarksContext.js';
-import type { Style } from '../theme/theme.js';
+import type { Style } from '@utils/terminalStyle.js';
 
 export interface LineLayout {
   width: number;

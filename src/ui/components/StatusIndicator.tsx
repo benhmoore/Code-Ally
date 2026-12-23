@@ -6,7 +6,7 @@ import { TodoItem } from '@services/TodoManager.js';
 import { ActivityEventType, ToolCallState } from '@shared/index.js';
 import { ProgressIndicator } from './ProgressIndicator.js';
 import { FreshnessLabel } from './FreshnessLabel.js';
-import { formatElapsed } from '../utils/timeUtils.js';
+import { formatElapsed } from '@utils/time.js';
 import { setTerminalProgress, clearTerminalProgress } from '@utils/terminal.js';
 import { UI_DELAYS } from '@config/constants.js';
 import { fitHints, hint, hintText, KeyHints } from '../keys/KeyHints.js';

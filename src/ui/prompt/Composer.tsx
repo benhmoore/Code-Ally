@@ -16,7 +16,7 @@ import { useKeyGuard, useKeys } from '../keys/KeyRouter.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { CompletionList } from './CompletionList.js';
 import { EMPTY_EDITOR, type EditorState } from './editor.js';
-import { parsePrompt, type ParsedPrompt } from './parsePrompt.js';
+import { parsePrompt, type ParsedPrompt } from '@utils/parsePrompt.js';
 import type { SubmitIntent } from './submit.js';
 import { TextInput } from './TextInput.js';
 import { useCompletions } from './useCompletions.js';
