@@ -107,6 +107,15 @@ describe('settings and models', () => {
     expect(settings.searchAPIKey).toBe('UX-FAKE-CANARY');
   });
 
+  it('says where to enter the key that a search provider needs, not a command to type it in', async () => {
+    session.registry.registerInstance('integration_store', {
+      getSettings: () => ({ searchProvider: 'none', searchAPIKey: null }), setSearchProvider: vi.fn(), saveSettings: vi.fn(async () => {}),
+    } as never);
+    const said = resultText(await session.run('/config set search_provider=brave'));
+    expect(said).toContain('enter in `/config` under Search API key');
+    expect(said).not.toContain('search_api_key=');
+  });
+
   it('says that settings are saved when they could not be applied, and still tells the terminal', async () => {
     applied.mockImplementation(() => { throw new Error('runtime refused update'); });
     const result = await session.run('/config set context_size=65536');

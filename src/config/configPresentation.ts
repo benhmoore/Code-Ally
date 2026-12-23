@@ -33,8 +33,6 @@ export function configurationCategories(): Record<string, (keyof Config)[]> {
   return { ...CONFIG_CATEGORIES, ...(other.length ? { Other: other } : {}) };
 }
 
-export const settingDescription = (key: keyof Config): string => CONFIG_DESCRIPTIONS[key] ?? 'Application setting.';
-
 /** What there is to know about a setting before it is changed. Secret values are not shown. */
 export function settingFacts(config: Readonly<Config>, key: keyof Config): { label: string; value: string }[] {
   const suggested = CONFIG_SUGGESTIONS[key];
@@ -55,7 +53,7 @@ function describeConfigSetting(config: Readonly<Config>, key: keyof Config): str
   if (key === 'model_connections') return 'Use /connections to manage model endpoints and backups.';
   const typed = CONFIG_CHOICES[key];
   const lines = [
-    `**${key}**`, settingDescription(key), '',
+    `**${key}**`, CONFIG_DESCRIPTIONS[key], '',
     ...settingFacts(config, key).map(({ label, value }) => `${label}: ${value}`),
     ...(typed ? [`Values: ${typed.join(', ')}`] : []),
   ];

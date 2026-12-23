@@ -384,6 +384,20 @@ describe('reports', () => {
     expect(press.frame()).toContain('Manual');
   });
 
+  it('give their body the blank rows that a short terminal has no room for', () => {
+    const review = page('review', () => ({
+      kind: 'report', title: 'Rewind', body: { text: Array.from({ length: 20 }, (_, at) => `Line ${at + 1}`).join('\n') },
+      rows: [{ id: 'all', label: 'Rewind and undo', detail: 'Deletes notes.txt.' }, { id: 'only', label: 'Rewind only', detail: 'Files stay.' }],
+    }));
+    const between = (rows: number) => {
+      const lines = show(review, { columns: 44, rows }).press.frame().split('\n');
+      const at = (text: string) => lines.findIndex(line => line.includes(text));
+      return at('Deletes notes.txt.') - at('Rewind only') - 1;
+    };
+    expect(between(16)).toBe(0);
+    expect(between(24)).toBe(1);
+  });
+
   it('drop control characters from what they show', () => {
     const { press } = show(page('notes', () => ({
       kind: 'report', title: 'Notes\x1b[2J', facts: [{ label: 'Path', value: '/a\x1b]0;title\x07b' }], body: { text: 'one\x1b[31mtwo' },

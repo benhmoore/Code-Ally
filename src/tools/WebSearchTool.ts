@@ -92,7 +92,7 @@ export class WebSearchTool extends BaseTool {
       return this.formatErrorResponse(
         'Web search is not configured',
         'user_error',
-        'Configure search with: ally --config-set search_provider=serper search_api_key=YOUR_KEY\n' +
+        'Choose a search provider and enter its API key in /config, under Search integration.\n' +
         'Supported providers: serper (https://serper.dev), brave (https://brave.com/search/api/)'
       );
     }
@@ -105,7 +105,7 @@ export class WebSearchTool extends BaseTool {
       return this.formatErrorResponse(
         'Search API key is not set',
         'user_error',
-        'Configure search API key with: ally --config-set search_api_key=YOUR_KEY'
+        'Enter the search API key in /config, under Search integration.'
       );
     }
 
@@ -176,7 +176,7 @@ export class WebSearchTool extends BaseTool {
         return this.formatErrorResponse(
           'Invalid or unauthorized API key',
           'permission_error',
-          'Check your API key and update with: ally --config-set search_api_key=YOUR_KEY'
+          'Check the search API key, and enter it again in /config, under Search integration.'
         );
       }
 

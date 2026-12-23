@@ -120,7 +120,7 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
 /** Kept by Ally itself, so there is nothing for anyone to set. */
 export const INTERNAL_SETTINGS: ReadonlySet<keyof Config> = new Set(['setup_completed']);
 
-export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
+export const CONFIG_DESCRIPTIONS: Readonly<Record<keyof Config, string>> = {
   // LLM Model Settings
   model: 'LLM model name',
   model_connections: 'Manage saved endpoints with /connections',
@@ -186,6 +186,10 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // Tool Result Truncation
   tool_result_max_context_percent: 'Max context % per tool result',
   tool_result_min_tokens: 'Minimum tokens per result',
+  search_provider: 'Service that web searches go to',
+  search_api_key: 'Key for the search provider (stored encrypted)',
+  setup_completed: 'First setup is done',
+  hooks: 'Commands that run on events, such as before a tool is used',
 };
 
 /** The names that cannot be read off the key. */
@@ -209,6 +213,10 @@ const VALUE_NAMES: Partial<Record<keyof Config, Readonly<Record<string, string>>
   provider: Object.fromEntries(MODEL_PROVIDERS.map(({ value, label }) => [value, label])),
   permission_mode: PERMISSION_MODE_LABELS,
   reviewer_effort: { inherit: 'Same as the model' },
+  // Any color can be typed here, so these are not among the choices.
+  diff_display_color_removed: { auto: 'Auto' },
+  diff_display_color_added: { auto: 'Auto' },
+  diff_display_color_modified: { auto: 'Auto' },
   search_provider: Object.fromEntries(Object.entries(SEARCH_PROVIDER_INFO).map(([id, { displayName }]) => [id, displayName])),
 };
 

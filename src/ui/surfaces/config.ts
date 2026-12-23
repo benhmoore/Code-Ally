@@ -1,7 +1,7 @@
 import { configCommand } from '@agent/commands/ConfigCommand.js';
-import { configurationCategories, settingDescription, settingFacts } from '@config/configPresentation.js';
+import { configurationCategories, settingFacts } from '@config/configPresentation.js';
 import { DEFAULT_CONFIG, getConfigType, validateConfigValue } from '@config/defaults.js';
-import { CONFIG_CHOICES, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
+import { CONFIG_CHOICES, CONFIG_DESCRIPTIONS, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
 import { readSearchConfiguration } from '@services/SearchConfiguration.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { Config } from '@shared/index.js';
@@ -65,7 +65,7 @@ function settingRow(registry: ServiceRegistry, { config, searchAvailable }: Curr
     case 'model_efforts': return goTo(key, label, modelPage({ registry }, 'ally'), category);
     case 'model_connections': return goTo(key, label, connectionsPage({ registry }), category);
     default: return {
-      id: key, label, meta, detail: settingDescription(key),
+      id: key, label, meta, detail: CONFIG_DESCRIPTIONS[key],
       unavailable: key.startsWith('search_') && !searchAvailable ? 'cannot be read' : undefined,
       open: { verb: 'change', page: settingPage(registry, key) },
     };
@@ -127,8 +127,9 @@ const settingPage = (registry: ServiceRegistry, key: keyof Config): PageSource =
   return {
     kind: 'list',
     title: settingName(key),
-    text: settingDescription(key),
-    facts: [...facts, { label: 'Command', value: `/config set ${key}=<value>` }],
+    text: CONFIG_DESCRIPTIONS[key],
+    // A typed command stays in the terminal, where a secret has no place.
+    facts: secret ? facts : [...facts, { label: 'Command', value: `/config set ${key}=<value>` }],
     rows: choices.map(value => ({
       id: value, label: formatConfigValue(key, boolean ? value === 'true' : value), current: value === String(config[key]),
       run: { label: 'save', run: () => save(value, 'stay') },

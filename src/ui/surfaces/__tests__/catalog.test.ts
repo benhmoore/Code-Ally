@@ -187,6 +187,8 @@ describe('settings', () => {
     await open(at, 'search_api_key');
     expect(await at.row('search_api_key')).toMatchObject({ label: 'Search API key', meta: 'set' });
     await at.choose('search_api_key');
+    // Nor does it suggest a command that would leave one in the terminal.
+    expect(JSON.stringify(await at.page())).not.toContain('/config set');
     expect(JSON.stringify(await at.page())).not.toContain('old-credential');
     await at.choose('edit');
     expect(await at.page()).toMatchObject({ kind: 'form', fields: [{ secret: true, initial: undefined }] });

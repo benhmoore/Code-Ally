@@ -146,7 +146,7 @@ function settings(registry: ServiceRegistry): Option[] {
     .filter(key => !INTERNAL_SETTINGS.has(key) && key !== 'model_connections')
     .map(key => ({
       value: key,
-      description: CONFIG_DESCRIPTIONS[key] ?? `${CONFIG_TYPES[key]} setting`,
+      description: CONFIG_DESCRIPTIONS[key],
       currentValue: manager ? formatConfigValue(key, manager.getValue(key)) : undefined,
     }));
 }

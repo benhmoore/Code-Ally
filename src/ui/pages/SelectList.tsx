@@ -8,10 +8,12 @@ import { Clickable } from '../components/Clickable.js';
 import { useListWindow, WindowedList } from '../components/ListWindow.js';
 import { SelectionIndicator } from '../components/SelectionIndicator.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
+import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useKeys, useWheel } from '../keys/KeyRouter.js';
 import { typedText } from '../prompt/typedText.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { selectorText } from '../utils/formatters.js';
+import { surfaceFrame } from '../utils/layout.js';
 import type { Row } from './page.js';
 import { rowLine, type RowsInView } from './rows.js';
 
@@ -41,6 +43,7 @@ export interface SelectListProps {
 
 export function SelectList({ view, height, filter: typed = '', paged = true, busy = false, onSelect, onActivate, onFilter }: SelectListProps) {
   const theme = useTheme();
+  const terminalRows = useTerminalRows();
   const { items, every, actions, selected, filterable } = view;
   const filter = filterable ? typed : undefined;
   const width = Math.max(10, useContentWidth() - 5);
@@ -61,10 +64,11 @@ export function SelectList({ view, height, filter: typed = '', paged = true, bus
   const free = height - filterRow - pinned;
   const detailRows = Math.max(0, Math.min(DETAIL_ROWS, longest, free - Math.min(LIST_FIRST, count)));
   const room = Math.max(1, free - detailRows);
-  // Where everything fits, a blank row sets the parts apart.
+  // Where everything fits, a blank row sets the parts apart, unless what is above the list needs that row.
+  const gap = paged ? 1 : surfaceFrame(terminalRows).gap;
   const spare = room - count;
-  const actionGap = pinned && spare > 0 ? 1 : 0;
-  const detailGap = detailRows && spare > actionGap ? 1 : 0;
+  const actionGap = pinned && spare > 0 ? gap : 0;
+  const detailGap = detailRows && spare > actionGap ? gap : 0;
   const listed = pinned ? items : rows;
   const list = useListWindow({ count: listed.length, room, selected: Math.min(index, listed.length - 1) });
 

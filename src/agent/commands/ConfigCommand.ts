@@ -93,7 +93,7 @@ async function changeSearch(key: SearchConfigField, value: unknown, context: Com
   const saved = `${settingName(key)} set to ${formatConfigValue(key, coercedValue)}`;
   if (!provider?.requiresAPIKey || savedKey) return notice(saved);
   return report([
-    `${saved}. It needs an API key: \`/config set search_api_key=<your-key>\``,
+    `${saved}. It needs an API key, which you can enter in \`/config\` under ${settingName('search_api_key')}.`,
     provider.signupURL && `Get one at ${provider.signupURL}`,
   ].filter(Boolean).join('\n\n'));
 }
