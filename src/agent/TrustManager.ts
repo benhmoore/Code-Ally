@@ -167,7 +167,7 @@ export class TrustManager {
    * A prompt outlives the tool call that raised it. After the soft timeout the
    * call settles with PermissionPendingError and the entry stays here, parked
    * (no waiter), still visible to the user. Re-issuing the same call re-attaches
-   * to it; anything else releases it via releaseParkedPrompts().
+   * to it, and an interrupt withdraws it.
    */
   private pendingPermissions: Map<string, PendingPermission> = new Map();
 
@@ -762,20 +762,6 @@ export class TrustManager {
         )
       );
     }, API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);
-  }
-
-  /**
-   * Withdraw parked prompts the model has moved on from. Call with the
-   * signatures of the calls about to run so a re-issued call keeps its prompt,
-   * or with nothing to release every parked prompt (end of turn).
-   */
-  releaseParkedPrompts(keep?: ReadonlySet<string>): void {
-    for (const entry of Array.from(this.pendingPermissions.values())) {
-      if (entry.waiter || keep?.has(entry.signature)) continue;
-      this.pendingPermissions.delete(entry.requestId);
-      if (entry.answered !== undefined) continue; // the UI already closed it
-      this.signalPrompt(ActivityEventType.PERMISSION_DISMISSED, entry.requestId, {});
-    }
   }
 
   /**

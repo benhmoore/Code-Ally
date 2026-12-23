@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TrustManager, PermissionChoice, permissionSignature } from '../TrustManager.js';
+import { TrustManager, PermissionChoice } from '../TrustManager.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { ActivityEventType } from '../../types/index.js';
 import { PermissionDeniedError, PermissionInterruptedError, PermissionPendingError, permissionErrorType } from '../../security/PathSecurity.js';
@@ -107,34 +107,12 @@ describe('TrustManager soft permission timeout', () => {
     await expect(second).resolves.toBe(true);
   });
 
-  it('dismisses a parked prompt the model moved on from', async () => {
+  it('withdraws a parked prompt when the user interrupts', async () => {
     const first = ask().catch(e => e);
     await vi.advanceTimersByTimeAsync(API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);
     await first;
 
-    tm.releaseParkedPrompts(new Set());
+    stream.emit({ id: 'interrupt', type: ActivityEventType.USER_INTERRUPT_INITIATED, timestamp: 0, data: {} });
     expect(dismissed).toEqual(requests);
-    answer(requests[0]!, PermissionChoice.ALLOW); // late answer is ignored quietly
-    const next = ask();
-    expect(requests).toHaveLength(2);
-    answer(requests[1]!, PermissionChoice.ALLOW);
-    await next;
-  });
-
-  it('keeps a parked prompt when its call is in the kept set', async () => {
-    const first = ask().catch(e => e);
-    await vi.advanceTimersByTimeAsync(API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);
-    await first;
-
-    tm.releaseParkedPrompts(new Set([permissionSignature('bash', ARGS)]));
-    expect(dismissed).toEqual([]);
-  });
-
-  it('does not dismiss a prompt a tool call is still awaiting', async () => {
-    const pending = ask();
-    tm.releaseParkedPrompts(new Set());
-    expect(dismissed).toEqual([]);
-    answer(requests[0]!, PermissionChoice.ALLOW);
-    await expect(pending).resolves.toBe(true);
   });
 });

@@ -12,7 +12,7 @@
 
 import path from 'path';
 import { cwd } from 'process';
-import { TrustManager, CommandPath, permissionSignature, type PermissionContext } from '../agent/TrustManager.js';
+import { TrustManager, CommandPath, type PermissionContext } from '../agent/TrustManager.js';
 import { isPathWithinAllowedDirectories } from './PathSecurity.js';
 import { logger } from '../services/Logger.js';
 import { WebFetchTool } from '../tools/WebFetchTool.js';
@@ -74,16 +74,6 @@ export class PermissionManager {
         ...(context?.agentId && tool.controlsOwnWork(args, context.agentId) ? { ownWork: true } : {}),
       },
     });
-  }
-
-  /**
-   * Withdraw permission prompts the model has moved on from. Calls in `keep`
-   * (about to be re-issued) retain their open prompt.
-   */
-  releaseParkedPrompts(keep?: ReadonlyArray<{ toolName: string; args: unknown }>): void {
-    this.trustManager.releaseParkedPrompts(
-      keep ? new Set(keep.map(call => permissionSignature(call.toolName, call.args))) : undefined
-    );
   }
 
   /**
