@@ -107,6 +107,10 @@ export class CircularBuffer {
 /**
  * Information about a managed process
  */
+/** What a command is called wherever it is listed: what it is for, or else the command, on one line. */
+export const processTitle = ({ description, command }: Pick<ProcessInfo, 'description' | 'command'>): string =>
+  (description || command).replace(/\s+/g, ' ').trim();
+
 export interface ProcessInfo {
   /** Conversation that admitted this command; completion stays with that owner. */
   ownerId?: string;

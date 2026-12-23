@@ -14,6 +14,7 @@ import { MCP_PRESETS } from '../mcp/MCPPresets.js';
 import type { Config } from '../types/index.js';
 import { formatDuration, formatRelativeTime } from '../utils/time.js';
 import { formatError } from '../utils/errorUtils.js';
+import { processTitle } from './BashProcessManager.js';
 import { settle, type PathArgument, type Suggestion } from './completion.js';
 import { logger } from './Logger.js';
 import { discover, groupModels } from './modelCatalog.js';
@@ -84,7 +85,7 @@ const COMPLETERS: Record<CompletionSource, Completer> = {
   },
   process: (typed, { registry }) => containing(typed, (registry.get('bash_process_manager')?.listProcesses() ?? [])
     .filter(({ status }) => status === 'running')
-    .map(({ id, command, startTime }) => ({ value: command.replace(/\s+/g, ' '), insertText: id, description: `running ${formatDuration(Date.now() - startTime)}` }))),
+    .map(({ id, command, description, startTime }) => ({ value: processTitle({ description, command }), insertText: id, description: `running ${formatDuration(Date.now() - startTime)}` }))),
   session: async (typed, { registry }) => containing(typed, (await registry.get('session_manager')?.getSessionsInfoByDirectory() ?? [])
     .filter(({ unreadable }) => !unreadable)
     .sort((a, b) => b.last_modified_timestamp - a.last_modified_timestamp)
