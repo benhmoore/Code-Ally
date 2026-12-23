@@ -146,20 +146,8 @@ export class WriteTool extends BaseTool {
     // Resolve absolute path
     const absolutePath = resolvePath(filePath);
 
-    // Validate focus constraint if active
     const registry = this.getExecutionRegistry(executionContext);
     const readScopeId = this.getReadScopeId(executionContext);
-    const focusManager = registry.get('focus_manager');
-
-    if (focusManager && focusManager.isFocused()) {
-      const validation = await focusManager.validatePathInFocus(absolutePath);
-      if (!validation.success) {
-        return this.formatErrorResponse(
-          validation.message,
-          'permission_error'
-        );
-      }
-    }
 
     try {
       return await fileMutationCoordinator.run(absolutePath, async () => {

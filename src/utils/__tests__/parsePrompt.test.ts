@@ -9,7 +9,7 @@ describe('mode', () => {
     ['!git status', 'shell', 'git status', 1],
     ['  ! ls', 'shell', 'ls', 4],
     ['# use tabs', 'memory', 'use tabs', 2],
-    ['/focus src', 'command', 'focus src', 1],
+    ['/open src', 'command', 'open src', 1],
     ['/', 'command', '', 1],
     ['hello', 'chat', 'hello', 0],
     [' hello\n', 'chat', 'hello', 1],

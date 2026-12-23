@@ -893,6 +893,7 @@ export class ToolOrchestrator {
       ...(scopedRegistry ? { registryScope: scopedRegistry } : {}),
       agentId: this.agent.getInstanceId?.(),
       agentName: this.agent.getAgentName(),
+      readScope: this.config.readScope,
       // Route tool-emitted events to this agent's (possibly scoped) stream so a
       // sub-agent's streaming output stays isolated from the main conversation.
       activityStream: this.activityStream,

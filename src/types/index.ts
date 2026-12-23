@@ -7,6 +7,7 @@ import type { HooksConfig } from '../hooks/types.js';
 import type { ModelProvider } from '../config/providers.js';
 import type { PermissionMode } from '../security/PermissionMode.js';
 import type { PermissionDecision } from '../security/PermissionDecision.js';
+import type { ReadScope } from '../security/ReadScope.js';
 import type { SessionUsageTotals } from '../services/SessionUsage.js';
 export type { PermissionDecision } from '../security/PermissionDecision.js';
 
@@ -808,6 +809,8 @@ export interface ToolExecutionContext {
   agentId?: string;
   /** Current agent name for validation */
   agentName?: string;
+  /** The only folder the calling agent may read, where that is limited. */
+  readScope?: ReadScope;
   /**
    * Scoped ActivityStream for this execution. The owning agent's orchestrator sets
    * this to its (possibly scoped) stream so tool-emitted events — streaming output,

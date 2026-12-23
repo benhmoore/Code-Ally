@@ -26,6 +26,7 @@ describe('running a command', () => {
     ['/memory forget idea', '/memory forget was renamed to /memory remove'],
     ['/prompt list', '/prompt was removed. The prompts you saved are still in the data folder.'],
     ['/schedule run t1', '/schedule was removed. Use the scheduler of your system with ally --once.'],
+    ['/focus src', '/focus was removed. Say in your message which folder to work in.'],
     ['/marketplace install tool', '/marketplace was removed. Skills, hooks and MCP servers of your own still work without a plugin.'],
     ['/history', '/history was removed. Scroll the conversation to read it.'],
   ])('says where %s went', async (input, message) => {

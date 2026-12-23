@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AdditionalDirectoriesManager } from '@services/AdditionalDirectoriesManager.js';
-import { FocusManager } from '@services/FocusManager.js';
 import { commandSession } from './helpers/commandSession.js';
 import { resultText } from './helpers/resultText.js';
 
@@ -30,21 +29,6 @@ it('reads and removes ALLY.md', async () => {
   expect(resultText(await run('/project view'))).toContain('hello project');
   expect(await confirm('/project remove')).toMatchObject({ kind: 'notice' });
   expect(existsSync('ALLY.md')).toBe(false);
-});
-
-it('focuses on a folder with a space in its name, quoted or not, and takes the focus back', async () => {
-  const focus = new FocusManager();
-  const { run } = commandSession({ focus_manager: focus });
-  expect(resultText(await run('/focus'))).toContain('No focus is set');
-  for (const path of ['my src', '"my src"']) {
-    expect(await run(`/focus ${path}`)).toMatchObject({ kind: 'notice' });
-    expect(focus.getFocusDisplay()).toContain('my src');
-  }
-  expect(await run('/focus ..')).toMatchObject({ kind: 'notice', text: `Focused on ${root}` });
-  expect(await run('/focus nosuch')).toEqual({ kind: 'error', message: 'There is no directory nosuch' });
-  expect(focus.getFocusDisplay()).toBe(root);
-  expect(await run('/focus clear')).toMatchObject({ kind: 'notice' });
-  expect(focus.isFocused()).toBe(false);
 });
 
 it('adds, lists and removes a directory, and tells Ally about both', async () => {

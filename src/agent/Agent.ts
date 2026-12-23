@@ -69,6 +69,7 @@ import { ToolResultManager } from '../services/ToolResultManager.js';
 import { ConfigManager } from '../services/ConfigManager.js';
 import { MCPTool } from '../mcp/MCPTool.js';
 import { PermissionManager } from '../security/PermissionManager.js';
+import type { ReadScope } from '../security/ReadScope.js';
 import type { WriteScope } from '../security/WriteScope.js';
 import { permissionTask } from '../security/permissionTask.js';
 import { isPermissionDeniedError } from '../security/PathSecurity.js';
@@ -77,7 +78,6 @@ import { SessionPersistence } from './SessionPersistence.js';
 import { ConversationCompactor, type AppliedCompactionResult, type CompactionOptions } from './ConversationCompactor.js';
 import { AgentLifecycleHandler } from './AgentLifecycleHandler.js';
 import { LoopDetector } from './LoopDetector.js';
-import { FocusScope } from './FocusScope.js';
 import { AgentInvocationState } from './AgentInvocationState.js';
 import { LoopInfo } from './types/loopDetection.js';
 import {
@@ -198,10 +198,8 @@ export interface AgentConfig {
   requirements?: import('./RequirementTracker.js').AgentRequirements;
   /** Internal: Unique key for pool matching */
   _poolKey?: string;
-  /** Directory to restrict this agent's file operations to (optional) */
-  focusDirectory?: string;
-  /** Files to exclude from agent access (absolute paths) */
-  excludeFiles?: string[];
+  /** The only folder this delegated agent may read. */
+  readScope?: ReadScope;
   /** The only files and folders this delegated agent may edit. */
   writeScope?: WriteScope;
   /** Initial messages to add to agent's conversation history (optional) */
@@ -337,9 +335,6 @@ export class Agent {
   // Refreshes the provider prompt cache across idle gaps (no-op without a declared TTL)
   private promptCacheKeeper: PromptCacheKeeper;
 
-  // Focus management - scoped acquire/release of the process-global focus state
-  private readonly focusScope: FocusScope;
-  private focusReady: Promise<void> | null = null;
 
   constructor(
     modelClient: ModelClient,
@@ -569,21 +564,6 @@ export class Agent {
 
     // Create lifecycle handler for peripheral concerns
     this.lifecycleHandler = new AgentLifecycleHandler(this.instanceId, !this.config.isDelegatedAgent);
-
-    // Focus is a process-global resource borrowed for this agent's lifetime.
-    // The manager is resolved lazily: it may be registered after construction.
-    this.focusScope = new FocusScope({
-      resolveTarget: () => ServiceRegistry.getInstance().get('focus_manager'),
-      label: this.instanceId,
-    });
-
-    // Setup focus if focusDirectory is provided
-    if (config.focusDirectory) {
-      // Store the promise so tool execution can wait for focus to be ready
-      this.focusReady = this.focusScope.acquire(config.focusDirectory, this.config.excludeFiles).catch(error => {
-        logger.warn('[AGENT_FOCUS]', this.instanceId, 'Async focus setup failed:', error);
-      });
-    }
 
     // System prompt is generated dynamically in sendMessage() with current context (todos, token usage, etc.)
     // This ensures resumed sessions and pooled agents always have proper system prompts
@@ -972,10 +952,6 @@ export class Agent {
     // Reset turn timing for fresh invocation
     this.turnManager.clearTurn();
 
-    // Drop focus ownership for pool reuse (prevents context seepage)
-    this.focusScope.reset();
-    this.focusReady = null;
-
     logger.debug(`[AGENT] Reset agent ${this.instanceId} for reuse`);
   }
 
@@ -1193,12 +1169,6 @@ export class Agent {
     // but if it does happen, fail fast with a clear error
     if (this.agentDepth > AGENT_CONFIG.MAX_AGENT_DEPTH) {
       throw new Error(`Agent depth corruption detected: ${this.agentDepth} exceeds maximum ${AGENT_CONFIG.MAX_AGENT_DEPTH}`);
-    }
-
-    // Wait for focus to be ready if it was set during construction
-    if (this.focusReady) {
-      await this.focusReady;
-      this.focusReady = null; // Clear after first use
     }
 
     // Capture parent reference at turn start to ensure paired pause/resume use same reference
@@ -3340,18 +3310,6 @@ export class Agent {
   }
 
   /**
-   * Restore focus without full cleanup
-   *
-   * Used for pooled agents that need focus restored but shouldn't be fully cleaned up.
-   * This is called before releasing agents back to the pool. Idempotent: cleanup()
-   * calls it again and the second call is a no-op.
-   */
-  async restoreFocus(): Promise<void> {
-    await this.focusScope.release();
-  }
-
-
-  /**
    * Generate a checkpoint reminder for the agent
    *
    * NOTE: Phase 1 implementation - tracking and generation only
@@ -3405,9 +3363,6 @@ export class Agent {
     if (this.ownsActivityStream && this.activityStream && typeof this.activityStream.cleanup === 'function') {
       this.activityStream.cleanup();
     }
-
-    // Restore focus
-    await this.restoreFocus();
 
     // Shared clients are borrowed; dedicated and standalone clients are owned.
     if (this.ownsModelClient && this.modelClient.close) {

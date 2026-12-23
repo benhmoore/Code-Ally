@@ -529,20 +529,14 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
   }
 
   /**
-   * Resolve a path and check it may be read: focus scope, device files, and
+   * Resolve a path and check it may be read: the scope of the agent, device files, and
    * that it names an existing regular file.
    */
   private async resolveReadablePath(filePath: string, executionContext?: ToolExecutionContext): Promise<string> {
     const absolutePath = resolvePath(filePath);
 
-    // Validate focus constraint if active
-    const focusManager = this.getExecutionRegistry(executionContext).get('focus_manager');
-    if (focusManager && focusManager.isFocused()) {
-      const validation = await focusManager.validatePathInFocus(absolutePath);
-      if (!validation.success) {
-        throw new Error(validation.message);
-      }
-    }
+    const refusal = await executionContext?.readScope?.refusal(absolutePath);
+    if (refusal) throw new Error(refusal);
 
     // Block device files that could hang or produce infinite output
     if (isBlockedDevicePath(absolutePath)) {

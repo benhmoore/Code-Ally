@@ -7,9 +7,8 @@
 
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
-import { ToolResult, FunctionDefinition } from '../types/index.js';
+import { ToolResult, FunctionDefinition, ToolExecutionContext } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { resolvePath } from '../utils/pathUtils.js';
 import { FILE_EXCLUSIONS, TOOL_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { formatError } from '../utils/errorUtils.js';
@@ -74,7 +73,13 @@ export class GlobTool extends BaseTool {
     };
   }
 
-  protected async executeImpl(args: any): Promise<ToolResult> {
+  protected async executeImpl(
+    args: any,
+    _toolCallId?: string,
+    _isUserInitiated?: boolean,
+    _isContextFile?: boolean,
+    executionContext?: ToolExecutionContext
+  ): Promise<ToolResult> {
     // Capture parameters
     this.captureParams(args);
 
@@ -114,19 +119,9 @@ export class GlobTool extends BaseTool {
       // Resolve search path
       const absolutePath = resolvePath(searchPath);
 
-      // Validate focus constraint if active
-      const registry = ServiceRegistry.getInstance();
-      const focusManager = registry.get('focus_manager');
-
-      if (focusManager && focusManager.isFocused()) {
-        const validation = await focusManager.validatePathInFocus(absolutePath);
-        if (!validation.success) {
-          return this.formatErrorResponse(
-            validation.message,
-            'permission_error'
-          );
-        }
-      }
+      const readScope = executionContext?.readScope;
+      const refusal = await readScope?.refusal(absolutePath);
+      if (refusal) return this.formatErrorResponse(refusal, 'permission_error');
 
       // Check if path exists
       try {
@@ -164,17 +159,7 @@ export class GlobTool extends BaseTool {
         absolute: true,
       }))];
 
-      // Filter out excluded files if focus manager has exclusions
-      let filteredFiles = matchedFiles;
-      if (focusManager) {
-        filteredFiles = [];
-        for (const filePath of matchedFiles) {
-          const validation = await focusManager.validatePathInFocus(filePath);
-          if (validation.success) {
-            filteredFiles.push(filePath);
-          }
-        }
-      }
+      const filteredFiles = readScope ? await readScope.filter(matchedFiles, file => file) : matchedFiles;
 
       // Get file info with stats (parallel with concurrency limit)
       const STAT_CONCURRENCY = 15; // Optimal concurrency for file stats

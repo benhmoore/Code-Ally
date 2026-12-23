@@ -221,18 +221,18 @@ describe('suggestions', () => {
   });
 
   it('send what is typed when that is valid, until one is gone to', async () => {
-    const completions = completing(input => [{ value: 'src/', type: 'directory', settled: true, continueInput: true, replaceStart: 7, replaceEnd: input.length }]);
+    const completions = completing(input => [{ value: 'src/', type: 'directory', settled: true, continueInput: true, replaceStart: 10, replaceEnd: input.length }]);
     const ui = compose({ completions });
-    await ui.press('/focus src');
+    await ui.press('/dirs add src');
     await suggested();
     expect(ui.frame()).toContain('send as typed');
-    await ui.press(KEY.enter, '/focus src');
-    expect(ui.sent).toEqual([['send', '/focus src']]);
+    await ui.press(KEY.enter, '/dirs add src');
+    expect(ui.sent).toEqual([['send', '/dirs add src']]);
     await suggested();
     await ui.press(KEY.down);
     expect(ui.frame()).toContain('enter accept');
     await ui.press(KEY.enter);
-    expect(ui.text()).toBe('/focus src/|');
+    expect(ui.text()).toBe('/dirs add src/|');
     expect(ui.sent).toHaveLength(1);
   });
 

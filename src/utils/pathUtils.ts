@@ -38,10 +38,10 @@ export function canonicalPath(absolutePath: string): string {
 }
 
 /** The path that links lead to of a directory that has to be there. Rejects in words for whoever typed it. */
-export async function findDirectory(pathStr: string, basePath?: string): Promise<string> {
+export async function findDirectory(pathStr: string): Promise<string> {
   let directory: string;
   try {
-    directory = await fs.promises.realpath(resolvePath(pathStr, basePath));
+    directory = await fs.promises.realpath(resolvePath(pathStr));
   } catch (error) {
     throw new Error(`There is no directory ${pathStr}`, { cause: error });
   }

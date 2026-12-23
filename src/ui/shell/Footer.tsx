@@ -91,7 +91,7 @@ function exitHint(): Hint {
   return hint('app', 'interrupt', work ? `again to exit and stop ${work.summary}` : 'again to exit');
 }
 
-function Metrics({ source, model, child, diagnostics: { isDebugMode, debugStats, currentFocus }, wide }:
+function Metrics({ source, model, child, diagnostics: { isDebugMode, debugStats }, wide }:
 Pick<FooterProps, 'source' | 'model' | 'child' | 'diagnostics'> & { wide: boolean }) {
   const theme = useTheme();
   const processes = useBackgroundProcesses();
@@ -107,7 +107,6 @@ Pick<FooterProps, 'source' | 'model' | 'child' | 'diagnostics'> & { wide: boolea
         <ActiveModel source={source} model={model}/>
         {wide && <ConversationMetrics source={source} kind="rate"/>}
         {isDebugMode && `${SEPARATOR}${heapMB} MB${SEPARATOR}${tokensUsed.toLocaleString()}${tokensTotal ? `/${tokensTotal.toLocaleString()}` : ''} tokens`}
-        {currentFocus && `${SEPARATOR}focus ${currentFocus}`}
         <ConversationMetrics source={source} kind="context"/>
         {wide && usage && <SessionCostMetric usage={usage}/>}
         {profile !== 'default' && <>{SEPARATOR}<Text {...theme.accent}>{profile}</Text></>}

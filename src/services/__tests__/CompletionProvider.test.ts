@@ -326,12 +326,12 @@ describe('CompletionProvider', () => {
     };
 
     it('are directories only, where only a directory will do', async () => {
-      expect((await complete('/focus', 'src/')).map(({ value }) => value)).toEqual(['ui/']);
+      expect((await complete('/dirs add', 'src/')).map(({ value }) => value)).toEqual(['ui/']);
     });
 
     it('leave Enter to a path that is valid already', async () => {
-      expect(await complete('/focus', 'src')).toEqual([{ value: 'src/', settled: true }]);
-      expect(await complete('/focus', 'sr')).toEqual([{ value: 'src/', settled: false }]);
+      expect(await complete('/dirs add', 'src')).toEqual([{ value: 'src/', settled: true }]);
+      expect(await complete('/dirs add', 'sr')).toEqual([{ value: 'src/', settled: false }]);
     });
 
     it('leave Enter to a shell command, whatever its last word is', async () => {
@@ -408,7 +408,7 @@ describe('CompletionProvider', () => {
     });
 
     it('keeps the mark that selects a mode out of every replacement', async () => {
-      for (const input of ['!l', '! l', '/fo']) {
+      for (const input of ['!l', '! l', '/mo']) {
         const completions = await provider.getCompletions(input, input.length);
         expect(completions).not.toEqual([]);
         for (const { replaceStart, replaceEnd } of completions) {

@@ -10,7 +10,7 @@ import { Prompt } from '../../components/__tests__/helpers/prompt.js';
 import { Footer, type FooterProps } from '../Footer.js';
 
 const source = frozenConversation(EMPTY_CONVERSATION);
-const diagnostics = { isDebugMode: false, currentFocus: null, debugStats: { heapMB: 0, tokensUsed: 0, tokensTotal: 0 } } as unknown as FooterProps['diagnostics'];
+const diagnostics = { isDebugMode: false, debugStats: { heapMB: 0, tokensUsed: 0, tokensTotal: 0 } } as unknown as FooterProps['diagnostics'];
 
 afterEach(() => { ServiceRegistry.getInstance()['_services'].delete('plan_mode_manager'); });
 

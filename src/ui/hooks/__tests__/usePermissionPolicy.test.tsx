@@ -19,7 +19,7 @@ import type { PermissionMode } from '../../../security/PermissionMode.js';
 
 vi.mock('@services/RuntimeConfigSync.js', () => ({ applyRuntimeConfigUpdates: vi.fn() }));
 const source = frozenConversation(EMPTY_CONVERSATION);
-const FOOTER = { source, model: 'model metadata', child: false, diagnostics: { isDebugMode: false, currentFocus: null, debugStats: { heapMB: 0, tokensUsed: 0, tokensTotal: 0 } } } as unknown as Omit<React.ComponentProps<typeof Footer>, 'requestedMode' | 'onModeCycle'>;
+const FOOTER = { source, model: 'model metadata', child: false, diagnostics: { isDebugMode: false, debugStats: { heapMB: 0, tokensUsed: 0, tokensTotal: 0 } } } as unknown as Omit<React.ComponentProps<typeof Footer>, 'requestedMode' | 'onModeCycle'>;
 class Output extends EventEmitter {
   columns = 100;
   rows = 24;

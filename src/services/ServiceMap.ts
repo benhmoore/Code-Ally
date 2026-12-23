@@ -38,7 +38,6 @@ import type { BashProcessManager } from './BashProcessManager.js';
 import type { TerminalSessions } from './TerminalSessions.js';
 import type { ConfigManager } from './ConfigManager.js';
 import type { FileInteractionTracker } from './FileInteractionTracker.js';
-import type { FocusManager } from './FocusManager.js';
 import type { FormManager } from './FormManager.js';
 import type { IdleTaskCoordinator } from './IdleTaskCoordinator.js';
 import type { IntegrationStore } from './IntegrationStore.js';
@@ -99,7 +98,6 @@ export interface ServiceMap {
   structured_output_sink: StructuredOutputSink;
 
   // --- Workspace state ---
-  focus_manager: FocusManager;
   additional_dirs_manager: AdditionalDirectoriesManager;
   read_state_manager: ReadStateManager;
   read_cache: ReadCache;

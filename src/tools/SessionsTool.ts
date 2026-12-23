@@ -24,6 +24,7 @@ import { formatError } from '../utils/errorUtils.js';
 import { appendAgentResponseSuffix, resolveSubstantiveResponse } from '../utils/delegationUtils.js';
 import { FORMATTING } from '../config/constants.js';
 import { getProjectSessionsDir } from '../config/paths.js';
+import { ReadScope } from '../security/ReadScope.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
 import { getThoroughnessDuration } from '../config/thoroughness.js';
 import { createAgentPersistenceReminder } from '../utils/messageUtils.js';
@@ -34,10 +35,10 @@ import * as fs from 'fs/promises';
 const SESSION_ANALYSIS_TOOLS = ['read', 'glob', 'grep'];
 
 // System prompt for session analysis agent
-const SESSION_ANALYSIS_PROMPT = `You are a specialized session analysis assistant. Your role is to analyze past conversation sessions to answer questions about conversation history, find relevant discussions, and provide insights.
+const sessionAnalysisPrompt = (sessionsDir: string): string => `You are a specialized session analysis assistant. Your role is to analyze past conversation sessions to answer questions about conversation history, find relevant discussions, and provide insights.
 
 **Your Environment:**
-- You are operating in the project's sessions directory (your focus directory)
+- The sessions of this project are in ${sessionsDir}. You can read nothing else, so give this path to glob and grep.
 - Each session is stored as a JSON file with structure:
   {
     "session_id": "session_...",
@@ -215,31 +216,27 @@ export class SessionsTool extends BaseTool {
         },
       });
 
-      // Build exclude files list (current session if it exists)
-      const excludeFiles: string[] = [];
-      if (currentSessionId) {
-        // Use path.resolve to ensure absolute path
-        const currentSessionPath = path.resolve(sessionsDir, currentSessionId + '.json');
-        excludeFiles.push(currentSessionPath);
-        logger.debug('[SESSIONS_TOOL] Excluding current session from analysis:', currentSessionPath);
-      }
+      // The current session is in view already. Its transcript has a folder of its own beside the file.
+      const readScope = await ReadScope.create(sessionsDir, currentSessionId
+        ? [path.join(sessionsDir, `${currentSessionId}.json`), path.join(sessionsDir, currentSessionId)] : []);
 
       // Get parent agent for activity monitoring coordination
       const parentAgent = registry.get('agent') ?? undefined;
 
-      // Create agent configuration with focusDirectory set to sessions dir
+      // Create agent configuration limited to the sessions directory
       // System prompt will be generated dynamically in sendMessage()
       const agentConfig: AgentConfig = {
         isDelegatedAgent: true,
         agentType: 'sessions',
         agentDepth: 1,
         verbose: false,
-        baseAgentPrompt: SESSION_ANALYSIS_PROMPT,
+        baseAgentPrompt: sessionAnalysisPrompt(sessionsDir),
         taskPrompt: task,
         config: config,
         parentAgent: parentAgent, // Enable activity monitoring coordination
-        focusDirectory: sessionsDir, // Restrict agent to sessions directory (absolute, outside cwd)
-        excludeFiles: excludeFiles, // Exclude current session
+        readScope,
+        // An agent keeps the scope it began with, so another session needs another agent.
+        _poolKey: JSON.stringify(['sessions', sessionsDir, currentSessionId]),
         allowedTools: SESSION_ANALYSIS_TOOLS, // Restrict to read-only tools
       };
 
@@ -340,12 +337,10 @@ export class SessionsTool extends BaseTool {
 
         // Handle agent lifecycle based on persistAgent flag
         if (this.persistAgent && pooledAgent) {
-          // Persist agent: restore focus only, then release to pool
-          await analysisAgent.restoreFocus();
           logger.debug('[SESSIONS_TOOL] Releasing agent back to pool');
           pooledAgent.release();
         } else {
-          // Don't persist: full cleanup (restores focus + stops monitoring + closes resources)
+          // Don't persist: full cleanup (stops monitoring + closes resources)
           await analysisAgent.cleanup();
         }
       }

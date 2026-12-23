@@ -6,7 +6,6 @@ import { connectionsCommand } from './ConnectionsCommand.js';
 import { debugCommand } from './DebugCommand.js';
 import { dirsCommand } from './DirsCommand.js';
 import { exitCommand } from './ExitCommand.js';
-import { focusCommand } from './FocusCommand.js';
 import { helpCommand } from './HelpCommand.js';
 import { instructionsCommand } from './InstructionsCommand.js';
 import { mcpCommand } from './MCPCommand.js';
@@ -31,7 +30,6 @@ export const createCommandRegistry = (): CommandRegistry => new CommandRegistry(
   debugCommand,
   dirsCommand,
   exitCommand,
-  focusCommand,
   helpCommand,
   instructionsCommand,
   mcpCommand,

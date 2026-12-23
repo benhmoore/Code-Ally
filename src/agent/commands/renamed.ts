@@ -1,7 +1,6 @@
 /** What became of the commands of version 0.3. It says so for one release: drop this file after that. */
 const RENAMED: Readonly<Record<string, string>> = {
   'add-dir': 'dirs add',
-  'defocus': 'focus clear',
   'init': 'config setup',
   'list-dirs': 'dirs',
   'remove-dir': 'dirs remove',
@@ -16,6 +15,8 @@ const RENAMED: Readonly<Record<string, string>> = {
   'project clear': 'project remove',
 };
 const REMOVED: Readonly<Record<string, string>> = {
+  defocus: 'It lifted the limit that /focus set.',
+  focus: 'Say in your message which folder to work in.',
   history: 'Scroll the conversation to read it.',
   marketplace: 'Skills, hooks and MCP servers of your own still work without a plugin.',
   prompt: 'The prompts you saved are still in the data folder.',

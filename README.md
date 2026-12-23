@@ -206,7 +206,6 @@ Type to filter a long list: in `/config` that finds single settings, and in
 | Command | Description |
 |---------|-------------|
 | `/project` | Read and edit the instructions of this project (`init`, `view`, `edit`, `remove`) |
-| `/focus <path>` | Limit file access to one directory. `/focus clear` lifts it |
 | `/dirs` | List the directories outside the project that Ally may work in |
 | `/dirs add <path>`, `/dirs remove <path>` | Change that list |
 | `/open [path]` | Open a file or web address in its default app |
@@ -353,16 +352,9 @@ Follow this process when reviewing code...
 
 Skills are automatically discovered and loaded when relevant. See [examples/skills/code-review](examples/skills/code-review) for a complete example.
 
-## Focus Mode
+## Directories
 
-Restrict file operations to a specific directory:
-
-```
-/focus src/components    # Only operate within src/components
-/focus clear             # Remove restriction
-```
-
-Add directories beyond cwd:
+Ally works in the folder you start it in. To let it work in others too:
 ```
 /dirs add ../shared-lib   # Allow access to sibling directory
 /dirs                     # Show the added directories
@@ -844,7 +836,7 @@ CLI → Ink UI / Headless → SessionRuntime → Agent → LLM/Tools
 - **Agent** (`src/agent/`) — LLM orchestration, tool coordination, context management
 - **Tools** (`src/tools/`) — File operations, shell commands, search utilities
 - **UI** (`src/ui/`) — React/Ink terminal interface
-- **Services** (`src/services/`) — Configuration, sessions, focus management
+- **Services** (`src/services/`) — Configuration, sessions, undo and background work
 
 **Key patterns:**
 - Dependency injection via ServiceRegistry

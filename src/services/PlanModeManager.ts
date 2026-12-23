@@ -4,8 +4,6 @@
  * Manages the plan mode lifecycle: entering read-only exploration mode,
  * writing plans, requesting user approval, and transitioning back to
  * implementation mode.
- *
- * Follows existing service patterns (TodoManager, FocusManager).
  */
 
 import { ActivityStream } from './ActivityStream.js';

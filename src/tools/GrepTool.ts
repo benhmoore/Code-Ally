@@ -195,17 +195,11 @@ Content lines are prefixed "12:" for a match and "13-" for context.`;
       // Resolve search path; an Auto grant binds it to its canonical admission target.
       const absolutePath = admission.kind === 'approved' ? admission.target : resolvePath(searchPath);
 
-      // Validate focus constraint if active
       const registry = this.getExecutionRegistry(executionContext);
       const readScopeId = this.getReadScopeId(executionContext);
-      const focusManager = registry.get('focus_manager');
-
-      if (focusManager && focusManager.isFocused()) {
-        const validation = await focusManager.validatePathInFocus(absolutePath);
-        if (!validation.success) {
-          return this.formatErrorResponse(validation.message, 'permission_error');
-        }
-      }
+      const readScope = executionContext?.readScope;
+      const refusal = await readScope?.refusal(absolutePath);
+      if (refusal) return this.formatErrorResponse(refusal, 'permission_error');
 
       // Check if path exists
       const validation = await validateExists(absolutePath);
@@ -274,17 +268,7 @@ Content lines are prefixed "12:" for a match and "13-" for context.`;
       // Parse JSON output
       const { matches: rawMatches, filesSearched } = parseRipgrepJson(rgResult.stdout, contextAfter);
 
-      // Apply focus manager filtering if active
-      let filteredMatches = rawMatches;
-      if (focusManager && focusManager.isFocused()) {
-        filteredMatches = [];
-        for (const match of rawMatches) {
-          const validation = await focusManager.validatePathInFocus(match.file);
-          if (validation.success) {
-            filteredMatches.push(match);
-          }
-        }
-      }
+      const filteredMatches = readScope ? await readScope.filter(rawMatches, ({ file }) => file) : rawMatches;
 
       // Totals describe the whole search; only the listed records are limited.
       const matchCounts = new Map<string, number>();

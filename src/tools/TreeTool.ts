@@ -10,7 +10,6 @@ import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { resolvePath } from '../utils/pathUtils.js';
 import { validateIsDirectory } from '../utils/pathValidator.js';
 import { formatError } from '../utils/errorUtils.js';
@@ -209,17 +208,6 @@ Prefer over multiple ls calls.`;
   private async generateTree(dirPath: string, options: TreeOptions): Promise<TreeOutput> {
     // Resolve absolute path
     const absolutePath = resolvePath(dirPath);
-
-    // Validate focus constraint if active
-    const registry = ServiceRegistry.getInstance();
-    const focusManager = registry.get('focus_manager');
-
-    if (focusManager && focusManager.isFocused()) {
-      const validation = await focusManager.validatePathInFocus(absolutePath);
-      if (!validation.success) {
-        throw new Error(validation.message);
-      }
-    }
 
     // Validate directory exists
     const validation = await validateIsDirectory(absolutePath);

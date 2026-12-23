@@ -26,7 +26,6 @@ import { BashProcessManager } from '../services/BashProcessManager.js';
 import type { ConfigManager } from '../services/ConfigManager.js';
 import { ContextBudgetService } from '../services/ContextBudgetService.js';
 import { FileInteractionTracker } from '../services/FileInteractionTracker.js';
-import { FocusManager } from '../services/FocusManager.js';
 import { FormManager } from '../services/FormManager.js';
 import { IdleTaskCoordinator } from '../services/IdleTaskCoordinator.js';
 import { IntegrationStore } from '../services/IntegrationStore.js';
@@ -155,7 +154,6 @@ async function buildWorkingState({ registry, activityStream, runPolicy, sessionM
   registry.registerInstance('plan_mode_manager', new PlanModeManager(activityStream, runPolicy));
   registry.registerInstance('tool_call_history', new ToolCallHistory(MAX_TOOL_CALLS_KEPT));
 
-  registry.registerInstance('focus_manager', new FocusManager());
   registry.registerInstance('additional_dirs_manager', new AdditionalDirectoriesManager());
   registry.registerInstance('read_state_manager', new ReadStateManager());
   registry.registerInstance('read_cache', new ReadCache());

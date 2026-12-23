@@ -162,9 +162,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ctrl+C clears the draft, then stops the turn, then exits on a second press.
 - Every tool call is one row that reads the same live and in a resumed session.
 - Commands renamed. The old names say what to use for one more version:
-  `/task` is `/processes`, `/init` is `/config setup`, `/defocus` is
-  `/focus clear`, and `/add-dir`, `/remove-dir` and `/list-dirs` are `/dirs add`,
-  `/dirs remove` and `/dirs`. `/model service` is `/model background`. One thing
+  `/task` is `/processes`, `/init` is `/config setup`, and `/add-dir`,
+  `/remove-dir` and `/list-dirs` are `/dirs add`, `/dirs remove` and `/dirs`. `/model service` is `/model background`. One thing
   is always taken away with `remove`, and a list is emptied with `clear`.
   `/history` is gone; scroll the conversation instead.
 - `ally --configs`, `--sessions` and `--profiles` are now a part of `--help`, and
@@ -265,6 +264,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formulas between single dollar signs are drawn like the others. Prices are left alone.
 
 ### Removed
+- `/focus` and `/defocus`, which limited file access to one folder.
 - Plugins and `/marketplace`. Skills, hooks and MCP servers of your own work as
   before. To keep what a plugin gave you, copy its skills to `~/.ally/skills`, add its
   servers with `/mcp add` and put its hooks under `hooks` in `config.json`. Installed
@@ -286,6 +286,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`. A saved profile that has them still loads.
 
 ### Fixed
+- While Ally looked something up in earlier sessions, its other work could not read or
+  write files outside the sessions folder. Only the search is limited to it now.
 - `/rewind` says which files it deletes before and after it does, and that the
   changes it shows are those of undoing the files. `/undo` reports the same way.
   It names the files that can no longer be undone, and what was undone is not
