@@ -22,6 +22,8 @@ export interface ConversationViewSnapshot {
   /** Recorded message ID to the key its text was streamed under, so a reader's place survives completion. */
   streamedKeys?: ReadonlyMap<string, string>;
   isThinking: boolean;
+  /** When the work going on began, however late someone looks at it. */
+  workingSince?: number;
   /** Set while output is owed: from the start of a turn or a request to the end of the request. */
   request?: { answered: boolean; quietSince: number };
   isCompacting: boolean;
@@ -79,7 +81,8 @@ export class ConversationViewStore {
   };
 
   private publish(update: Partial<ConversationViewSnapshot>, streamed = false): void {
-    this.snapshot = { ...this.snapshot, ...update };
+    const { isThinking = this.snapshot.isThinking } = update;
+    this.snapshot = { ...this.snapshot, ...update, workingSince: isThinking ? this.snapshot.workingSince ?? Date.now() : undefined };
     if (streamed) {
       this.notificationTimer ??= setTimeout(() => {
         this.notificationTimer = undefined;

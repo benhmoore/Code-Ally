@@ -21,6 +21,8 @@ import { joined, SEPARATOR } from '@utils/format.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
+  /** When the turn began, which may be long before it is looked at. */
+  workingSince?: number;
   /** A request is out, or about to be, and nothing has come back. */
   isUnanswered?: boolean;
   /** Since when the model has sent nothing, while it owes something. */
@@ -61,6 +63,8 @@ const WAITING_HINTS = [hint('composer', 'send', 'queue')];
 const LABEL_WIDTH = 'Running tools'.length;
 /** Shortened further, a label says nothing. */
 const SHORT_LABEL = 'Thinking'.length;
+/** Less of the reason for a retry says nothing. */
+const REASON_WIDTH = 16;
 /** One cell of right padding keeps the steering hint off the last column. */
 const RIGHT_GUTTER = 1;
 const HINT_GAP = 2;
@@ -70,6 +74,8 @@ const HINT_GAP = 2;
 const isInView = (call: ToolCallState, parentId?: string) => !call.parentId || call.parentId === parentId;
 /** What the user runs themselves says nothing about the agent. */
 const isOwnCall = (call: ToolCallState, parentId?: string) => !call.userCommand && isInView(call, parentId);
+
+const secondsSince = (time: number): number => Math.max(0, Math.floor((Date.now() - time) / 1000));
 
 function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): string | undefined {
   const executing = toolCalls.filter(call => isOwnCall(call, parentId) && call.status === 'executing');
@@ -94,6 +100,7 @@ function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): str
  */
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   isProcessing,
+  workingSince,
   isUnanswered = false,
   getQuietSince,
   activity,
@@ -119,8 +126,10 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     ...(child ? [width >= ROOMY_WIDTH ? LEAVE_AGENT : BACK] : []),
   ]);
   const [todos, setTodos] = useState<TodoItem[]>([]);
-  const [startedAt, setStartedAt] = useState(Date.now());
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [phaseStartedAt, setPhaseStartedAt] = useState(Date.now());
+  // Compacting and stopping are timed on their own.
+  const startedAt = isCompacting || isCancelling ? phaseStartedAt : workingSince ?? phaseStartedAt;
+  const [elapsedSeconds, setElapsedSeconds] = useState(() => secondsSince(startedAt));
   const toolCallsRef = useRef(activeToolCalls);
 
   toolCallsRef.current = activeToolCalls;
@@ -133,15 +142,13 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   }, [getQuietSince, ownParentId]);
 
   useEffect(() => {
-    if (!active) return;
-    const now = Date.now();
-    setStartedAt(now);
-    setElapsedSeconds(0);
+    if (active) setPhaseStartedAt(Date.now());
   }, [active, isCompacting, isCancelling]);
 
   useEffect(() => {
     if (!active) return undefined;
-    const update = () => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    const update = () => setElapsedSeconds(secondsSince(startedAt));
+    update();
     const interval = setInterval(update, 5000);
     return () => clearInterval(interval);
   }, [active, startedAt]);
@@ -190,9 +197,9 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   const completedCount = todos.filter(todo => todo.status === 'completed').length;
   const todoProgress = todos.length > 0 ? `todo ${completedCount}/${todos.length}` : null;
   const secondsLeft = useSecondsLeft(retryAt);
-  const retrying = secondsLeft === undefined ? undefined : joined(secondsLeft > 0 ? `Retrying in ${secondsLeft}s` : 'Retrying', activity);
+  const retrying = secondsLeft === undefined ? undefined : secondsLeft > 0 ? `Retrying in ${secondsLeft}s` : 'Retrying';
   const workLabel = foregroundWorkLabel(activeToolCalls, ownParentId);
-  const label = isCancelling
+  const state = isCancelling
     ? 'Canceling'
     : isCompacting
       ? 'Compacting conversation'
@@ -209,8 +216,10 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     .filter(Boolean).map(value => SEPARATOR + value).join('');
   const timed = suffixWith(time);
   // What it is doing says more than for how long.
-  const suffix = besideSuffix(timed) < Math.min(SHORT_LABEL, visibleLength(label)) ? suffixWith() : timed;
+  const suffix = besideSuffix(timed) < Math.min(SHORT_LABEL, visibleLength(state)) ? suffixWith() : timed;
   const labelWidth = Math.max(1, besideSuffix(suffix));
+  // Why it failed is worth a place only where enough of it can be read.
+  const label = state === retrying && labelWidth >= visibleLength(state) + SEPARATOR.length + REASON_WIDTH ? joined(state, activity) : state;
   const truncatedLabel = truncateAnsiToWidth(label.replace(/\s+/g, ' '), labelWidth);
   const visibleLabel = suffix
     ? padAnsiToWidth(truncatedLabel, Math.min(LABEL_WIDTH, labelWidth))

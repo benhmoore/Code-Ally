@@ -91,6 +91,13 @@ describe('StatusIndicator layout invariant', () => {
     expect(status(100)).not.toContain('esc interrupt');
   });
 
+  test('the reason for a retry gives way before it is cut to nothing', () => {
+    const retrying = (columns: number) => renderToString(<TerminalContext.Provider value={deriveWidths(columns, 30)}><Owner scope="composer"/>
+      <StatusIndicator isProcessing retryAt={Date.now() + 4000} activity="Could not reach http://127.0.0.1:1"/></TerminalContext.Provider>, { columns });
+    expect(retrying(100)).toContain('Retrying in 4s · Could not reach http://127.0.0.1:1 · 0s');
+    expect(retrying(44)).toMatch(/Retrying in 4s · 0s · esc interrupt$/);
+  });
+
   test('the footer identifies the active connection during failover', () => {
     const source = frozenConversation({ ...EMPTY_CONVERSATION, fallback: { connection: 'Local', model: 'B' } });
     expect(renderToString(<ActiveModel source={source} model="A" />)).toBe('Local · B');
@@ -276,12 +283,12 @@ describe('selected conversation work status', () => {
 });
 
 describe('status owner identity', () => {
-  test('resets elapsed and request phase when navigating between active owners', async () => {
+  test('shows the elapsed time and request phase of the owner in view', async () => {
     vi.useFakeTimers();
     const stdout = new FakeStdout();
     const first = new ActivityStream('first');
     const second = new ActivityStream('second');
-    const sources = new Map([first, second].map(stream => [stream, conversationOn(stream)]));
+    const sources = new Map([[first, conversationOn(first)]]);
     const view = (ownerId: string, activityStream: ActivityStream) => (
       <ConversationStatus ownerId={ownerId} source={sources.get(activityStream)!} activityStream={activityStream}/>
     );
@@ -298,11 +305,13 @@ describe('status owner identity', () => {
       instance.rerender(view('first', first));
       await vi.advanceTimersByTimeAsync(50);
       expect(stripAnsi(stdout.frames.at(-1) ?? '')).toContain('10s');
+      sources.set(second, conversationOn(second));
+      await vi.advanceTimersByTimeAsync(3000);
       instance.rerender(view('second', second));
       await vi.advanceTimersByTimeAsync(50);
       frame = stripAnsi(stdout.frames.at(-1) ?? '');
-      expect(frame).toContain('0s');
-      expect(frame).not.toContain('10s');
+      // It went on before it was looked at.
+      expect(frame).toContain('· 3s');
       expectBlinking(frame);
       first.emit({ id: 'old-output', type: ActivityEventType.ASSISTANT_CHUNK, timestamp: Date.now(), data: { chunk: 'old' } } as never);
       await vi.advanceTimersByTimeAsync(50);
