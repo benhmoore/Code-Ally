@@ -8,8 +8,11 @@ import { findOccurrences, firstRowSpan, type Span } from '../utils/textSelection
 import type { TextOf } from './useRenderedEntries.js';
 
 export interface Match {
+  query: string;
   /** The entry it is in. */
   key: string;
+  /** Which occurrence it is there, counted from the top, whatever the width. */
+  nth: number;
   /** Where it is drawn, one span for each row it takes. */
   spans: readonly Span[];
   /** Rows of the entry. */
@@ -24,18 +27,18 @@ const SLICE_MS = 12;
 const significant = (text: string): string => stripAnsi(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 export const sameMatch = (a: Match, b: Match): boolean =>
-  a.key === b.key && a.spans[0]?.row === b.spans[0]?.row && a.spans[0]?.column === b.spans[0]?.column;
+  a.query === b.query && a.key === b.key && a.nth === b.nth;
 
 function matchesIn<T extends { key: string }>(entry: T, query: string, searchableText: (entry: T) => string, textOf: TextOf<T>): Match[] {
   const wanted = significant(query);
   const source = significant(searchableText(entry));
   if (wanted && !source.includes(wanted)) return [];
   const text = textOf(entry);
-  const found = findOccurrences(text, query).map(spans => ({ key: entry.key, spans, rows: text.rows.length }));
+  const found = findOccurrences(text, query).map((spans, nth) => ({ query, key: entry.key, nth, spans, rows: text.rows.length }));
   if (found.length || !wanted) return found.reverse();
   // It is in what the row stands for, such as a file of a closed group. The row is what there is to go to.
   const title = firstRowSpan(text);
-  return title ? [{ key: entry.key, spans: [title], rows: text.rows.length }] : [];
+  return title ? [{ query, key: entry.key, nth: 0, spans: [title], rows: text.rows.length }] : [];
 }
 
 /** Every occurrence of the query, the newest first. Null means that nothing is being looked for. */

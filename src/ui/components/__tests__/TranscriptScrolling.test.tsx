@@ -46,11 +46,11 @@ async function open(initial: Entry[] = history) {
   const renderItem = (value: Entry) => <Row value={value}/>;
   const searchableText = (value: Entry) => value.lines.join('\n');
   const submitted: string[] = [];
-  const view = (entries: Entry[], live = 0) => <TerminalProvider>
+  const view = (entries: Entry[], live = 0, width = 76) => <TerminalProvider>
     <BottomAlignedLayout historyKey={0} mouseInput={input} footer={<Box flexDirection="column">
       <Prompt onSubmit={text => { submitted.push(text); }}/><Text>STATUS</Text>
     </Box>}>
-      <TranscriptViewport entries={entries} width={76} renderItem={renderItem} searchableText={searchableText}>
+      <TranscriptViewport entries={entries} width={width} renderItem={renderItem} searchableText={searchableText}>
         {Array.from({ length: live }, (_, row) => <Text key={row}>live-{row}</Text>)}
       </TranscriptViewport>
     </BottomAlignedLayout>
@@ -64,7 +64,7 @@ async function open(initial: Entry[] = history) {
   cleanups.push(() => app.unmount());
   await settle(250);
   const wheel = (sequence: string) => source.emit('data', sequence);
-  const update = (entries: Entry[], live = 0) => app.rerender(view(entries, live));
+  const update = (entries: Entry[], live = 0, width?: number) => app.rerender(view(entries, live, width));
   const first = () => screen.screen[0];
   const position = () => {
     const [, id, row] = /entry-(\d+)-row-(\d+)/.exec(first()!)!;
@@ -194,19 +194,38 @@ describe('finding text', () => {
     expect(view.screen.screen.join('\n')).toContain('entry-200-row-0');
   });
 
-  it('stays on its match while the conversation grows', async () => {
+  it.each([['the first one shown', 34, 0, '2/3'], ['one stepped to', 12, 1, '3/3']] as const)('stays on its match while the conversation grows: %s', async (_name, row, steps, count) => {
     const entries = [...history, long([12, 34])];
     const view = await open(entries);
     view.keyboard.write('\x06');
     await settle();
     view.keyboard.write('platypus');
     await settle(300);
-    view.keyboard.write('\r');
+    if (steps) view.keyboard.write('\r');
     await settle(200);
-    const before = view.screen.screen.findIndex(line => line.includes('line 12 has'));
+    const before = view.screen.screen.findIndex(line => line.includes(`line ${row} has`));
+    expect(before).toBeGreaterThanOrEqual(0);
     view.update([...entries, { key: 'new', lines: ['Another Platypus'] }]);
     await settle(300);
-    expect(view.screen.screen.join('\n')).toContain('3/3');
-    expect(view.screen.screen.findIndex(line => line.includes('line 12 has'))).toBe(before);
+    expect(view.screen.screen.join('\n')).toContain(count);
+    expect(view.screen.screen.findIndex(line => line.includes(`line ${row} has`))).toBe(before);
+  });
+
+  it('stays on its match when another width puts it on another row', async () => {
+    const wordy: Entry = { key: 'wordy', lines: Array.from({ length: 60 }, (_, row) =>
+      `row ${row} ${[8, 20, 50].includes(row) ? 'Platypus ' : ''}${'filler '.repeat(6)}`) };
+    const view = await open([...history, wordy]);
+    view.keyboard.write('\x06');
+    await settle();
+    view.keyboard.write('platypus');
+    await settle(300);
+    view.keyboard.write('\r');
+    await settle(200);
+    for (const width of [30, 76]) {
+      view.update([...history, wordy], 0, width);
+      await settle(400);
+      expect(view.screen.screen.join('\n')).toContain('2/3');
+      expect(view.screen.screen.join('\n')).toContain('row 20 Platypus');
+    }
   });
 });

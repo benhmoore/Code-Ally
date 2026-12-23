@@ -92,6 +92,7 @@ export function TranscriptViewport<T extends { key: string }>({
     resume: false,
     /** The match that was scrolled to last, and the place to go back to when nothing matches. */
     shownMatch: undefined as Match | undefined,
+    shownWidth: width,
     beforeFind: null as Anchor | null,
   }));
   const position = anchor && survivingAnchor(anchor, entries, memory.keys);
@@ -209,7 +210,13 @@ export function TranscriptViewport<T extends { key: string }>({
       return left;
     };
 
-    if (match !== memory.shownMatch && !(match && memory.shownMatch && sameMatch(match, memory.shownMatch))) {
+    const { shownMatch } = memory;
+    // Another width puts the same match on another row.
+    const inPlace = match && shownMatch ? sameMatch(match, shownMatch) && match.spans[0]!.row === shownMatch.spans[0]!.row
+      && memory.shownWidth === width : match === shownMatch;
+    // A newer match must not take the reader away from the one in view.
+    if (match && !chosen && match.query === query) setChosen(match);
+    if (!inPlace) {
       memory.carry = match ? -Math.floor(height * MATCH_CONTEXT) : 0;
       if (match) {
         const { row } = match.spans[0]!;
@@ -226,6 +233,7 @@ export function TranscriptViewport<T extends { key: string }>({
       }
     } else memory.carry = 0;
     memory.shownMatch = match;
+    memory.shownWidth = width;
 
     const followLatest = () => {
       memory.carry = 0;
