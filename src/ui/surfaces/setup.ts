@@ -165,7 +165,7 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
       text: 'Which kind of server runs your models?',
       selected: draft.provider,
       rows: MODEL_PROVIDERS.map(({ value, label, endpoint }): Row => ({
-        id: value, label, detail: endpoint, current: value === usedProvider,
+        id: value, label, detail: value === usedProvider && config.endpoint || endpoint, current: value === usedProvider,
         open: { verb: 'continue', page: server(value) },
       })),
     })),

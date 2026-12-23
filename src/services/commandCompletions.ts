@@ -67,7 +67,9 @@ const COMPLETERS: Record<CompletionSource, Completer> = {
     containing(typed, (await registry.get('marketplace_manager')?.listMarketplaces() ?? []).map(({ name, description }) => quoted({ value: name, description }))),
   'marketplace-plugin': async (typed, { registry }) => {
     const available = await registry.get('marketplace_manager')?.listAvailablePlugins() ?? [];
-    return containing(typed, available.map(({ marketplace, name, description }) => quoted({ value: `${marketplace}/${name}`, description })));
+    const isOnly = (name: string) => available.filter(plugin => plugin.name === name).length === 1;
+    return containing(typed, available.map(({ marketplace, name, description }) =>
+      quoted({ value: isOnly(name) ? name : `${marketplace}/${name}`, description })));
   },
   'mcp-preset': typed => startingWith(typed, Object.entries(MCP_PRESETS).map(([value, { description, needsPath }]) =>
     ({ value, description, complete: !needsPath }))),

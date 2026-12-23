@@ -276,6 +276,10 @@ function response(body) {
       marker === 'slow'
         ? 'Streaming fixture progress; press Escape to abort.\n'.repeat(150)
         : '# Fixture response\n\n**Streaming** text with `inline code`, Unicode café 界, and a [local link](https://example.invalid).\n\n- First item\n- Second item\n\n| State | Result |\n| --- | --- |\n| deterministic | ready |\n\n```js\nconsole.log("fixture");\n```\n\nFixture complete.',
+    // An unattended run goes on until it is told that the work is done.
+    tool_calls: names.includes('complete-objective')
+      ? [call('complete-objective', { summary: `Fixture answered: ${prompt}` })]
+      : undefined,
   };
 }
 const server = http.createServer(async (req, res) => {

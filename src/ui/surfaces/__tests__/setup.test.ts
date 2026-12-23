@@ -56,6 +56,13 @@ it('reviews what was chosen, and keeps the other settings and the key', async ()
   expect(at.close).toHaveBeenCalledOnce();
 });
 
+it('shows the address in use, and the usual one of every other kind of server', async () => {
+  const { rows } = await setup().at.page() as { rows: { id: string; detail?: string }[] };
+  const detail = (id: string) => rows.find(row => row.id === id)?.detail;
+  expect(detail('rapid-mlx')).toBe('http://fixture:8888');
+  expect(detail('ollama')).toBe('http://localhost:11434');
+});
+
 it('names the address that did not answer and keeps what was typed', async () => {
   respond.mockRejectedValueOnce(new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) }));
   const { at } = setup();
