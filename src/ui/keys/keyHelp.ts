@@ -1,5 +1,5 @@
 /** The keys worth knowing, for /help and the README. Both are written from the keymap. */
-import { KEYMAP, keyNames, type Binding } from './keymap.js';
+import { EDITING, KEYMAP, keyNames, type Binding } from './keymap.js';
 
 export interface KeyHelpSection {
   title: string;
@@ -13,6 +13,7 @@ const SECTIONS: { title: string; bindings: Binding[] }[] = [
     bindings: [...bindingsOf(KEYMAP.transcript), KEYMAP.app.details, KEYMAP.composer.find, ...bindingsOf(KEYMAP.search, KEYMAP.browsing)] },
   { title: 'Writing a prompt',
     bindings: [...bindingsOf(KEYMAP.composer).filter(binding => binding !== KEYMAP.composer.find), KEYMAP.app.interrupt] },
+  { title: 'Editing text', bindings: bindingsOf(EDITING) },
   { title: 'Lists and dialogs', bindings: bindingsOf(KEYMAP.surface) },
 ];
 

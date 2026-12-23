@@ -115,6 +115,31 @@ describe('SessionRuntime', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it('keeps what a person queued when they cancel, and sends it once they say so', async () => {
+    const { runtime, setBusy, execute } = setup();
+    setBusy(true);
+    const kept = runtime.submit('kept', { mode: 'follow_up', pausable: true });
+    const discarded = runtime.submit('discarded', { mode: 'follow_up' });
+    runtime.cancel();
+    expect(await discarded).toEqual({ kind: 'not_sent' });
+    setBusy(false);
+    await tick();
+    expect(runtime.getSnapshot().pendingInputs).toEqual([expect.objectContaining({ text: 'kept', status: 'paused' })]);
+    expect(execute).not.toHaveBeenCalled();
+    runtime.resumePending();
+    expect(await kept).toEqual({ kind: 'completed', value: 'kept' });
+  });
+
+  it('counts a command of the user as running, and cancels it', async () => {
+    const { runtime } = setup();
+    const command = runtime.runBeside(signal =>
+      new Promise(resolve => signal.addEventListener('abort', () => resolve(), { once: true })));
+    expect(runtime.isRunning()).toBe(true);
+    runtime.cancel();
+    await command;
+    expect(runtime.isRunning()).toBe(false);
+  });
+
   it('cancels queued preparation without changing a neighboring session', async () => {
     const one = setup();
     const two = setup();

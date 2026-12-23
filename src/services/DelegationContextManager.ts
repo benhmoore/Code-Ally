@@ -1,15 +1,12 @@
 /**
  * DelegationContextManager - Centralized delegation state tracking
  *
- * Manages lifecycle metadata for active delegations, including permission UI
- * attribution. Supports concurrent delegations and recursive delegation
- * hierarchies (Main → Agent1 → Agent2 → ...).
+ * Manages lifecycle metadata for active delegations. Supports concurrent
+ * delegations.
  *
  * Core responsibilities:
  * - Track all active delegations across the system
  * - Manage delegation lifecycle: register → transitionToCompleting → clear
- * - Find the deepest active delegation for permission-request attribution
- * - Support recursive depth-first search through nested agent hierarchies
  *
  * Thread Safety:
  * JavaScript is single-threaded, so no synchronization primitives are needed.
@@ -45,25 +42,10 @@ export interface DelegationContext {
 }
 
 /**
- * Result returned by getActiveDelegation()
- */
-export interface ActiveDelegation {
-  /** Tool name of the active delegation */
-  toolName: string;
-  /** Call ID of the active delegation */
-  callId: string;
-  /** Pooled agent handling the delegation */
-  pooledAgent: PooledAgent;
-  /** Timestamp when delegation was registered */
-  timestamp: number;
-}
-
-/**
  * DelegationContextManager manages delegation state tracking
  *
- * This service centralizes delegation context management for permission UI
- * attribution. It tracks delegation lifecycle and provides depth-first
- * search to find the deepest active delegation in nested agent hierarchies.
+ * It records each delegation from the start of its call until the parent has
+ * processed the result.
  */
 export class DelegationContextManager {
   /** Map of call ID to delegation context */
@@ -113,7 +95,7 @@ export class DelegationContextManager {
    * Transition delegation from 'executing' to 'completing'
    *
    * Marks the delegation as completing when the agent finishes execution.
-   * The delegation remains available for permission attribution until clear() is called.
+   * The delegation remains tracked until clear() is called.
    *
    * @param callId - Call ID of the delegation to transition
    */
@@ -180,186 +162,6 @@ export class DelegationContextManager {
   }
 
   /**
-   * Get all delegation contexts currently in the 'executing' state.
-   *
-   * Exposed so a parent manager can inspect a nested manager's active
-   * delegations during depth-first routing without recursing through
-   * {@link getActiveDelegation}.
-   *
-   * @returns Array of executing delegation contexts
-   */
-  getExecutingContexts(): DelegationContext[] {
-    return Array.from(this.contexts.values()).filter(ctx => ctx.state === 'executing');
-  }
-
-  /**
-   * Get the deepest active delegation for permission-request attribution
-   *
-   * Performs recursive depth-first search through nested agent hierarchies
-   * to find the deepest delegation in 'executing' state.
-   *
-   * IMPORTANT: Only routes to 'executing' delegations, NOT 'completing'.
-   * This prevents permission UI from attributing a request to a dying/dead agent:
-   * - 'executing' = active delegation that can still own a request
-   * - 'completing' = agent done, parent processing result
-   *
-   * The 'completing' state exists to track lifecycle (agent finished but not yet
-   * cleaned up by parent), but completing agents must not be presented as active
-   * request owners because they may already be released to the pool.
-   *
-   * Algorithm:
-   * 1. Find all contexts in 'executing' state (NOT 'completing')
-   * 2. For each context, recursively check for nested delegations in sub-agents
-   * 3. Return the deepest delegation found (nested takes priority)
-   * 4. If multiple delegations at same depth, return most recent (highest timestamp)
-   *
-   * @returns ActiveDelegation if found, undefined if no active delegations
-   */
-  getActiveDelegation(): ActiveDelegation | undefined {
-    // Collect only executing contexts (NOT completing)
-    // Completing agents are dying/dead and cannot own new permission requests.
-    const activeContexts = this.getExecutingContexts();
-
-    if (activeContexts.length === 0) {
-      return undefined;
-    }
-
-    // Find deepest delegation using recursive depth-first search
-    let deepestDelegation: ActiveDelegation | undefined;
-    let deepestDepth = -1;
-    let deepestTimestamp = -1;
-
-    for (const context of activeContexts) {
-      const result = this.findDeepestDelegation(context, 0);
-
-      if (result) {
-        // Prefer deeper delegations, or more recent if same depth
-        if (
-          result.depth > deepestDepth ||
-          (result.depth === deepestDepth && result.delegation.timestamp > deepestTimestamp)
-        ) {
-          deepestDelegation = {
-            toolName: result.delegation.toolName,
-            callId: result.delegation.callId,
-            pooledAgent: result.delegation.pooledAgent,
-            timestamp: result.delegation.timestamp,
-          };
-          deepestDepth = result.depth;
-          deepestTimestamp = result.delegation.timestamp;
-        }
-      }
-    }
-
-    if (deepestDelegation) {
-      logger.debug(
-        `[DELEGATION_CONTEXT] getActiveDelegation: found callId=${deepestDelegation.callId} tool=${deepestDelegation.toolName} depth=${deepestDepth}`
-      );
-    }
-
-    return deepestDelegation;
-  }
-
-  /**
-   * Recursively find the deepest delegation in a hierarchy
-   *
-   * Performs depth-first search starting from a delegation context.
-   * Checks if the agent has nested delegations by accessing its
-   * ToolOrchestrator → ToolManager → DelegationContextManager.
-   *
-   * @param context - Current delegation context to explore
-   * @param currentDepth - Current nesting depth (0 = top level)
-   * @returns Object with deepest delegation and depth, or undefined if none found
-   */
-  private findDeepestDelegation(
-    context: DelegationContext,
-    currentDepth: number
-  ): { delegation: DelegationContext; depth: number } | undefined {
-    // Guard against infinite recursion
-    if (currentDepth >= AGENT_CONFIG.MAX_DELEGATION_RECURSION_DEPTH) {
-      logger.warn(
-        `[DELEGATION_CONTEXT] findDeepestDelegation: max recursion depth ${AGENT_CONFIG.MAX_DELEGATION_RECURSION_DEPTH} reached for callId=${context.callId}`
-      );
-      return { delegation: context, depth: currentDepth };
-    }
-
-    // Try to access nested delegation manager (if agent has one)
-    let nestedManager: DelegationContextManager | undefined;
-
-    try {
-      // Safe navigation: pooledAgent → agent → toolOrchestrator → toolManager → delegationContextManager
-      const agent = context.pooledAgent?.agent;
-      if (!agent) {
-        return { delegation: context, depth: currentDepth };
-      }
-
-      const toolOrchestrator = agent.getToolOrchestrator?.();
-      if (!toolOrchestrator) {
-        return { delegation: context, depth: currentDepth };
-      }
-
-      // Access ToolManager via ToolOrchestrator's public API
-      const toolManager = typeof toolOrchestrator.getToolManager === 'function'
-        ? toolOrchestrator.getToolManager()
-        : undefined;
-
-      if (!toolManager) {
-        return { delegation: context, depth: currentDepth };
-      }
-
-      // Access DelegationContextManager via ToolManager's public API
-      nestedManager = typeof toolManager.getDelegationContextManager === 'function'
-        ? toolManager.getDelegationContextManager()
-        : undefined;
-    } catch (error) {
-      // Graceful degradation - if we can't access nested manager, treat as leaf
-      logger.debug(
-        `[DELEGATION_CONTEXT] findDeepestDelegation: error accessing nested manager for callId=${context.callId}: ${error}`
-      );
-      return { delegation: context, depth: currentDepth };
-    }
-
-    // If no nested manager or it's not a DelegationContextManager, this is the deepest
-    if (!nestedManager || typeof nestedManager.getActiveDelegation !== 'function') {
-      return { delegation: context, depth: currentDepth };
-    }
-
-    // Check if nested manager has any active delegations.
-    // IMPORTANT: read the executing contexts directly rather than calling
-    // nestedManager.getActiveDelegation() - that would recurse back here.
-    const nestedContexts = nestedManager.getExecutingContexts();
-
-    // Filter out the current context to avoid infinite recursion
-    // This happens when all agents share the same ToolManager/DelegationContextManager
-    const filteredNestedContexts = nestedContexts.filter(c => c.callId !== context.callId);
-
-    if (filteredNestedContexts.length === 0) {
-      // No nested delegation (excluding self), current context is deepest
-      return { delegation: context, depth: currentDepth };
-    }
-
-    // Find deepest among nested contexts
-    // Recurse using THIS manager's method on the nested contexts
-    // (we can't call nestedManager's private method)
-    let deepestNested: { delegation: DelegationContext; depth: number } | undefined;
-
-    for (const nestedContext of filteredNestedContexts) {
-      const result = this.findDeepestDelegation(nestedContext, currentDepth + 1);
-
-      if (result) {
-        // Prefer deeper delegations, or more recent if same depth
-        if (!deepestNested ||
-            result.depth > deepestNested.depth ||
-            (result.depth === deepestNested.depth && result.delegation.timestamp > deepestNested.delegation.timestamp)) {
-          deepestNested = result;
-        }
-      }
-    }
-
-    // Return the deepest we found (nested or current)
-    return deepestNested || { delegation: context, depth: currentDepth };
-  }
-
-  /**
    * Get all active delegations for debugging
    *
    * Returns array of all delegations in 'executing' or 'completing' state,
@@ -395,16 +197,8 @@ export class DelegationContextManager {
   /**
    * Clear all delegations (used when agent is reused from pool)
    *
-   * This prevents stale delegation state from previous tasks when a pooled agent
-   * is reused. When an agent is released to the pool and later reused for a new task,
-   * any nested delegation contexts from the previous task must be cleared to prevent
-   * findDeepestDelegation() from routing to dead agent instances.
-   *
-   * Critical for preventing state pollution in the delegation system:
-   * - Main → Agent1 (pool-agent-1) → Agent2  (Agent2 registered in Agent1's manager)
-   * - Agent1 released to pool
-   * - Main → Agent1 (reused pool-agent-1) → Agent3
-   * - Without clearAll(), findDeepestDelegation() would find stale Agent2 delegation
+   * When an agent is released to the pool and later reused for a new task, the
+   * delegations of its previous task must not be counted as its own.
    *
    * Use with caution outside of pool reuse - may leave active agents in inconsistent state.
    */

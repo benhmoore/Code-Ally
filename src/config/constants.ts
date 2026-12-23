@@ -870,17 +870,6 @@ export const AGENT_CONFIG = {
   /** Maximum consecutive permission denial interjections before giving up */
   MAX_INTERJECTION_RETRIES: 5,
 
-  /**
-   * Maximum recursion depth for delegation context search (prevents stack overflow)
-   *
-   * IMPORTANT: Should be MAX_AGENT_DEPTH + 1 to allow searching entire delegation tree.
-   * - MAX_AGENT_DEPTH=1 allows: Ally(0) → A1(1) = 2 levels
-   * - MAX_DELEGATION_RECURSION_DEPTH=2 allows searching both levels
-   *
-   * If you change MAX_AGENT_DEPTH, update this value accordingly.
-   */
-  MAX_DELEGATION_RECURSION_DEPTH: 2,
-
   /** Maximum concurrent delegations per manager (prevents resource exhaustion) */
   MAX_CONCURRENT_DELEGATIONS: 20,
 

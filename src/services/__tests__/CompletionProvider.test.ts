@@ -347,6 +347,34 @@ describe('CompletionProvider', () => {
     });
   });
 
+  describe('paths a command takes', () => {
+    beforeEach(async () => {
+      await fs.mkdir(join(tempDir, 'src', 'ui'), { recursive: true });
+      await fs.writeFile(join(tempDir, 'src', 'index.ts'), '');
+    });
+    const complete = async (command: string, path: string) => {
+      const input = `${command} ${join(tempDir, path)}${path.endsWith('/') ? '/' : ''}`;
+      return (await provider.getCompletions(input, input.length)).map(({ value, settled }) => ({ value, settled: settled ?? false }));
+    };
+
+    it('are directories only, where only a directory will do', async () => {
+      expect((await complete('/focus', 'src/')).map(({ value }) => value)).toEqual(['ui/']);
+    });
+
+    it('leave Enter to a path that is valid already', async () => {
+      expect(await complete('/focus', 'src')).toEqual([{ value: 'src/', settled: true }]);
+      expect(await complete('/focus', 'sr')).toEqual([{ value: 'src/', settled: false }]);
+    });
+
+    it('leave Enter to a shell command, whatever its last word is', async () => {
+      const completions = await provider.getCompletions('!ls sr', 6);
+      expect(completions.every(({ settled }) => settled)).toBe(true);
+      const commands = await provider.getCompletions('!l', 2);
+      expect(commands.length).toBeGreaterThan(0);
+      expect(commands.every(({ settled }) => settled)).toBe(true);
+    });
+  });
+
   describe('context detection', () => {
     it('should detect command context', async () => {
       const completions = await provider.getCompletions('/t', 2);
@@ -394,10 +422,22 @@ describe('CompletionProvider', () => {
       expect(completions.length).toBeGreaterThanOrEqual(0);
     });
 
-    it('should handle multiline input', async () => {
+    it('offers commands only where one would run', async () => {
       const input = 'line 1\nline 2\n/ta';
-      const completions = await provider.getCompletions(input, input.length);
-      expect(completions.length).toBeGreaterThan(0);
+      expect(await provider.getCompletions(input, input.length)).toEqual([]);
+      expect(await provider.getCompletions('  /ta', 5)).not.toEqual([]);
+    });
+
+    it('keeps the mark that selects a mode out of every replacement', async () => {
+      for (const input of ['!l', '! l', '/fo']) {
+        const completions = await provider.getCompletions(input, input.length);
+        expect(completions).not.toEqual([]);
+        for (const { replaceStart, replaceEnd } of completions) {
+          expect(input.slice(replaceStart, replaceEnd)).toBe(input.replace(/^[!/] ?/, ''));
+        }
+      }
+      // The cursor stands before the mark.
+      expect(await provider.getCompletions('!l', 0)).toEqual([]);
     });
 
     it('should handle fuzzy file search without cwd', async () => {

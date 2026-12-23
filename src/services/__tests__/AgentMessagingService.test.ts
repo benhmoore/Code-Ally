@@ -245,7 +245,7 @@ describe('agent message ownership', () => {
     await task.promise;
     expect(task.deliveryPending).toBe(true);
     expect(task.consumed).toBe(false);
-    f.main.queue.cancel();
+    f.main.queue.interrupt();
     await tick();
     expect(task.deliveryPending).toBe(false);
     expect(task.consumed).toBe(false);

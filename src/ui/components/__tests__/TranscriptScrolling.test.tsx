@@ -6,7 +6,7 @@ import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { TerminalInputStream } from '@utils/terminalInput.js';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
-import { InputPrompt } from '../InputPrompt.js';
+import { Prompt } from './helpers/prompt.js';
 import { TranscriptViewport } from '../TranscriptViewport.js';
 import { TerminalProvider } from '../../contexts/TerminalContext.js';
 import { TerminalKeyboard, TerminalScreen, verticalShift } from './helpers/TerminalScreen.js';
@@ -48,7 +48,7 @@ async function open(initial: Entry[] = history) {
   const submitted: string[] = [];
   const view = (entries: Entry[], live = 0) => <TerminalProvider>
     <BottomAlignedLayout historyKey={0} mouseInput={input} footer={<Box flexDirection="column">
-      <InputPrompt onSubmit={text => { submitted.push(text); }}/><Text>STATUS</Text>
+      <Prompt onSubmit={text => { submitted.push(text); }}/><Text>STATUS</Text>
     </Box>}>
       <TranscriptViewport entries={entries} width={76} renderItem={renderItem} searchableText={searchableText}>
         {Array.from({ length: live }, (_, row) => <Text key={row}>live-{row}</Text>)}

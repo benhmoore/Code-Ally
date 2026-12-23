@@ -126,6 +126,8 @@ export interface AgentExecutionContext {
   agentMessage?: AgentMessageSource;
   taskWake?: boolean;
   onMessageAdmitted?: () => void;
+  /** Add to the conversation what the message refers to, once it is recorded and before the model reads it. */
+  attach?: () => Promise<void>;
   parentCallId?: string;
   maxDuration?: number;
   thoroughness?: string;
@@ -1258,12 +1260,16 @@ export class Agent {
         },
       });
 
+      if (executionContext?.attach) {
+        this.pauseActivityMonitoring();
+        try { await executionContext.attach(); }
+        finally { this.resumeActivityMonitoring(!this.interruptionManager.isInterrupted()); }
+      }
+
       // Send to LLM and process response
-      const response = await this.getLLMResponse({
-        parentCallId,
-        maxDuration,
-        thoroughness,
-      });
+      const response: LLMResponse = this.interruptionManager.isInterrupted()
+        ? { role: 'assistant', content: '', interrupted: true }
+        : await this.getLLMResponse({ parentCallId, maxDuration, thoroughness });
 
       // Process response (handles both tool calls and text responses)
       // Note: processLLMResponse handles interruptions internally (both cancel and interjection types)
@@ -1437,7 +1443,7 @@ export class Agent {
    * @param cause - User action that stopped generation
    */
   interrupt(cause: UserInterruptionCause = { kind: 'user_cancel' }): void {
-    if (cause.kind === 'user_cancel' && !this.closing) this.inputQueue.cancel();
+    if (cause.kind === 'user_cancel' && !this.closing) this.inputQueue.interrupt();
     if (this.isInterruptible()) {
       // Set interruption state and abort this agent's request signal. Because the
       // signal handed to ModelClient.send() is owned by this agent's
@@ -2549,6 +2555,13 @@ export class Agent {
     // (see onMessageAdded), so the 26 places that append directly through the
     // manager get it too.
     this.conversationManager.addMessage(this.vision.enqueue(message, this.appConfig));
+  }
+
+  /** Add messages that belong together, at a point where they cannot come between a call and its result. */
+  recordTogether(messages: readonly Message[]): Promise<void> {
+    const recorded = this.conversationOperations.enqueue(async () => messages.forEach(message => this.addMessage(message)));
+    if (!this.turnAdmissionActive) void this.conversationOperations.drain().finally(() => this.sessionRuntime?.refresh());
+    return recorded;
   }
 
   /**

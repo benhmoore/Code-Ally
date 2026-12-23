@@ -29,10 +29,13 @@ import { CommandRegistry } from '../agent/commands/CommandRegistry.js';
 import type {
   CommandCompletionEnterBehavior,
   CommandMetadata,
+  PathArgument,
   SubcommandEntry,
 } from '../agent/commands/types.js';
 import { listProviderModels } from '../llm/ProviderAdapter.js';
 import { truncateAnsiToWidth } from '../utils/terminalText.js';
+import { classifyPath } from '../utils/pathUtils.js';
+import { parsePrompt } from '../ui/prompt/parsePrompt.js';
 
 /**
  * Interface for ConfigManager methods used by CompletionProvider
@@ -48,18 +51,25 @@ export type CompletionEnterBehavior = CommandCompletionEnterBehavior;
 
 export interface Completion {
   value: string;
+  /** What the list shows, if not the value. */
+  label?: string;
   description?: string;
   type: CompletionType;
   insertText?: string; // Text to insert (if different from value)
   currentValue?: string; // Current value for config options (displayed dimly)
   destructive?: boolean;
   enterBehavior?: CompletionEnterBehavior; // Slash-command behavior when accepted with Enter
-  /** Exact input span replaced when this completion is accepted. */
-  replaceStart?: number;
-  replaceEnd?: number;
+  /** The part of the input it replaces. The prefix that selects a mode is never in it. */
+  replaceStart: number;
+  replaceEnd: number;
   /** The inserted value is an unfinished prefix (for example a directory or `key=`). */
   continueInput?: boolean;
+  /** What is typed is valid as it stands, so Enter uses that rather than this suggestion. */
+  settled?: boolean;
 }
+
+/** A completion of the word at the cursor, unless it says otherwise. */
+type Suggestion = Omit<Completion, 'replaceStart' | 'replaceEnd'> & Partial<Pick<Completion, 'replaceStart' | 'replaceEnd'>>;
 
 export interface CompletionContext {
   input: string;
@@ -115,77 +125,29 @@ export class CompletionProvider {
    * @returns Array of completions
    */
   async getCompletions(input: string, cursorPosition: number, child = false): Promise<Completion[]> {
-    const context = this.parseContext(input, cursorPosition);
-    let completions: Completion[];
-
-    // Determine what kind of completion to provide
-    if (context.lineStart.startsWith('/')) {
-      completions = await this.getCommandCompletions(context, child);
-    } else if (context.lineStart.startsWith('!')) {
-      completions = await this.getBashCompletions(context);
-    } else if (context.currentWord.startsWith('@')) {
-      completions = await this.getFuzzyFilePathCompletions(context);
-    } else {
-      completions = [];
-    }
-
-    // Every completion carries an explicit edit range. Providers with a more
-    // precise span (such as path basename completion) override these defaults.
-    return completions.map(completion => ({
-      replaceStart: context.wordStart,
-      replaceEnd: context.wordEnd,
-      ...completion,
-    }));
+    const { mode, prefix } = parsePrompt(input);
+    // The cursor is still in front of what the prefix selects.
+    if (cursorPosition < prefix) return [];
+    const context = this.parseContext(input, cursorPosition, prefix);
+    const suggestions = mode === 'command' ? await this.getCommandCompletions(context, child)
+      : mode === 'shell' ? await this.getBashCompletions(context)
+        : mode === 'chat' && context.currentWord.startsWith('@') ? await this.getFuzzyFilePathCompletions(context) : [];
+    return suggestions.map(suggestion => ({ replaceStart: context.wordStart, replaceEnd: context.wordEnd, ...suggestion }));
   }
 
   /**
    * Parse the input to understand completion context
    */
-  private parseContext(input: string, cursorPosition: number): CompletionContext {
-    // Find word boundaries around cursor
+  private parseContext(input: string, cursorPosition: number, prefix: number): CompletionContext {
     let wordStart = cursorPosition;
     let wordEnd = cursorPosition;
-
-    // Prefix characters that start new completion contexts (@file, /command)
-    const prefixChars = ['@', '/'];
-
-    // Scan backwards to find word start
-    // Special handling: prefix characters at word boundaries are completion triggers
-    while (wordStart > 0) {
-      const charBefore = input[wordStart - 1];
-
-      // Stop at whitespace
-      if (!charBefore || this.isWordBoundary(charBefore)) break;
-
-      // Include this character by moving back
-      wordStart--;
-
-      // Check if we just included a prefix character
-      const currentChar = input[wordStart];
-      if (currentChar && prefixChars.includes(currentChar)) {
-        // Only treat it as a prefix if there's whitespace before it
-        // This distinguishes a command prefix from a slash within a path
-        const charBeforePrefix = wordStart > 0 ? input[wordStart - 1] : '';
-        if (!charBeforePrefix || this.isWordBoundary(charBeforePrefix)) {
-          // It's a prefix character, stop here
-          break;
-        }
-        // Otherwise, it's just a hyphen in a word, keep scanning
-      }
-    }
-
-    // Scan forwards to find word end
-    while (wordEnd < input.length) {
-      const char = input[wordEnd];
-      if (!char || this.isWordBoundary(char)) break;
-      wordEnd++;
-    }
+    while (wordStart > prefix && !this.isWordBoundary(input[wordStart - 1]!)) wordStart--;
+    while (wordEnd < input.length && !this.isWordBoundary(input[wordEnd]!)) wordEnd++;
 
     const currentWord = input.slice(wordStart, wordEnd);
 
-    // Get everything from start of line to cursor
-    const lineStartIndex = input.lastIndexOf('\n', cursorPosition - 1) + 1;
-    const lineStart = input.slice(lineStartIndex, cursorPosition);
+    // Everything between the prefix and the cursor.
+    const lineStart = input.slice(prefix, cursorPosition);
 
     return {
       input,
@@ -207,10 +169,10 @@ export class CompletionProvider {
   /**
    * Get command completions
    */
-  private async getCommandCompletions(context: CompletionContext, child: boolean): Promise<Completion[]> {
+  private async getCommandCompletions(context: CompletionContext, child: boolean): Promise<Suggestion[]> {
     // Split and filter out empty strings
     const parts = context.lineStart.trim().split(/\s+/).filter(p => p.length > 0);
-    const command = parts[0]?.toLowerCase();
+    const command = '/' + (parts[0]?.toLowerCase() ?? '');
     const subcommand = parts[1]?.toLowerCase();
 
     // Count words in lineStart (including partial word at end)
@@ -218,22 +180,22 @@ export class CompletionProvider {
     const wordCount = hasTrailingSpace ? parts.length + 1 : parts.length;
 
     // Complete main command (only word is command itself, possibly partial)
-    if (wordCount === 1) {
+    if (wordCount <= 1) {
       const allCommands = this.registry.getAll(child);
       return allCommands
-        .filter(meta => meta.name.startsWith(context.currentWord.toLowerCase()))
+        .filter(meta => meta.name.slice(1).startsWith(context.currentWord.toLowerCase()))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map(meta => ({
-          value: meta.name.slice(1), // Remove leading / for display (icon already shows it)
+          value: meta.name.slice(1),
+          label: meta.name,
           description: meta.description,
           type: 'command' as const,
-          insertText: meta.name, // But insert the full command with /
           enterBehavior: this.getCommandEnterBehavior(meta),
           ...(meta.destructive && { destructive: true }),
         }));
     }
 
-    if (!command || (child && !this.registry.getAll(true).some(meta => meta.name === command))) return [];
+    if (child && !this.registry.getAll(true).some(meta => meta.name === command)) return [];
     const literals = wordCount === 2 ? this.getSubcommandCompletions(command, subcommand ?? '') : [];
     if (command === '/model' && this.configManager) {
       const get = this.configManager.getValue.bind(this.configManager);
@@ -295,24 +257,11 @@ export class CompletionProvider {
       }));
     }
 
-    // Complete file paths for /focus (user typed "/focus ")
-    if (command === '/focus' && wordCount >= 2) {
-      return await this.getFileCompletions(context);
-    }
-
-    // Complete directory paths for /add-dir (user typed "/add-dir ")
-    if (command === '/add-dir' && wordCount >= 2) {
-      return await this.getFileCompletions(context);
-    }
-
-    // Complete file paths for /open (user typed "/open ")
-    // Show recent files first when no path typed, then fall back to file completions
-    if (command === '/open' && wordCount >= 2) {
-      const recentCompletions = this.getRecentFileCompletions(context.currentWord);
-      if (recentCompletions.length > 0) {
-        return recentCompletions;
-      }
-      return await this.getFileCompletions(context);
+    const accepts = this.registry.get(command)?.completion?.path;
+    if (accepts) {
+      // Files the agent touched come first, until a path is typed.
+      const recent = accepts === 'any' ? this.getRecentFileCompletions(context.currentWord) : [];
+      return recent.length ? this.settle(recent, context.currentWord, accepts) : this.getFileCompletions(context, accepts);
     }
 
     // Complete additional directories for /remove-dir (user typed "/remove-dir ")
@@ -387,7 +336,7 @@ export class CompletionProvider {
     return Boolean(args && /<[^>]+>/.test(args));
   }
 
-  private toSubcommandCompletion(subcommand: SubcommandEntry): Completion {
+  private toSubcommandCompletion(subcommand: SubcommandEntry): Suggestion {
     return {
       value: subcommand.name,
       ...(subcommand.destructive && { destructive: true }),
@@ -397,7 +346,7 @@ export class CompletionProvider {
     };
   }
 
-  private getSubcommandCompletions(commandName: string, prefix: string): Completion[] {
+  private getSubcommandCompletions(commandName: string, prefix: string): Suggestion[] {
     return this.registry.getSubcommands(commandName)
       .filter(sub => /^[a-z]/i.test(sub.name) && sub.name.startsWith(prefix))
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -407,7 +356,7 @@ export class CompletionProvider {
   /**
    * Get running process completions for /task kill command
    */
-  private async getRunningProcessCompletions(prefix: string): Promise<Completion[]> {
+  private async getRunningProcessCompletions(prefix: string): Promise<Suggestion[]> {
     try {
       const { ServiceRegistry } = await import('./ServiceRegistry.js');
       const registry = ServiceRegistry.getInstance();
@@ -458,7 +407,7 @@ export class CompletionProvider {
   /**
    * Get session name completions for /resume command
    */
-  private async getSessionNameCompletions(prefix: string): Promise<Completion[]> {
+  private async getSessionNameCompletions(prefix: string): Promise<Suggestion[]> {
     try {
       const { ServiceRegistry } = await import('./ServiceRegistry.js');
       const registry = ServiceRegistry.getInstance();
@@ -491,7 +440,7 @@ export class CompletionProvider {
   /**
    * Get additional directory completions for /remove-dir command
    */
-  private async getAdditionalDirectoryCompletions(prefix: string): Promise<Completion[]> {
+  private async getAdditionalDirectoryCompletions(prefix: string): Promise<Suggestion[]> {
     try {
       const { ServiceRegistry } = await import('./ServiceRegistry.js');
       const registry = ServiceRegistry.getInstance();
@@ -529,7 +478,7 @@ export class CompletionProvider {
    * Returns recently touched files from the FileInteractionTracker.
    * Falls back to empty array if no recent files or if user is typing a path.
    */
-  private getRecentFileCompletions(prefix: string): Completion[] {
+  private getRecentFileCompletions(prefix: string): Suggestion[] {
     try {
       // If user is typing a path (has separator or starts with . or ~), use file completions instead
       if (prefix && (prefix.includes('/') || prefix.includes('\\') || prefix.startsWith('.') || prefix.startsWith('~'))) {
@@ -583,7 +532,7 @@ export class CompletionProvider {
   /**
    * Get prompt completions for /prompt command
    */
-  private async getPromptLibraryCompletions(prefix: string): Promise<Completion[]> {
+  private async getPromptLibraryCompletions(prefix: string): Promise<Suggestion[]> {
     try {
       const { ServiceRegistry } = await import('./ServiceRegistry.js');
       const registry = ServiceRegistry.getInstance();
@@ -641,7 +590,7 @@ export class CompletionProvider {
   /**
    * Get plugin name completions
    */
-  private async getPluginNameCompletions(prefix: string): Promise<Completion[]> {
+  private async getPluginNameCompletions(prefix: string): Promise<Suggestion[]> {
     try {
       const { ServiceRegistry } = await import('./ServiceRegistry.js');
       const registry = ServiceRegistry.getInstance();
@@ -665,7 +614,7 @@ export class CompletionProvider {
   /**
    * Get configuration value completions for a given key
    */
-  private async getConfigValueCompletions(key: string, prefix: string): Promise<Completion[]> {
+  private async getConfigValueCompletions(key: string, prefix: string): Promise<Suggestion[]> {
     // Import config types dynamically
     const { DEFAULT_CONFIG, CONFIG_TYPES } = await import('../config/defaults.js');
 
@@ -761,7 +710,7 @@ export class CompletionProvider {
   /**
    * Get configuration key completions
    */
-  private async getConfigKeyCompletions(prefix: string): Promise<Completion[]> {
+  private async getConfigKeyCompletions(prefix: string): Promise<Suggestion[]> {
     // Import config types dynamically
     const { DEFAULT_CONFIG, CONFIG_TYPES } = await import('../config/defaults.js');
 
@@ -800,25 +749,24 @@ export class CompletionProvider {
   /**
    * Get bash completions (for !bash syntax)
    */
-  private async getBashCompletions(context: CompletionContext): Promise<Completion[]> {
-    // Remove the ! prefix
-    const bashCommand = context.lineStart.slice(1).trim();
-    const parts = bashCommand.split(/\s+/).filter(p => p.length > 0);
+  private async getBashCompletions(context: CompletionContext): Promise<Suggestion[]> {
+    const parts = context.lineStart.split(/\s+/).filter(p => p.length > 0);
 
     // Count words (including partial word at cursor)
     const hasTrailingSpace = /\s$/.test(context.lineStart);
     const wordCount = hasTrailingSpace ? parts.length + 1 : parts.length;
 
+    // Enter runs what is typed: another command is not a completion of it.
+    const settled = (suggestions: Suggestion[]) => suggestions.map(suggestion => ({ ...suggestion, settled: true }));
+
+    if (wordCount === 0) return [];
     // First word - complete command name from PATH
-    if (wordCount === 1) {
-      const prefix = parts[0] || '';
-      return await this.getCommandNameCompletions(prefix);
-    }
+    if (wordCount === 1) return settled(await this.getCommandNameCompletions(parts[0] ?? ''));
 
     // Subsequent words - complete file paths
     // Check if current word looks like a file path or is empty
     if (this.looksLikeFilePath(context.currentWord) || context.currentWord === '') {
-      return await this.getFileCompletions(context);
+      return settled(await this.getFileCompletions(context));
     }
 
     return [];
@@ -827,7 +775,7 @@ export class CompletionProvider {
   /**
    * Get command name completions from PATH
    */
-  private async getCommandNameCompletions(prefix: string): Promise<Completion[]> {
+  private async getCommandNameCompletions(prefix: string): Promise<Suggestion[]> {
     const commandNames = await this.getCommandNames();
     return commandNames
       .filter(name => name.startsWith(prefix))
@@ -847,7 +795,7 @@ export class CompletionProvider {
    * @param context - Completion context containing the current word and cursor position
    * @returns Array of file path completions sorted by relevance
    */
-  private async getFuzzyFilePathCompletions(context: CompletionContext): Promise<Completion[]> {
+  private async getFuzzyFilePathCompletions(context: CompletionContext): Promise<Suggestion[]> {
     try {
       // Strip the @ prefix from the query
       const query = context.currentWord.slice(1);
@@ -861,13 +809,13 @@ export class CompletionProvider {
       const results: FuzzyMatchResult[] = await this.fuzzyMatcher.search(query);
 
       // Map results to Completion format
-      return results.map(result => ({
+      return this.settle(results.map(result => ({
         value: result.filename, // Show just the filename in left label
         description: dirname(result.relativePath), // Show directory in right label
         type: result.isDirectory ? ('directory' as const) : ('file' as const),
         insertText: formatMentionPath(result.relativePath, result.isDirectory),
         continueInput: false,
-      }));
+      })), query);
     } catch (error) {
       logger.debug(`Fuzzy file path completion failed: ${formatError(error)}`);
       return [];
@@ -877,7 +825,7 @@ export class CompletionProvider {
   /**
    * Get file path completions
    */
-  private async getFileCompletions(context: CompletionContext): Promise<Completion[]> {
+  private async getFileCompletions(context: CompletionContext, accepts: PathArgument = 'any'): Promise<Suggestion[]> {
     try {
       let path = context.currentWord;
 
@@ -930,7 +878,7 @@ export class CompletionProvider {
       const entries = await fs.readdir(baseDir, { withFileTypes: true });
 
       // Filter and map to completions
-      const completions: Completion[] = [];
+      const completions: Suggestion[] = [];
       const lastSeparator = Math.max(
         context.currentWord.lastIndexOf('/'),
         context.currentWord.lastIndexOf('\\')
@@ -939,7 +887,9 @@ export class CompletionProvider {
 
       for (const entry of entries) {
         if (entry.name.startsWith(searchPattern) || searchPattern === '') {
-          const isDir = entry.isDirectory();
+          const isDir = entry.isDirectory() || (entry.isSymbolicLink() && classifyPath(`${baseDir}/${entry.name}`) === 'directory');
+          // Only a directory leads anywhere when one is asked for.
+          if (accepts === 'directory' && !isDir) continue;
 
           completions.push({
             value: isDir ? `${entry.name}/` : entry.name,
@@ -963,12 +913,19 @@ export class CompletionProvider {
         return a.value.localeCompare(b.value);
       });
 
-      return completions.slice(0, BUFFER_SIZES.MAX_COMPLETION_RESULTS); // Limit to 20 results
+      return this.settle(completions.slice(0, BUFFER_SIZES.MAX_COMPLETION_RESULTS), context.currentWord, accepts);
     } catch (error) {
       // Directory doesn't exist or can't be read - this is expected for new installations
       logger.debug(`Unable to read command directory: ${formatError(error)}`);
       return [];
     }
+  }
+
+  /** Leave Enter to the typed path once that is one the argument can be. */
+  private settle(suggestions: Suggestion[], typed: string, accepts: PathArgument = 'any'): Suggestion[] {
+    const kind = typed && classifyPath(typed);
+    return kind && (accepts === 'any' || kind === accepts)
+      ? suggestions.map(suggestion => ({ ...suggestion, settled: true })) : suggestions;
   }
 
   /**

@@ -31,7 +31,8 @@ export interface DialogController {
   answer<K extends AgentRequest['kind']>(request: Extract<AgentRequest, { kind: K }>, answer: RequestAnswer[K]): void;
 }
 
-export function useDialogController(onInstruct: (instruction: string) => void): DialogController {
+/** `onInstruct` gets the instance id of the agent that asked. */
+export function useDialogController(onInstruct: (instruction: string, agentId: string | undefined) => void): DialogController {
   const stream = useActivityStreamContext();
   const [requests, setRequests] = useState<readonly AgentRequest[]>([]);
   // Ahead of the rendered state when several events arrive between renders.
@@ -84,12 +85,12 @@ export function useDialogController(onInstruct: (instruction: string) => void): 
         if (!current.current.some(item => item.id === request.id)) return;
         update({ type: 'withdrawn', id: request.id });
         // The signature pairs each kind of request with its answer.
-        const sent = { ...request, answer } as { [K in AgentRequest['kind']]: { kind: K; answer: RequestAnswer[K] } }[AgentRequest['kind']];
+        const sent = { ...request, answer } as { [K in AgentRequest['kind']]: Extract<AgentRequest, { kind: K }> & { answer: RequestAnswer[K] } }[AgentRequest['kind']];
         switch (sent.kind) {
           case 'permission': {
             const { choice, instruction } = sent.answer;
             // The agent reads the instruction when the denial returns control to it.
-            if (choice === PermissionChoice.INSTRUCT) instruct.current(instruction);
+            if (choice === PermissionChoice.INSTRUCT) instruct.current(instruction, sent.request.agentId);
             respond(request.id, ActivityEventType.PERMISSION_RESPONSE, { choice });
             return;
           }

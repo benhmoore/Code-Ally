@@ -3,12 +3,21 @@ import { generateMessageId } from '../utils/id.js';
 export interface PendingConversationInput {
   readonly id: string;
   readonly text: string;
-  readonly status?: 'not_sent';
+  /** Paused by an interrupt until `resume`, or left over when the conversation closed. */
+  readonly status?: 'paused' | 'not_sent';
+}
+
+export interface EnqueueOptions {
+  /** Not from a person, so it does not belong in the editable queue. */
+  internal?: boolean;
+  /** An interrupt pauses it instead of discarding it. Only for a sender who can resume it. */
+  pausable?: boolean;
 }
 
 interface PendingOperation {
   input: PendingConversationInput;
   internal: boolean;
+  pausable: boolean;
   execute: (text: string, signal: AbortSignal) => Promise<void>;
   settle: (error?: unknown) => void;
 }
@@ -24,17 +33,20 @@ export class ConversationInputQueue {
   private activeController?: AbortController;
   private activeOperation?: PendingOperation;
   private activeStarted = false;
+  /** Work that runs next to a turn rather than after it. */
+  private readonly beside = new Set<AbortController>();
 
   constructor(private readonly isBusy: () => boolean) {}
 
-  hasPending(): boolean { return this.pending.length > 0; }
+  /** Whether something waits that will run by itself. */
+  hasPending(): boolean { return this.next() >= 0; }
 
-  isExecuting(): boolean { return this.active || this.held; }
+  isExecuting(): boolean { return this.active || this.held || this.beside.size > 0; }
 
   /** Reserve an idle owner while its non-turn resources are rebound. */
   holdWhileIdle(): () => void {
     if (this.closed) throw new Error('Conversation is closed');
-    if (this.active || this.held || this.pending.length || this.isBusy()) {
+    if (this.isExecuting() || this.hasPending() || this.isBusy()) {
       throw new Error('Wait for active and queued work to finish before changing conversation state');
     }
     this.held = true;
@@ -49,10 +61,11 @@ export class ConversationInputQueue {
   }
 
   whenIdle(): Promise<void> {
-    if (!this.active && !this.held && !this.pending.length) return Promise.resolve();
+    const idle = () => !this.isExecuting() && !this.hasPending();
+    if (idle()) return Promise.resolve();
     return new Promise(resolve => {
       const unsubscribe = this.subscribe(() => {
-        if (!this.active && !this.held && !this.pending.length) { unsubscribe(); resolve(); }
+        if (idle()) { unsubscribe(); resolve(); }
       });
     });
   }
@@ -63,12 +76,13 @@ export class ConversationInputQueue {
     return () => { this.listeners.delete(listener); };
   };
 
-  enqueue(text: string, execute: (text: string, signal: AbortSignal) => Promise<void>, internal = false): Promise<void> {
+  enqueue(text: string, execute: (text: string, signal: AbortSignal) => Promise<void>,
+    { internal = false, pausable = false }: EnqueueOptions = {}): Promise<void> {
     if (this.closed) return Promise.reject(new Error('Conversation is closed'));
     if (!text.trim()) return Promise.resolve();
     const completion = new Promise<void>((resolve, reject) => {
       this.pending.push({
-        input: { id: generateMessageId(), text }, execute, internal,
+        input: { id: generateMessageId(), text }, execute, internal, pausable,
         settle: error => error === undefined ? resolve() : reject(error),
       });
     });
@@ -80,7 +94,7 @@ export class ConversationInputQueue {
   edit(id: string, text: string): boolean {
     const operation = this.pending.find(item => item.input.id === id);
     if (!operation || !text.trim()) return false;
-    operation.input = { id, text };
+    operation.input = { ...operation.input, text };
     this.publish();
     return true;
   }
@@ -100,22 +114,65 @@ export class ConversationInputQueue {
     return operation!.input;
   }
 
-  clear(): void {
-    const discarded = this.pending.splice(0);
-    discarded.forEach(operation => operation.settle());
+  /** Run something next to the turn in progress. What waits for a turn waits for it too. */
+  async runBeside(execute: (signal: AbortSignal) => Promise<void>): Promise<void> {
+    if (this.closed) throw new Error('Conversation is closed');
+    const controller = new AbortController();
+    this.beside.add(controller);
+    this.listeners.forEach(listener => listener());
+    try {
+      // The conversation is being rebound, and it is about the one after that.
+      if (this.held) await new Promise<void>(resolve => {
+        const unsubscribe = this.subscribe(() => {
+          if (!this.held || this.closed) { unsubscribe(); resolve(); }
+        });
+      });
+      if (!controller.signal.aborted) await execute(controller.signal);
+    } finally {
+      this.beside.delete(controller);
+      this.listeners.forEach(listener => listener());
+      this.drain();
+    }
+  }
+
+  /** Stop what runs. What a person queued stays, and waits until they say so. */
+  interrupt(): void {
+    if (this.closed) return;
+    this.activeController?.abort();
+    this.beside.forEach(controller => controller.abort());
+    if (this.activeOperation?.pausable && !this.activeStarted) {
+      this.pending.unshift(this.activeOperation);
+      this.activeOperation = undefined;
+    }
+    const waiting = this.pending;
+    this.pending = waiting.filter(operation => operation.pausable);
+    waiting.filter(operation => !operation.pausable).forEach(operation => operation.settle());
+    this.setPaused(true);
+  }
+
+  /** Send what an interrupt paused, in order. */
+  resume(): void {
+    if (this.closed) return;
+    this.setPaused(false);
+    this.drain();
+  }
+
+  private setPaused(paused: boolean): void {
+    for (const operation of this.pending) {
+      const { id, text } = operation.input;
+      operation.input = { id, text, ...(paused && { status: 'paused' as const }) };
+    }
     this.publish();
   }
 
-  cancel(): void {
-    this.activeController?.abort();
-    this.clear();
-  }
+  private next(): number { return this.pending.findIndex(operation => !operation.input.status); }
 
   /** Called after the entire turn has settled, including cleanup and persistence. */
   drain = (): void => {
-    if (this.closed || this.active || this.held || this.isBusy()) return;
-    const operation = this.pending.shift();
-    if (!operation) return;
+    if (this.closed || this.isExecuting() || this.isBusy()) return;
+    const index = this.next();
+    if (index < 0) return;
+    const [operation] = this.pending.splice(index, 1) as [PendingOperation];
     this.active = true;
     this.publish();
     const controller = new AbortController();
@@ -129,8 +186,12 @@ export class ConversationInputQueue {
         this.activeStarted = true;
         return operation.execute(operation.input.text, controller.signal);
       })
-      .then(() => operation.settle(), error => operation.settle(error))
-      .finally(() => {
+      .then(() => undefined, (error: unknown) => error)
+      .then(error => {
+        // An interrupt before it began has put it back in the queue.
+        if (this.activeOperation === operation) operation.settle(error);
+        // The person has moved on from what they interrupted.
+        if (!operation.internal && !controller.signal.aborted) this.setPaused(false);
         this.active = false;
         this.activeController = undefined;
         this.activeOperation = undefined;
@@ -143,6 +204,7 @@ export class ConversationInputQueue {
     if (this.closed) return;
     this.closed = true;
     this.activeController?.abort();
+    this.beside.forEach(controller => controller.abort());
     const undelivered = this.pending.splice(0);
     if (this.activeOperation && !this.activeStarted) undelivered.unshift(this.activeOperation);
     this.snapshot = undelivered.filter(operation => !operation.internal).map(operation => ({ ...operation.input, status: 'not_sent' }));

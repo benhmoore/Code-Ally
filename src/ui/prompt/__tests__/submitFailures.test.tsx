@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { EventEmitter } from 'node:events';
 import { Box, render } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,11 +8,12 @@ import { ToolManager } from '../../../tools/ToolManager.js';
 import { DEFAULT_CONFIG } from '../../../config/defaults.js';
 import { ActivityStream } from '../../../services/ActivityStream.js';
 import { ModelCapabilitiesIndex } from '../../../services/ModelCapabilitiesIndex.js';
-import type { Message } from '../../../types/index.js';
-import type { AppActions } from '../../contexts/AppContext.js';
+import { primaryRoute } from '../../../services/ConversationRoute.js';
+import { ServiceRegistry } from '../../../services/ServiceRegistry.js';
 import { MessageDisplay } from '../../components/MessageDisplay.js';
-import { useInputHandlers, type InputHandlers } from '../useInputHandlers.js';
-import { useConversationSelector } from '../useConversationSelector.js';
+import { useConversationSelector } from '../../hooks/useConversationSelector.js';
+import { parsePrompt } from '../parsePrompt.js';
+import { createSubmitter } from '../submit.js';
 
 vi.mock('../../../utils/terminal.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../../utils/terminal.js')>(),
@@ -41,22 +42,29 @@ function mount(stream = false) {
   });
   cleanups.push(() => agent.cleanup());
   const stdout = new Stdout();
-  let handlers!: InputHandlers;
-  let frontend: Message[] = [];
   function Harness() {
-    const [display, setDisplay] = useState<Message[]>([]);
-    frontend = display;
     const messages = useConversationSelector(agent.getSession(), view => view.messages);
-    handlers = useInputHandlers(null, { id: 'main', kind: 'primary', agent, activityStream, isAvailable: () => true }, {
-      addMessage: (message: Message) => setDisplay(previous => [...previous, message]), setContextUsage: () => {},
-    } as unknown as AppActions, { open: () => {}, insert: () => {}, resume: async () => {} });
-    return <Box flexDirection="column">{[...messages, ...display].map((message, index) =>
+    return <Box flexDirection="column">{messages.map((message, index) =>
       <MessageDisplay key={message.id ?? index} message={message}/>)}</Box>;
   }
   const instance = render(<Harness/>, { stdout: stdout as unknown as NodeJS.WriteStream,
     debug: true, patchConsole: false, exitOnCtrlC: false });
   cleanups.push(() => instance.unmount());
-  return { agent, stdout, wake: (text: string) => handlers.handleTaskWake(text), submit: (text: string) => handlers.handleInput(text), frontend: () => frontend };
+  const submitter = createSubmitter({
+    registry: ServiceRegistry.getInstance(), commands: null,
+    terminal: { open: () => {}, insert: () => {}, resume: async () => {} }, notify: () => {},
+  });
+  const route = primaryRoute(agent, activityStream);
+  return {
+    agent, stdout,
+    wake: (text: string) => submitter.wake(text, route),
+    submit: (text: string) => submitter.submit('send', parsePrompt(text), route),
+    /** Errors the model does not know about. */
+    shownErrors: () => {
+      const recorded = new Set(agent.getMessages().map(({ id }) => id));
+      return agent.getSession().getSnapshot().messages.filter(({ id, metadata }) => metadata?.isError && !recorded.has(id));
+    },
+  };
 }
 function brokenStream() {
   let delivered = false;
@@ -81,7 +89,7 @@ describe('one owner presents terminal failures', () => {
     expect(plain(ui.stdout.frames.join(''))).not.toContain('private shell output');
   });
 
-  it.each(['http400', 'partial'] as const)('renders one canonical error audit for %s through the input hook', async kind => {
+  it.each(['http400', 'partial'] as const)('renders one canonical error audit for %s', async kind => {
     const fetch = vi.fn();
     if (kind === 'http400') fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Fixture request rejected' }), { status: 400 }));
     else fetch.mockResolvedValueOnce(brokenStream()).mockResolvedValueOnce(brokenStream());
@@ -94,7 +102,7 @@ describe('one owner presents terminal failures', () => {
     const audits = ui.agent.getMessages().filter(message => message.metadata?.isError);
     expect(audits).toHaveLength(1);
     expect(audits[0]?.id).toBe(outcome.errorAuditId);
-    expect(ui.frontend()).toHaveLength(0);
+    expect(ui.shownErrors()).toHaveLength(0);
     const needle = kind === 'http400' ? 'Fixture request rejected' : 'Model stream failed after one recovery attempt';
     await vi.waitFor(() => expect(plain(ui.stdout.frames.at(-1) ?? '').split(needle)).toHaveLength(2));
     if (kind === 'partial') expect(plain(ui.stdout.frames.at(-1) ?? '')).toContain('Retained partial evidence.');
@@ -102,8 +110,8 @@ describe('one owner presents terminal failures', () => {
     // A stale prior audit cannot hide an unrelated error before Agent admission.
     vi.spyOn(ui.agent, 'sendMessage').mockRejectedValueOnce(new Error('Preparation fixture failed'));
     await ui.submit('Try preparation');
-    await vi.waitFor(() => expect(ui.frontend()).toHaveLength(1));
-    expect(ui.frontend()[0]?.content).toBe('Error: Preparation fixture failed');
+    await vi.waitFor(() => expect(ui.shownErrors()).toHaveLength(1));
+    expect(ui.shownErrors()[0]?.content).toBe('Error: Preparation fixture failed');
   });
 
   it('keeps interruption presentation visible and distinct from failed audit state', async () => {
@@ -115,7 +123,7 @@ describe('one owner presents terminal failures', () => {
     await ui.submit('Cancel fixture');
     expect(ui.agent.getTurnSnapshot()).toMatchObject({ state: 'interrupted', errorAuditId: undefined });
     expect(ui.agent.getMessages().filter(message => message.metadata?.isError)).toHaveLength(0);
-    await vi.waitFor(() => expect(ui.frontend()).toHaveLength(1));
-    expect(ui.frontend()[0]?.content).toContain('Interrupted');
+    await vi.waitFor(() => expect(ui.shownErrors()).toHaveLength(1));
+    expect(ui.shownErrors()[0]?.content).toContain('Interrupted');
   });
 });

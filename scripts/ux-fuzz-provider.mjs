@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Deterministic loopback-only Ollama fixture. Never contacts a model or executes commands.
  * node scripts/ux-fuzz-provider.mjs --port 11435 --workdir /tmp/ally-ux --trace /tmp/ally-ux/trace.jsonl
- * Prompt markers: UX:markdown|thinking|question|questions|permission|edit|late-permission|requests|plan|background|delegate|failure|slow|tool-error.
+ * Prompt markers: UX:markdown|thinking|question|questions|permission|edit|late-permission|requests|plan|background|delegate|delegate-permission|failure|slow|tool-error.
  * edit changes the file that permission wrote. late-permission waits six seconds before asking; requests asks for two permissions and one answer in the same response.
  * Each marker produces at most one tool per user turn; subsequent tool results get a final answer.
  */
@@ -238,6 +238,11 @@ function response(body) {
     delegate: call('agent', {
       task_prompt: 'UX:child Reply with Fixture child complete. Do not use tools.',
       description: 'Fixture child',
+      thoroughness: 'quick',
+    }),
+    'delegate-permission': call('agent', {
+      task_prompt: 'UX:permission Write the fixture file.',
+      description: 'Fixture writing child',
       thoroughness: 'quick',
     }),
     'command-error': call('bash', {

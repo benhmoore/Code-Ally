@@ -16,7 +16,7 @@ export class FocusCommand extends Command {
     name: '/focus',
     description: 'Set focus to a specific path',
     helpCategory: 'Project',
-    completion: { enterBehavior: 'insert' },
+    completion: { enterBehavior: 'insert', path: 'directory' },
     subcommands: [
       { name: '<path>', description: 'Set focus to directory' },
     ],

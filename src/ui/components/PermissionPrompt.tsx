@@ -30,8 +30,10 @@ export interface PermissionRequest {
   /** Set once the agent has been told the user has not answered. */
   phase?: PermissionPhase;
   explanation?: PermissionDecision['explanation'];
-  /** The delegate that is asking; absent for Ally itself. */
-  agentName?: string;
+  /** An agent working for Ally asks, not Ally itself. */
+  delegated?: boolean;
+  /** Instance id of the agent that is asking. */
+  agentId?: string;
 }
 
 export interface PermissionPromptProps {
@@ -99,7 +101,7 @@ export function PermissionPrompt({
   const theme = useTheme();
   const choices = useRequestChoices(request.options.map(id => ({
     id,
-    label: permissionChoiceLabel(id, request.agentName),
+    label: permissionChoiceLabel(id, request.delegated),
     takesText: id === PermissionChoice.INSTRUCT,
   })), onAnswer);
   const admission = useRef({ request, id: request.requestId, mode: requestedPermissionMode });

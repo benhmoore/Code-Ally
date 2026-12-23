@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { ConversationView } from '../ConversationView.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
-import { InputPrompt } from '../InputPrompt.js';
+import { Prompt } from './helpers/prompt.js';
 import type { Message } from '../../../types/index.js';
 import type { CompletionProvider } from '../../../services/CompletionProvider.js';
 
@@ -32,7 +32,7 @@ const strip = (value: string) => value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 function surface(messages: Message[] = [], options: { rows?: number; columns?: number; stream?: string; draft?: string; footer?: React.ReactNode } = {}) {
   return <TerminalContext.Provider value={deriveWidths(options.columns ?? 80, options.rows ?? 24)}>
     <BottomAlignedLayout historyKey={0} footer={options.footer ?? <Box flexDirection="column">
-      <Text>READY</Text><InputPrompt prominent onSubmit={() => {}} draft={{ text: options.draft ?? '', cursor: options.draft?.length ?? 0 }}/><Text>MODEL</Text>
+      <Text>READY</Text><Prompt key={options.draft} text={options.draft}/><Text>MODEL</Text>
     </Box>}>
       <ConversationView messages={messages} streamingContent={options.stream} staticRemountKey={0} config={{ model: 'test' }}/>
     </BottomAlignedLayout>
@@ -96,11 +96,11 @@ describe('bottom interaction layout', () => {
 
   it('remeasures locally opened completion menus without moving the footer offscreen', async () => {
     const completionProvider = { getCompletions: async () => Array.from({ length: 20 }, (_, i) => ({
-      value: `command${i}`, type: 'command', insertText: `/command${i}`,
+      value: `command${i}`, type: 'command', insertText: `/command${i}`, replaceStart: 0, replaceEnd: 3,
     })) } as unknown as CompletionProvider;
     const { stdout, stdin } = mount(surface([], { rows: 14, columns: 50, footer:
       <Box flexDirection="column"><Text>READY</Text>
-        <InputPrompt prominent onSubmit={() => {}} completionProvider={completionProvider}/>
+        <Prompt completions={completionProvider}/>
         <Text>MODEL</Text>
       </Box> }));
     await settle();

@@ -1,10 +1,9 @@
 /** What is entered in a form so far, and what Enter does with it. How it is drawn is in `Fields`. */
+import { editorState, type EditorState } from '../prompt/editor.js';
 import type { ChoiceField, Field, Value, Values } from './page.js';
 
-export interface FieldDraft {
-  /** The value of a text field, or the custom answer to a choice. */
-  text: string;
-  cursor: number;
+/** The text is the value of a text field, or the custom answer to a choice. */
+export interface FieldDraft extends EditorState {
   chosen: readonly string[];
   /** The option the arrows are on. The one after the last is the custom answer. */
   option: number;
@@ -28,7 +27,7 @@ function startField(field: Field): FieldDraft {
   const text = field.kind === 'text' ? field.initial ?? '' : '';
   const chosen = field.kind === 'choice' ? field.initial ?? [] : [];
   const option = field.kind === 'choice' ? field.options.findIndex(({ id }) => id === chosen[0]) : 0;
-  return { text, cursor: text.length, chosen, option: Math.max(0, option) };
+  return { ...editorState(text), chosen, option: Math.max(0, option) };
 }
 
 /** A form can gain a field while it is open, so what was not entered yet is filled in. */

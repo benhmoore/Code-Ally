@@ -105,6 +105,7 @@ export function canGroupToolCall(toolCall: ToolCallTreeNode, recoveredFailures?:
   return (
     (toolCall.status === 'success' || recovered) &&
     !toolCall.expanded &&
+    !toolCall.userCommand &&
     !toolCall.interjections?.length &&
     !toolCall.acknowledgments?.length &&
     (toolCall.mcp ? !toolCall.mcp.warning

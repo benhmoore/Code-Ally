@@ -49,6 +49,8 @@ export interface ToolCallContext {
   thinkingDuration?: number;
   /** Timestamp when actual execution started (after permission granted, if applicable) */
   executionStartTime?: number;
+  /** The user ran it themselves, with `!` */
+  userCommand?: true;
 }
 
 /**
@@ -377,6 +379,7 @@ export interface ToolCallStartActivityData {
   alwaysShowFullOutput?: boolean;
   isLinkedPlugin?: boolean;
   hideToolName?: boolean;
+  userCommand?: true;
 }
 
 export interface ToolCallEndActivityData {
@@ -526,6 +529,8 @@ export interface ToolCallState {
   };
   /** Hide tool name, show only subtext */
   hideToolName?: boolean;
+  /** The user ran it themselves, with `!`. */
+  userCommand?: true;
 }
 
 /**

@@ -1,0 +1,138 @@
+/** Where a message is written: the text, its history, its suggestions and the keys that send it. */
+import React from 'react';
+import { Box } from 'ink';
+import type { Agent } from '@agent/Agent.js';
+import { IMAGE_PREVIEW } from '@config/constants.js';
+import type { CommandHistory } from '@services/CommandHistory.js';
+import type { CompletionProvider } from '@services/CompletionProvider.js';
+import { attachDroppedImages, imageTokenSpans } from '@services/ImageAttachments.js';
+import type { PermissionMode } from '../../security/PermissionMode.js';
+import { useBottomLayout } from '../components/BottomAlignedLayout.js';
+import { ImageStrip } from '../components/ImageStrip.js';
+import { useTerminalDimensions } from '../contexts/TerminalContext.js';
+import { useAttachedImages } from '../hooks/useAttachedImages.js';
+import { useTerminalRows } from '../hooks/useTerminalRows.js';
+import { useKeyGuard, useKeys } from '../keys/KeyRouter.js';
+import { useTheme } from '../theme/ThemeProvider.js';
+import { CompletionList } from './CompletionList.js';
+import { EMPTY_EDITOR, type EditorState } from './editor.js';
+import { parsePrompt, type ParsedPrompt } from './parsePrompt.js';
+import type { SubmitIntent } from './submit.js';
+import { TextInput } from './TextInput.js';
+import { useCompletions } from './useCompletions.js';
+import { usePromptHistory } from './usePromptHistory.js';
+
+/** Terminals shorter than this have no rows to spare for a border. */
+const BORDER_ROWS = 14;
+
+export interface ComposerProps {
+  draft: EditorState;
+  onDraftChange: (next: EditorState) => void;
+  /** Send a prompt. False when it could not be sent, so that it stays here. */
+  onSubmit: (intent: SubmitIntent, prompt: ParsedPrompt) => boolean;
+  /** Enter on an empty prompt. */
+  onEmptySubmit?: () => void;
+  /** Down from an empty prompt. */
+  onOpenFleet?: () => void;
+  history?: CommandHistory;
+  completions?: CompletionProvider;
+  /** Its messages say which image numbers are taken. */
+  agent?: Agent;
+  /** The conversation is one of a delegated agent. */
+  child?: boolean;
+  /** The agent has finished, so there is nobody to write to. What was being written stays. */
+  finished?: boolean;
+  /** The keys are elsewhere for now; text still ends up here. */
+  focused?: boolean;
+  permissionMode?: PermissionMode;
+  /** The draft was put here, by a saved prompt or a rewind, and is not edited yet. */
+  inserted?: boolean;
+}
+
+export function Composer({
+  draft, onDraftChange, onSubmit, onEmptySubmit, onOpenFleet, history, completions, agent,
+  child = false, finished = false, focused = true, permissionMode = 'manual', inserted = false,
+}: ComposerProps) {
+  const theme = useTheme();
+  const layout = useBottomLayout();
+  const rows = useTerminalRows();
+  const { innerWidth } = useTerminalDimensions();
+  const attachedImages = useAttachedImages(draft.text);
+  const { mode } = parsePrompt(draft.text);
+
+  const recall = usePromptHistory(history, draft, onDraftChange);
+  const submit = (intent: SubmitIntent, text = draft.text): void => {
+    const prompt = parsePrompt(text);
+    if (!text.trim()) {
+      onEmptySubmit?.();
+      return;
+    }
+    if (!onSubmit(intent, prompt)) return;
+    layout?.transcript.current?.followLatest();
+    onDraftChange(recall.leave() ?? { ...EMPTY_EDITOR, kill: draft.kill });
+    menu.close();
+  };
+  const menu = useCompletions({
+    provider: completions, draft, child, enabled: !recall.untouched && !finished,
+    onChange: onDraftChange, onSend: text => submit('send', text),
+  });
+
+  // Ahead of the editor.
+  useKeyGuard('composer', action => {
+    switch (action) {
+      case 'backgroundAndSend': submit('background-and-send'); return true;
+      case 'queue': submit('queue'); return true;
+      case 'complete': void menu.load(); return true;
+      // The arrows go on through the history until the recalled prompt is edited.
+      case 'up': if (recall.untouched) recall.older(); return recall.untouched;
+      case 'down': return recall.untouched && recall.newer();
+      default: return false;
+    }
+  });
+  // Behind it: the arrows arrive here from the first and the last row.
+  useKeys('composer', action => {
+    if (action === 'up') {
+      recall.older();
+      return true;
+    }
+    if (action !== 'down') return false;
+    if (!recall.newer() && !draft.text) onOpenFleet?.();
+    return true;
+  });
+
+  const paste = (text: string): string | undefined => {
+    // A shell command needs the path itself.
+    if (mode === 'shell') return undefined;
+    return attachDroppedImages(text, [draft.text, ...(agent?.getMessages() ?? []).map(message => message.content)]);
+  };
+
+  // Unrestricted approval stays visible whatever is being typed.
+  const tone = permissionMode === 'allow-all' ? theme.danger
+    : inserted ? theme.accent
+      : mode === 'shell' || mode === 'memory' ? theme.info : undefined;
+
+  if (finished && !draft.text) return null;
+  return (
+    <Box flexDirection="column" width="100%">
+      {/* Above the text that names them, aligned with it inside the border */}
+      {rows >= IMAGE_PREVIEW.MIN_PROMPT_TERMINAL_ROWS && (
+        <ImageStrip images={attachedImages} width={innerWidth} paddingLeft={2} marginTop={1}/>
+      )}
+      <TextInput
+        value={draft}
+        onChange={onDraftChange}
+        onSubmit={() => submit('send')}
+        transformPaste={paste}
+        atoms={imageTokenSpans}
+        showCursor={focused}
+        multiline
+        placeholder="Type a message…"
+        bordered={rows >= BORDER_ROWS}
+        tone={tone}
+        maxVisibleRows={Math.max(1, Math.min(5, Math.floor(rows / 6)))}
+        showPrompt
+      />
+      {menu.menu && <CompletionList {...menu.menu} maxHeight={Math.max(1, Math.min(4, Math.floor(rows / 8)))}/>}
+    </Box>
+  );
+}

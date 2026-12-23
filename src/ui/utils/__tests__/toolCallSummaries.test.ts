@@ -337,3 +337,8 @@ describe('toolCallSummaries', () => {
     });
   });
 });
+
+test('never folds a command of the user into a group', () => {
+  expect(canGroupToolCall(createToolCall('call-1', 'read'))).toBe(true);
+  expect(canGroupToolCall(createToolCall('call-1', 'read', { userCommand: true }))).toBe(false);
+});

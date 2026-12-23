@@ -39,19 +39,20 @@ describe('ConversationInputQueue', () => {
     expect(order).toEqual(['first', 'next']);
   });
 
-  it('cancels both admitted preparation and waiting work without touching another conversation', async () => {
+  it('discards what nobody can resume when it is interrupted, without touching another conversation', async () => {
     const queue = new ConversationInputQueue(() => false);
     const other = new ConversationInputQueue(() => true);
     const execute = vi.fn(async () => {});
     const first = queue.enqueue('first', execute);
     const second = queue.enqueue('second', execute);
     const independent = other.enqueue('other', execute);
-    queue.cancel();
+    queue.interrupt();
     await Promise.all([first, second]);
+    await tick();
     expect(execute).not.toHaveBeenCalled();
     expect(queue.getSnapshot()).toEqual([]);
-    expect(other.getSnapshot()[0]?.text).toBe('other');
-    other.clear();
+    expect(other.getSnapshot()[0]).toMatchObject({ text: 'other' });
+    other.close();
     await independent;
   });
 
@@ -76,4 +77,151 @@ it('retains a follow-up admitted at the boundary if delegation closes before exe
   await tick();
   expect(execute).not.toHaveBeenCalled();
   expect(queue.getSnapshot()).toEqual([expect.objectContaining({ text: 'boundary message', status: 'not_sent' })]);
+});
+
+describe('an interrupt', () => {
+  const pausable = { pausable: true };
+  /** A queue with a turn in progress that ends when its signal says so. */
+  function running() {
+    const order: string[] = [];
+    const queue = new ConversationInputQueue(() => false);
+    const execute = async (text: string) => { order.push(text); };
+    const turn = queue.enqueue('turn', async (text, signal) => {
+      order.push(text);
+      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    }, pausable);
+    return { queue, order, turn, execute };
+  }
+  const shown = (queue: ConversationInputQueue) => queue.getSnapshot().map(({ text, status }) => [text, status]);
+
+  it('stops the active item and keeps the rest until it is resumed, in order', async () => {
+    const { queue, order, turn, execute } = running();
+    const waiting = [queue.enqueue('one', execute, pausable), queue.enqueue('two', execute, pausable)];
+    await tick();
+    queue.interrupt();
+    await turn;
+    await tick();
+    expect(order).toEqual(['turn']);
+    expect(shown(queue)).toEqual([['one', 'paused'], ['two', 'paused']]);
+    expect(queue.hasPending()).toBe(false);
+    await queue.whenIdle();
+    queue.resume();
+    await Promise.all(waiting);
+    expect(order).toEqual(['turn', 'one', 'two']);
+    expect(shown(queue)).toEqual([]);
+  });
+
+  it('lets the next message go first, and what was paused after it', async () => {
+    const { queue, order, turn, execute } = running();
+    const one = queue.enqueue('one', execute, pausable);
+    await tick();
+    queue.interrupt();
+    await turn;
+    await queue.enqueue('next', execute, pausable);
+    await one;
+    expect(order).toEqual(['turn', 'next', 'one']);
+  });
+
+  it('keeps the rest paused when the message after it is interrupted too, or is not from a person', async () => {
+    const { queue, turn, execute } = running();
+    void queue.enqueue('one', execute, pausable);
+    await tick();
+    queue.interrupt();
+    await turn;
+    await queue.enqueue('a report', execute, { internal: true });
+    await tick();
+    expect(shown(queue)).toEqual([['one', 'paused']]);
+    const next = queue.enqueue('next', async (_text, signal) => {
+      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    }, pausable);
+    await tick();
+    queue.interrupt();
+    await next;
+    await tick();
+    expect(shown(queue)).toEqual([['one', 'paused']]);
+  });
+
+  it('puts a message back that had not begun', async () => {
+    const queue = new ConversationInputQueue(() => false);
+    const execute = vi.fn(async () => {});
+    const early = queue.enqueue('early', execute, pausable);
+    queue.interrupt();
+    await tick();
+    expect(execute).not.toHaveBeenCalled();
+    expect(shown(queue)).toEqual([['early', 'paused']]);
+    queue.resume();
+    await early;
+    expect(execute).toHaveBeenCalledExactlyOnceWith('early', expect.any(AbortSignal));
+  });
+
+  it('leaves paused messages open to editing and removal', async () => {
+    const { queue, turn, execute } = running();
+    const one = queue.enqueue('one', execute, pausable);
+    void queue.enqueue('two', execute, pausable);
+    await tick();
+    queue.interrupt();
+    await turn;
+    const [first, second] = queue.getSnapshot();
+    expect(queue.edit(second!.id, 'edited')).toBe(true);
+    expect(queue.remove(first!.id)?.text).toBe('one');
+    await one;
+    expect(shown(queue)).toEqual([['edited', 'paused']]);
+  });
+});
+
+describe('work beside a turn', () => {
+  it('starts at once, and what is queued waits for it', async () => {
+    let busy = true;
+    const queue = new ConversationInputQueue(() => busy);
+    const order: string[] = [];
+    let finish!: () => void;
+    const command = queue.runBeside(async () => {
+      order.push('command');
+      await new Promise<void>(resolve => { finish = resolve; });
+    });
+    const next = queue.enqueue('next', async text => { order.push(text); });
+    expect(order).toEqual(['command']);
+    expect(queue.isExecuting()).toBe(true);
+    busy = false;
+    queue.drain();
+    await tick();
+    expect(order).toEqual(['command']);
+    finish();
+    await Promise.all([command, next]);
+    expect(order).toEqual(['command', 'next']);
+  });
+
+  it('is stopped by an interrupt and by closing', async () => {
+    for (const stop of ['interrupt', 'close'] as const) {
+      const queue = new ConversationInputQueue(() => false);
+      const signals: AbortSignal[] = [];
+      const work = queue.runBeside(signal => {
+        signals.push(signal);
+        return new Promise(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+      });
+      queue[stop]();
+      await work;
+      expect(signals[0]!.aborted).toBe(true);
+    }
+  });
+
+  it('reports a failure and frees the conversation', async () => {
+    const queue = new ConversationInputQueue(() => false);
+    await expect(queue.runBeside(async () => { throw new Error('failed'); })).rejects.toThrow('failed');
+    expect(queue.isExecuting()).toBe(false);
+    queue.close();
+    await expect(queue.runBeside(vi.fn())).rejects.toThrow('closed');
+  });
+
+  it('waits while the conversation is being rebound', async () => {
+    const queue = new ConversationInputQueue(() => false);
+    const release = queue.holdWhileIdle();
+    const execute = vi.fn(async () => {});
+    const work = queue.runBeside(execute);
+    await tick();
+    expect(execute).not.toHaveBeenCalled();
+    release();
+    await work;
+    expect(execute).toHaveBeenCalledOnce();
+  });
 });

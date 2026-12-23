@@ -55,6 +55,7 @@ export const PLAN_MODE_ALLOWED_TOOLS = new Set([
 export class PlanModeManager {
   private state: PlanModeState;
   private activityStream: ActivityStream;
+  private readonly listeners = new Set<() => void>();
   private pendingApproval: {
     requestId: string;
     resolve: (response: PlanApprovalResponse) => void;
@@ -89,6 +90,12 @@ export class PlanModeManager {
     });
   }
 
+  /** Hear when plan mode begins and ends. */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
   /**
    * Enter plan mode - restricts tools to read-only set
    */
@@ -112,6 +119,7 @@ export class PlanModeManager {
       data: {},
     });
 
+    this.listeners.forEach(listener => listener());
     logger.debug('[PlanModeManager] Plan mode entered');
   }
 
@@ -126,15 +134,14 @@ export class PlanModeManager {
       enteredAt: null,
     };
 
+    this.listeners.forEach(listener => listener());
     logger.debug('[PlanModeManager] Plan mode exited');
   }
 
   /**
    * Check if plan mode is active
    */
-  isActive(): boolean {
-    return this.state.active;
-  }
+  isActive = (): boolean => this.state.active;
 
   /**
    * Get the current plan mode state

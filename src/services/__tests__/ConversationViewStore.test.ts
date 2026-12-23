@@ -414,3 +414,27 @@ it('keeps the last generation estimate through the next request until it has its
   send(E.ASSISTANT_CHUNK, 7000, { chunk: 'a'.repeat(80) });
   expect(store.getSnapshot().generationRate).toBe(10);
 });
+
+it('leaves a message where it was shown once it is recorded', () => {
+  const { store, messages, emit } = setup();
+  const typed: Message = { id: 'typed', role: 'user', content: '!ls', timestamp: 1 };
+  store.addDisplayMessage(typed);
+  const answer: Message = { id: 'answer', role: 'assistant', content: 'meanwhile', timestamp: 2 };
+  for (const message of [answer, typed]) {
+    messages.push(message);
+    emit(E.CONVERSATION_MESSAGE_ADDED, { message });
+  }
+  expect(store.getSnapshot().messages.map(({ id }) => id)).toEqual(['typed', 'answer']);
+});
+
+it('does not end the command of the user with the turn', () => {
+  const { store, emit } = setup();
+  emit(E.TOOL_CALL_START, { toolName: 'bash', arguments: {}, userCommand: true }, 'mine');
+  emit(E.TOOL_CALL_START, { toolName: 'bash', arguments: {} }, 'its');
+  emit(E.AGENT_END, { interrupted: true });
+  const status = (id: string) => store.getSnapshot().activeToolCalls.find(call => call.id === id)?.status;
+  expect(status('its')).toBe('cancelled');
+  expect(status('mine')).not.toBe('cancelled');
+  emit(E.TOOL_CALL_END, { success: true, result: { success: true, content: 'done' } }, 'mine');
+  expect(status('mine')).toBe('success');
+});

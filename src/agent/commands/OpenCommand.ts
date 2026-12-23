@@ -21,6 +21,7 @@ export class OpenCommand extends Command {
     name: '/open',
     description: 'Open a file or URL in your default application',
     helpCategory: 'Core',
+    completion: { path: 'any' },
     subcommands: [
       { name: '<path>', description: 'Open file/URL (or last touched file if omitted)' },
     ],

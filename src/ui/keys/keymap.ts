@@ -32,6 +32,27 @@ export interface Binding {
   help?: string;
 }
 
+/** The keys of a text field, in whichever scope it is shown. */
+export const EDITING = {
+  newline: { keys: ['shift+enter', 'ctrl+j'], label: 'new line' },
+  left: { keys: ['left', 'shift+left'], label: 'move' },
+  right: { keys: ['right', 'shift+right'], label: 'move' },
+  lineStart: { keys: ['home', 'ctrl+a'], label: 'line start', help: 'Go to the start or end of the line.' },
+  lineEnd: { keys: ['end', 'ctrl+e'], label: 'line end', help: 'Go to the start or end of the line.' },
+  wordLeft: { keys: ['alt+left', 'ctrl+left', 'alt+b'], label: 'word', help: 'Go back or forward one word.' },
+  wordRight: { keys: ['alt+right', 'ctrl+right', 'alt+f'], label: 'word', help: 'Go back or forward one word.' },
+  erase: { keys: ['backspace', 'shift+backspace'], label: 'erase' },
+  delete: { keys: ['delete', 'shift+delete'], label: 'delete', help: 'Delete the character after the cursor.' },
+  cutWord: { keys: ['ctrl+w', 'alt+backspace', 'ctrl+backspace'], label: 'cut word', help: 'Cut the word before the cursor.' },
+  cutNextWord: { keys: ['alt+d', 'alt+delete', 'ctrl+delete'], label: 'cut next word', help: 'Cut the word after the cursor.' },
+  cutToStart: { keys: ['ctrl+u'], label: 'cut to line start', help: 'Cut to the start or end of the line.' },
+  cutToEnd: { keys: ['ctrl+k'], label: 'cut to line end', help: 'Cut to the start or end of the line.' },
+  yank: { keys: ['ctrl+y'], label: 'paste cut text', help: 'Put back what was cut last.' },
+  undo: { keys: ['ctrl+z'], label: 'undo', help: 'Undo or redo, also after the text was cleared.' },
+  redo: { keys: ['alt+z', 'ctrl+shift+z'], label: 'redo', help: 'Undo or redo, also after the text was cleared.' },
+} as const satisfies Record<string, Binding>;
+export type EditingAction = keyof typeof EDITING;
+
 const LIST = {
   up: { keys: ['up'], label: 'move', help: 'Move in a list.' },
   down: { keys: ['down'], label: 'move', help: 'Move in a list.' },
@@ -43,8 +64,8 @@ const LIST = {
   next: { keys: ['tab'], label: 'next', help: 'Go to the next or previous field, or the next waiting request.' },
   previous: { keys: ['shift+tab'], label: 'previous', help: 'Go to the next or previous field, or the next waiting request.' },
   toggle: { keys: ['space'], label: 'toggle' },
-  /** In a field of several lines. A terminal that cannot report Shift+Enter still sends the first one. */
-  newline: { keys: ['ctrl+j', 'shift+enter'], label: 'new line' },
+  /** For the hint of a field of several lines. A terminal that cannot report Shift+Enter still sends Ctrl+J. */
+  newline: { keys: ['ctrl+j'], label: EDITING.newline.label },
 } as const;
 
 export const KEYMAP = {
@@ -71,7 +92,6 @@ export const KEYMAP = {
     down: { keys: ['down'], label: 'move' },
     open: { keys: ['enter'], label: 'open' },
     stop: { keys: ['x'], label: 'stop' },
-    background: { keys: ['ctrl+b'], label: 'background' },
     leave: { keys: ['esc'], label: 'back' },
   },
   completion: {
@@ -88,17 +108,17 @@ export const KEYMAP = {
     latest: { keys: ['esc'], label: 'latest', help: 'Return to the latest output with your draft intact. Sending a message also returns; typing does not.' },
   },
   composer: {
-    send: { keys: ['enter'], label: 'send', help: 'Send the message. While Ally works, it steers the current turn.' },
+    send: { keys: ['enter'], label: 'send', help: 'Send the message. While Ally works, it steers the current turn. On an empty prompt, send the messages an interrupt paused.' },
     backgroundAndSend: { keys: ['ctrl+enter'], label: 'background and send', help: 'Move running commands to the background and send the message.' },
     queue: { keys: ['alt+enter'], label: 'queue', help: 'Queue the message as a follow-up for when the turn ends.' },
     recall: { keys: ['alt+up'], label: 'recall queued', help: 'Take back the last queued message to edit or discard it.' },
-    up: { keys: ['up'], label: 'history', help: 'Browse earlier prompts. Down from an empty prompt opens the list of agents.' },
-    down: { keys: ['down'], label: 'history', help: 'Browse earlier prompts. Down from an empty prompt opens the list of agents.' },
+    up: { keys: ['up'], label: 'history', help: 'Browse earlier prompts; your draft stays the newest. Down from an empty prompt opens the list of agents.' },
+    down: { keys: ['down'], label: 'history', help: 'Browse earlier prompts; your draft stays the newest. Down from an empty prompt opens the list of agents.' },
     complete: { keys: ['tab'], label: 'complete', help: 'Complete a command, path or argument.' },
     mode: { keys: ['shift+tab'], label: 'mode', help: 'Change the permission mode.' },
     background: { keys: ['ctrl+b'], label: 'background', help: 'Move running commands to the background.' },
     find: { keys: ['ctrl+f'], label: 'find', help: 'Find messages and tool results in the loaded conversation.' },
-    interrupt: { keys: ['esc'], label: 'interrupt', help: 'Stop the current turn.' },
+    interrupt: { keys: ['esc'], label: 'interrupt', help: 'Stop the current turn. Queued messages stay and wait for you.' },
   },
   transcript: {
     pageUp: { keys: ['pageup'], label: 'scroll', help: 'Browse the conversation. An open dialog or completion menu uses these keys for its own contents.' },
@@ -130,9 +150,8 @@ const NAMED = [
   ['return', 'enter'],
   ['escape', 'esc'],
   ['tab', 'tab'],
-  // Terminals disagree about which of the two the erase key sends.
   ['backspace', 'backspace'],
-  ['delete', 'backspace'],
+  ['delete', 'delete'],
 ] as const;
 
 /** The name of a key press, such as `ctrl+enter` or `n`. Text that is not one key has none. */
@@ -153,13 +172,17 @@ export function chord({ input, key, pasted }: KeyPress): string | undefined {
   ].filter(Boolean).join('');
 }
 
-/** The action a press stands for in a scope, if any. */
-export function resolveAction<S extends Scope>(scope: S, press: KeyPress): Action<S> | undefined {
+function resolve(bindings: Readonly<Record<string, Binding>>, press: KeyPress): string | undefined {
   const name = chord(press);
-  if (!name) return undefined;
-  return Object.entries<Binding>(KEYMAP[scope])
-    .find(([, binding]) => binding.keys.includes(name))?.[0] as Action<S> | undefined;
+  return name && Object.entries(bindings).find(([, binding]) => binding.keys.includes(name))?.[0];
 }
+
+/** The action a press stands for in a scope, if any. */
+export const resolveAction = <S extends Scope>(scope: S, press: KeyPress): Action<S> | undefined =>
+  resolve(KEYMAP[scope], press) as Action<S> | undefined;
+
+/** What a press does to the text of a field, if anything. */
+export const resolveEditing = (press: KeyPress): EditingAction | undefined => resolve(EDITING, press) as EditingAction | undefined;
 
 /** Whether a scope gives a chord a meaning. */
 export const binds = (scope: Scope, name: string): boolean =>

@@ -10,9 +10,16 @@ import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { usePermissionMode } from '../usePermissionPolicy.js';
 import { BottomAlignedLayout } from '../../components/BottomAlignedLayout.js';
 import { StatusIndicator } from '../../components/StatusIndicator.js';
-import { PermissionModeStatus } from '../../components/PermissionModeStatus.js';
+import { ActivityStream } from '@services/ActivityStream.js';
+import { ActivityProvider } from '../../contexts/ActivityContext.js';
+import { Footer } from '../../shell/Footer.js';
+import { KEY, mount, Owner, settle } from '../../components/__tests__/helpers/keys.js';
+import { EMPTY_CONVERSATION, frozenConversation } from '../useConversationSelector.js';
+import type { PermissionMode } from '../../../security/PermissionMode.js';
 
 vi.mock('@services/RuntimeConfigSync.js', () => ({ applyRuntimeConfigUpdates: vi.fn() }));
+const source = frozenConversation(EMPTY_CONVERSATION);
+const FOOTER = { source, model: 'model metadata', exitArmed: false, diagnostics: { isDebugMode: false, currentFocus: null, debugStats: { heapMB: 0, tokensUsed: 0, tokensTotal: 0 } } } as unknown as Omit<React.ComponentProps<typeof Footer>, 'requestedMode' | 'onModeCycle'>;
 class Output extends EventEmitter {
   columns = 100;
   rows = 24;
@@ -54,19 +61,18 @@ describe('permission mode ownership', () => {
     const stdout = new Output();
     mounted.push(
       render(
-        <BottomAlignedLayout
+        <ActivityProvider activityStream={new ActivityStream()}><BottomAlignedLayout
           historyKey={0}
           footer={
             <Box flexDirection="column">
               <StatusIndicator isProcessing hideTodos />
               <Text>Prompt</Text>
-              <PermissionModeStatus requestedMode="auto" onCycle={() => {}} />
-              <Text>Model</Text>
+              <Footer {...FOOTER} requestedMode="auto" onModeCycle={() => {}} />
             </Box>
           }
         >
           {null}
-        </BottomAlignedLayout>,
+        </BottomAlignedLayout></ActivityProvider>,
         { stdout, debug: true, patchConsole: false, exitOnCtrlC: false }
       )
     );
@@ -84,95 +90,103 @@ describe('permission mode ownership', () => {
     }
   });
 
-  it('persists each explicit three-way transition and does not rerender the editor for audit decisions', async () => {
-    const source = policy({ requestedMode: 'manual', effectiveMode: 'manual', reviewing: false });
-    const registry = ServiceRegistry.getInstance();
-    registry.registerInstance('permission_policy', source as never);
-    const setValue = vi.fn(async (_key: string, mode: string) => {
-      source.publish({
-        requestedMode: mode as PermissionSnapshot['requestedMode'],
-        effectiveMode: mode as PermissionSnapshot['effectiveMode'],
-      });
-    });
-    registry.registerInstance('config_manager', { setValue } as never);
+  /** Settings as the manager keeps them: what applies now, and what is on disk. */
+  function settings(initial: PermissionMode) {
+    let mode = initial;
+    const saved: PermissionMode[] = [];
+    const manager = {
+      getConfig: () => ({ permission_mode: mode }),
+      applyRuntimeOverrides: vi.fn((change: { permission_mode: PermissionMode }) => { mode = change.permission_mode; }),
+      setValue: vi.fn(async (_key: string, value: PermissionMode) => { saved.push(value); }),
+    };
+    ServiceRegistry.getInstance().registerInstance('config_manager', manager as never);
+    return { manager, saved, mode: () => mode };
+  }
+  function mountMode(requestedMode: PermissionMode) {
     const updateConfig = vi.fn();
     const notify = vi.fn();
-    let controls!: ReturnType<typeof usePermissionMode>;
-    let renders = 0;
+    const seen = { controls: undefined as unknown as ReturnType<typeof usePermissionMode>, renders: 0 };
     function Editor() {
-      renders++;
-      controls = usePermissionMode(DEFAULT_CONFIG, { updateConfig }, notify);
-      return <Text>{controls.effectiveMode}</Text>;
+      seen.renders++;
+      seen.controls = usePermissionMode(DEFAULT_CONFIG, { updateConfig }, notify);
+      return null;
     }
-    const stdout = new Output();
-    mounted.push(
-      render(
-        <>
-          <Editor />
-          <StatusIndicator isProcessing hideTodos />
-          <PermissionModeStatus requestedMode="manual" onCycle={() => controls.cycle()} />
-          <Box paddingLeft={1}>
-            <Text>model metadata</Text>
-          </Box>
-        </>,
-        { stdout, debug: true, patchConsole: false, exitOnCtrlC: false }
-      )
-    );
-    await vi.waitFor(() => expect(controls).toBeDefined());
-    const before = renders;
+    const press = mount(<ActivityProvider activityStream={new ActivityStream()}>
+      <Editor/>
+      <StatusIndicator isProcessing hideTodos/>
+      <Owner scope="composer"/>
+      <Footer {...FOOTER} requestedMode={requestedMode} onModeCycle={() => seen.controls.cycle()}/>
+    </ActivityProvider>, { columns: 100, rows: 24 });
+    return { press, updateConfig, notify, seen };
+  }
+
+  it('does not render the prompt again for a review, which has a row of its own', async () => {
+    const source = policy({ requestedMode: 'manual', effectiveMode: 'manual', reviewing: false });
+    ServiceRegistry.getInstance().registerInstance('permission_policy', source as never);
+    settings('manual');
+    const { press, seen } = mountMode('manual');
+    await press();
+    const before = seen.renders;
     source.publish({ reviewing: true });
-    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain(' Reviewing operation'));
-    expect(renders).toBe(before);
-    expect(stdout.frames.at(-1)).toContain(' Manual · shift+tab');
-    expect(stdout.frames.at(-1)).not.toContain('Mode:');
-    const lines = stdout.frames.at(-1)!.split('\n');
-    expect(lines.find(line => line.includes('Manual · shift+tab'))?.indexOf('Manual')).toBe(1);
-    expect(lines.find(line => line.includes('Manual · shift+tab'))).not.toContain('Reviewing operation');
-    expect(lines.find(line => line.includes('model metadata'))?.indexOf('model')).toBe(1);
-    source.publish({
-      reviewing: false,
-    });
-    await vi.waitFor(() => expect(stdout.frames.at(-1)).not.toContain('Reviewing operation'));
-    expect(stdout.frames.at(-1)).not.toContain('Within task');
-    expect(stdout.frames.at(-1)).not.toContain('read');
-    expect(renders).toBe(before);
-    for (const mode of ['auto', 'allow-all', 'manual'] as const) {
-      controls.cycle();
-      await vi.waitFor(() => expect(updateConfig).toHaveBeenLastCalledWith({ permission_mode: mode }));
-      expect(setValue).toHaveBeenLastCalledWith('permission_mode', mode);
-      expect(applyRuntimeConfigUpdates).toHaveBeenLastCalledWith(registry, { permission_mode: mode });
-    }
-    expect(notify).not.toHaveBeenCalled();
-    controls.cycle(true);
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith('Permission mode: Auto'));
+    await vi.waitFor(() => expect(press.frame()).toContain(' Reviewing operation'));
+    const line = press.frame().split('\n').find(line => line.includes('Manual · shift+tab'))!;
+    expect(line.indexOf('Manual')).toBe(1);
+    expect(line).toContain('model metadata');
+    expect(line).not.toContain('Reviewing operation');
+    source.publish({ reviewing: false });
+    await vi.waitFor(() => expect(press.frame()).not.toContain('Reviewing operation'));
+    expect(seen.renders).toBe(before);
   });
 
-  it('keeps Auto fallback explicit and leaves mode unchanged on persistence failure', async () => {
-    const source = policy({
-      requestedMode: 'auto',
-      effectiveMode: 'manual',
-      reviewing: false,
-      fallbackReason: 'Reviewer offline',
+  it('applies each press at once and ends where three of them lead, without waiting for the disk', async () => {
+    const { manager, saved, mode } = settings('manual');
+    const { press, updateConfig, notify } = mountMode('manual');
+    let write!: () => void;
+    manager.setValue.mockImplementationOnce(async (_key, value) => {
+      await new Promise<void>(resolve => { write = resolve; });
+      saved.push(value);
     });
-    const registry = ServiceRegistry.getInstance();
-    registry.registerInstance('permission_policy', source as never);
-    registry.registerInstance('config_manager', {
-      setValue: vi.fn().mockRejectedValue(new Error('Read-only config')),
-    } as never);
-    const updateConfig = vi.fn();
-    const notify = vi.fn();
-    let controls!: ReturnType<typeof usePermissionMode>;
-    function Harness() {
-      controls = usePermissionMode(DEFAULT_CONFIG, { updateConfig }, notify);
-      return <PermissionModeStatus requestedMode="auto" onCycle={controls.cycle} />;
-    }
-    const stdout = new Output();
-    mounted.push(render(<Harness />, { stdout, debug: true, patchConsole: false, exitOnCtrlC: false }));
-    await vi.waitFor(() => expect(stdout.frames.join('')).toContain('Reviewer offline'));
-    expect(stdout.frames.join('')).toContain('Auto → Manual');
-    controls.cycle();
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith('Permission mode not changed: Read-only config', { failed: true }));
-    expect(updateConfig).not.toHaveBeenCalled();
-    expect(controls.effectiveMode).toBe('manual');
+    await press(KEY.shiftTab);
+    expect(mode()).toBe('auto');
+    await press(`${KEY.shiftTab}${KEY.shiftTab}`);
+    const applied = ['auto', 'allow-all', 'manual'].map(permission_mode => ({ permission_mode }));
+    expect(updateConfig.mock.calls.map(([change]) => change)).toEqual(applied);
+    expect(vi.mocked(applyRuntimeConfigUpdates).mock.calls.map(([, change]) => change)).toEqual(applied);
+    write();
+    await settle();
+    // Only the last one still had to be written.
+    expect(saved).toEqual(['auto', 'manual']);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('says what the mode is where that cannot be seen', async () => {
+    settings('manual');
+    const { press, seen, notify } = mountMode('manual');
+    await press();
+    seen.controls.cycle(true);
+    expect(notify).toHaveBeenCalledExactlyOnceWith('Permission mode: Auto');
+  });
+
+  it('goes back to what is on disk when it cannot be saved, and keeps a fallback to Manual in view', async () => {
+    const source = policy({ requestedMode: 'auto', effectiveMode: 'manual', reviewing: false, fallbackReason: 'Reviewer offline' });
+    ServiceRegistry.getInstance().registerInstance('permission_policy', source as never);
+    const { manager, mode } = settings('auto');
+    let fail!: () => void;
+    manager.setValue.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = () => reject(new Error('Read-only config')); }));
+    const { press, updateConfig, notify, seen } = mountMode('auto');
+    await press();
+    expect(press.frame()).toContain('Reviewer offline');
+    expect(press.frame()).toContain('Auto → Manual');
+    await press(KEY.shiftTab, KEY.shiftTab);
+    expect(mode()).toBe('manual');
+    fail();
+    await settle();
+    expect(notify).toHaveBeenCalledExactlyOnceWith('Permission mode not changed: Read-only config', { failed: true });
+    expect(mode()).toBe('auto');
+    expect(updateConfig).toHaveBeenLastCalledWith({ permission_mode: 'auto' });
+    expect(seen.controls.effectiveMode).toBe('manual');
+    // The next press starts over.
+    await press(KEY.shiftTab);
+    expect(mode()).toBe('allow-all');
   });
 });

@@ -7,7 +7,7 @@
  */
 
 import React, { useEffect, useRef, useMemo, useState } from 'react';
-import { Box, Text } from 'ink';
+import { Box } from 'ink';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityProvider, useActivityStreamContext } from './contexts/ActivityContext.js';
 import { AppProvider, useAppContext } from './contexts/AppContext.js';
@@ -16,7 +16,6 @@ import type { Config } from '../types/index.js';
 import { BottomAlignedLayout } from './components/BottomAlignedLayout.js';
 import { useProviderDiagnostics } from './hooks/useProviderDiagnostics.js';
 import { useTerminalRows } from './hooks/useTerminalRows.js';
-import { PermissionModeStatus } from './components/PermissionModeStatus.js';
 import { usePermissionMode } from './hooks/usePermissionPolicy.js';
 import { DialogHost } from './dialogs/DialogHost.js';
 import { SurfaceView } from './dialogs/SurfaceView.js';
@@ -26,43 +25,37 @@ import { isWaiting } from './dialogs/requestInbox.js';
 import { KeyRouter, useKeys } from './keys/KeyRouter.js';
 import { useInterruptKey } from './hooks/useInterruptKey.js';
 import { interruptTurn } from './utils/interruptTurn.js';
-import { InputPrompt } from './components/InputPrompt.js';
-import { EMPTY_DRAFT, type PromptDraft } from './hooks/usePromptDraft.js';
+import { Composer } from './prompt/Composer.js';
+import { edit, EMPTY_EDITOR, type EditorState } from './prompt/editor.js';
+import { QueuedMessages } from './prompt/QueuedMessages.js';
+import { createSubmitter } from './prompt/submit.js';
 import { AgentFleetView, agentFleetLabel } from './components/AgentFleetView.js';
 import { ConversationPane } from './components/ConversationPane.js';
-import { ActiveModel, ConversationStatus, IdleStatus } from './components/ConversationStatus.js';
-import { ConversationMetrics, SessionCostMetric } from './components/ConversationMetrics.js';
+import { ConversationStatus, IdleStatus } from './components/ConversationStatus.js';
 import { Agent } from '../agent/Agent.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
+import { childRoute, primaryRoute } from '../services/ConversationRoute.js';
 import { useServiceInitialization } from './hooks/useServiceInitialization.js';
 import { resumeSavedSession, useSessionResume } from './hooks/useSessionResume.js';
-import { useInputHandlers } from './hooks/useInputHandlers.js';
 import { useActivitySubscriptions } from './hooks/useActivitySubscriptions.js';
-import { useTerminalWidth } from './hooks/useTerminalWidth.js';
-import { useBackgroundProcesses } from './hooks/useBackgroundProcesses.js';
+import { useConversationKeys } from './hooks/useConversationKeys.js';
 import { useFleetNavigation } from './hooks/useFleetNavigation.js';
 import { useAgentDiagnostics } from './hooks/useAgentDiagnostics.js';
-import { useScheduledTaskCount } from './hooks/useScheduledTaskCount.js';
 import { useSelectionCopy } from './hooks/useSelectionCopy.js';
 import { useTaskWake } from './hooks/useTaskWake.js';
 import { useAgentRouting, type AgentRouting } from './hooks/useAgentRouting.js';
 import { useConversationSelector, selectThinking, selectActivity, shallowEqual } from './hooks/useConversationSelector.js';
 import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
 import { clearMarkdownCache } from './components/MarkdownText.js';
-import { getActiveProfile } from '../config/paths.js';
-import { AmbientHints, hint, KeyHints } from './keys/KeyHints.js';
+import { AmbientHints, hint } from './keys/KeyHints.js';
+import { Footer } from './shell/Footer.js';
 import { NoticeLine } from './shell/NoticeLine.js';
 import { useNotices } from './shell/notices.js';
-import { plural } from './theme/format.js';
-import { ThemeProvider, useTheme } from './theme/ThemeProvider.js';
+import { ThemeProvider } from './theme/ThemeProvider.js';
 import { PointerProvider, shouldTrackPointer } from './contexts/PointerContext.js';
 import { TerminalImagesContext } from './contexts/TerminalImagesContext.js';
 import type { TerminalImages } from '../services/TerminalImages.js';
 import type { TerminalInputStream } from '@utils/terminalInput.js';
-
-/** Constant so the memoized status keeps its props. */
-const CHILD_STEERING_HINTS = [hint('composer', 'send', 'steer')];
-const MAIN_STEERING_HINTS = [...CHILD_STEERING_HINTS, hint('composer', 'queue')];
 
 export interface AppProps {
   /** Initial configuration */
@@ -141,7 +134,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 }) => {
   const { state, actions } = useAppContext();
   const activityStream = useActivityStreamContext();
-  const theme = useTheme();
   useProviderDiagnostics(validateProviderOnStartup === true, state.config, activityStream);
 
   // Initialize services (command history, completion provider, command handler)
@@ -151,37 +143,26 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     showSetupWizard
   );
 
-  const [drafts, setDrafts] = React.useState<Record<string, PromptDraft>>({});
-  const inputDraft = drafts[state.activeAgentId] ?? EMPTY_DRAFT;
-  const setInputDraft = React.useCallback((draft: PromptDraft) => {
-    setDrafts(current => ({ ...current, [state.activeAgentId]: draft }));
-  }, [state.activeAgentId]);
+  // Each conversation has a draft of its own, with its own undo.
+  const [drafts, setDrafts] = useState<Record<string, EditorState>>({});
+  const draft = drafts[state.activeAgentId] ?? EMPTY_EDITOR;
+  const changeDraft = React.useCallback((id: string, change: (current: EditorState) => EditorState) =>
+    setDrafts(current => ({ ...current, [id]: change(current[id] ?? EMPTY_EDITOR) })), []);
   // Sets apart what was put in the prompt until it is edited.
   const [insertedText, setInsertedText] = useState<string>();
   const insert = React.useCallback((text: string) => {
-    setDrafts(current => ({ ...current, main: { text, cursor: text.length } }));
+    changeDraft('main', current => edit(current, { type: 'replace', text }));
     setInsertedText(text);
-  }, []);
+  }, [changeDraft]);
   const foregroundStream = foregroundAgentId === 'main' ? activityStream : foregroundAgent.getActivityStream();
   const { notice, notify } = useNotices(useMemo(() => [activityStream, foregroundStream], [activityStream, foregroundStream]));
   const fleet = useFleetNavigation({
     activeAgentId: state.activeAgentId, primaryAgent, foregroundAgent, foregroundAgentId,
     selectForegroundConversation, returnToPrimaryConversation, actions, notify,
   });
-  const { backgroundAgents, selectedTask, completedChild, isChildSelected, conversationSource, conversationControls,
-    returnToMain, handleEnterFleet, handleFleetNavigate, handleExitFleet, handleEnterAgent,
-    handleBackgroundCommand, handleKillAgent } = fleet;
+  const { backgroundAgents, selectedTask, completedChild, isChildSelected, conversationSource, conversationControls, returnToMain } = fleet;
   const queue = selectedTask?.inputQueue ?? foregroundAgent.getInputQueue();
   const pendingInput = React.useSyncExternalStore(queue.subscribe, queue.getSnapshot);
-  const recallFollowUp = React.useCallback(() => {
-    const last = queue.getSnapshot().at(-1);
-    return last ? queue.remove(last.id)?.text : undefined;
-  }, [queue]);
-
-  // Track background processes for status line
-  const backgroundProcessCount = useBackgroundProcesses();
-  const scheduledTaskCount = useScheduledTaskCount();
-
   const permission = usePermissionMode(state.config, actions, notify);
 
   // Periodic cache maintenance — clear syntax highlighting and markdown parse caches
@@ -224,53 +205,65 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   useActivitySubscriptions(state, actions, primaryAgent);
 
-  const conversationRoute = useMemo(() => ({
-    id: foregroundAgentId,
-    kind: foregroundAgentId === 'main' ? 'primary' as const : 'child' as const,
-    agent: foregroundAgent,
-    activityStream: foregroundStream,
-    isAvailable: () => {
-      if (foregroundAgentId === 'main') return true;
-      return ServiceRegistry.getInstance()
-        .get('background_agent_manager')
-        ?.getTask(foregroundAgentId)?.status === 'running';
-    },
-  }), [foregroundStream, foregroundAgent, foregroundAgentId]);
+  const agents = ServiceRegistry.getInstance().get('background_agent_manager');
+  const mainRoute = useMemo(() => primaryRoute(primaryAgent, activityStream), [primaryAgent, activityStream]);
+  // Captured per submission, so navigation cannot redirect one that is under way.
+  const route = useMemo(() => foregroundAgentId === 'main' ? mainRoute : childRoute(foregroundAgent, foregroundAgentId, agents),
+    [mainRoute, foregroundAgent, foregroundAgentId, agents]);
 
-  const dialogs = useDialogController(instruction => void handleInterjection(instruction));
+  // The answer is for the agent that asked, whichever conversation is in view.
+  const dialogs = useDialogController((instruction, agentId) => {
+    const task = agents?.listTasks().find(({ subAgent }) => subAgent.getInstanceId() === agentId);
+    if (task) void submitter.instruct(instruction, childRoute(task.subAgent, task.id, agents));
+    else if (!agentId || agentId === primaryAgent.getInstanceId()) void submitter.instruct(instruction, mainRoute);
+    else notify('Instruction not sent: the agent that asked has finished', { failed: true });
+  });
   const { open: openSurface } = dialogs;
   const resume = React.useCallback((id: string) => resumeSavedSession(id, primaryAgent, actions), [primaryAgent, actions]);
   const report = React.useCallback((content: string) =>
     actions.addMessage({ role: 'assistant', content, metadata: { isCommandResponse: true } }), [actions]);
   const terminal = useMemo(() => ({ open: openSurface, insert, resume }), [openSurface, insert, resume]);
 
-  // Get input handler functions. The immutable route is captured per submit,
-  // so navigation cannot redirect an already-running operation.
-  const { handleInput, handleTaskWake, handleInterjection, handleFollowUp, handleBackgroundAndSubmit } = useInputHandlers(
-    commandHandler,
-    conversationRoute,
-    actions,
-    terminal,
-  );
+  const submitter = useMemo(() => createSubmitter({
+    registry: ServiceRegistry.getInstance(), commands: commandHandler, history: commandHistory ?? undefined, terminal, notify,
+  }), [commandHandler, commandHistory, terminal, notify]);
   const dialogOpen = dialogs.requests.length > 0 || dialogs.surface !== undefined;
 
   // Auto-wake the idle main agent when a watched task completes.
   const primaryThinking = useConversationSelector(primaryAgent.getSession(), selectThinking);
-  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: handleTaskWake });
+  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: text => void submitter.wake(text, mainRoute) });
 
   const displayed = useConversationSelector(conversationSource, selectActivity, shallowEqual);
 
-  // Recall fills the prompt, so it needs an empty one.
-  const canRecall = pendingInput.length > 0 && !inputDraft.text && !fleet.fleetFocused;
+  const promptEmpty = draft.text === '';
+  const interrupt = () => interruptTurn(foregroundAgent, activityStream);
+  const isRunning = () => !completedChild && foregroundAgent.getSession().isRunning();
+  useConversationKeys({
+    isRunning, interrupt, promptEmpty,
+    finished: completedChild,
+    leave: isChildSelected ? returnToMain : undefined,
+    rewind: () => openSurface({ kind: 'rewind' }),
+    background: fleet.handleBackgroundCommand,
+    recall: () => {
+      const last = promptEmpty ? queue.getSnapshot().at(-1) : undefined;
+      const text = last && queue.remove(last.id)?.text;
+      if (!text) return;
+      // Nobody is left to send it to here, and the main prompt can hold a draft.
+      const target = completedChild ? 'main' : state.activeAgentId;
+      changeDraft(target, current => edit(current, { type: 'replace', text: [current.text, text].filter(Boolean).join('\n') }));
+      if (completedChild) returnToMain();
+    },
+  });
 
   const exitArmed = useInterruptKey({
     request: dialogs.requests.length > 0,
     surface: dialogs.surface !== undefined,
-    draft: inputDraft.text.length > 0,
+    draft: !promptEmpty,
     settling: displayed.isCancelling,
-    isRunning: () => foregroundAgent.getSession().isRunning(),
-    interrupt: () => interruptTurn(foregroundAgent, activityStream),
-    clearDraft: () => setInputDraft(EMPTY_DRAFT),
+    isRunning,
+    interrupt,
+    // Undo brings it back.
+    clearDraft: () => changeDraft(state.activeAgentId, current => edit(current, { type: 'replace', text: '' })),
   });
 
   useEffect(() => {
@@ -289,12 +282,10 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   };
 
   const diagnosticAgent = !completedChild && foregroundAgentId === state.activeAgentId ? foregroundAgent : undefined;
-  const { isDebugMode, debugStats, currentFocus } = useAgentDiagnostics(diagnosticAgent,
+  const diagnostics = useAgentDiagnostics(diagnosticAgent,
     completedChild ? selectedTask?.tokens : undefined);
 
-  // Get full terminal width for elements that should expand (input, footer, modals)
-  const terminalWidth = useTerminalWidth();
-  const sessionUsage = ServiceRegistry.getInstance().get('session_manager')?.usage;
+  const { isDebugMode } = diagnostics;
   const terminalRows = useTerminalRows();
 
   // Create debug-enhanced config when debug mode is active
@@ -324,7 +315,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       hidden={dialogs.requests[0] !== undefined && isWaiting(dialogs.requests[0])}
       activityStream={isChildSelected ? foregroundAgent.getActivityStream() : undefined}
       hideTodos={isChildSelected}
-      steeringHints={isChildSelected ? CHILD_STEERING_HINTS : MAIN_STEERING_HINTS}
     />
   );
 
@@ -369,96 +359,53 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         requestedPermissionMode={state.config.permission_mode}
         onPermissionModeCycle={() => permission.cycle(true)}
       >
-        {/* Bottom interaction region */}
-        <Box flexDirection="column">
-      {completedChild && (
-        <Box paddingLeft={1}>
-          <AmbientHints hints={[...(canRecall ? [hint('composer', 'recall')] : []), hint('composer', 'interrupt', 'back to main')]}/>
-        </Box>
-      )}
-      {terminalRows >= 16 && pendingInput.length > 0 && (
-        <Box flexDirection="column">
-          <Box columnGap={2}>
-            <Text dimColor wrap="truncate-end">{plural(pendingInput.length, 'queued follow-up')}</Text>
-            {canRecall && !completedChild && <AmbientHints hints={[hint('composer', 'recall', 'edit or discard the last')]}/>}
-          </Box>
-          {pendingInput.slice(terminalRows >= 30 ? -2 : -1).map(input => <Text key={input.id} dimColor wrap="truncate">{input.status === 'not_sent' ? 'Not sent (conversation closed): ' : ''}{input.text}</Text>)}
-        </Box>
-      )}
-
-          {terminalRows >= 14 && !displayed.isThinking && !displayed.isCompacting && !displayed.isCancelling && (
-            <IdleStatus completed={!!completedChild} noModel={!displayedModel}
-              agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined}/>
-          )}
-
-          {/* Input Prompt */}
-          <InputPrompt
-            key={state.activeAgentId}
-            onSubmit={handleInput}
-            onBackgroundAndSubmit={handleBackgroundAndSubmit}
-            prominent
-            onInterjection={handleInterjection}
-            conversationReadOnly={completedChild}
-            onFollowUp={state.activeAgentId === 'main' ? handleFollowUp : undefined}
-            onRecallFollowUp={recallFollowUp}
-            commandHistory={commandHistory || undefined}
-            completionProvider={completionProvider || undefined}
-            permissionMode={permission.effectiveMode}
-            activityStream={activityStream}
-            agent={foregroundAgent}
-            inserted={inputDraft.text !== '' && inputDraft.text === insertedText}
-            onRewind={state.activeAgentId === 'main' ? () => openSurface({ kind: 'rewind' }) : undefined}
-            draft={inputDraft}
-            onDraftChange={setInputDraft}
-            fleetFocused={fleet.fleetFocused}
-            fleetCount={backgroundAgents.length}
-            fleetSelectedIndex={fleet.fleetSelectedIndex}
-            isViewingAgent={state.activeAgentId !== 'main'}
-            onEnterFleet={handleEnterFleet}
-            onFleetNavigate={handleFleetNavigate}
-            onEnterAgent={handleEnterAgent}
-            onExitFleet={handleExitFleet}
-            onExitAgent={returnToMain}
-            onBackgroundCommand={handleBackgroundCommand}
-            onKillAgent={handleKillAgent}
-          />
-
-          {/* Background agent fleet — reachable with ↓ from an empty prompt */}
-          <AgentFleetView
-            compact
-            agents={backgroundAgents}
-            selectedIndex={fleet.fleetSelectedIndex}
-            focused={fleet.fleetFocused}
-            manageable={!inputDraft.text}
-            activeAgentId={state.activeAgentId}
-            onOptionPress={handleEnterAgent}
-            maxVisible={Math.max(1, Math.min(4, Math.floor(terminalRows / 8)))}
-            showDetails={terminalRows >= 16}
-          />
-
-          <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={() => permission.cycle()}>
-            {exitArmed ? <Box paddingRight={1}><KeyHints inline hints={[hint('app', 'interrupt', 'again to exit')]}/></Box>
-              : notice ? (
-              <NoticeLine notice={notice}/>
-            ) : terminalRows >= 9 && (
-              <Box flexShrink={1} paddingRight={1}>
-                <Text dimColor wrap="truncate-end">
-                  {isDebugMode && <Text {...theme.info}>debug · </Text>}
-                  <ActiveModel source={conversationSource} model={displayedModel}/>
-                  {terminalWidth >= 60 && <ConversationMetrics source={conversationSource} kind="rate"/>}
-                  {isDebugMode && ` · ${debugStats.heapMB} MB · ${debugStats.tokensUsed.toLocaleString()}${debugStats.tokensTotal ? `/${debugStats.tokensTotal.toLocaleString()}` : ''} tokens`}
-                  {currentFocus && <> · focus {currentFocus}</>}
-                  <ConversationMetrics source={conversationSource} kind="context"/>
-                  {terminalWidth >= 60 && sessionUsage && <SessionCostMetric usage={sessionUsage}/>}
-                  {getActiveProfile() !== 'default' && <> · <Text {...theme.accent}>{getActiveProfile()}</Text></>}
-                  {backgroundProcessCount > 0 && <> · <Text {...theme.accent}>{backgroundProcessCount} running</Text></>}
-                  {scheduledTaskCount > 0 && <> · {scheduledTaskCount} scheduled</>}
-                  {displayedAgentName !== 'ally' && <> · <Text {...theme.accent}>{displayedAgentName}</Text></>}
-                </Text>
-              </Box>
-            )}
-          </PermissionModeStatus>
-        </Box>
+        {terminalRows >= 14 && !Object.values(displayed).some(Boolean) && (
+          <IdleStatus completed={completedChild} noModel={!displayedModel}
+            agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined}/>
+        )}
+        <QueuedMessages inputs={pendingInput} promptEmpty={promptEmpty}/>
+        {completedChild && <Box paddingLeft={1}><AmbientHints hints={[hint('composer', 'interrupt', 'back to main')]}/></Box>}
+        <Composer
+          key={state.activeAgentId}
+          draft={draft}
+          onDraftChange={next => {
+            // Whoever writes has left the list of agents.
+            fleet.handleExitFleet();
+            changeDraft(state.activeAgentId, () => next);
+          }}
+          onSubmit={(intent, prompt) => submitter.submit(intent, prompt, route) !== undefined}
+          onEmptySubmit={() => foregroundAgent.getSession().resumePending()}
+          onOpenFleet={fleet.handleEnterFleet}
+          history={commandHistory ?? undefined}
+          completions={completionProvider ?? undefined}
+          agent={foregroundAgent}
+          child={isChildSelected}
+          finished={completedChild}
+          focused={!fleet.fleetFocused}
+          permissionMode={permission.effectiveMode}
+          inserted={!promptEmpty && draft.text === insertedText}
+        />
+        {/* Reachable with ↓ from an empty prompt */}
+        <AgentFleetView
+          agents={backgroundAgents}
+          selectedIndex={fleet.fleetSelectedIndex}
+          focused={fleet.fleetFocused}
+          manageable={promptEmpty}
+          activeAgentId={state.activeAgentId}
+          onOptionPress={fleet.handleEnterAgent}
+          maxVisible={Math.max(1, Math.min(4, Math.floor(terminalRows / 8)))}
+          showDetails={terminalRows >= 16}
+        />
+        <Footer
+          requestedMode={state.config.permission_mode}
+          onModeCycle={() => permission.cycle()}
+          exitArmed={exitArmed}
+          notice={notice}
+          source={conversationSource}
+          model={displayedModel}
+          agentName={isChildSelected ? displayedAgentName : undefined}
+          diagnostics={diagnostics}
+        />
       </DialogHost>
       </>
     }>

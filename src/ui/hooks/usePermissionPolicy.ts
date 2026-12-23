@@ -37,30 +37,43 @@ export function usePermissionMode(config: Config, actions: Pick<AppActions, 'upd
   const { subscribe, getSnapshot } = usePolicySource(config.permission_mode);
   const getMode = useCallback(() => getSnapshot().effectiveMode, [getSnapshot]);
   const effectiveMode = useSyncExternalStore(subscribe, getMode, getMode);
-  const changing = useRef(false);
+  /** The mode on disk while a write is under way, which is where a failed one leads back to. */
+  const saved = useRef<PermissionMode>(undefined);
   /** `announce` where the mode is not on screen to be seen changing. */
   const cycle = useCallback((announce = false) => {
-    if (changing.current) return;
-    const requested = getSnapshot().requestedMode;
-    const next = nextPermissionMode(requested);
     const registry = ServiceRegistry.getInstance();
     const manager = registry.get('config_manager');
     if (!manager) {
       notify('Permission mode not changed: settings are unavailable', { failed: true });
       return;
     }
-    changing.current = true;
-    void manager
-      .setValue('permission_mode', next)
-      .then(() => {
-        applyRuntimeConfigUpdates(registry, { permission_mode: next });
-        actions.updateConfig({ permission_mode: next });
-        if (announce) notify(`Permission mode: ${permissionModeLabel(next)}`);
-      })
-      .catch(error => notify(`Permission mode not changed: ${formatError(error)}`, { failed: true }))
-      .finally(() => {
-        changing.current = false;
-      });
-  }, [getSnapshot, actions, notify]);
+    const apply = (mode: PermissionMode) => {
+      const change = { permission_mode: mode };
+      manager.applyRuntimeOverrides(change);
+      applyRuntimeConfigUpdates(registry, change);
+      actions.updateConfig(change);
+    };
+    const current = () => manager.getConfig().permission_mode;
+    const before = current();
+    apply(nextPermissionMode(before));
+    if (announce) notify(`Permission mode: ${permissionModeLabel(current())}`);
+    // The write under way takes the latest mode along.
+    if (saved.current !== undefined) return;
+    saved.current = before;
+    void (async () => {
+      try {
+        while (saved.current !== current()) {
+          const mode = current();
+          await manager.setValue('permission_mode', mode);
+          saved.current = mode;
+        }
+      } catch (error) {
+        apply(saved.current!);
+        notify(`Permission mode not changed: ${formatError(error)}`, { failed: true });
+      } finally {
+        saved.current = undefined;
+      }
+    })();
+  }, [actions, notify]);
   return { effectiveMode, cycle };
 }

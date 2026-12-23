@@ -20,7 +20,6 @@ import { logger } from './Logger.js';
 const UNDECODABLE = /\.bmp$/i;
 
 const TOKEN = /\[Image #(\d+)\]/g;
-const TOKEN_BEFORE_CURSOR = /\[Image #\d+\]$/;
 
 const attachments = new Map<number, Promise<string>>();
 let lastId = 0;
@@ -82,10 +81,9 @@ export function resolveImageAttachments(text: string): Promise<string[]> {
   return Promise.all(imageAttachmentIds(text).map(loadImageAttachment));
 }
 
-/** Length of an image token ending exactly at the end of `text`, or 0. */
-export function trailingImageTokenLength(text: string): number {
-  return TOKEN_BEFORE_CURSOR.exec(text)?.[0].length ?? 0;
-}
+/** Where image tokens stand in text. Part of one would name nothing. */
+export const imageTokenSpans = (text: string): { start: number; end: number }[] =>
+  [...text.matchAll(TOKEN)].map(({ index, 0: token }) => ({ start: index, end: index + token.length }));
 
 /** Forget every attachment (tests). */
 export function clearImageAttachments(): void {

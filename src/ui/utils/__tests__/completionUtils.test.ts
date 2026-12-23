@@ -1,91 +1,54 @@
 import { describe, expect, it } from 'vitest';
-import { applyCompletionToInput } from '../completionUtils.js';
 import type { Completion } from '@services/CompletionProvider.js';
+import { applyCompletion, completionEffect } from '../completionUtils.js';
 
-describe('completionUtils', () => {
-  it('replaces a partial slash command and appends a space when requested', () => {
-    const completion: Completion = {
-      value: 'task',
-      type: 'command',
-      insertText: '/task',
-      enterBehavior: 'insert',
-    };
+const completion = (overrides: Partial<Completion> = {}): Completion =>
+  ({ value: 'item', type: 'option', replaceStart: 0, replaceEnd: 0, ...overrides });
 
-    const result = applyCompletionToInput('/ta', 3, completion, { appendSpace: true });
-
-    expect(result.nextValue).toBe('/task ');
-    expect(result.nextCursorPosition).toBe('/task '.length);
+describe('what a key does with a suggestion', () => {
+  it('runs a complete slash command with Enter', () => {
+    expect(completionEffect(completion({ type: 'command', enterBehavior: 'submit' }), 'enter', false)).toBe('run');
   });
 
-  it('replaces a partial slash command without changing Tab behavior', () => {
-    const completion: Completion = {
-      value: 'task',
-      type: 'command',
-      insertText: '/task',
-      enterBehavior: 'insert',
-    };
-
-    const result = applyCompletionToInput('/ta', 3, completion);
-
-    expect(result.nextValue).toBe('/task');
-    expect(result.nextCursorPosition).toBe('/task'.length);
+  it('keeps a command that needs an argument, and one that destroys something, in the editor', () => {
+    expect(completionEffect(completion({ type: 'command', enterBehavior: 'insert' }), 'enter', false)).toBe('insert');
+    expect(completionEffect(completion({ type: 'command', destructive: true }), 'enter', true)).toBe('insert');
   });
 
-  it('does not duplicate an existing following space', () => {
-    const completion: Completion = {
-      value: 'task',
-      type: 'command',
-      insertText: '/task',
-      enterBehavior: 'insert',
-    };
-
-    const result = applyCompletionToInput('/ta now', 3, completion, { appendSpace: true });
-
-    expect(result.nextValue).toBe('/task now');
-    expect(result.nextCursorPosition).toBe('/task'.length);
+  it('never submits from Tab', () => {
+    expect(completionEffect(completion({ type: 'command', enterBehavior: 'submit' }), 'tab', true)).toBe('insert');
+    expect(completionEffect(completion({ type: 'directory', settled: true }), 'tab', false)).toBe('insert');
   });
 
-  it('preserves the typed directory prefix for file completions', () => {
-    const completion: Completion = {
-      value: 'CompletionProvider.ts',
-      type: 'file',
-    };
-    const input = '/open src/Com';
+  it('sends what is typed when that is valid already, unless a suggestion was gone to', () => {
+    const settled = completion({ type: 'directory', settled: true });
+    expect(completionEffect(settled, 'enter', false)).toBe('send');
+    expect(completionEffect(settled, 'enter', true)).toBe('insert');
+  });
+});
 
-    const result = applyCompletionToInput(input, input.length, completion);
+describe('putting a suggestion in the text', () => {
+  const task = completion({ type: 'command', value: 'task', insertText: '/task', replaceEnd: 3 });
 
-    expect(result.nextValue).toBe('/open src/CompletionProvider.ts');
+  it('is ready for the next word when asked', () => {
+    expect(applyCompletion('/ta', task, true)).toEqual({ text: '/task ', cursor: 6 });
+    expect(applyCompletion('/ta', task, false)).toEqual({ text: '/task', cursor: 5 });
   });
 
-  it('uses the provider edit range instead of guessing token boundaries', () => {
-    const input = '/open src/Com';
-    const completion: Completion = {
-      value: 'CompletionProvider.ts',
-      type: 'file',
-      insertText: 'CompletionProvider.ts',
-      replaceStart: '/open src/'.length,
-      replaceEnd: input.length,
-    };
-
-    const result = applyCompletionToInput(input, input.length, completion);
-
-    expect(result.nextValue).toBe('/open src/CompletionProvider.ts');
-    expect(result.nextCursorPosition).toBe(result.nextValue.length);
+  it('does not add a second space', () => {
+    expect(applyCompletion('/ta now', task, true)).toEqual({ text: '/task now', cursor: 5 });
   });
 
-  it('preserves mention syntax while replacing a fuzzy @ token', () => {
+  it('does not separate what goes on', () => {
+    const directory = completion({ type: 'directory', value: 'src/', replaceStart: 6, replaceEnd: 8, continueInput: true });
+    expect(applyCompletion('/open sr', directory, true)).toEqual({ text: '/open src/', cursor: 10 });
+  });
+
+  it('replaces only its own range', () => {
     const input = 'review @Comp please';
-    const completion: Completion = {
-      value: 'CompletionProvider.ts',
-      type: 'file',
-      insertText: '@src/CompletionProvider.ts',
-      replaceStart: 'review '.length,
-      replaceEnd: 'review @Comp'.length,
-    };
-
-    const result = applyCompletionToInput(input, 'review @Comp'.length, completion, { appendSpace: true });
-
-    expect(result.nextValue).toBe('review @src/CompletionProvider.ts please');
-    expect(result.nextCursorPosition).toBe('review @src/CompletionProvider.ts'.length);
+    const file = completion({ type: 'file', insertText: '@src/CompletionProvider.ts', replaceStart: 7, replaceEnd: 12 });
+    expect(applyCompletion(input, file, true)).toEqual({ text: 'review @src/CompletionProvider.ts please', cursor: 33 });
+    const git = completion({ value: 'git', replaceStart: 1, replaceEnd: 3 });
+    expect(applyCompletion('!gi', git, true)).toEqual({ text: '!git ', cursor: 5 });
   });
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Agent } from '@agent/Agent.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { AppActions } from '../contexts/AppContext.js';
+import { useKeys } from '../keys/KeyRouter.js';
 import { useBackgroundAgents } from './useBackgroundAgents.js';
 import type { Notify } from '../shell/notices.js';
 import { plural } from '../theme/format.js';
@@ -67,18 +68,21 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     returnToPrimaryConversation();
     actions.setActiveAgentId('main');
   }, [returnToPrimaryConversation, actions]);
+  /** Open the list on the agent in view, or else on the one most likely wanted. The first row is main. */
   const handleEnterFleet = useCallback(() => {
-    setFleetSelectedIndex(0);
+    if (!backgroundAgents.length) return;
+    const viewed = backgroundAgents.findIndex(task => task.id === activeAgentId);
+    const running = backgroundAgents.findIndex(task => task.status === 'running');
+    setFleetSelectedIndex(1 + (viewed >= 0 ? viewed : Math.max(0, running)));
     setFleetFocused(true);
-  }, []);
-  const handleFleetNavigate = useCallback((index: number) => {
-    setFleetSelectedIndex(index);
-  }, []);
+  }, [backgroundAgents, activeAgentId]);
   const handleExitFleet = useCallback(() => {
     setFleetFocused(false);
   }, []);
   const handleEnterAgent = useCallback(
     (index: number) => {
+      // What comes next is for the conversation that was chosen.
+      setFleetFocused(false);
       if (index === 0) {
         if (isChildSelected) returnToMain();
         return;
@@ -108,6 +112,20 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     },
     [backgroundAgents, activeAgentId, returnToMain]
   );
+  // The prompt stays on screen, and gets every key the list has no use for.
+  useKeys('fleet', action => {
+    switch (action) {
+      case 'up':
+        if (fleetSelectedIndex === 0) handleExitFleet();
+        else setFleetSelectedIndex(fleetSelectedIndex - 1);
+        return true;
+      case 'down': setFleetSelectedIndex(Math.min(backgroundAgents.length, fleetSelectedIndex + 1)); return true;
+      case 'open': handleEnterAgent(fleetSelectedIndex); return true;
+      case 'stop': handleKillAgent(fleetSelectedIndex); return true;
+      case 'leave': handleExitFleet(); return true;
+      default: return false;
+    }
+  }, fleetFocused);
   useEffect(() => {
     setFleetSelectedIndex(index => Math.min(index, backgroundAgents.length));
     if (!backgroundAgents.length) setFleetFocused(false);
@@ -124,10 +142,8 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     fleetSelectedIndex,
     returnToMain,
     handleEnterFleet,
-    handleFleetNavigate,
     handleExitFleet,
     handleEnterAgent,
     handleBackgroundCommand,
-    handleKillAgent,
   };
 }

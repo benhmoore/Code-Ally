@@ -38,6 +38,43 @@ describe('Agent - Interruption Handling', () => {
     } finally { finish(); }
   });
 
+  it('adds what a message refers to below it, before the model reads either', async () => {
+    const attach = vi.fn(async () => {
+      expect(mockModelClient.send).not.toHaveBeenCalled();
+      agent.addMessage({ role: 'user', content: 'attached' });
+    });
+    await agent.sendMessage('see the file', { attach });
+    expect(attach).toHaveBeenCalledOnce();
+    const said = agent.getMessages().map(message => message.content);
+    expect(said.indexOf('attached')).toBeGreaterThan(said.indexOf('see the file'));
+    expect(mockModelClient.send).toHaveBeenCalled();
+  });
+
+  it('asks the model nothing when the user stops it while something is attached', async () => {
+    await agent.sendMessage('see the file', { attach: async () => { agent.interrupt({ kind: 'user_cancel' }); } });
+    expect(mockModelClient.send).not.toHaveBeenCalled();
+    expect(agent.isProcessing()).toBe(false);
+  });
+
+  it('records messages that belong together at once when idle, and at a safe point during a turn', async () => {
+    const pair: Message[] = [{ role: 'user', content: '!ls' }, { role: 'user', content: 'its result' }];
+    await agent.recordTogether(pair);
+    expect(agent.getMessages().slice(-2).map(message => message.content)).toEqual(['!ls', 'its result']);
+
+    let finish!: () => void;
+    vi.spyOn(agent as any, 'executeMessageTurn').mockImplementation(() =>
+      new Promise<string>(resolve => { finish = () => resolve('done'); }));
+    const turn = agent.sendMessage('Work');
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const before = agent.getMessages().length;
+    const recorded = agent.recordTogether(pair);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(agent.getMessages()).toHaveLength(before);
+    finish();
+    await Promise.all([turn, recorded]);
+    expect(agent.getMessages().slice(-2).map(message => message.content)).toEqual(['!ls', 'its result']);
+  });
+
   it('queues external compaction until the admitted turn reaches a safe boundary', async () => {
     let finish!: () => void;
     vi.spyOn(agent as any, 'executeMessageTurn').mockImplementation(() =>

@@ -20,8 +20,10 @@ export interface PermissionContext {
   /** Agent-owned continuation. A live waiter retains the exact original call. */
   onPrompt?: (requestId: string, recheckPolicy: () => void, reason?: string) => void;
   toolMetadata?: import('../security/ToolPermissionMetadata.js').ToolPermissionMetadata;
-  /** Agent making the call, for effects limited to its own work. */
+  /** Agent making the call, for effects limited to its own work and for an answer in words. */
   agentId?: string;
+  /** That agent works for Ally, and is not Ally itself. */
+  delegated?: boolean;
   onDecision?: (decision: PermissionDecision) => void;
   requiresConfirmation: boolean;
   workspaceRoot: string;
@@ -162,13 +164,6 @@ export class TrustManager {
   private authorizationStrict = false;
 
   /**
-   * Delegation info getter function
-   * Returns the agent display name if there's an active delegation (sub-agent running)
-   * Sent with each request so the prompt can address the agent that is asking
-   */
-  private getActiveDelegationNameGetter?: () => string | undefined;
-
-  /**
    * Permission prompts the user has not answered yet.
    *
    * A prompt outlives the tool call that raised it. After the soft timeout the
@@ -233,12 +228,12 @@ export class TrustManager {
         args,
         path,
         'Allow-all mode still asks before extremely sensitive operations.',
-        context?.signal, undefined, context?.onPrompt, workspaceRoot
+        context?.signal, undefined, context?.onPrompt, workspaceRoot, context
       );
     }
     if (!context?.onPrompt && interactiveShell && mode !== 'manual') {
       const parked = this.findParked(permissionSignature(toolName, args));
-      if (parked) return this.promptForPermission(toolName, args, path, parked.reason, context?.signal, undefined, undefined, workspaceRoot);
+      if (parked) return this.promptForPermission(toolName, args, path, parked.reason, context?.signal, undefined, undefined, workspaceRoot, context);
     }
     let reason = mode === 'manual' && toolName === 'bash' ? 'Manual mode requires approval for shell commands.' : undefined;
     let explanation: PermissionDecision['explanation'];
@@ -284,7 +279,7 @@ export class TrustManager {
       // policy's explicit ask must not be bypassed by tool capability metadata.
       if (!interactiveShell && startedInManual && context?.requiresConfirmation === false) return true;
     } else if (context?.requiresConfirmation === false) return true;
-    return this.promptForPermission(toolName, args, path, reason, context?.signal, explanation, context?.onPrompt, workspaceRoot);
+    return this.promptForPermission(toolName, args, path, reason, context?.signal, explanation, context?.onPrompt, workspaceRoot, context);
   }
 
   /**
@@ -429,7 +424,8 @@ export class TrustManager {
     signal?: AbortSignal,
     explanation?: PermissionDecision['explanation'],
     onPrompt?: PermissionContext['onPrompt'],
-    workspaceRoot = process.cwd()
+    workspaceRoot = process.cwd(),
+    asking?: Pick<PermissionContext, 'agentId' | 'delegated'>
   ): Promise<boolean> {
     // Detect command sensitivity tier
     const tier = this.getCommandSensitivity(toolName, path);
@@ -459,7 +455,7 @@ export class TrustManager {
     ];
 
     // Get user choice with event-based UI
-    const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal, explanation, onPrompt, workspaceRoot);
+    const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal, explanation, onPrompt, workspaceRoot, asking);
 
     // Handle user selection
     switch (choice) {
@@ -544,16 +540,6 @@ export class TrustManager {
         // Once scope doesn't add to trusted tools
         break;
     }
-  }
-
-  /**
-   * Set the delegation name getter function
-   * This should be called after ToolManager initialization to connect delegation state
-   *
-   * @param getter - Function that returns the agent display name if there's an active delegation, undefined otherwise
-   */
-  setActiveDelegationNameGetter(getter: () => string | undefined): void {
-    this.getActiveDelegationNameGetter = getter;
   }
 
   /**
@@ -652,7 +638,8 @@ export class TrustManager {
     signal?: AbortSignal,
     explanation?: PermissionDecision['explanation'],
     onPrompt?: PermissionContext['onPrompt'],
-    workspaceRoot = process.cwd()
+    workspaceRoot = process.cwd(),
+    asking?: Pick<PermissionContext, 'agentId' | 'delegated'>
   ): Promise<PermissionChoice> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
@@ -716,7 +703,8 @@ export class TrustManager {
           decisionReason,
           explanation,
           options,
-          agentName: this.getActiveDelegationNameGetter?.(),
+          delegated: asking?.delegated,
+          agentId: asking?.agentId,
         },
       });
     });

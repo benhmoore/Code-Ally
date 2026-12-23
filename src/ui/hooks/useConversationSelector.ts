@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 import type { SessionSnapshot } from '@services/SessionRuntime.js';
+import { isFinishedToolStatus } from '@utils/toolStatus.js';
 
 /** Only a live session can be stopping. */
 export type ConversationSnapshot = ConversationViewSnapshot & Partial<Pick<SessionSnapshot, 'isCancelling'>>;
@@ -50,4 +51,5 @@ export function shallowEqual<T extends object>(previous: T, next: T): boolean {
 export const selectThinking = (view: ConversationViewSnapshot): boolean => view.isThinking;
 export const selectActivity = (view: ConversationSnapshot) => ({
   isThinking: view.isThinking, isCompacting: view.isCompacting, isCancelling: view.isCancelling === true,
+  isRunningCommand: view.activeToolCalls.some(call => call.userCommand === true && !isFinishedToolStatus(call.status)),
 });

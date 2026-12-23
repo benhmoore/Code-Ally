@@ -16,9 +16,11 @@
  * hideOutput does NOT affect child tool visibility (only affects output text)
  */
 
+import React from 'react';
 import { describe, test, expect } from 'vitest';
 import { ToolCallState } from '@shared/index.js';
-import { shouldShowChildTool } from '../ToolCallDisplay.js';
+import { shouldShowChildTool, ToolCallDisplay } from '../ToolCallDisplay.js';
+import { renderToString } from './helpers/keys.js';
 
 /**
  * Helper to create a mock ToolCallState with minimal required fields
@@ -307,5 +309,29 @@ describe('ToolCallDisplay - Child Tool Visibility', () => {
         expect(shouldShowChildTool(tool, true, true, config)).toBe(true);
       });
     });
+  });
+});
+
+describe('the output of a command the user ran', () => {
+  const draw = (lines: number, overrides: Partial<ToolCallState> = {}) => renderToString(
+    <ToolCallDisplay toolCall={{ ...createMockToolCall('bash'), status: 'success', userCommand: true, arguments: { command: 'seq' },
+      output: Array.from({ length: lines }, (_, index) => `row ${index + 1}`).join('\n'), ...overrides }}/>, { columns: 80 });
+
+  test('is shown without being asked for, up to twelve rows', () => {
+    expect(draw(12)).toContain('row 12');
+    expect(draw(12)).not.toContain('more');
+    expect(draw(15)).toContain('row 12');
+    expect(draw(15)).not.toContain('row 13');
+    expect(draw(15)).toContain('↓ 3 more · ctrl+o shows all');
+  });
+
+  test('is shown whole with the details, and not at all when it was folded', () => {
+    expect(draw(15, { expanded: true })).toContain('row 15');
+    expect(draw(15, { expanded: true })).not.toContain('more');
+    expect(draw(15, { expanded: false })).not.toContain('row 1');
+  });
+
+  test('is not shown for a command of the agent', () => {
+    expect(draw(3, { userCommand: undefined })).not.toContain('row 1');
   });
 });

@@ -5,10 +5,9 @@
  * elapsed, model, tokens), à la Claude Code's fleet view. The selected agent
  * also shows its current activity or failure. The user reaches it with ↓
  * from the prompt, navigates with ↑/↓, presses Enter to enter an agent's
- * conversation, and Esc to return to main.
+ * conversation, and Esc to return to main. Until then it is one row that counts them.
  *
- * Display-only: keyboard handling lives in InputPrompt's `fleet` key scope and
- * is driven by the `focused` / `selectedIndex` props.
+ * Display-only: its keys are handled by useFleetNavigation.
  *
  * The selectable list is [main, ...agents]; selectedIndex 0 === 'main'.
  */
@@ -45,7 +44,6 @@ export interface AgentFleetViewProps {
   maxVisible?: number;
   /** Activate the option at an index, as a click on its row does. */
   onOptionPress?: (index: number) => void;
-  compact?: boolean;
   /** Show the selected agent's activity or failure on its own row. */
   showDetails?: boolean;
 }
@@ -117,7 +115,6 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   activeAgentId,
   maxVisible = 6,
   onOptionPress,
-  compact = false,
   showDetails = true,
 }) => {
   const rowWidth = Math.max(1, useContentWidth() - 2);
@@ -127,7 +124,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
     return null;
   }
 
-  if (compact && !focused) {
+  if (!focused) {
     const runningAgents = agents.filter(agent => agent.status === 'running');
     const running = runningAgents.length;
     const failed = agents.filter(agent => agent.status === 'error').length;
@@ -176,7 +173,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
     <Box flexDirection="column" paddingX={1} marginTop={1}>
       {/* main row (selectable index 0) */}
       <Clickable onPress={onOptionPress && (() => onOptionPress(0))}>
-        <SelectionIndicator isSelected={focused && selectedIndex === 0}>
+        <SelectionIndicator isSelected={selectedIndex === 0}>
           {'  '}main<Text dimColor>{activeAgentId === 'main' && CURRENT}</Text>
         </SelectionIndicator>
       </Clickable>
@@ -187,7 +184,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
 
       {visibleAgents.map((agent, idx) => {
         const actualIndex = startIdx + idx + 1; // +1 for the main row
-        const isSelected = focused && actualIndex === selectedIndex;
+        const isSelected = actualIndex === selectedIndex;
         const isViewed = activeAgentId === agent.id;
         const label = labels[startIdx + idx];
         const suffix = (isViewed ? CURRENT : '') + agentFleetSuffix(agent, rowWidth - (isViewed ? CURRENT.length : 0), now);
@@ -220,12 +217,12 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
       )}
 
       {/* Contextual hint */}
-      <KeyHints width={rowWidth} hints={focused ? [
+      <KeyHints width={rowWidth} hints={[
         hint('fleet', 'open', 'view'),
         ...(selectedAgent?.status === 'running' && !selectedAgent.stopping ? [hint('fleet', 'stop')] : []),
         hint('fleet', ['up', 'down']),
         hint('fleet', 'leave'),
-      ] : [hint('composer', 'down', 'manage agents'), hint('composer', 'background')]}/>
+      ]}/>
     </Box>
   );
 };

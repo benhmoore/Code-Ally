@@ -43,7 +43,11 @@ export interface CommandCompletionOptions {
    * - "submit": complete the current component and submit the command.
    */
   enterBehavior?: CommandCompletionEnterBehavior;
+  /** The argument is a path, and to what. */
+  path?: PathArgument;
 }
+
+export type PathArgument = 'directory' | 'any';
 
 export interface CommandMetadata {
   scope?: CommandScope;

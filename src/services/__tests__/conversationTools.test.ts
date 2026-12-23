@@ -19,3 +19,11 @@ describe('persisted nested tool directions', () => {
     expect(restored[0]?.acknowledgments).toBeUndefined();
   });
 });
+
+it('restores that a command was run by the user', () => {
+  const call = (id: string, userCommand?: true): Message => ({ role: 'assistant', content: '', timestamp: 1,
+    tool_calls: [{ id, type: 'function', function: { name: 'bash', arguments: { command: 'ls' } } }],
+    ...(userCommand && { metadata: { tool_context: { [id]: { userCommand } } } }) });
+  const restored = reconstructToolCallsFromMessages(JSON.parse(JSON.stringify([call('mine', true), call('its')])), { get: () => null });
+  expect(restored.map(({ id, userCommand }) => [id, userCommand])).toEqual([['mine', true], ['its', undefined]]);
+});

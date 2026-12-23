@@ -47,7 +47,6 @@ import { BACKGROUND_COLOR_REQUEST, MOUSE_TRACKING_DISABLE, TEXT_STYLE_RESET } fr
 import { TerminalInputStream } from './utils/terminalInput.js';
 import { detectImageSupport } from './utils/terminalGraphics.js';
 import { TerminalImages } from './services/TerminalImages.js';
-import { formatDisplayName } from './ui/utils/uiHelpers.js';
 import { ScheduledTaskManager, ScheduledTask, presetPolicy } from './services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from './services/SchedulerInstaller.js';
 import { generateShortId } from './utils/id.js';
@@ -1401,29 +1400,6 @@ async function main() {
       trustManager.setRunAuthorizationPolicy(runAuthorizationPolicy);
     }
     registry.registerInstance('trust_manager', trustManager);
-
-    // Wire up the delegation name shown in permission prompts
-    // Returns the agent display name when there's an active delegation (sub-agent running)
-    trustManager.setActiveDelegationNameGetter(() => {
-      const delegationManager = toolManager.getDelegationContextManager();
-      const activeDelegation = delegationManager.getActiveDelegation();
-      if (!activeDelegation) {
-        return undefined;
-      }
-
-      // Get the agent display name from the delegation
-      const agentPoolService = registry.get('agent_pool');
-      if (!agentPoolService) {
-        return 'Agent'; // Fallback if pool service not available
-      }
-
-      const metadata = agentPoolService.getAgentMetadata(activeDelegation.pooledAgent.agentId);
-      if (!metadata?.config?.agentType) {
-        return 'Agent'; // Fallback if no metadata
-      }
-
-      return formatDisplayName(metadata.config.agentType);
-    });
 
     // Create permission manager for security checks
     const permissionManager = new PermissionManager(trustManager);

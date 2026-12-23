@@ -67,6 +67,8 @@ describe('text fields', () => {
     await press(KEY.down, KEY.up, KEY.up, KEY.up, 'A', KEY.tab, KEY.up, 'B');
     // The cursor is where it was left.
     expect(press.frame()).toMatch(/ABfirst\n\s*second/);
+    await press(KEY.down, KEY.down, 'C');
+    expect(press.frame()).toContain('secondC');
   });
 
   it('keep their places when another one is in use', async () => {

@@ -17,7 +17,7 @@ export class AddDirCommand extends Command {
     name: '/add-dir',
     description: 'Add an additional working directory',
     helpCategory: 'Project',
-    completion: { enterBehavior: 'insert' },
+    completion: { enterBehavior: 'insert', path: 'directory' },
     subcommands: [
       { name: '<path>', description: 'Path to directory to add' },
     ],

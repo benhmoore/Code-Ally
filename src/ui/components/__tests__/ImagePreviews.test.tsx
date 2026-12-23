@@ -15,7 +15,7 @@ import { reconstructToolCallsFromMessages } from '@services/conversationTools.js
 import { TerminalImagesContext } from '../../contexts/TerminalImagesContext.js';
 import { planImagePreviews } from '../../utils/imagePreviews.js';
 import { ConversationView } from '../ConversationView.js';
-import { InputPrompt } from '../InputPrompt.js';
+import { Prompt } from './helpers/prompt.js';
 
 class Stdout extends EventEmitter {
   columns = 100; rows = 60; isTTY = true; frame = '';
@@ -92,7 +92,7 @@ describe('prompt previews', () => {
     await sharp(Buffer.from(samples[0]!, 'base64')).toFile(file);
     const text = `${attachDroppedImages(file)} what is this`;
     await rm(directory, { recursive: true });
-    const { stdout } = show(<InputPrompt prominent onSubmit={vi.fn()} draft={{ text, cursor: text.length }}/>);
+    const { stdout } = show(<Prompt text={text}/>);
     await vi.waitFor(() => expect(previews(stdout.frame)).toBe(1));
     expect(stdout.frame.indexOf(CELL)).toBeLessThan(stdout.frame.indexOf('[Image #1]'));
   });

@@ -84,19 +84,20 @@ describe('TrustManager', () => {
   ])('always offers to deny, after the ways to allow (%s)', async (command, allowing) => {
     const stream = new ActivityStream();
     const trust = new TrustManager('manual', stream);
-    trust.setActiveDelegationNameGetter(() => 'explore');
     const requested = vi.fn();
     stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => {
       requested(event.data);
       stream.emit({ id: 'answer', timestamp: 0, type: ActivityEventType.PERMISSION_RESPONSE,
         data: { requestId: event.data.requestId, choice: PermissionChoice.INSTRUCT } });
     });
-    await expect(trust.checkPermission('bash', { command }, { command, path: process.cwd() }))
-      .rejects.toBeInstanceOf(PermissionDeniedError);
-    const { options, agentName } = requested.mock.calls[0]![0];
+    await expect(trust.checkPermission('bash', { command }, { command, path: process.cwd() }, {
+      workspaceRoot: process.cwd(), requiresConfirmation: true, agentId: 'child-1', delegated: true,
+    })).rejects.toBeInstanceOf(PermissionDeniedError);
+    const { options, delegated, agentId } = requested.mock.calls[0]![0];
     expect(options.filter((option: PermissionChoice) => option !== PermissionChoice.ALLOW_TASK))
       .toEqual([...allowing, PermissionChoice.DENY, PermissionChoice.INSTRUCT]);
-    expect(agentName).toBe('explore');
+    // An answer in words goes to the agent that asked, not to the one in view.
+    expect({ delegated, agentId }).toEqual({ delegated: true, agentId: 'child-1' });
   });
 
   it('publishes a detached immutable audit that cannot change the enforced verdict', async () => {

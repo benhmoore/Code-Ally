@@ -1,111 +1,23 @@
 import type { Completion } from '@services/CompletionProvider.js';
 
-export interface CompletionApplication {
-  completion: Completion;
-  insertText: string;
-  nextValue: string;
-  nextCursorPosition: number;
-}
-
-export interface CompletionApplicationOptions {
-  appendSpace?: boolean;
-}
+export type CompletionKey = 'enter' | 'tab';
 
 /**
- * Replace the token at the cursor with the selected completion.
+ * What a key does with a suggestion: the one policy for the keys and the hints.
+ * Enter may run a complete slash command, or leave what is typed alone when
+ * that is already valid. Tab always completes. `chosen` is a suggestion the
+ * user went to with the arrows, which says that it is meant.
  */
-export function applyCompletionToInput(
-  value: string,
-  cursorPosition: number,
-  completion: Completion,
-  options: CompletionApplicationOptions = {}
-): CompletionApplication {
-  const insertText = completion.insertText || completion.value;
-  const { wordStart, wordEnd } = getReplacementRange(value, cursorPosition, completion);
-  const before = value.slice(0, wordStart);
-  const after = value.slice(wordEnd);
-  const acceptedText = shouldAppendSpace(insertText, after, options)
-    ? `${insertText} `
-    : insertText;
-
-  return {
-    completion,
-    insertText,
-    nextValue: before + acceptedText + after,
-    nextCursorPosition: wordStart + acceptedText.length,
-  };
+export function completionEffect(completion: Completion, key: CompletionKey, chosen: boolean): 'send' | 'run' | 'insert' {
+  if (key === 'tab') return 'insert';
+  if (completion.settled && !chosen) return 'send';
+  return completion.type === 'command' && !completion.destructive && completion.enterBehavior !== 'insert' ? 'run' : 'insert';
 }
 
-function getReplacementRange(
-  value: string,
-  cursorPosition: number,
-  completion: Completion
-): { wordStart: number; wordEnd: number } {
-  const { replaceStart, replaceEnd } = completion;
-  const hasValidExplicitRange =
-    Number.isInteger(replaceStart) &&
-    Number.isInteger(replaceEnd) &&
-    replaceStart! >= 0 &&
-    replaceStart! <= replaceEnd! &&
-    replaceEnd! <= value.length &&
-    replaceStart! <= cursorPosition &&
-    cursorPosition <= replaceEnd!;
-
-  if (hasValidExplicitRange) {
-    return { wordStart: replaceStart!, wordEnd: replaceEnd! };
-  }
-
-  return {
-    wordStart: getCompletionWordStart(value, cursorPosition, completion),
-    wordEnd: getCompletionWordEnd(value, cursorPosition),
-  };
-}
-
-function getCompletionWordStart(
-  value: string,
-  cursorPosition: number,
-  completion: Completion
-): number {
-  let wordStart = cursorPosition;
-
-  while (wordStart > 0) {
-    const char = value[wordStart - 1];
-    if (!char || isCompletionBoundary(char, completion)) break;
-    wordStart--;
-  }
-
-  return wordStart;
-}
-
-function isCompletionBoundary(char: string, completion: Completion): boolean {
-  if (completion.type === 'file') {
-    return /[\s/]/.test(char);
-  }
-
-  return /\s/.test(char);
-}
-
-function getCompletionWordEnd(value: string, cursorPosition: number): number {
-  let wordEnd = cursorPosition;
-
-  while (wordEnd < value.length) {
-    const char = value[wordEnd];
-    if (!char || /\s/.test(char)) break;
-    wordEnd++;
-  }
-
-  return wordEnd;
-}
-
-function shouldAppendSpace(
-  insertText: string,
-  after: string,
-  options: CompletionApplicationOptions
-): boolean {
-  return Boolean(
-    options.appendSpace &&
-    insertText.length > 0 &&
-    !insertText.endsWith(' ') &&
-    !after.startsWith(' ')
-  );
+/** The text with a suggestion in place of what it completes, ready for the next word unless there is more to add. */
+export function applyCompletion(text: string, completion: Completion, separate: boolean): { text: string; cursor: number } {
+  const { replaceStart, replaceEnd, insertText = completion.value } = completion;
+  const after = text.slice(replaceEnd);
+  const inserted = separate && !completion.continueInput && !/^\s/.test(after) ? `${insertText} ` : insertText;
+  return { text: text.slice(0, replaceStart) + inserted + after, cursor: replaceStart + inserted.length };
 }

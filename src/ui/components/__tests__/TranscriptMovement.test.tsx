@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { ConversationPane } from '../ConversationPane.js';
 import { ConversationStatus, IdleStatus } from '../ConversationStatus.js';
-import { InputPrompt } from '../InputPrompt.js';
+import { Prompt } from './helpers/prompt.js';
 import { TerminalProvider } from '../../contexts/TerminalContext.js';
 import { selectThinking, useConversationSelector } from '../../hooks/useConversationSelector.js';
 import { ActivityStream } from '@services/ActivityStream.js';
@@ -25,7 +25,7 @@ function Shell({ store, stream }: { store: ConversationViewStore; stream: Activi
   return <BottomAlignedLayout historyKey={0} footer={<Box flexDirection="column">
     <ConversationStatus source={store} activityStream={stream} hideTodos steeringHints={[hint('composer', 'send', 'steer')]}/>
     {!thinking && <IdleStatus/>}
-    <InputPrompt prominent onSubmit={() => {}}/><Text>MODEL</Text>
+    <Prompt/><Text>MODEL</Text>
   </Box>}>
     <ConversationPane source={store} staticRemountKey={0} config={{ model: 'test' }}/>
   </BottomAlignedLayout>;

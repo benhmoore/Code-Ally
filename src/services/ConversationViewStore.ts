@@ -182,7 +182,10 @@ export class ConversationViewStore {
       } : existing ?? entry);
     }
     const activeToolCalls = entries.length || annotationsChanged ? boundToolCalls([...calls.values()]) : this.snapshot.activeToolCalls;
-    const messages = boundVisibleMessages([...this.snapshot.messages, message]);
+    // What was on display before it was recorded keeps its place.
+    const displayed = this.snapshot.messages.findIndex(({ id }) => id !== undefined && id === message.id);
+    const messages = boundVisibleMessages(displayed < 0
+      ? [...this.snapshot.messages, message] : this.snapshot.messages.with(displayed, message));
     this.messageIds.clear();
     for (const retainedMessage of messages) if (retainedMessage.id) this.messageIds.add(retainedMessage.id);
     // Replace the streamed text with its recorded message in one update; showing
@@ -295,7 +298,8 @@ export class ConversationViewStore {
           this.generationRate.stop();
           this.publish({ fallback: undefined, progress: undefined, isThinking: false, isCompacting: false, streamingContent: undefined,
             activeToolCalls: this.snapshot.activeToolCalls.map(call =>
-              isFinishedToolStatus(call.status) ? call : call.status === 'awaiting_user' ? {
+              // The user's own command goes on without the turn.
+              isFinishedToolStatus(call.status) || call.userCommand ? call : call.status === 'awaiting_user' ? {
                 ...call, status: 'cancelled', endTime: event.timestamp, error: 'Approval expired', error_type: undefined,
               } : {
                 ...call, status: data.interrupted ? 'cancelled' : 'error', endTime: event.timestamp,

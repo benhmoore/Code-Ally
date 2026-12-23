@@ -75,23 +75,29 @@ Resize the window at any point, including while editing a draft or reviewing an 
 
 | Key | Action |
 | --- | --- |
-| `enter` | Send the message. While Ally works, it steers the current turn. |
+| `enter` | Send the message. While Ally works, it steers the current turn. On an empty prompt, send the messages an interrupt paused. |
 | `ctrl+enter` | Move running commands to the background and send the message. |
 | `alt+enter` | Queue the message as a follow-up for when the turn ends. |
 | `alt+↑` | Take back the last queued message to edit or discard it. |
-| `↑↓` | Browse earlier prompts. Down from an empty prompt opens the list of agents. |
+| `↑↓` | Browse earlier prompts; your draft stays the newest. Down from an empty prompt opens the list of agents. |
 | `tab` | Complete a command, path or argument. |
 | `shift+tab` | Change the permission mode. |
 | `ctrl+b` | Move running commands to the background. |
-| `esc` | Stop the current turn. |
+| `esc` | Stop the current turn. Queued messages stay and wait for you. |
 | `ctrl+c` | Clear the draft, then stop the current turn, then exit on a second press. In a menu it goes back one step. |
 
 `shift+enter` adds a line in a terminal that supports the kitty keyboard protocol, such as iTerm2,
-Ghostty, kitty or WezTerm. `ctrl+j` adds one in any terminal.
+Ghostty, kitty or WezTerm. `ctrl+j`, or `\` before `enter`, adds one in any terminal.
+
+`esc` pauses the messages you queued. They stay above the prompt until you press `enter` on an empty
+prompt, or until your next message is answered. `alt+↑` takes the last one back.
+
+While suggestions are open, `enter` sends what you typed if it is already a valid path or a shell
+command, and accepts the suggestion you moved to with the arrows. The hint below the list says which.
 
 Drop an image to attach it as `[Image #1]`. Delete the marker to remove the image. PNG, JPEG, GIF,
 WebP and SVG work. An image is read when you drop it, so a macOS screenshot thumbnail can be dropped
-before it is saved. A message with images sent while Ally is working is queued as a follow-up.
+before it is saved. A message with images or `@` paths sent while Ally is working is queued as a follow-up.
 
 iTerm2 (3.7.10 or later), kitty and Ghostty show previews of attached images above
 the prompt and in your message, and of images Ally reads or tools return below the
@@ -119,6 +125,21 @@ others. In VS Code on macOS, enable `terminal.integrated.macOptionClickForcesSel
 `/config set mouse_support=off` leaves the mouse to the terminal, but the wheel may then scroll
 its history over the prompt; use `pgup` and `pgdn` instead. `mouse_support=dialogs` reports the
 mouse only in dialogs and focused fleet lists.
+
+### Editing text
+
+| Key | Action |
+| --- | --- |
+| `home/end` | Go to the start or end of the line. |
+| `alt+←/alt+→` | Go back or forward one word. |
+| `delete` | Delete the character after the cursor. |
+| `ctrl+w` | Cut the word before the cursor. |
+| `alt+d` | Cut the word after the cursor. |
+| `ctrl+u/ctrl+k` | Cut to the start or end of the line. |
+| `ctrl+y` | Put back what was cut last. |
+| `ctrl+z/alt+z` | Undo or redo, also after the text was cleared. |
+
+`ctrl+a` and `ctrl+e` work like `home` and `end`. Text fields in dialogs and forms take the same keys.
 
 ### Lists and dialogs
 
@@ -221,9 +242,11 @@ Special characters at the start of input:
 
 | Prefix | Action |
 |--------|--------|
-| `!command` | Run bash command directly |
-| `#note` | Save note to ALLY.md |
-| `@path` | Mention file or directory |
+| `!command` | Run a shell command yourself, also while Ally works. Its output is shown and Ally can read it. |
+| `#note` | Save a note to the project's instructions (`ALLY.md`) |
+
+`@path` anywhere in a message attaches a file, a directory listing or an image. Quote a path with
+spaces: `@"my notes.md"`.
 
 ## Tools
 

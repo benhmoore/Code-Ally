@@ -78,6 +78,8 @@ export class SessionRuntime {
   async submit<T = string>(text: string, options: {
     mode?: 'auto' | 'follow_up' | 'internal';
     images?: string[];
+    /** Keep it after an interrupt until `resumePending`. Without it, an interrupt discards what waits. */
+    pausable?: boolean;
     execute?: (text: string, signal: AbortSignal) => Promise<T>;
   } = {}): Promise<SubmissionResult<T>> {
     if (this.closed) throw new Error('Session is closed');
@@ -94,9 +96,12 @@ export class SessionRuntime {
         ? await execute(input, signal)
         : await this.deps.execute(input, images) as T;
       result = { kind: 'completed', value };
-    }, options.mode === 'internal');
+    }, { internal: options.mode === 'internal', pausable: options.pausable });
     return result;
   }
+
+  /** Run something the user asked for themselves, next to a turn if there is one. */
+  runBeside(execute: (signal: AbortSignal) => Promise<void>): Promise<void> { return this.deps.input.runBeside(execute); }
 
   /** Whether there is work to cancel, including a submission that is about to start. */
   isRunning(): boolean { return this.deps.isInterruptible() || this.deps.input.isExecuting(); }
@@ -104,10 +109,12 @@ export class SessionRuntime {
   cancel(): void {
     if (this.closed) return;
     this.cancelling = this.isRunning();
-    this.deps.input.cancel();
+    this.deps.input.interrupt();
     if (this.deps.isInterruptible()) this.deps.cancel();
     this.refresh();
   }
+  /** Send what an interrupt paused. */
+  resumePending(): void { this.deps.input.resume(); }
   editPending(id: string, text: string): boolean { return this.deps.input.edit(id, text); }
   removePending(id: string): PendingConversationInput | undefined { return this.deps.input.remove(id); }
   whenIdle(): Promise<void> { return this.deps.input.whenIdle(); }

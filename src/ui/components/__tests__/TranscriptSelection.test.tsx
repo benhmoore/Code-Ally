@@ -8,7 +8,7 @@ import { TerminalInputStream } from '@utils/terminalInput.js';
 import type { Message, ToolCallState } from '@shared/index.js';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { ConversationView } from '../ConversationView.js';
-import { InputPrompt } from '../InputPrompt.js';
+import { Prompt } from './helpers/prompt.js';
 import { TerminalProvider } from '../../contexts/TerminalContext.js';
 import { TerminalKeyboard, TerminalScreen } from './helpers/TerminalScreen.js';
 
@@ -36,7 +36,7 @@ async function open(initial: State, columns = 60, rows = 30) {
   const onToggle = vi.fn();
   const view = ({ messages, stream, tools, expandTools }: State) => <TerminalProvider>
     <BottomAlignedLayout historyKey={0} mouseInput={input} onSelect={onSelect} footer={<Box flexDirection="column">
-      <InputPrompt onSubmit={() => {}}/><Text>STATUS</Text>
+      <Prompt/><Text>STATUS</Text>
     </Box>}>
       <ConversationView messages={messages} streamingContent={stream} streamingKey="reply" activeToolCalls={tools}
         expandTools={expandTools} onToggleToolCall={onToggle} staticRemountKey={0} config={{ model: 'test' }}/>

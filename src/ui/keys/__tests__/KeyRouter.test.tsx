@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Text } from 'ink';
 import { describe, expect, it, vi } from 'vitest';
 import { KEY, mount, Owner } from '../../components/__tests__/helpers/keys.js';
-import { TextInput } from '../../components/TextInput.js';
+import { Field } from '../../components/__tests__/helpers/prompt.js';
 import { KeyScope, useKeyGuard, useKeyObserver, useKeyOwner, useKeys, useSendKey } from '../KeyRouter.js';
 import { chord, SCOPES, type KeyPress, type Scope } from '../keymap.js';
 
@@ -69,11 +69,6 @@ describe('scopes', () => {
   });
 
   it('gives a text field the scope it is shown in', async () => {
-    function Field() {
-      const [value, setValue] = useState('');
-      const [cursor, setCursor] = useState(0);
-      return <TextInput value={value} onValueChange={setValue} cursorPosition={cursor} onCursorChange={setCursor} onSubmit={() => {}}/>;
-    }
     const press = mount(<>
       <Owner scope="surface"/>
       <Text>composer</Text><Field/>
@@ -172,7 +167,8 @@ describe('presses', () => {
     ['ctrl+enter', { return: true, ctrl: true }, ''],
     ['alt+enter', {}, '\r'],
     ['shift+tab', { tab: true, shift: true }, ''],
-    ['backspace', { delete: true }, ''],
+    ['backspace', { backspace: true }, ''],
+    ['delete', { delete: true }, ''],
     ['n', { shift: true }, 'N'],
     ['space', {}, ' '],
     [undefined, {}, 'two'],

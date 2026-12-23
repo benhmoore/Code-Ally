@@ -5,7 +5,8 @@ import { stripVTControlCharacters } from 'node:util';
 import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
 import { Clickable } from '../components/Clickable.js';
 import { SelectionIndicator } from '../components/SelectionIndicator.js';
-import { TextInput } from '../components/TextInput.js';
+import { edit } from '../prompt/editor.js';
+import { TextInput } from '../prompt/TextInput.js';
 import { useSurfaceFocus, useSurfaceRows } from '../contexts/SurfaceViewportContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { hint, type Hint } from '../keys/KeyHints.js';
@@ -78,10 +79,10 @@ export function Fields({ fields, layout, title, draft, scope, active, onChange, 
       case 'down': {
         const step = action === 'up' ? -1 : 1;
         if (choice) go(option + step);
-        // In text of several lines the arrows never leave it, not even at the first and last.
-        else if (layout === 'stack' && field.kind === 'text' && !field.multiline && fields[draft.focus + step]) {
-          onChange(now => focusBy(fields, now, step));
-        }
+        else if (field.kind === 'text' && field.multiline) {
+          // Its arrows never leave a text of several lines. From the first and the last they go to its ends.
+          onChange(now => enter(now, field, edit(now.fields[field.id]!, { type: 'moveTo', cursor: action === 'up' ? 0 : Infinity })));
+        } else if (layout === 'stack' && field.kind === 'text' && fields[draft.focus + step]) onChange(now => focusBy(fields, now, step));
         return true;
       }
       case 'first':
@@ -169,15 +170,13 @@ function FieldView(props: FieldViewProps) {
 function TextValue({ field, draft, active, onChange, onEnter }: FieldViewProps<TextField>) {
   return (
     <TextInput
-      value={draft.text}
-      cursorPosition={draft.cursor}
+      value={draft}
       isActive={active}
       mask={field.secret ? GLYPHS.bullet : undefined}
       multiline={field.multiline}
       maxVisibleRows={TEXT_ROWS}
       placeholder={field.placeholder ?? ''}
-      onValueChange={text => onChange({ text })}
-      onCursorChange={cursor => onChange({ cursor })}
+      onChange={onChange}
       onSubmit={onEnter}
     />
   );
@@ -216,16 +215,14 @@ function Options({ field, draft, focused, active, onChange, onEnter, onPress, wi
       ))}
       {field.custom && (custom ? (
         <TextInput
-          value={draft.text}
-          cursorPosition={draft.cursor}
+          value={draft}
           isActive={active}
           maxVisibleRows={2}
           showPrompt
           promptText={`${GLYPHS.selected} ${box(draft.text.trim() !== '')}`}
           tone={theme.focus}
           placeholder={CUSTOM}
-          onValueChange={text => onChange({ text })}
-          onCursorChange={cursor => onChange({ cursor })}
+          onChange={onChange}
           onSubmit={onEnter}
         />
       ) : (

@@ -269,7 +269,7 @@ export class BackgroundAgentManager {
 
     if (task.status === 'running') {
       task.cancellationRequested = true;
-      task.inputQueue?.cancel();
+      task.inputQueue?.interrupt();
       try {
         task.subAgent.interrupt({ kind: 'user_cancel' });
       } catch (error) {

@@ -52,3 +52,13 @@ describe('plan approval', () => {
     await expect(second).resolves.toMatchObject({ choice: 'approve' });
   });
 });
+
+it('tells who listens when plan mode begins and ends', () => {
+  const heard: boolean[] = [];
+  const unsubscribe = manager.subscribe(() => heard.push(manager.isActive()));
+  manager.exitPlanMode();
+  manager.enterPlanMode();
+  unsubscribe();
+  manager.exitPlanMode();
+  expect(heard).toEqual([false, true]);
+});

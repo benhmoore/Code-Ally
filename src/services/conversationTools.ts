@@ -223,6 +223,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           ...(thinkingEndTime !== undefined && { thinkingEndTime }),
           ...(executionStartTime !== undefined && { executionStartTime }),
           ...(agentModel !== undefined && { agentModel }),
+          ...(assistantToolContext?.userCommand && { userCommand: true as const }),
         };
 
         toolCalls.push(toolCallState);

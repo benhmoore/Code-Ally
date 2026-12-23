@@ -198,16 +198,6 @@ export class ToolOrchestrator {
     return this.parentCallId;
   }
 
-  /**
-   * Get the tool manager for this orchestrator
-   * Used for delegation state cleanup when agents are reused from pool
-   *
-   * @returns Tool manager instance
-   */
-  getToolManager(): ToolManager {
-    return this.toolManager;
-  }
-
   /** Load tool schemas for the calling agent's next request. */
   private activateTools(names: readonly string[]): void {
     const scope = this.agent.getInstanceId?.();
@@ -1123,6 +1113,7 @@ export class ToolOrchestrator {
         await this.permissionManager.checkPermission(toolName, args, tool, {
           task: rootAgent?.getPermissionTask?.(),
           agentId: this.agent.getInstanceId?.(),
+          delegated: this.config.isDelegatedAgent,
           reviewModel: rootAgent?.getModelClient?.(),
           signal: AbortSignal.any([gate.signal, ...[this.agent.getToolAbortSignal(), executionContext.turnInterruptionSignal]
             .filter((signal): signal is AbortSignal => !!signal)]),

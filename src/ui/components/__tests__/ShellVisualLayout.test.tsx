@@ -1,16 +1,13 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { KEY, mount, Owner, renderToString } from './helpers/keys.js';
-import { InputPrompt } from '../InputPrompt.js';
+import { Owner, renderToString } from './helpers/keys.js';
 import { visibleLength } from '@utils/terminalText.js';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MarkdownText } from '../MarkdownText.js';
-import { PermissionModeStatus } from '../PermissionModeStatus.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { AgentFleetView } from '../AgentFleetView.js';
 import { ToolCallDisplay } from '../ToolCallDisplay.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
-import { hint } from '../../keys/KeyHints.js';
 import type { Scope } from '../../keys/keymap.js';
 import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 
@@ -37,7 +34,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
     const agents = [{ id: 'agent-one', agentType: 'task', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
     const lines = frame(<>
       <Text>prompt input</Text>
-      <AgentFleetView agents={agents} compact focused={false} selectedIndex={0} activeAgentId="main" />
+      <AgentFleetView agents={agents} focused={false} selectedIndex={0} activeAgentId="main" />
       <Box paddingLeft={1}><Text>Auto · shift+tab</Text></Box>
     </>, columns, rows);
     const fleetIndex = lines.findIndex(line => line.includes('1 agent · 1 running · ↓ manage'));
@@ -72,7 +69,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
     const running = { id: 'agent-one', agentType: 'task', taskPrompt: 'Investigate session recovery', status: 'running',
       startTime: Date.now(), tokens: 8400, model: 'claude-opus-5', activity: 'Bash npm test\n-- --run' } as BackgroundAgentInfo;
     const view = (agent: BackgroundAgentInfo, focused = true) =>
-      frame(<AgentFleetView agents={[agent]} compact focused={focused} selectedIndex={1} activeAgentId="main"/>, columns, rows);
+      frame(<AgentFleetView agents={[agent]} focused={focused} selectedIndex={1} activeAgentId="main"/>, columns, rows);
     const lines = view(running);
     expect(lines.join('\n').split('claude-opus-5')).toHaveLength(2);
     expect(lines.join('\n')).toContain('Bash npm test');
@@ -95,14 +92,14 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
 describe('terminal presentation', () => {
   it('promises Esc and Enter only while they go to the composer', () => {
     for (const scope of ['request', 'surface', 'search', 'fleet', 'completion'] as const) {
-      const lines = frame(<><Owner scope="composer"/><StatusIndicator isProcessing steeringHints={[hint('composer', 'send', 'steer')]}/></>, 80, 24, scope);
+      const lines = frame(<><Owner scope="composer"/><StatusIndicator isProcessing/></>, 80, 24, scope);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain('Thinking');
       expect(lines[0]).not.toContain('esc interrupt');
       expect(lines[0]).not.toContain('enter steer');
     }
     // Scrolled back, Esc returns to the latest output but Enter still sends.
-    const browsing = frame(<><Owner scope="composer"/><StatusIndicator isProcessing steeringHints={[hint('composer', 'send', 'steer')]}/></>, 80, 24, 'browsing');
+    const browsing = frame(<><Owner scope="composer"/><StatusIndicator isProcessing/></>, 80, 24, 'browsing');
     expect(browsing[0]).not.toContain('esc interrupt');
     expect(browsing[0]).toContain('enter steer');
   });
@@ -111,27 +108,10 @@ describe('terminal presentation', () => {
     expect(frame(<StatusIndicator isProcessing hidden/>, 80, 24, 'request').join('').trim()).toBe('');
   });
 
-  it('keeps the mode and model on one line and drops the shortcut first', () => {
-    const lines = frame(<PermissionModeStatus requestedMode="manual" onCycle={() => {}}>
-      <Box flexShrink={1}><Text wrap="truncate-end">qwen4:35b-a3b-nvfp4</Text></Box>
-    </PermissionModeStatus>, 32, 12);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('Manual');
-    expect(lines[0]).toContain('qwen4:35b-a3b-nvfp4');
-    expect(lines[0]).not.toContain('shift+tab');
-  });
-
-  it.each([false, true])('changes the mode with Shift+Tab wherever the mode is shown, the list of agents focused or not (%s)', async fleetFocused => {
-    const onCycle = vi.fn();
-    const press = mount(<><InputPrompt onSubmit={() => {}} fleetFocused={fleetFocused}/><PermissionModeStatus requestedMode="manual" onCycle={onCycle}/></>);
-    await press(KEY.shiftTab);
-    expect(onCycle).toHaveBeenCalledOnce();
-  });
-
   it('offers the list of agents only while Down opens it', () => {
     const agents = [{ id: 'agent-one', agentType: 'task', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
     const summary = (props: { manageable?: boolean }, keys: Scope) =>
-      frame(<AgentFleetView agents={agents} compact focused={false} selectedIndex={0} activeAgentId="main" {...props}/>, 80, 24, keys)[0];
+      frame(<AgentFleetView agents={agents} focused={false} selectedIndex={0} activeAgentId="main" {...props}/>, 80, 24, keys)[0];
     expect(summary({}, 'composer')).toContain('↓ manage');
     expect(summary({ manageable: false }, 'composer')).not.toContain('manage');
     expect(summary({}, 'search')).not.toContain('manage');
@@ -155,7 +135,6 @@ describe('terminal presentation', () => {
 });
 
 describe('status row steering hint', () => {
-  const HINTS = [hint('composer', 'send', 'steer'), hint('composer', 'queue'), hint('composer', 'recall')];
   const frameAt = (columns: number, element: React.ReactNode) => frame(element, columns, 24);
 
   it('holds the interrupt column still while the label alternates between work states', () => {
@@ -168,24 +147,36 @@ describe('status row steering hint', () => {
   });
 
   it('shows as many hints as fit without adding a row', () => {
-    const wide = frameAt(100, <StatusIndicator isProcessing steeringHints={HINTS} />);
+    const wide = frameAt(100, <StatusIndicator isProcessing />);
     expect(wide).toHaveLength(1);
-    expect(wide[0]).toContain('enter steer · alt+enter queue · alt+↑ recall queued');
+    expect(wide[0]).toContain('enter steer · alt+enter queue');
     expect(wide[0]).toContain('esc interrupt');
 
-    const middle = frameAt(74, <StatusIndicator isProcessing steeringHints={HINTS} />);
-    expect(middle[0]).toContain('enter steer · alt+enter queue');
-    expect(middle[0]).not.toContain('recall');
+    const middle = frameAt(60, <StatusIndicator isProcessing />);
+    expect(middle[0]).toContain('enter steer');
+    expect(middle[0]).not.toContain('alt+enter');
 
-    const narrow = frameAt(40, <StatusIndicator isProcessing steeringHints={HINTS} />);
+    const narrow = frameAt(40, <StatusIndicator isProcessing />);
     expect(narrow).toHaveLength(1);
     expect(visibleLength(narrow[0]!)).toBeLessThanOrEqual(40);
     expect(narrow[0]).toContain('esc interrupt');
     expect(narrow[0]).not.toContain('enter steer');
   });
 
+  it('says that a command of the user runs, with or without a turn', () => {
+    const call = { id: 'mine', toolName: 'bash', status: 'executing', startTime: 0, arguments: { command: 'sleep 5' }, userCommand: true } as const;
+    const alone = frameAt(100, <StatusIndicator isProcessing={false} isRunningCommand activeToolCalls={[call]} />);
+    expect(alone).toHaveLength(1);
+    expect(alone[0]).toContain('Running command');
+    expect(alone[0]).toContain('esc interrupt');
+    // There is no turn to steer.
+    expect(alone[0]).toContain('enter queue');
+    expect(alone[0]).not.toContain('steer');
+    expect(frameAt(100, <StatusIndicator isProcessing isRunningCommand activeToolCalls={[call]} />)[0]).toContain('Thinking');
+  });
+
   it('drops the hint while the turn is being cancelled', () => {
-    const lines = frameAt(100, <StatusIndicator isProcessing isCancelling steeringHints={HINTS} />);
+    const lines = frameAt(100, <StatusIndicator isProcessing isCancelling />);
     expect(lines).toHaveLength(1);
     expect(lines[0]).not.toContain('enter steer');
   });

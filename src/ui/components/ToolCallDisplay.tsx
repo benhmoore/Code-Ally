@@ -23,6 +23,7 @@ import { formatDuration } from '../utils/timeUtils.js';
 import { getOutcomeLabel, getStatusGlyph, getStatusRole } from '../utils/statusUtils.js';
 import { formatDisplayName } from '../utils/uiHelpers.js';
 import { TEXT_LIMITS, isAgentDelegationTool, UI_DELAYS, BUFFER_SIZES } from '@config/constants.js';
+import { hint, hintText } from '../keys/KeyHints.js';
 import { plural } from '../theme/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
@@ -35,6 +36,10 @@ import { Clickable } from './Clickable.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
 import { commandSummary, permissionDecisionText } from '../utils/permissionPresentation.js';
+
+/** Rows of a `!` command's output that show without being asked for. */
+const USER_COMMAND_ROWS = 12;
+const DETAILS_HINT = hintText(hint('app', 'details', 'shows all'));
 
 interface ToolCallDisplayProps {
   /** Tool call to display */
@@ -340,7 +345,9 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   const toolCallCount = (isAgentDelegation ? toolCall.toolUseCount : undefined) ?? toolCall.totalChildCount ?? 0;
 
   // Trim all leading/trailing whitespace from output for clean display
-  const trimmedOutput = !visibility.showOutput || isModelOnlyToolOutput(toolCall.toolName) ? undefined
+  // What the user ran themselves was run to be read.
+  const briefOutput = toolCall.userCommand && !visibility.fullOutput && toolCall.expanded !== false;
+  const trimmedOutput = !(visibility.showOutput || briefOutput) || isModelOnlyToolOutput(toolCall.toolName) ? undefined
     : toolCall.mcp && toolCall.output ? stripAnsi(toolCall.output).trim() : toolCall.output?.trim();
 
   return (
@@ -466,7 +473,9 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
       {/* Raw results are only formatted when details are visible. */}
       {(() => {
         if (!trimmedOutput) return null;
-        const outputLines = trimmedOutput.split('\n');
+        const allLines = trimmedOutput.split('\n');
+        const cut = briefOutput ? allLines.length - USER_COMMAND_ROWS : 0;
+        const outputLines = cut > 0 ? allLines.slice(0, USER_COMMAND_ROWS) : allLines;
 
         // Helper to render a line, with special handling for "Question → Answer" format
         const renderLine = (line: string, idx: number, isFirst: boolean) => {
@@ -507,6 +516,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         return (
           <Box flexDirection="column">
             {outputLines.map((line, idx) => renderLine(line, idx, idx === 0))}
+            {cut > 0 && <Text {...theme.muted}>{marks.decoration(`${indent}      ↓ ${cut} more · ${DETAILS_HINT}`)}</Text>}
           </Box>
         );
       })()}

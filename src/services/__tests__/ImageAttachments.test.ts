@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  attachDroppedImages, clearImageAttachments, hasImageAttachments, resolveImageAttachments, trailingImageTokenLength,
+  attachDroppedImages, clearImageAttachments, hasImageAttachments, resolveImageAttachments, imageTokenSpans,
 } from '../ImageAttachments.js';
 
 describe('ImageAttachments', () => {
@@ -53,8 +53,8 @@ describe('ImageAttachments', () => {
     expect(hasImageAttachments('[Image #4]')).toBe(true);
   });
 
-  it('measures only a token that ends the text', () => {
-    expect(trailingImageTokenLength('a [Image #12]')).toBe('[Image #12]'.length);
-    expect(trailingImageTokenLength('[Image #12] ')).toBe(0);
+  it('finds every token in a text', () => {
+    const text = 'a [Image #1] and [Image #12], not [Image]';
+    expect(imageTokenSpans(text).map(({ start, end }) => text.slice(start, end))).toEqual(['[Image #1]', '[Image #12]']);
   });
 });

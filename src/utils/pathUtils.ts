@@ -45,40 +45,14 @@ export function resolvePaths(paths: string[], basePath?: string): string[] {
   return paths.map(p => resolvePath(p, basePath));
 }
 
-/**
- * Classify paths into directories, images, and regular files
- *
- * @param paths - Array of paths to classify
- * @returns Object with separate arrays for directories, images, and files
- */
-export function classifyPaths(paths: string[]): { directories: string[], images: string[], files: string[] } {
-  const directories: string[] = [];
-  const images: string[] = [];
-  const files: string[] = [];
+export type PathKind = 'file' | 'directory' | 'image';
 
-  for (const pathStr of paths) {
-    try {
-      const resolvedPath = resolvePath(pathStr);
-
-      // Check if path exists
-      if (!fs.existsSync(resolvedPath)) {
-        continue;
-      }
-
-      // Check if it's a directory
-      const stats = fs.statSync(resolvedPath);
-      if (stats.isDirectory()) {
-        directories.push(pathStr);
-      } else if (isImageFile(pathStr)) {
-        images.push(pathStr);
-      } else {
-        files.push(pathStr);
-      }
-    } catch (error) {
-      // Skip paths that can't be accessed
-      continue;
-    }
+/** What an existing path leads to, or undefined when nothing is there that can be read. */
+export function classifyPath(pathStr: string): PathKind | undefined {
+  try {
+    if (fs.statSync(resolvePath(pathStr)).isDirectory()) return 'directory';
+    return isImageFile(pathStr) ? 'image' : 'file';
+  } catch {
+    return undefined;
   }
-
-  return { directories, images, files };
 }

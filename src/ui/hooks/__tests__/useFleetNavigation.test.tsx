@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { EventEmitter } from 'node:events';
-import { render } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { KEY, mount, Owner, render } from '../../components/__tests__/helpers/keys.js';
 import { useFleetNavigation } from '../useFleetNavigation.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { frozenConversation, EMPTY_CONVERSATION } from '../useConversationSelector.js';
 import type { Agent } from '@agent/Agent.js';
+import { useKeys } from '../../keys/KeyRouter.js';
 import type { BackgroundAgentTask } from '@services/BackgroundAgentManager.js';
 import { ActivityEventType } from '@shared/index.js';
 
@@ -105,5 +106,77 @@ describe('fleet conversation ownership', () => {
     await vi.waitFor(() => expect(current).toBeDefined());
     expect(current.conversationSource.getSnapshot().messages).toEqual([]);
     expect(current.conversationControls).toBeUndefined();
+  });
+});
+
+describe('the list of agents', () => {
+  type Task = Pick<BackgroundAgentTask, 'id' | 'status'>;
+  function setup(tasks: Task[], view = 'main') {
+    const main = agent('root');
+    const agents = tasks.map(({ id }) => agent(id));
+    const cancelTask = vi.fn();
+    const manager = { listTasks: () => tasks.map((task, index) => ({ ...task, subAgent: agents[index] })), cancelTask };
+    vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(name => name === 'background_agent_manager' ? manager as any : null);
+    const seen = { fleet: undefined as unknown as ReturnType<typeof useFleetNavigation>, view, composer: [] as string[] };
+    const actions = { repaintConversationSurface: () => {} };
+    function Harness() {
+      const [activeAgentId, setActiveAgentId] = useState(view);
+      const [foreground, setForeground] = useState({ agent: main, id: 'main' });
+      const fleet = useFleetNavigation({ activeAgentId, primaryAgent: main, foregroundAgent: foreground.agent, foregroundAgentId: foreground.id, notify: () => {},
+        actions: { ...actions, setActiveAgentId },
+        selectForegroundConversation: (selected, id) => setForeground({ agent: selected, id }),
+        returnToPrimaryConversation: () => setForeground({ agent: main, id: 'main' }) });
+      useEffect(() => { seen.fleet = fleet; seen.view = activeAgentId; });
+      useKeys('composer', (_action, { input }) => { seen.composer.push(input); return true; });
+      return null;
+    }
+    const press = mount(<ActivityProvider activityStream={new ActivityStream()}><Harness/><Owner scope="app"/></ActivityProvider>);
+    const open = async () => { await press(); seen.fleet.handleEnterFleet(); await press(); };
+    return { press, open, seen, cancelTask };
+  }
+  const tasks: Task[] = [{ id: 'one', status: 'done' }, { id: 'two', status: 'running' }, { id: 'three', status: 'running' }];
+
+  it('opens on the agent in view, or the first one that runs, or the first', async () => {
+    for (const [list, view, index] of [[tasks, 'three', 3], [tasks, 'main', 2], [[{ id: 'one', status: 'done' }], 'main', 1]] as const) {
+      const { open, seen } = setup([...list], view);
+      await open();
+      expect(seen.fleet).toMatchObject({ fleetFocused: true, fleetSelectedIndex: index });
+    }
+    const none = setup([]);
+    await none.open();
+    expect(none.seen.fleet.fleetFocused).toBe(false);
+  });
+
+  it('gives the keys back once a conversation is chosen', async () => {
+    const { press, open, seen } = setup(tasks);
+    await open();
+    await press(KEY.down, KEY.down, KEY.enter);
+    expect(seen.view).toBe('three');
+    expect(seen.fleet.fleetFocused).toBe(false);
+    await press('hi');
+    expect(seen.composer).toEqual(['hi']);
+  });
+
+  it('leaves at the top and with Escape, and passes on what it has no use for', async () => {
+    const { press, open, seen } = setup(tasks);
+    await open();
+    await press('a');
+    expect(seen.composer).toEqual(['a']);
+    expect(seen.fleet.fleetFocused).toBe(true);
+    await press(KEY.escape);
+    expect(seen.fleet.fleetFocused).toBe(false);
+    await open();
+    await press(KEY.up, KEY.up);
+    expect(seen.fleet).toMatchObject({ fleetFocused: true, fleetSelectedIndex: 0 });
+    await press(KEY.up);
+    expect(seen.fleet.fleetFocused).toBe(false);
+  });
+
+  it('stops an agent, and goes back when it was in view', async () => {
+    const { press, open, seen, cancelTask } = setup(tasks, 'two');
+    await open();
+    await press('x');
+    expect(cancelTask).toHaveBeenCalledExactlyOnceWith('two');
+    expect(seen.view).toBe('main');
   });
 });

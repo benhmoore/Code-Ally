@@ -1,12 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Text } from 'ink';
 import { describe, expect, it, vi } from 'vitest';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityEventType as E, type ActivityEvent } from '@shared/index.js';
 import { KEY, mount, settle } from '../../components/__tests__/helpers/keys.js';
-import { InputPrompt } from '../../components/InputPrompt.js';
-import { TextInput } from '../../components/TextInput.js';
+import { Field, Prompt } from '../../components/__tests__/helpers/prompt.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { useKeys } from '../../keys/KeyRouter.js';
 import { useDialogController, type DialogController } from '../DialogController.js';
@@ -22,8 +21,6 @@ const ANSWERS = [E.PERMISSION_RESPONSE, E.PLAN_APPROVAL_RESPONSE, E.TOOL_FORM_RE
 const armed = () => settle(ARMING_PAUSE_MS + 50);
 
 function Settings({ onClose }: { onClose: () => void }) {
-  const [value, setValue] = useState('');
-  const [cursor, setCursor] = useState(0);
   useKeys('surface', action => {
     if (action !== 'back') return false;
     onClose();
@@ -31,7 +28,7 @@ function Settings({ onClose }: { onClose: () => void }) {
   });
   return <>
     <Text>SETTINGS</Text>
-    <TextInput value={value} onValueChange={setValue} cursorPosition={cursor} onCursorChange={setCursor} onSubmit={() => {}}/>
+    <Field/>
   </>;
 }
 
@@ -45,7 +42,7 @@ function setup({ surface = false, notice }: { surface?: boolean; notice?: string
   function Shell() {
     const dialogs = useDialogController(onInstruct);
     return <DialogHost dialogs={dialogs} status={<Text>STATUS</Text>} notice={notice && <Text>{notice}</Text>} surface={surface && <Settings onClose={onClose}/>}>
-      <InputPrompt onSubmit={onSubmit}/>
+      <Prompt onSubmit={onSubmit}/>
     </DialogHost>;
   }
   const press = mount(<ActivityProvider activityStream={stream}><Shell/></ActivityProvider>);
@@ -137,7 +134,7 @@ describe('what is shown', () => {
     expect(ui.press.frame()).toContain('one.txt');
     await armed();
     await ui.press(KEY.enter);
-    expect(ui.onInstruct).toHaveBeenCalledExactlyOnceWith('use a test');
+    expect(ui.onInstruct).toHaveBeenCalledExactlyOnceWith('use a test', undefined);
     expect(ui.answers).toHaveLength(1);
     expect(ui.answers[0]!.data).toMatchObject({ requestId: 'one', choice: PermissionChoice.INSTRUCT });
   });
@@ -185,7 +182,7 @@ describe('what is shown', () => {
     expect(ui.answers[0]!.data).toMatchObject(kind === 'plan'
       ? { choice: 'feedback', feedback: 'no, use a    test' }
       : { choice: PermissionChoice.INSTRUCT });
-    if (kind === 'permission') expect(ui.onInstruct).toHaveBeenCalledExactlyOnceWith('no, use a    test');
+    if (kind === 'permission') expect(ui.onInstruct).toHaveBeenCalledExactlyOnceWith('no, use a    test', undefined);
   });
 
   it('never approves with a key that is not Enter', async () => {
@@ -196,11 +193,13 @@ describe('what is shown', () => {
     expect(ui.answers.map(event => event.data.choice)).toEqual([PermissionChoice.INSTRUCT]);
   });
 
-  it('names the agent that asks', async () => {
+  it('tells an agent apart from Ally, and gives it the answer in words', async () => {
     const ui = setup();
-    ui.permission('one', { agentName: 'explore' });
-    await settle();
-    expect(ui.press.frame()).toContain('Tell explore what to do instead…');
+    ui.permission('one', { delegated: true, agentId: 'child-1' });
+    await armed();
+    expect(ui.press.frame()).toContain('Tell the agent what to do instead…');
+    await ui.press(KEY.up, 'use another name', KEY.enter);
+    expect(ui.onInstruct).toHaveBeenCalledExactlyOnceWith('use another name', 'child-1');
   });
 });
 

@@ -9,7 +9,7 @@ import { FreshnessLabel } from './FreshnessLabel.js';
 import { formatElapsed } from '../utils/timeUtils.js';
 import { setTerminalProgress, clearTerminalProgress } from '@utils/terminal.js';
 import { UI_DELAYS } from '@config/constants.js';
-import { fitHints, hint, hintText, KeyHints, type Hint } from '../keys/KeyHints.js';
+import { fitHints, hint, hintText, KeyHints } from '../keys/KeyHints.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
@@ -22,14 +22,18 @@ interface StatusIndicatorProps {
   activity?: string;
   isCompacting?: boolean;
   isCancelling?: boolean;
+  /** A command the user started with `!` is running, with or without a turn. */
+  isRunningCommand?: boolean;
   activeToolCalls?: ToolCallState[];
   /** Draw nothing but keep the timing. A request in front already says what the agent waits for. */
   hidden?: boolean;
   activityStream?: ActivityStream;
   hideTodos?: boolean;
-  /** What typing does while the agent works, at the right edge as far as it fits. */
-  steeringHints?: readonly Hint[];
 }
+
+/** What typing does in the meantime, at the right edge as far as it fits. */
+const STEERING_HINTS = [hint('composer', 'send', 'steer'), hint('composer', 'queue')];
+const WAITING_HINTS = [hint('composer', 'send', 'queue')];
 
 /**
  * The label alternates between 'Thinking' and 'Running tools' on every tool
@@ -42,7 +46,9 @@ const HINT_GAP = 2;
 
 /** Only the selected conversation's own executing tools describe its work.
  * Nested child calls and background fleet activity never imply foreground waiting. */
-const isOwnCall = (call: ToolCallState, parentId?: string) => !call.parentId || call.parentId === parentId;
+const isInView = (call: ToolCallState, parentId?: string) => !call.parentId || call.parentId === parentId;
+/** What the user runs themselves says nothing about the agent. */
+const isOwnCall = (call: ToolCallState, parentId?: string) => !call.userCommand && isInView(call, parentId);
 
 export function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): string | undefined {
   const executing = toolCalls.filter(call => isOwnCall(call, parentId) && call.status === 'executing');
@@ -70,11 +76,11 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   activity,
   isCompacting = false,
   isCancelling = false,
+  isRunningCommand = false,
   activeToolCalls = [],
   hidden = false,
   activityStream: selectedActivityStream,
   hideTodos = false,
-  steeringHints,
 }) => {
   const theme = useTheme();
   const { reviewing } = usePermissionSnapshot('manual');
@@ -82,7 +88,8 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   const escOwner = useKeyOwner('esc');
   const enterOwner = useKeyOwner('enter');
   const ownParentId = selectedActivityStream?.getParentId();
-  const active = isProcessing || isCompacting || isCancelling;
+  const working = isProcessing || isCompacting || isCancelling;
+  const active = working || isRunningCommand;
   const width = useContentWidth();
   const [todos, setTodos] = useState<TodoItem[]>([]);
   const [awaitingModel, setAwaitingModel] = useState(false);
@@ -94,7 +101,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   // assembly sits between the two, and treating that gap as ordinary work
   // flashed a full-strength row for a beat before the wait state took over.
   const waitingForOutputRef = useRef(false);
-  const activeRef = useRef(false);
+  const workingRef = useRef(false);
 
   toolCallsRef.current = activeToolCalls;
 
@@ -199,27 +206,27 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   // after the frame it belongs to has already been written, so the first frame
   // of every turn was painted in the live state before the wait state replaced
   // it - the full-white flash. React re-renders before committing instead.
-  if (activeRef.current !== active) {
-    activeRef.current = active;
-    waitingForOutputRef.current = active;
-    if (active) {
+  if (workingRef.current !== working) {
+    workingRef.current = working;
+    waitingForOutputRef.current = working;
+    if (working) {
       // Silence is measured from here, so a long prefill fades the label too.
       lastOutputAtRef.current = Date.now();
     }
-    setAwaitingModel(active);
+    setAwaitingModel(working);
   }
 
   // Terminal-tab progress is external to the Ink frame. Polling here does not
   // cause React renders and only emits when the long-running state changes.
   useEffect(() => {
-    if (!(isProcessing || isCompacting)) {
+    if (!active) {
       clearTerminalProgress();
       return undefined;
     }
     const update = () => {
       const now = Date.now();
       const longRunning = toolCallsRef.current.some(call => {
-        if (!isOwnCall(call, ownParentId) || call.status !== 'executing' || call.executionStartTime === undefined)
+        if (!isInView(call, ownParentId) || call.status !== 'executing' || call.executionStartTime === undefined)
           return false;
         return now - call.executionStartTime >= UI_DELAYS.TOOL_DURATION_DISPLAY_THRESHOLD;
       });
@@ -229,7 +236,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     update();
     const interval = setInterval(update, 1000);
     return () => clearInterval(interval);
-  }, [isProcessing, isCompacting, ownParentId]);
+  }, [active, ownParentId]);
 
   useEffect(() => () => clearTerminalProgress(), []);
 
@@ -240,7 +247,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     ? 'Canceling'
     : isCompacting
       ? 'Compacting conversation'
-      : (reviewing ? 'Reviewing operation' : activity ?? workLabel ?? 'Thinking');
+      : (reviewing ? 'Reviewing operation' : activity ?? workLabel ?? (isProcessing ? 'Thinking' : 'Running command'));
 
   // A hollow circle flashing on and off while the request is out with nothing
   // back; the arc means output is actually arriving.
@@ -260,9 +267,9 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     ? padAnsiToWidth(truncatedLabel, Math.min(LABEL_WIDTH, labelWidth))
     : truncatedLabel;
 
-  const canSteer = isProcessing && !isCancelling && !isCompacting && enterOwner === 'composer';
+  const canWrite = !isCancelling && !isCompacting && enterOwner === 'composer';
   const hintWidth = labelWidth - visibleLength(visibleLabel) - HINT_GAP;
-  const steering = canSteer && steeringHints ? fitHints(steeringHints, hintWidth) : [];
+  const steering = canWrite ? fitHints(isProcessing ? STEERING_HINTS : WAITING_HINTS, hintWidth) : [];
 
   if (!active || hidden) return null;
 
