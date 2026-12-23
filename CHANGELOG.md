@@ -268,9 +268,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directly in `~/.ally`: `config.json`, `instructions.md`, `mcp-config.json` and
   `mcp-credentials.json`. `/instructions` edits what applies to every project. The
   folder `~/.ally/profiles` is neither read nor changed, so Ally starts with setup.
-- Support for earlier versions. Settings and sessions that an earlier version saved are
-  not read. Ally leaves the files as they are and starts with setup. A settings or
-  session file that is not in today's format is named as unreadable.
+- Support for earlier versions. Settings and sessions of earlier versions are not read,
+  and nothing is converted. Ally leaves the files as they are and starts with setup.
+  A settings or session file that is not in today's format is named as unreadable; a
+  session that already has this format opens like any other.
 - `--auto-confirm` and `--no-auto-confirm`, and the setting `auto_confirm`. Use
   `--permission-mode allow-all` or `manual`, and the setting `permission_mode`.
 - `/focus` and `/defocus`, which limited file access to one folder.
