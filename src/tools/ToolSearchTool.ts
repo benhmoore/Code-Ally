@@ -15,6 +15,14 @@ import { ActivityStream } from '../services/ActivityStream.js';
 const DEFAULT_MAX_RESULTS = 5;
 const MAX_RESULTS_CEILING = 15;
 
+/** `createIssue`, `create-issue` and `create_issue` are the same words. */
+const wordsOf = (text: string): string[] =>
+  text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/** Whole words, or one that begins the other, as in "task" and "tasks". Letters inside a word say nothing: "a" is in most names. */
+const isSameWord = (one: string, other: string): boolean =>
+  one === other || (Math.min(one.length, other.length) >= 3 && (one.startsWith(other) || other.startsWith(one)));
+
 export class ToolSearchTool extends BaseTool {
   readonly name = 'tool-search';
   readonly description =
@@ -127,16 +135,17 @@ export class ToolSearchTool extends BaseTool {
       return all.filter(definition => wanted.includes(definition.function.name.toLowerCase())).slice(0, maxResults);
     }
 
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const names = query.toLowerCase().split(/\s+/);
+    const terms = [...new Set(wordsOf(query))];
     return all
       .map(definition => {
-        const name = definition.function.name.toLowerCase();
-        const description = (definition.function.description ?? '').toLowerCase();
-        let score = 0;
+        const { name, description = '' } = definition.function;
+        const nameWords = wordsOf(name);
+        const descriptionWords = wordsOf(description);
+        let score = names.includes(name.toLowerCase()) ? 10 : 0;
         for (const term of terms) {
-          if (name === term) score += 10;
-          else if (name.includes(term)) score += 5;
-          if (description.includes(term)) score += 1;
+          if (nameWords.some(word => isSameWord(word, term))) score += 5;
+          if (descriptionWords.some(word => isSameWord(word, term))) score += 1;
         }
         return { definition, score };
       })

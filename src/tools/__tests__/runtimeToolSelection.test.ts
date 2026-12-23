@@ -18,6 +18,7 @@ describe('runtime tool selection', () => {
       'exit-plan-mode',
       'send-message',
       'cleanup-call',
+      'memory',
       'read-checkpoint',
       'read-history',
       'bash-output',
@@ -27,6 +28,11 @@ describe('runtime tool selection', () => {
       'watch',
       'sessions',
     ]);
+  });
+
+  it('offers memory exactly when the run has somewhere to keep it', () => {
+    expect(getRuntimeToolExclusions({ planModeActive: false })).toContain('memory');
+    expect(getRuntimeToolExclusions({ planModeActive: false, hasMemory: true })).not.toContain('memory');
   });
 
   it('activates the watcher schema from explicit user intent', () => {

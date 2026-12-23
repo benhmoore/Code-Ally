@@ -96,7 +96,7 @@ const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * unprompted every matching turn, often against local models with small context
  * windows, so it must stay cheap. Tune here, not at call sites.
  */
-const AUTO_RECALL_MAX_MEMORIES = 2;
+const MAX_TOPIC_MATCHES = 2;
 const AUTO_RECALL_MAX_BODY_CHARS = 500;
 
 export class MemoryService implements IService {
@@ -230,13 +230,8 @@ export class MemoryService implements IService {
    * @param inContext memories the model can already see, which are not repeated
    */
   async getAutoRecallContext(message: string, inContext: readonly RecalledMemory[] = []): Promise<AutoRecall | null> {
-    const matches = (await this.loadRecords())
-      .filter(record => !inContext.some(({ name, updated }) => name === record.name && updated === record.updated))
-      .map(record => ({ record, relevance: topicalRelevance(message, record) }))
-      .filter(({ relevance }) => relevance > 0)
-      .sort((a, b) => b.relevance - a.relevance)
-      .slice(0, AUTO_RECALL_MAX_MEMORIES)
-      .map(({ record }) => record);
+    const matches = aboutTopic(message, (await this.loadRecords())
+      .filter(record => !inContext.some(({ name, updated }) => name === record.name && updated === record.updated)));
     if (matches.length === 0) {
       return null;
     }
@@ -245,7 +240,7 @@ export class MemoryService implements IService {
       const body = record.body.length > AUTO_RECALL_MAX_BODY_CHARS
         ? `${record.body.slice(0, AUTO_RECALL_MAX_BODY_CHARS).trimEnd()}…`
         : record.body;
-      return `- ${record.name} (${record.type}): ${record.description}\n  ${body.replace(/\n/g, '\n  ')}`;
+      return `- ${record.name} (${record.type}, saved ${savedOn(record)}): ${record.description}\n  ${body.replace(/\n/g, '\n  ')}`;
     });
 
     return {
@@ -255,6 +250,15 @@ export class MemoryService implements IService {
         blocks.join('\n'),
       memories: matches.map(({ name, updated }) => ({ name, updated })),
     };
+  }
+
+  /** Other memories on the topic of the one with this name, best match first. */
+  async related(name: string): Promise<MemoryRecord[]> {
+    const records = await this.loadRecords();
+    const record = records.find(candidate => candidate.name === name);
+    return record
+      ? aboutTopic(`${record.name} ${record.description}`, records.filter(candidate => candidate !== record))
+      : [];
   }
 
   /**
@@ -280,7 +284,7 @@ export class MemoryService implements IService {
     }
 
     if (records.length > shown.length) {
-      lines.push(`  (+${records.length - shown.length} more — use the memory tool with action "list")`);
+      lines.push(`  (+${records.length - shown.length} more; recall without a name or query lists all)`);
     }
 
     return { text: lines.join('\n'), total: records.length, shown: shown.length };
@@ -443,6 +447,19 @@ export function slugify(input: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+/** The day a memory was last written. */
+export const savedOn = (record: MemoryRecord): string => record.updated.slice(0, 10) || 'earlier';
+
+/** The memories that a text is about, best match first. */
+function aboutTopic(text: string, records: readonly MemoryRecord[]): MemoryRecord[] {
+  return records
+    .map(record => ({ record, relevance: topicalRelevance(text, record) }))
+    .filter(({ relevance }) => relevance > 0)
+    .sort((a, b) => b.relevance - a.relevance)
+    .slice(0, MAX_TOPIC_MATCHES)
+    .map(({ record }) => record);
+}
+
 /** Serialize a record to frontmatter + body. */
 export function serializeMemory(record: MemoryRecord): string {
   return [
@@ -462,7 +479,7 @@ export function serializeMemory(record: MemoryRecord): string {
 
 /**
  * Parse a memory file. Returns null if the frontmatter is missing or invalid so
- * the caller can quarantine it. Tolerant of both top-level and nested metadata.
+ * the caller can quarantine it.
  */
 export function parseMemory(raw: string, fallbackName: string): MemoryRecord | null {
   if (!raw.startsWith('---')) {
@@ -510,7 +527,7 @@ export function parseMemory(raw: string, fallbackName: string): MemoryRecord | n
 
   const name = slugify(top.name || fallbackName);
   const description = (top.description || '').trim();
-  const type = (meta.type || top.type || '').trim();
+  const type = (meta.type || '').trim();
   const body = lines.slice(bodyStart).join('\n').trim();
 
   if (!name || !description || !MEMORY_TYPES.includes(type as MemoryType) || !body) {
@@ -522,8 +539,8 @@ export function parseMemory(raw: string, fallbackName: string): MemoryRecord | n
     description,
     type: type as MemoryType,
     body,
-    created: (meta.created || top.created || '').trim(),
-    updated: (meta.updated || top.updated || '').trim(),
+    created: (meta.created || '').trim(),
+    updated: (meta.updated || '').trim(),
   };
 }
 

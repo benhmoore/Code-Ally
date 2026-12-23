@@ -1660,6 +1660,7 @@ export class Agent {
       hasPersistentAgent: !!this.parentAgent || (runtimeRegistry.get('agent_pool')?.getAgentIds().length ?? 0) > 0,
       hasToolResults: conversationMessages.some(message => message.role === 'tool'),
       hasCheckpoint: this.conversationManager.hasCheckpoint(),
+      hasMemory: runtimeRegistry.hasService('memory_service'),
     };
 
     const availableFunctions = this.toolManager.getFunctionDefinitions(
@@ -1836,6 +1837,7 @@ export class Agent {
     const reasoningEffort = slotEffort(this.appConfig, 'ally');
     const contextSections = await getContextSections({
       includeProjectInstructions: !this.config.baseAgentPrompt,
+      includeMemory: functions.some(definition => definition.function.name === 'memory'),
       tokenManager: this.tokenManager,
       reasoningEffort,
     });

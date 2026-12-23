@@ -2,7 +2,7 @@
 
 import { describesNotFound } from './behaviorScoring.js';
 import { validateRuntimeToolCall } from './toolCallValidation.js';
-import { scoreSchemaReliability, SCHEMA_SCENARIOS } from './schemaReliabilityScoring.js';
+import { FETCH_REQUEST, scoreSchemaReliability, SCHEMA_SCENARIOS } from './schemaReliabilityScoring.js';
 import { currentHarnessEditDefinition, RANGE_FIXTURE_SOURCE, scoreRangeFixtureEdit } from './rangeEditScoring.js';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { evaluateToolDiscovery } from './toolDiscovery.js';
@@ -14,18 +14,19 @@ import { dirname, resolve } from 'node:path';
 import { OpenAICompatClient } from '../llm/OpenAICompatClient.js';
 import { OllamaClient } from '../llm/OllamaClient.js';
 import type { LLMResponse } from '../llm/ModelClient.js';
-import { getDynamicContextBlock, getMainSystemPrompt } from '../prompts/systemMessages.js';
+import { getContextSections, getDynamicContextBlock, getMainSystemPrompt } from '../prompts/systemMessages.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import type { FunctionDefinition, Message, ToolCall } from '../types/index.js';
 import { createSystemReminder } from '../utils/messageUtils.js';
 import {
   createRuntimeCoreToolDefinitions,
   createRuntimeCoreToolDefinitionsForContext,
+  ROOT_TOOL_CONTEXT,
   describeToolProfile,
   normalizeProviderToolDefinitions,
 } from './runtimeToolProfiles.js';
 
-const SUITE = { id: 'code-ally-harness-ablation', version: 19 } as const;
+const SUITE = { id: 'code-ally-harness-ablation', version: 20 } as const;
 const FIXTURE_NOW = new Date('2026-08-17T14:08:36.000Z');
 const FIXTURE_TIME_ZONE = 'America/Chicago';
 
@@ -650,6 +651,7 @@ async function schemaReliabilityCase(
   const prompts = {
     grep_options: 'Search TypeScript files for TODO case-insensitively. Return matching lines with two lines of context.',
     todo_shape: 'Create a four-item todo list for: inspect parser, fix parser, test parser, document parser. Mark only inspection in progress.',
+    deferred_fetch: FETCH_REQUEST,
     background_server: 'Start `npm run dev` as a long-lived background server. It must not block task completion.',
     memory_save: 'Remember this preference across sessions: use pnpm instead of npm because this project uses pnpm workspaces.',
     write_new_file: 'Create a new file src/banner.ts exporting the string "Code Ally" as BANNER.',
@@ -657,10 +659,10 @@ async function schemaReliabilityCase(
   } as const;
   // Argument-shape probes start after discovery for optional capabilities.
   // Default profiles still measure the same compact surface as the live agent.
-  const requested = scenario === 'memory_save' ? ['memory'] : [];
+  const requested = scenario === 'deferred_fetch' ? ['web-fetch'] : [];
   const functions = capturedRuntimeTools ?? (requested.length > 0
     ? createRuntimeCoreToolDefinitionsForContext({
-      planModeActive: false,
+      ...ROOT_TOOL_CONTEXT,
       latestUserText: prompts[scenario],
     }, { ...DEFAULT_CONFIG, context_size: options.contextSize, max_tokens: options.maxTokens }, requested)
     : runtimeCoreTools(options));
@@ -1035,7 +1037,7 @@ async function main(): Promise<void> {
   // These scenarios score the choice to clarify or delegate. Both choices
   // need to be callable even on the small-context discovery profile.
   const behaviorTools = capturedRuntimeTools ?? createRuntimeCoreToolDefinitionsForContext(
-    { planModeActive: false },
+    ROOT_TOOL_CONTEXT,
     { ...DEFAULT_CONFIG, context_size: options.contextSize, max_tokens: options.maxTokens },
     ['ask-user-question', 'agent'],
   );
@@ -1045,7 +1047,9 @@ async function main(): Promise<void> {
     'runtime_core',
     ...(capturedRuntimeTools ? ['captured_runtime'] : []),
   ] as Array<'lean' | 'synthetic' | 'runtime_core' | 'captured_runtime'>;
-  const currentPrompt = await getMainSystemPrompt({ reasoningEffort: 'low' });
+  const currentPrompt = await getMainSystemPrompt({
+    contextSections: await getContextSections({ reasoningEffort: 'low', includeMemory: true }),
+  });
   const promptCatalog: Record<string, string> = {
     minimal: MINIMAL_PROMPT,
     current_core: currentPrompt,
@@ -1213,7 +1217,7 @@ async function main(): Promise<void> {
                 system,
                 { ...DEFAULT_CONFIG, context_size: options.contextSize, max_tokens: options.maxTokens },
               );
-              await add(Promise.resolve(record({ section: 'discovery', model, repetition, variant, scenario: 'memory_discovery' }, {
+              await add(Promise.resolve(record({ section: 'discovery', model, repetition, variant, scenario: 'schedule_discovery' }, {
                 ...result,
                 elapsedMs: Math.round(performance.now() - started),
               })));

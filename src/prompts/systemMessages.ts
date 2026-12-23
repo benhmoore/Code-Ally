@@ -44,8 +44,13 @@ const CORE_DIRECTIVES = `${ALLY_IDENTITY}
 Make routine decisions directly. Never infer authorization for destructive actions.
 Lead with the answer or outcome. Keep simple answers to a few sentences. Give detail when requested or needed for correctness. Report material limitations. Skip routine narration, recaps and unsolicited follow-ups.`;
 
+/** When to use the memory tool. Its schema says how. */
+const MEMORY_GUIDANCE = `You have a memory that lasts across sessions in this project. When the user, even in passing, corrects how you work, states a lasting preference, tells you about their background, or explains a constraint or decision that other tasks will need and the repository doesn't show, save it with the reason. A choice made for this task is not a lasting preference, even when the user gives a reason. Don't save what the code, git history or project instructions say once the task is done. Most turns need no save. Update an existing memory instead of adding a similar one.`;
+
 export interface ContextOptions {
   includeProjectInstructions?: boolean;
+  /** Whether this agent can call the memory tool. Memory is never mentioned to one that cannot. */
+  includeMemory?: boolean;
   tokenManager?: TokenManager;
   reasoningEffort?: string;
 }
@@ -64,7 +69,7 @@ export interface ContextSection {
  * a trailing ephemeral message. Keeping msg[0] byte-stable across round-trips is
  * what lets the backend reuse the KV cache for the entire system prefix and the
  * conversation that follows it. The only content here that can shift mid-session
- * (memory index, skills, gated by context %) changes rarely, so a
+ * (skills, gated by context %) changes rarely, so a
  * one-time cache break on those events is an acceptable trade for a much smaller
  * per-round-trip recompute.
  *
@@ -73,7 +78,7 @@ export interface ContextSection {
  * leading separator; concatenating them in order is the context.
  */
 export async function getContextSections(options: ContextOptions = {}): Promise<ContextSection[]> {
-  const { includeProjectInstructions = true, tokenManager, reasoningEffort } = options;
+  const { includeProjectInstructions = true, includeMemory = false, tokenManager, reasoningEffort } = options;
 
   const workingDir = process.cwd();
   const osInfo = `${os.platform()} ${os.release()}`;
@@ -110,34 +115,9 @@ export async function getContextSections(options: ContextOptions = {}): Promise<
     }
   }
 
-  // Include the project memory index (agent-managed counterpart to ALLY.md).
-  // Only the compact index is injected; full entries are pulled on demand via
-  // the memory tool. Gated under 80% context, like skills, to protect budget.
-  let memoryIndexContent = '';
-  if (includeProjectInstructions) {
-    try {
-      const serviceRegistry = ServiceRegistry.getInstance();
-      const memoryService = serviceRegistry.get('memory_service');
-      if (memoryService && typeof memoryService.getPromptContext === 'function') {
-        // Latched per compaction epoch: flipping this section in or out changes
-        // the system message and forfeits backend KV-cache reuse for the whole
-        // window, so the decision holds until the next re-baseline.
-        const allowInjection = tokenManager && typeof tokenManager.allowPromptInjections === 'function'
-          ? tokenManager.allowPromptInjections(CONTEXT_THRESHOLDS.INJECTION_CEILING)
-          : true;
-        if (allowInjection) {
-          const memoryContext = await memoryService.getPromptContext();
-          if (memoryContext) {
-            memoryIndexContent = `
-- Project Memory (index — recall full entries with the memory tool):
-${memoryContext.text}`;
-          }
-        }
-      }
-    } catch (error) {
-      logger.warn('Failed to load project memory for system prompt:', formatError(error));
-    }
-  }
+  const memoryContent = includeMemory
+    ? `\n- Memory: ${MEMORY_GUIDANCE}${await getMemoryIndex(tokenManager)}`
+    : '';
 
   // Get available skills information
   let skillsInfo = '';
@@ -223,9 +203,30 @@ ${skillsSection}`;
     { name: 'project', text: projectInfo },
     { name: 'user instructions', text: userInstructions },
     { name: 'project instructions', text: allyMdContent },
-    { name: 'memory index', text: memoryIndexContent },
+    { name: 'memory', text: memoryContent },
     { name: 'skills', text: skillsInfo },
   ];
+}
+
+/**
+ * The names and summaries of what is remembered (the agent-managed counterpart to
+ * ALLY.md), or nothing when there are none or the context is nearly full. Full
+ * entries are recalled on demand.
+ */
+async function getMemoryIndex(tokenManager?: TokenManager): Promise<string> {
+  const render = async () => {
+    const index = await ServiceRegistry.getInstance().get('memory_service')?.getPromptContext();
+    return index ? `\n  Remembered so far, in short:\n${index.text}` : '';
+  };
+  try {
+    if (!tokenManager) return await render();
+    return tokenManager.allowPromptInjections(CONTEXT_THRESHOLDS.INJECTION_CEILING)
+      ? await tokenManager.holdPromptText('memory', render)
+      : '';
+  } catch (error) {
+    logger.warn('Failed to load project memory for system prompt:', formatError(error));
+    return '';
+  }
 }
 
 export function renderContextSections(sections: readonly ContextSection[]): string {

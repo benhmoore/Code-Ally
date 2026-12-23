@@ -13,6 +13,9 @@ import { toolSchemaBudget } from '../agent/context/ContextBudget.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import type { Config, FunctionDefinition } from '../types/index.js';
 
+/** An interactive root Ally before any work, which always has project memory. */
+export const ROOT_TOOL_CONTEXT: RuntimeToolSelectionContext = { planModeActive: false, hasMemory: true };
+
 /**
  * Produce the same built-in schemas an interactive root Ally receives.
  * Contextual MCP tools are intentionally a separate profile because
@@ -21,7 +24,7 @@ import type { Config, FunctionDefinition } from '../types/index.js';
 export function createRuntimeCoreToolDefinitions(
   config: Readonly<Config> = DEFAULT_CONFIG,
 ): FunctionDefinition[] {
-  return createRuntimeCoreToolDefinitionsForContext({ planModeActive: false }, config);
+  return createRuntimeCoreToolDefinitionsForContext(ROOT_TOOL_CONTEXT, config);
 }
 
 export function createRuntimeCoreToolDefinitionsForContext(

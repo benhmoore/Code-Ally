@@ -66,8 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the first request, so `tool-search` loads (which exist for small local
   contexts) are not needed; tools that become disallowed are still removed
   immediately. The system prompt is also written once per checkpoint and
-  model; later changes to the git branch, instruction files, memory index,
-  additional directories or reasoning effort are announced once in an appended
+  model; later changes to the git branch, instruction files, additional
+  directories or reasoning effort are announced once in an appended
   system reminder instead of rewriting the prompt. Local providers keep the
   adaptive, budgeted surface and per-request prompt unchanged.
 - Prompt-cache keep-alive (`prompt_cache_keepalive_minutes`, default 30, `0`
@@ -215,6 +215,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Project memories are recalled only when a message is about them: whole words,
   including the memory's subject or at least half of the topic words. A recalled
   memory stays in the conversation and is not repeated unless it changes.
+- Ally saves lasting corrections, preferences, constraints and decisions, and
+  what you say about your background, to project memory without being asked to
+  remember them, also in plan mode. The `memory` tool is always loaded for the
+  main agent and has three actions: `save`, `forget` and `recall`. Saving names
+  older memories on the same topic, and recalled memories show the day they were
+  saved.
+- Saving a memory no longer makes a local model process the whole conversation
+  again. The list of memories in the prompt is renewed at the next compaction.
 - `grep` lists each file once with its lines (`12:match`, `13-context`), uses
   paths relative to the working directory, and reports how many files it
   searched. Totals cover the whole search, and `max_results` limits files, not
@@ -301,6 +309,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`.
 
 ### Fixed
+- `tool-search` ranks tools by the words of the query. Before, a word such as "a"
+  counted for every tool with that letter in its name, and could load the wrong ones.
 - A session in a folder where Ally recognizes no kind of project could not be saved
   or opened any more once Ally had made a todo list in it.
 - When a command, watch or agent ended after `/resume` had opened another

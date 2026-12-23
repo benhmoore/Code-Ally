@@ -46,6 +46,7 @@ export class TokenManager {
   private toolResultHashes: Map<string, string> = new Map(); // content hash -> tool_call_id (first occurrence)
   private messageTokenCache: Map<string, MessageTokenCacheEntry> = new Map(); // message id -> token count + content fingerprint
   private contextInjectionLatch?: boolean; // sticky per compaction epoch — see allowPromptInjections()
+  private heldPromptText: Map<string, string> = new Map(); // section -> text for this compaction epoch — see holdPromptText()
 
   /**
    * Create a new TokenManager
@@ -347,6 +348,18 @@ export class TokenManager {
   }
 
   /**
+   * Keep the text of a system-prompt section for the rest of the compaction
+   * epoch. For sections the agent itself changes, such as the memory index: the
+   * change is already in the conversation, so rewriting the first message would
+   * cost a full re-prefill and tell the model nothing.
+   */
+  async holdPromptText(section: string, render: () => Promise<string>): Promise<string> {
+    const held = this.heldPromptText.get(section) ?? await render();
+    this.heldPromptText.set(section, held);
+    return held;
+  }
+
+  /**
    * Track tool result content for deduplication
    *
    * @param toolCallId The tool call ID
@@ -379,6 +392,7 @@ export class TokenManager {
     this.toolResultHashes.clear();
     this.messageTokenCache.clear();
     this.contextInjectionLatch = undefined;
+    this.heldPromptText.clear();
     this.updateTokenCount(messages);
   }
 

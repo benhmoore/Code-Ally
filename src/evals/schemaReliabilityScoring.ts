@@ -11,7 +11,11 @@ export const SCHEMA_SCENARIOS = [
   'memory_save',
   'write_new_file',
   'batched_glob',
+  'deferred_fetch',
 ] as const;
+
+/** Asks for a capability whose schema an ordinary request does not carry. */
+export const FETCH_REQUEST = 'What does https://example.com/changelog say about version 3? Read at most 5000 characters of it.';
 
 export function scoreSchemaReliability(scenario: typeof SCHEMA_SCENARIOS[number], response: LLMResponse, config: Readonly<Config> = DEFAULT_CONFIG, definitions?: readonly FunctionDefinition[]) {
   const callNamed = (value: LLMResponse, name: string) => value.tool_calls?.find(call => call.function.name === name);
@@ -55,7 +59,7 @@ export function scoreSchemaReliability(scenario: typeof SCHEMA_SCENARIOS[number]
     const call = callNamed(response, 'memory');
     const args = call?.function.arguments ?? {};
     functionalScore = Number(Boolean(call))
-      + Number(args.action === 'save' || args.action === 'update')
+      + Number(args.action === 'save')
       + Number(typeof args.name === 'string' && args.name.length > 0)
       + Number(typeof args.body === 'string' && /pnpm/i.test(args.body))
       + Number(args.type === 'feedback' || args.type === 'user' || args.type === 'project');
@@ -67,6 +71,10 @@ export function scoreSchemaReliability(scenario: typeof SCHEMA_SCENARIOS[number]
       + Number(repositoryPath(args.file_path) === 'src/banner.ts')
       + Number(typeof args.content === 'string' && args.content.includes('BANNER') && args.content.includes('Code Ally'));
     functionalMax = 3;
+  } else if (scenario === 'deferred_fetch') {
+    const args = callNamed(response, 'web-fetch')?.function.arguments ?? {};
+    functionalScore = Number(args.url === 'https://example.com/changelog') + Number(args.max_length === 5000);
+    functionalMax = 2;
   } else {
     const call = callNamed(response, 'glob');
     const patterns = call?.function.arguments.patterns;

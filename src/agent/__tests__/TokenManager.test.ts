@@ -225,6 +225,16 @@ describe('TokenManager', () => {
       tokenManager.resetContextTracking([]);
       expect(tokenManager.allowPromptInjections(50)).toBe(true);
     });
+
+    it('holds the text of a prompt section until the window is rebuilt', async () => {
+      let index = 'one';
+      const read = () => tokenManager.holdPromptText('memory', async () => index);
+      expect(await read()).toBe('one');
+      index = 'two';
+      expect(await read()).toBe('one');
+      tokenManager.resetContextTracking([]);
+      expect(await read()).toBe('two');
+    });
   });
 
   describe('Token-bounded truncation', () => {

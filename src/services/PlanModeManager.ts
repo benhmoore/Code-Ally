@@ -35,7 +35,8 @@ export interface PlanModeState {
 }
 
 /**
- * Allowed tools during plan mode (read-only + plan-specific)
+ * Allowed tools during plan mode (read-only + plan-specific). Memory lives outside
+ * the project, and planning is when users explain constraints and decisions.
  */
 const PLAN_MODE_ALLOWED_TOOLS = new Set([
   'read',
@@ -45,6 +46,7 @@ const PLAN_MODE_ALLOWED_TOOLS = new Set([
   'tree',
   'agent',
   'list-models',
+  'memory',
   'ask-user-question',
   'write-plan',
   'exit-plan-mode',

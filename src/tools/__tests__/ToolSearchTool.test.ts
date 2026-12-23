@@ -129,6 +129,21 @@ describe('ToolSearchTool', () => {
     expect(activations.get('agent-a')).toContain('chrome_take_screenshot');
   });
 
+  it.each([
+    ['read a web page', 'web-fetch'],
+    ['take an issue', 'createIssue'],
+    ['open pages', 'chrome_navigate_page'],
+  ])('matches words, not letters inside them: %s', async (query, expected) => {
+    activations.setAvailable('agent-a', () => [
+      definition('stage-changes', 'Stage edits.'), definition('cancel-agent', 'Stop work.'),
+      definition('createIssue', 'File a ticket.'), ...CATALOGUE.slice(1),
+    ]);
+    const result = await tool.execute(
+      { query, max_results: 1 }, 'call-1', undefined, false, false, { agentId: 'agent-a' },
+    );
+    expect(result.tools_loaded).toEqual([expected]);
+  });
+
   it('loads several tools at once for a multi-step integration', async () => {
     const result = await tool.execute(
       { query: 'select:chrome_navigate_page,chrome_take_screenshot' },

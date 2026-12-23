@@ -4,6 +4,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { Agent } from '../Agent.js';
 import { ToolManager } from '@tools/ToolManager.js';
+import { MemoryTool } from '@tools/MemoryTool.js';
+import type { BaseTool } from '@tools/BaseTool.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { DEFAULT_CONFIG } from '../../config/defaults.js';
@@ -21,7 +23,7 @@ const memory = { text: 'index v1' };
 const dirs: string[] = [];
 let tmp: string;
 
-function setup(opts: { stablePromptPrefix?: boolean; setting?: Config['prompt_stability']; delegated?: boolean } = {}) {
+function setup(opts: { stablePromptPrefix?: boolean; setting?: Config['prompt_stability']; delegated?: boolean; tools?: BaseTool[] } = {}) {
   const requests: Message[][] = [];
   const client = {
     send: vi.fn(async (messages: Message[]) => {
@@ -33,7 +35,7 @@ function setup(opts: { stablePromptPrefix?: boolean; setting?: Config['prompt_st
     capabilities: { stablePromptPrefix: opts.stablePromptPrefix },
   } as any;
   const config = { ...DEFAULT_CONFIG, context_size: 32768, prompt_stability: opts.setting ?? 'auto', setup_completed: true } as Config;
-  const agent = new Agent(client, new ToolManager([]), new ActivityStream(), opts.delegated
+  const agent = new Agent(client, new ToolManager(opts.tools ?? []), new ActivityStream(), opts.delegated
     ? { config, isDelegatedAgent: true, baseAgentPrompt: 'Explore.', taskPrompt: 'Find it.' }
     : { config });
   const ask = async () => {
@@ -89,16 +91,14 @@ describe('Agent system prompt stability', () => {
     expect(edited.updates[0]).not.toContain('[git]');
 
     live.branch = 'feature/x';
-    memory.text = 'index v2';
     dirs.push('/extra');
     config.reasoning_effort = 'high';
     const many = await ask();
     expect(many.system).toBe(first.system);
     expect(many.updates).toHaveLength(2); // history keeps the earlier reminder, plus one new
     const latest = many.updates[1];
-    for (const name of ['git', 'memory index', 'additional directories', 'reasoning effort']) expect(latest).toContain(`[${name}]`);
+    for (const name of ['git', 'additional directories', 'reasoning effort']) expect(latest).toContain(`[${name}]`);
     expect(latest).toContain('feature/x');
-    expect(latest).toContain('index v2');
     expect(latest).toContain('/extra');
     expect(latest).not.toContain('[project instructions]');
 
@@ -155,6 +155,37 @@ describe('Agent system prompt stability', () => {
     expect(next.system).toContain('branch: feature/x');
     expect(next.system).toContain('rule two');
     expect(next.updates).toEqual([]);
+  });
+
+  it.each([true, false])('keeps the memory index until the window is re-prefilled anyway (stable prefix: %s)', async stablePromptPrefix => {
+    const { agent, ask } = setup({ stablePromptPrefix, tools: [new MemoryTool(new ActivityStream())] });
+    const first = await ask();
+    expect(first.system).toContain('index v1');
+
+    // The agent sees its own save in the conversation, so nothing needs announcing.
+    memory.text = 'index v2';
+    const saved = await ask();
+    expect(saved.system).toBe(first.system);
+    expect(saved.updates).toEqual([]);
+
+    agent.clearConversationHistory();
+    expect((await ask()).system).toContain('index v2');
+  });
+
+  it.each([
+    ['a delegated agent', { delegated: true, tools: true }],
+    ['a run without the memory tool', { tools: false }],
+  ])('never mentions memory to %s', async (_, { tools, ...options }) => {
+    const { client, ask } = setup({ ...options, tools: tools ? [new MemoryTool(new ActivityStream())] : [] });
+    expect((await ask()).system).not.toContain('- Memory: ');
+    expect(JSON.stringify(client.send.mock.calls[0][1].functions)).not.toContain('"memory"');
+  });
+
+  it('says when to save while nothing is saved yet', async () => {
+    registry.registerInstance('memory_service', { getPromptContext: async () => null } as any);
+    const { client, ask } = setup({ tools: [new MemoryTool(new ActivityStream())] });
+    expect((await ask()).system).toContain('- Memory: ');
+    expect(JSON.stringify(client.send.mock.calls[0][1].functions)).toContain('"memory"');
   });
 
   it('auto follows stablePromptPrefix and an explicit setting overrides it', async () => {

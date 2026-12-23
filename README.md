@@ -273,6 +273,9 @@ or modifyOtherKeys; otherwise use Ctrl+B followed by Enter.
 
 - `enter-plan-mode`, `write-plan` and `exit-plan-mode` let Ally inspect the project and submit a plan for approval. Plan mode ends only when you approve: feedback goes back to Ally for a revision, and Esc rejects the plan and returns you to the prompt.
 
+**Memory**
+- `memory` — Keep what you told Ally for later sessions, and forget or recall it. See [Project memory](#project-memory).
+
 **Web access**
 - `web-search` uses configured Brave or Serper search. Ally and its task delegates can search directly.
 - `web-fetch` retrieves a URL without a search provider. In Auto mode, routine searches and public HTTPS fetches run without a prompt. Long inputs, suspected credentials, plain HTTP and unusual destinations still need review. Keep private information out of queries and URLs. Credential detection is heuristic.
@@ -611,10 +614,11 @@ compaction or a model switch, subject to permissions and registration.
 For frequent use of many extensions, `prompt_stability=stable` loads all
 eligible tools that fit up front. In either mode the system prompt is
 written once per checkpoint and model. If the git branch, an instruction file,
-the memory index, the additional directories or the reasoning effort change
-afterwards, Ally appends a short reminder with the changed values instead of
-rewriting the prompt. `adaptive`, the default for local models, re-budgets the
-tool list and regenerates the system prompt on every request.
+the additional directories or the reasoning effort change afterwards, Ally
+appends a short reminder with the changed values instead of rewriting the
+prompt. `adaptive`, the default for local models, re-budgets the tool list and
+regenerates the system prompt on every request. In every mode the list of
+memories stays as it was at the start of the session or the last compaction.
 
 ### Project instructions
 
@@ -623,6 +627,18 @@ the current directory. In each directory the precedence is `ALLY.md`, then
 `CLAUDE.md`, then `AGENTS.md`. This makes broad repository guidance apply first
 and lets a nested package add more specific guidance without silently replacing
 its parent instructions.
+
+### Project memory
+
+Ally keeps what it learns from you while working in a project: a correction, a
+lasting preference, your background, or a constraint or decision that the
+repository does not show. It saves these on its own, one short file each, outside
+the repository in `~/.ally`. Later sessions see a one-line summary of each
+memory, and the whole of one that your message is about. `/memory` lists, shows
+and removes them. Delegated agents have no access to memory.
+
+Ally also saves in plan mode and in `--once` runs. Start a run with
+`--disallowed-tools memory` to leave memory out of it.
 
 ### Safety boundaries
 
