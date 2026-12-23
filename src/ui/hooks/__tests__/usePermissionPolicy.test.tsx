@@ -19,7 +19,7 @@ import type { PermissionMode } from '../../../security/PermissionMode.js';
 
 vi.mock('@services/RuntimeConfigSync.js', () => ({ applyRuntimeConfigUpdates: vi.fn() }));
 const source = frozenConversation(EMPTY_CONVERSATION);
-const FOOTER = { source, model: 'model metadata', exitArmed: false, diagnostics: { isDebugMode: false, currentFocus: null, debugStats: { heapMB: 0, tokensUsed: 0, tokensTotal: 0 } } } as unknown as Omit<React.ComponentProps<typeof Footer>, 'requestedMode' | 'onModeCycle'>;
+const FOOTER = { source, model: 'model metadata', child: false, diagnostics: { isDebugMode: false, currentFocus: null, debugStats: { heapMB: 0, tokensUsed: 0, tokensTotal: 0 } } } as unknown as Omit<React.ComponentProps<typeof Footer>, 'requestedMode' | 'onModeCycle'>;
 class Output extends EventEmitter {
   columns = 100;
   rows = 24;
@@ -65,7 +65,7 @@ describe('permission mode ownership', () => {
           historyKey={0}
           footer={
             <Box flexDirection="column">
-              <StatusIndicator isProcessing hideTodos />
+              <StatusIndicator isProcessing/>
               <Text>Prompt</Text>
               <Footer {...FOOTER} requestedMode="auto" onModeCycle={() => {}} />
             </Box>
@@ -113,7 +113,7 @@ describe('permission mode ownership', () => {
     }
     const press = mount(<ActivityProvider activityStream={new ActivityStream()}>
       <Editor/>
-      <StatusIndicator isProcessing hideTodos/>
+      <StatusIndicator isProcessing/>
       <Owner scope="composer"/>
       <Footer {...FOOTER} requestedMode={requestedMode} onModeCycle={() => seen.controls.cycle()}/>
     </ActivityProvider>, { columns: 100, rows: 24 });

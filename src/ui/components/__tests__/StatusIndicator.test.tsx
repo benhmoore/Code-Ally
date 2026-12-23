@@ -8,6 +8,7 @@ import { deriveWidths, TerminalContext } from '../../contexts/TerminalContext.js
 import type { ToolCallState } from '@shared/index.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { ActivityStream } from '@services/ActivityStream.js';
+import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ConversationViewStore } from '@services/ConversationViewStore.js';
 import { ActivityEventType } from '@shared/index.js';
 import type { Scope } from '../../keys/keymap.js';
@@ -65,6 +66,18 @@ describe('StatusIndicator layout invariant', () => {
     expect(idle(100, { child: true, outcome: 'done' })).toMatch(/^ ✓ Completed .* · esc back to main$/);
     expect(idle(100, { child: true, outcome: 'error' })).toContain('✕ Failed');
     expect(idle(44, { child: true, outcome: 'cancelled' })).toMatch(/^ ⊘ Canceled .*esc back to main$/);
+  });
+
+  test('progress through the todo list says what it counts', () => {
+    const registry = ServiceRegistry.getInstance();
+    registry.registerInstance('todo_manager', { getTodos: () => [{ status: 'completed' }, { status: 'pending' }, { status: 'pending' }] } as never);
+    try {
+      expect(renderFrames(true).at(-1)).toContain('Thinking      · todo 1/3 · 0s · esc interrupt');
+      // The time gives way before the label does.
+      expect(renderToString(<TerminalContext.Provider value={deriveWidths(44, 16)}><Owner scope="composer"/><StatusIndicator isProcessing/></TerminalContext.Provider>,
+        { columns: 44 })).toMatch(/Thinking +· todo 1\/3 · esc interrupt$/);
+    }
+    finally { registry['_services'].delete('todo_manager'); }
   });
 
   test('a running agent in view shows both how to stop it and how to leave it', () => {
@@ -211,7 +224,6 @@ describe('selected conversation work status', () => {
       <ConversationStatus
         source={frozenConversation({ ...EMPTY_CONVERSATION, isThinking: thinking, activeToolCalls: calls })}
         activityStream={stream}
-        hideTodos
       />
     );
     const instance = render(view([call('wait', { task_ids: ['agent-one'] }), call('read', {}, 'child-call')]), {
@@ -241,7 +253,6 @@ describe('selected conversation work status', () => {
             activeToolCalls: [call('wait', { task_ids: ['agent-grandchild'] }, 'outer-delegation')],
           })}
           activityStream={childStream}
-          hideTodos
         />
       );
       await see('Waiting for agent');
@@ -253,7 +264,6 @@ describe('selected conversation work status', () => {
             activeToolCalls: [call('wait', { task_ids: ['agent-descendant'] }, 'grandchild-delegation')],
           })}
           activityStream={childStream}
-          hideTodos
         />
       );
       await see('Thinking');
@@ -273,7 +283,7 @@ describe('status owner identity', () => {
     const second = new ActivityStream('second');
     const sources = new Map([first, second].map(stream => [stream, conversationOn(stream)]));
     const view = (ownerId: string, activityStream: ActivityStream) => (
-      <ConversationStatus ownerId={ownerId} source={sources.get(activityStream)!} activityStream={activityStream} hideTodos/>
+      <ConversationStatus ownerId={ownerId} source={sources.get(activityStream)!} activityStream={activityStream}/>
     );
     const instance = render(view('first', first), { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, patchConsole: false, exitOnCtrlC: false });

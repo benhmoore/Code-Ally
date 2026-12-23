@@ -59,6 +59,8 @@ const WAITING_HINTS = [hint('composer', 'send', 'queue')];
  * step; padding it to the widest keeps elapsed time and 'esc interrupt' still.
  */
 const LABEL_WIDTH = 'Running tools'.length;
+/** Shortened further, a label says nothing. */
+const SHORT_LABEL = 'Thinking'.length;
 /** One cell of right padding keeps the steering hint off the last column. */
 const RIGHT_GUTTER = 1;
 const HINT_GAP = 2;
@@ -200,14 +202,15 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   // back; the arc means output is actually arriving.
   const showBlink = isUnanswered && !activity && !reviewing && !workLabel && !isCancelling && !isCompacting;
   const time = formatElapsed(elapsedSeconds);
-  const suffix = [
-    todoProgress,
-    width >= 24 && time,
-    ...(width >= 32 ? keys.map(hintText) : []),
-  ].filter(Boolean).map(value => SEPARATOR + value).join('');
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.
-  const labelWidth = Math.max(1, width - 3 - RIGHT_GUTTER - visibleLength(suffix));
+  const besideSuffix = (text: string) => width - 3 - RIGHT_GUTTER - visibleLength(text);
+  const suffixWith = (...times: string[]) => [todoProgress, ...times, ...(width >= 32 ? keys.map(hintText) : [])]
+    .filter(Boolean).map(value => SEPARATOR + value).join('');
+  const timed = suffixWith(time);
+  // What it is doing says more than for how long.
+  const suffix = besideSuffix(timed) < Math.min(SHORT_LABEL, visibleLength(label)) ? suffixWith() : timed;
+  const labelWidth = Math.max(1, besideSuffix(suffix));
   const truncatedLabel = truncateAnsiToWidth(label.replace(/\s+/g, ' '), labelWidth);
   const visibleLabel = suffix
     ? padAnsiToWidth(truncatedLabel, Math.min(LABEL_WIDTH, labelWidth))
