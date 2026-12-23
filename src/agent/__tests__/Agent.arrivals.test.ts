@@ -224,4 +224,23 @@ describe('marks in the conversation', () => {
     ]);
     expect(resumed.agent.getContextMessages().some(message => message.metadata?.marks)).toBe(false);
   });
+
+  it('leave out the end of work that another conversation started', async () => {
+    const { agent } = setup();
+    await agent.recordTogether([{ role: 'user', content: 'Go', timestamp: 9 }]);
+    const before = agent.getTranscript().length;
+    agent.recordTaskEnd('call-from-before-clear', { status: 'done', endTime: 500 });
+    expect(agent.getTranscript()).toHaveLength(before);
+  });
+
+  it('do not keep a conversation from opening when they are damaged', () => {
+    const { agent, marks } = setup();
+    const transcript = [
+      { id: 'u', role: 'user', content: 'Hello', timestamp: 1 },
+      { id: 'x', role: 'system', content: '', timestamp: 2, metadata: { persistent: true, marks: [null, { kind: 'interrupted', text: 'Stopped' }] } },
+      { id: 'y', role: 'system', content: '', timestamp: 3, metadata: { persistent: true, marks: 'damaged' } },
+    ];
+    agent.getSession().resume({ messages: transcript.slice(0, 1), transcript } as never);
+    expect(marks()).toEqual([{ kind: 'interrupted', text: 'Stopped' }]);
+  });
 });

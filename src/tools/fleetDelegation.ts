@@ -134,8 +134,11 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     task.status = status;
     task.endTime = Date.now();
     task.inputQueue?.leaveUnsent();
-    caller?.recordTaskEnd?.(p.callId, agentTaskEnd(task));
-    if (caller) p.messaging?.publishCompletion(task, caller);
+    if (caller) {
+      caller.recordTaskEnd?.(p.callId, agentTaskEnd(task));
+      p.manager.recordTaskEnd(p.callId, agentTaskEnd(task));
+      p.messaging?.publishCompletion(task, caller);
+    }
     try {
       {
         const duration = (task.endTime - task.startTime) / 1000;

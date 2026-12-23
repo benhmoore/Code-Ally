@@ -1,4 +1,5 @@
 import { agentProgress } from './agentProgress.js';
+import { withTaskEnd } from './conversationTools.js';
 import type { ConversationArrival, StatusReminder, TaskEnd } from '../types/index.js';
 import type { WriteScope } from '../security/WriteScope.js';
 import type { ConversationViewSnapshot } from './ConversationViewStore.js';
@@ -220,6 +221,15 @@ export class BackgroundAgentManager {
   /** Settles when no caller is waiting on this run; undefined when none is. */
   deliveryReleased(id: string): Promise<void> | undefined {
     return this.claims.get(id)?.released;
+  }
+
+  /** Note how work ended that an agent left running when it ended itself. Its conversation is a copy by then. */
+  recordTaskEnd(callId: string, end: TaskEnd): void {
+    for (const task of this.tasks.values()) {
+      const view = task.completedView;
+      if (!view?.activeToolCalls.some(call => call.id === callId)) continue;
+      task.completedView = { ...view, activeToolCalls: withTaskEnd(view.activeToolCalls, callId, end) };
+    }
   }
 
   listTasks(): BackgroundAgentTask[] {

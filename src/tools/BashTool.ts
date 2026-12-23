@@ -531,7 +531,10 @@ export class BashTool extends BaseTool {
         info.exitSignal = child.signalCode;
         info.exitTime = Date.now();
         const outcome = processOutcome(info);
-        if (callId && outcome.status !== 'running') registry.get('agent')?.recordTaskEnd(callId, outcome);
+        if (callId && outcome.status !== 'running') {
+          registry.get('agent')?.recordTaskEnd(callId, outcome);
+          registry.get('background_agent_manager')?.recordTaskEnd(callId, outcome);
+        }
         activityStream.emit({ id: `bg-exit-${shellId}`, type: ActivityEventType.BACKGROUND_PROCESS_EXIT,
           timestamp: Date.now(), data: { shellId, exitCode: code, exitSignal: child.signalCode, command } });
       };

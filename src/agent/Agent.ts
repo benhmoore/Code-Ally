@@ -1615,9 +1615,12 @@ export class Agent {
     }
   }
 
-  /** Note how work ended that a call of this conversation started. Work that ends with Ally was interrupted, which needs no note. */
+  /**
+   * Note how work ended that a call started, if the conversation is still the one with that call.
+   * Work that ends with Ally was interrupted, which needs no note.
+   */
   recordTaskEnd(callId: string, end: TaskEnd): void {
-    if (!this.closing) this.conversationManager.recordMark({ kind: 'task', callId, ...end });
+    if (!this.closing && this.conversationView.hasCall(callId)) this.conversationManager.recordMark({ kind: 'task', callId, ...end });
   }
 
   /** Re-arm per-turn safeguards before processing queued user direction. */

@@ -28,6 +28,10 @@ export function taskEndsIn(messages: readonly Message[]): Map<string, TaskEnd> {
   })));
 }
 
+/** The calls once the work that one of them left running has ended. */
+export const withTaskEnd = (calls: readonly ToolCallState[], callId: string, end: TaskEnd): ToolCallState[] =>
+  calls.map(call => call.id === callId && call.task ? { ...call, task: { ...call.task, ...end, awaitingUser: undefined } } : call);
+
 /** Work that nobody saw end, and that this process does not know, ended with the process that ran it. */
 function taskState(id: string, end: TaskEnd | undefined, known: BackgroundTask | undefined): CallTask {
   if (end) return { id, ...end };

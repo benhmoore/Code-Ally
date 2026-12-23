@@ -8,7 +8,7 @@ import { resolveDisplayContent } from '../utils/toolResultContent.js';
 import { generateMessageId } from '../utils/id.js';
 import { isFinishedToolStatus, toolEndStatus } from '../utils/toolStatus.js';
 import { isMarkRecord, placedMarks, type PlacedMark } from '../utils/conversationMarks.js';
-import { mergeToolAnnotations, taskEndsIn } from './conversationTools.js';
+import { mergeToolAnnotations, taskEndsIn, withTaskEnd } from './conversationTools.js';
 import { confirmActivity } from './confirmActivity.js';
 
 export interface ConversationViewSnapshot {
@@ -164,7 +164,7 @@ export class ConversationViewStore {
     if (message.id && this.messageIds.has(message.id)) return;
     if (message.id) this.messageIds.add(message.id);
     for (const [callId, end] of taskEndsIn([message])) {
-      this.updateTask(callId, { ...end, awaitingUser: undefined });
+      this.publish({ activeToolCalls: boundToolCalls(withTaskEnd(this.snapshot.activeToolCalls, callId, end)) });
     }
     const marks = placedMarks([message]);
     if (marks.length) this.publish({ marks: [...this.snapshot.marks, ...marks].slice(-500) });
@@ -228,8 +228,11 @@ export class ConversationViewStore {
     this.publish({ messages, activeToolCalls });
   }
 
+  /** Whether this is the conversation that made the call. Another may have taken its place since. */
+  hasCall = (callId: string): boolean => this.snapshot.activeToolCalls.some(call => call.id === callId);
+
   private updateTool(id: string, update: Partial<ToolCallState>, streamed = false): void {
-    if (!this.snapshot.activeToolCalls.some(call => call.id === id)) return;
+    if (!this.hasCall(id)) return;
     this.publish({ activeToolCalls: boundToolCalls(this.snapshot.activeToolCalls.map(call =>
       call.id === id ? { ...call, ...update } : call)) }, streamed);
   }
