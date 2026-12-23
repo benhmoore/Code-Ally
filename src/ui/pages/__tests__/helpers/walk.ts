@@ -22,7 +22,7 @@ export function walk(...sources: readonly PageSource[]) {
 
   const settled = () => vi.waitFor(() => {
     const state = stack.getState();
-    if (state.waiting) throw new Error(`Still waiting for ${state.waiting.label ?? state.subject}`);
+    if (state.waiting) throw new Error(`Still waiting for ${state.waiting.progress ?? state.subject}`);
     return state;
   });
   const page = async (): Promise<Page> => {

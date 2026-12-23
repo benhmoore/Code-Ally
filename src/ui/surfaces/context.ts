@@ -8,7 +8,7 @@ import type { ActivityEventType, Message } from '@shared/index.js';
 import type { AppActions } from '../contexts/AppContext.js';
 import { confirm } from '../pages/confirmation.js';
 import { textOf } from '../pages/formState.js';
-import { page, type Next, type PageSource, type TextField } from '../pages/page.js';
+import { page, type Next, type PageSource, type TextField, type Verb } from '../pages/page.js';
 
 export interface SurfaceContext {
   registry: ServiceRegistry;
@@ -45,12 +45,11 @@ export async function runCommand(
 export const question = (
   title: string,
   field: Omit<TextField, 'kind' | 'id' | 'label'>,
-  label: string,
-  next: (value: string, signal: AbortSignal) => Next | Promise<Next>,
+  submit: Verb<string>,
 ): PageSource => page(title, () => ({
   kind: 'form', title, layout: 'stack',
   fields: [{ kind: 'text', id: 'value', label: title, ...field }],
-  submit: { label, run: async (values, signal) => next(textOf(values, 'value'), signal) },
+  submit: { ...submit, run: (values, signal) => submit.run(textOf(values, 'value'), signal) },
 }));
 
 /** Read the page again when one of these happens. */

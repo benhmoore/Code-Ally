@@ -14,7 +14,7 @@ import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { selectorText } from '../utils/formatters.js';
 import {
-  enter, focusBy, moveTo, onCustom, optionCount, toggle, type FieldDraft, type FormDraft,
+  answerTo, enter, focusBy, moveTo, onCustom, optionCount, toggle, type FieldDraft, type FormDraft,
 } from './formState.js';
 import type { ChoiceField, Field, FormPage, TextField } from './page.js';
 
@@ -200,8 +200,9 @@ function Options({ field, draft, focused, active, onChange, onEnter, onPress, wi
   const custom = onCustom(field, draft);
 
   if (!focused) {
-    const chosen = field.options.filter(({ id }) => draft.chosen.includes(id)).map(({ label }) => label);
-    return <Text {...theme.muted}> {truncateAnsiToWidth(clean([...chosen, draft.text.trim()].filter(Boolean).join(', ')) || 'not answered', width - 1)}</Text>;
+    const answer = answerTo(field, draft);
+    const labels = field.options.filter(({ id }) => answer.chosen.includes(id)).map(({ label }) => label);
+    return <Text {...theme.muted}> {truncateAnsiToWidth(clean([...labels, answer.custom].filter(Boolean).join(', ')) || 'not answered', width - 1)}</Text>;
   }
   return (
     <Box flexDirection="column">

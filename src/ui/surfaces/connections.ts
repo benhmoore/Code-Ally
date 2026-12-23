@@ -1,5 +1,5 @@
 /** Where models run: the saved endpoints. Each part of one is changed on its own. */
-import { ENDPOINT_RULE, parseEndpoint } from '@config/endpoint.js';
+import { parseEndpoint } from '@config/endpoint.js';
 import { connections, settings, validName, type Connection, type ModelRole } from '@config/modelConnections.js';
 import { getModelProvider, MODEL_PROVIDERS, type ModelProvider } from '@config/providers.js';
 import { currentTarget, saveConnection } from '@services/ModelConnections.js';
@@ -8,7 +8,7 @@ import { confirm } from '../pages/confirmation.js';
 import { textOf } from '../pages/formState.js';
 import { page, type Next, type PageSource, type Row, type TextField } from '../pages/page.js';
 import { question, type SurfaceContext } from './context.js';
-import { Endpoints, keyField, live, statusOf } from './endpoints.js';
+import { Endpoints, keyField, live, statusOf, validateEndpoint } from './endpoints.js';
 import { modelsPage } from './model.js';
 
 /** What a role does that has no model of its own. */
@@ -63,8 +63,6 @@ const nameField = (endpoints: Endpoints, original?: string): Omit<TextField, 'ki
     ? undefined : 'Use a new name of letters, numbers, dots, underscores or hyphens',
 });
 
-const validateEndpoint = (text: string) => parseEndpoint(text) === undefined ? ENDPOINT_RULE : undefined;
-
 const providerRows = (current: ModelProvider | undefined, open: (provider: ModelProvider) => Pick<Row, 'open' | 'run'>): Row[] =>
   MODEL_PROVIDERS.map(({ value, label, endpoint }) => ({ id: value, label, detail: endpoint, current: value === current, ...open(value) }));
 
@@ -99,11 +97,11 @@ function connectionPage(endpoints: Endpoints, initialName: string): PageSource {
           browse('vision', 'Choose the vision model here'),
           testRow(endpoints, entry),
         ]),
-        { id: 'name', label: 'Name', meta: name, open: { verb: 'edit', page: question('Name', nameField(endpoints, name), 'save', async next => {
+        { id: 'name', label: 'Name', meta: name, open: { verb: 'edit', page: question('Name', nameField(endpoints, name), { label: 'save', run: async next => {
           const saved = await change({ name: next });
           name = next;
           return saved;
-        }) } },
+        } }) } },
         { id: 'provider', label: 'Provider', meta: getModelProvider(entry.provider).label, open: { verb: 'change', page: page('providers', () => ({
           kind: 'list', title: `Provider of ${name}`, selected: entry.provider,
           rows: providerRows(entry.provider, provider => ({ run: { label: 'save', run: async () => provider === entry.provider
@@ -115,12 +113,13 @@ function connectionPage(endpoints: Endpoints, initialName: string): PageSource {
             }, 'provider') } })),
         })) } },
         { id: 'endpoint', label: 'Base URL', meta: entry.endpoint, open: { verb: 'edit', page: question(
-          'Base URL', { initial: entry.endpoint, validate: validateEndpoint }, 'save', async text => {
+          'Base URL', { initial: entry.endpoint, validate: validateEndpoint }, { label: 'save', run: async text => {
             const endpoint = parseEndpoint(text)!;
             return endpoint === entry.endpoint ? { to: 'back' } : move({ endpoint }, 'address');
-          }) } },
+          } }) } },
         { id: 'key', label: 'API key', meta: key ? 'set' : 'none', open: { verb: key ? 'replace' : 'enter', page: question(
-          'API key', { secret: true, hint: key ? 'It replaces the saved key' : undefined }, 'save', text => change({ api_key: text })) } },
+          'API key', { secret: true, hint: key ? 'It replaces the saved key' : undefined },
+          { label: 'save', run: text => change({ api_key: text }) }) } },
         ...(key ? [{ id: 'forget', label: 'Delete the API key…', danger: true, open: { verb: 'review', page: confirm({
           question: `Delete the API key of "${name}"?`, effect: 'It is deleted from your profile.', verb: 'Delete',
           run: () => change({ api_key: null }),
@@ -171,7 +170,7 @@ const detailsPage = (endpoints: Endpoints, provider: ModelProvider): PageSource 
       { kind: 'text', id: 'endpoint', label: 'Base URL', placeholder: endpoint, initial: endpoint.startsWith('https:') ? endpoint : undefined, validate: validateEndpoint },
       keyField(provider),
     ],
-    submit: { label: 'add', abortable: true, run: async (values, signal) => {
+    submit: { label: 'add', abortable: true, progress: 'Connecting', run: async (values, signal) => {
       const entry: Connection = {
         name: textOf(values, 'name'), provider, endpoint: parseEndpoint(textOf(values, 'endpoint'))!, api_key: textOf(values, 'key') || null,
       };

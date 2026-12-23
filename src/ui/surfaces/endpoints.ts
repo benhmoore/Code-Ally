@@ -1,4 +1,5 @@
 /** What the saved endpoints answer, for as long as a surface is open. */
+import { ENDPOINT_RULE, parseEndpoint } from '@config/endpoint.js';
 import { requireConnection, type Connection, type Target } from '@config/modelConnections.js';
 import type { ModelProvider } from '@config/providers.js';
 import { offeredEfforts } from '@llm/ProviderAdapter.js';
@@ -81,6 +82,9 @@ export class Endpoints {
   }
 }
 
+/** Finding out what a model can do takes as long as loading it. */
+export const CHECKING_MODEL = 'Checking the model';
+
 /** In a few words, for beside a name. */
 export function statusOf(result?: Discovery): string {
   if (!result) return 'checking…';
@@ -105,6 +109,9 @@ export async function reach(entry: Connection, signal: AbortSignal): Promise<Dis
   if (result.error) throw new Error(problemOf(result));
   return result;
 }
+
+export const validateEndpoint = (text: string): string | undefined =>
+  parseEndpoint(text) === undefined ? ENDPOINT_RULE : undefined;
 
 /** The key of an endpoint is never shown, so an empty field has to say what it means. */
 export const keyField = (provider: ModelProvider, saved = false): TextField => ({

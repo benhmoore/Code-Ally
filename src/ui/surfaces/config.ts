@@ -110,7 +110,7 @@ const settingPage = (registry: ServiceRegistry, key: keyof Config): PageSource =
         const { valid, error } = validateConfigValue(key, fromTyped(key, text.trim()));
         return valid ? undefined : error;
       },
-    }, 'save', value => save(JSON.stringify(fromTyped(key, value)), 'back')) } });
+    }, { label: 'save', run: value => save(JSON.stringify(fromTyped(key, value)), 'back') }) } });
   }
   rows.push({ id: 'reset', label: 'Reset to the default…', danger: true,
     unavailable: JSON.stringify(config[key]) === JSON.stringify(DEFAULT_CONFIG[key]) ? 'it is the default' : undefined,

@@ -147,6 +147,25 @@ it('stops asking about a model on Esc, and then goes back one step at a time', a
   expect(at.close).toHaveBeenCalledOnce();
 });
 
+it('stops asking about a model that was typed on Esc', async () => {
+  let signal: AbortSignal | undefined;
+  respond.mockImplementation((url, options) => {
+    if (String(url).endsWith('/api/tags')) return Promise.resolve(Response.json({ models: [] }));
+    signal = options.signal;
+    return new Promise<Response>((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)));
+  });
+  const { at } = setup({ provider: 'ollama' });
+  await connect(at, 'ollama');
+  await at.choose('manual');
+  const asking = at.type('typed-model');
+  await vi.waitFor(() => expect(signal).toBeDefined());
+  at.back();
+  await asking;
+  expect(signal!.aborted).toBe(true);
+  expect(await at.title()).toBe('Model name');
+  expect(at.notices).toEqual([]);
+});
+
 it('finishes a save that has started and reports it once', async () => {
   const { at, setValues } = setup();
   await upToReview(at);

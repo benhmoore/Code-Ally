@@ -32,7 +32,7 @@ export const todosPage = ({ registry }: SurfaceContext): PageSource => ({
       })),
       ...completed.map((todo): Row => ({ id: `todo:${todo.id}`, label: `${GLYPHS.todoDone} ${todo.task}`, unavailable: 'done' })),
       { id: 'add', label: 'Add a todo…', open: { verb: 'write', page: question(
-        'Add a todo', { placeholder: 'What needs doing' }, 'add', task => run(['add', task], 'root')) } },
+        'Add a todo', { placeholder: 'What needs doing' }, { label: 'add', run: task => run(['add', task], 'root') }) } },
     ];
     if (completed.length) rows.push(clear('clear', 'Clear completed todos…', ['clear']));
     if (unfinished.length) rows.push(clear('all', 'Clear all todos…', ['clear', 'all']));

@@ -1,4 +1,4 @@
-import { chooseWithDetails, currentTarget, setEffort, setVision } from '@services/ModelConnections.js';
+import { choose, currentTarget, setEffort, setVision } from '@services/ModelConnections.js';
 import { discover, discoverConnection, doubtAbout, enabledConnections, groupModels, problemOf, type Discovery } from '@services/modelCatalog.js';
 import { modelEffort, requireConnection, settings, type ModelRole } from '@config/modelConnections.js';
 import { MODEL_DEFAULT_EFFORT } from '@config/constants.js';
@@ -138,7 +138,7 @@ export class ModelCommand extends Command {
       if (invalid) return failure(invalid);
       const adopt = async (): Promise<CommandResult> => {
         try {
-          const result = await chooseWithDetails(serviceRegistry, modelType, target, [], effort);
+          const result = await choose(serviceRegistry, modelType, target, [], effort);
           return result.confirmation ? notice(result.confirmation) : report(result.message);
         } catch (error) {
           return failure(formatError(error));

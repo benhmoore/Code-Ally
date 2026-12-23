@@ -27,12 +27,13 @@ export const marketplacePage = ({ registry }: Pick<SurfaceContext, 'registry'>):
       open: { verb: 'open', page: sourcePage(registry, source.name) },
     })),
     { id: 'add', label: 'Add a marketplace…', open: { verb: 'add', page: question(
-      'Add a marketplace', { placeholder: 'Folder, or github:owner/repository' }, 'continue', source => ({ to: 'page', page: confirm({
+      'Add a marketplace', { placeholder: 'Folder, or github:owner/repository' },
+      { label: 'continue', run: async source => ({ to: 'page', page: confirm({
         question: 'Add this marketplace?',
         effect: `Plugins from ${source} become available to install.`,
         verb: 'Add',
         run: () => act(registry, ['add', source], 'root'),
-      }) }),
+      }) }) },
     ) } },
   ],
 }));

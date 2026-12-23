@@ -152,11 +152,17 @@ export interface Verb<T> {
    * once started: Esc leaves it running, and the result is reported all the same.
    */
   abortable?: boolean;
+  /** What to show while it takes time, such as `Connecting`. Otherwise it is what was chosen. */
+  progress?: string;
   run(value: T, signal: AbortSignal): Promise<Next>;
 }
 
 /** Where a finished action leads. */
-export type Next = { notice?: string } & (
+export type Next = {
+  notice?: string;
+  /** What needs more attention than a notice, which is short and soon gone. It joins the conversation. */
+  remark?: string;
+} & (
   | { to: 'stay' | 'root' | 'close'; select?: string }
   /** One page back, unless there were more steps to get here. */
   | { to: 'back'; steps?: number; select?: string }
@@ -176,7 +182,7 @@ export interface Question {
   verb: string;
   details?: ReportBody;
 }
-export interface Confirmation extends Question {
+export interface Confirmation extends Question, Pick<Verb<void>, 'abortable' | 'progress'> {
   run(signal: AbortSignal): Promise<Next>;
 }
 

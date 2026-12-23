@@ -160,30 +160,30 @@ export const addServerPage = ({ registry }: Context): PageSource => page('server
         return {
           id: name, label: preset.displayName, meta: preset.description,
           open: { verb: 'choose', page: preset.needsPath
-            ? question('Folder it may use', { placeholder: preset.pathHint ?? '/path' }, 'continue', path => ({ to: 'page', page: review(path) }))
+            ? question('Folder it may use', { placeholder: preset.pathHint ?? '/path' },
+              { label: 'continue', run: async path => ({ to: 'page', page: review(path) }) })
             : review() },
         };
       }),
       { id: 'custom', label: 'Another server…', meta: 'by URL, command or JSON', open: { verb: 'choose', page: question(
-        'Name of the server', { placeholder: 'my-server' }, 'continue', name => ({ to: 'page', page: question(
+        'Name of the server', { placeholder: 'my-server' }, { label: 'continue', run: async name => ({ to: 'page', page: question(
           `Where is "${name}"?`,
           { placeholder: 'https://host/mcp, command=npx args=-y,@scope/server, or JSON' },
-          'continue',
-          value => {
+          { label: 'continue', run: async value => {
             const result = value.startsWith('{') ? parseServerObject(json(value))
               : /^https?:\/\//i.test(value) ? parseServerObject({ url: value })
               : parseKeyValuePairs(value.split(/\s+/));
             if (!result.ok) throw new Error(result.errors.join(' '));
             return { to: 'page', page: reviewServers(registry, { [name]: result.config }) };
-          },
-        ) }),
+          } },
+        ) }) },
       ) } },
       { id: 'import', label: 'Import JSON…', meta: 'one or more servers at once', open: { verb: 'choose', page: question(
-        'Paste an MCP configuration', { placeholder: '{"mcpServers": {…}}' }, 'continue', value => {
+        'Paste an MCP configuration', { placeholder: '{"mcpServers": {…}}', multiline: true }, { label: 'continue', run: async value => {
           const result = parseImportPayload(json(value));
           for (const [name, errors] of Object.entries(result.errors)) throw new Error(`${name}: ${errors.join(' ')}`);
           return { to: 'page', page: reviewServers(registry, result.servers) };
-        },
+        } },
       ) } },
     ],
   };

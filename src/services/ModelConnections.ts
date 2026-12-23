@@ -80,17 +80,6 @@ export async function choose(
   effort?: string,
   signal?: AbortSignal
 ) {
-  return (await chooseWithDetails(registry, slot, target, backups, effort, signal)).message;
-}
-
-export async function chooseWithDetails(
-  registry: ServiceRegistry,
-  slot: ModelRole,
-  target: Target,
-  backups: Target[] = [],
-  effort?: string,
-  signal?: AbortSignal
-) {
   if (slot === 'vision') {
     if (backups.length) throw new Error('Choose one connection for images.');
     const message = await setVision(registry, target, effort);

@@ -230,6 +230,14 @@ export class AskUserQuestionTool extends BaseTool {
         );
       }
 
+      // Answers are returned by header, so a repeated one would lose an answer.
+      if (questions.findIndex(other => other?.header === q.header) < i) {
+        return this.formatErrorResponse(
+          `Question ${i + 1}: header "${q.header}" is used already; give each question its own`,
+          'validation_error'
+        );
+      }
+
       // Options are optional - if provided, validate them
       if (q.options !== undefined) {
         if (!Array.isArray(q.options)) {

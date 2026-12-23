@@ -39,13 +39,16 @@ export function startForm(fields: readonly Field[], kept?: FormDraft): FormDraft
   };
 }
 
-function valueOf(field: Field, draft: FieldDraft): Value {
-  if (field.kind === 'text') return { text: draft.text };
+/** The answer to a choice as it stands. */
+export function answerTo(field: ChoiceField, draft: FieldDraft): Extract<Value, { chosen: unknown }> {
   const custom = draft.text.trim();
   // With one answer, the custom text counts only while it is the one in use.
   if (!field.many && onCustom(field, draft)) return { chosen: [], ...(custom && { custom }) };
   return { chosen: draft.chosen, ...(field.many && custom && { custom }) };
 }
+
+const valueOf = (field: Field, draft: FieldDraft): Value =>
+  field.kind === 'text' ? { text: draft.text } : answerTo(field, draft);
 
 export const valuesOf = (fields: readonly Field[], draft: FormDraft): Values =>
   Object.fromEntries(fields.map(field => [field.id, valueOf(field, draft.fields[field.id]!)]));

@@ -209,6 +209,18 @@ describe('acting', () => {
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Save file: Disk full', { failed: true }));
   });
 
+  it('claims nothing when the page is gone and there was only a question to come', async () => {
+    const reading = later<Next>();
+    const { press, notify } = show([page('home', () => list('Home', [])), page('rows', () => list('Rows', [
+      { id: 'clear', label: 'Delete all…', run: { label: 'review', run: () => reading.promise } },
+    ]))]);
+    await press(KEY.enter, KEY.escape);
+    reading.resolve({ to: 'page', page: confirm({ question: 'Delete all?', effect: '', verb: 'Delete', run: vi.fn() }) });
+    await press();
+    expect(press.frame()).toContain('Home');
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it('shows what came out of it, in the conversation when the page is gone', async () => {
     let running = later<Next>();
     const source = page('rows', () => list('Rows', [{ id: 'run', label: 'Run now', run: { label: 'run', run: () => running.promise } }]));
@@ -267,6 +279,14 @@ describe('typing', () => {
     await press('2');
     expect(press.frame()).toContain('mine 2');
     expect(press.frame()).not.toContain('Already taken');
+  });
+
+  it('says what goes on after Enter', async () => {
+    const { press, see } = show(page('name', () => ({
+      ...form(async () => ({ to: 'close' })), submit: { label: 'add', progress: 'Connecting', run: () => new Promise<Next>(() => {}) },
+    } as Page)));
+    await press('mine', KEY.enter);
+    await see('Connecting…');
   });
 
   it('keeps a draft while its surface is open', async () => {

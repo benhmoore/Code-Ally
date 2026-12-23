@@ -69,6 +69,14 @@ describe('text fields', () => {
     expect(press.frame()).toMatch(/ABfirst\n\s*second/);
   });
 
+  it('keep their places when another one is in use', async () => {
+    const { press } = show([{ kind: 'text', id: 'one', label: 'One' }, { kind: 'text', id: 'two', label: 'Two' }]);
+    await press();
+    const before = press.frame();
+    await press(KEY.tab);
+    expect(press.frame().split('\n').map(line => line.trim())).toEqual(before.split('\n').map(line => line.trim()));
+  });
+
   it('do not take the release of a key for a press', async () => {
     const { press, submit } = show([{ kind: 'text', id: 'name', label: 'Name' }]);
     await press('typed\x1b[27;1:3u', '\x1b[13;1:3u');
@@ -114,6 +122,10 @@ describe('choices', () => {
     await press(KEY.down, KEY.tab);
     expect(press.frame()).toMatch(/Colour\n\s*Red/);
     expect(press.frame()).not.toContain('Blue');
+    await press(KEY.tab, KEY.down, 'Teal', KEY.tab);
+    expect(press.frame()).toMatch(/Colour\n\s*Teal/);
+    await press(KEY.tab, KEY.up, KEY.tab);
+    expect(press.frame()).toMatch(/Colour\n\s*Red *\n/);
   });
 
   it('count as changed only when the answer is another one', () => {

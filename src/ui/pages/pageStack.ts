@@ -36,7 +36,7 @@ interface Level {
 }
 
 interface Work {
-  label: string;
+  progress: string;
   abortable: boolean;
   controller: AbortController;
 }
@@ -56,7 +56,7 @@ export interface PageState {
   /** Why the last action did not happen. */
   problem?: string;
   /** Keys that act on the page wait for this. Shown once `slow`. */
-  waiting?: { label?: string; abortable: boolean; canceling: boolean };
+  waiting?: { progress?: string; abortable: boolean; canceling: boolean };
   slow: boolean;
 }
 
@@ -287,7 +287,7 @@ export class PageStack {
   }
 
   private async perform<T>(label: string, verb: Verb<T>, value: T): Promise<void> {
-    const work: Work = { label, abortable: verb.abortable === true, controller: new AbortController() };
+    const work: Work = { progress: verb.progress ?? label, abortable: verb.abortable === true, controller: new AbortController() };
     this.work = work;
     this.workSlow = false;
     this.problem = undefined;
@@ -318,13 +318,16 @@ export class PageStack {
       return this.follow(next, verb.label);
     }
     // The page it started on is gone, so there is only the result to report.
-    if (next.to === 'report') this.host.report(next.markdown);
-    else this.host.notify(next.notice ?? `Finished: ${label}`);
+    const result = next.to === 'report' ? next.markdown : next.remark;
+    if (result) this.host.report(result);
+    // What only leads on has done nothing yet, and is not followed any more.
+    else if (next.notice || !['page', 'surface'].includes(next.to)) this.host.notify(next.notice ?? `Finished: ${label}`);
     if (!this.closed) this.retry();
   }
 
   private follow(next: Next, step: string): void {
     if (next.notice) this.host.notify(next.notice);
+    if (next.remark) this.host.report(next.remark);
     switch (next.to) {
       case 'stay':
         if (next.select) this.top.selected = next.select;
@@ -370,7 +373,7 @@ export class PageStack {
       failure: shown.failure,
       problem: this.problem,
       waiting: this.work
-        ? { label: this.work.label, abortable: this.work.abortable, canceling: this.work.controller.signal.aborted }
+        ? { progress: this.work.progress, abortable: this.work.abortable, canceling: this.work.controller.signal.aborted }
         : arriving ? { abortable: true, canceling: false } : undefined,
       slow: this.work ? this.workSlow || this.work.controller.signal.aborted : top.slow === true && !top.page,
     };

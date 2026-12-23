@@ -80,7 +80,7 @@ function fieldsOf(schema: FormSchema, initialValues: FormValues = {}): Field[] {
 /** The value as the tool expects it. */
 function answerOf(field: FormField, value: Value): FormValue {
   if ('text' in value) {
-    if (value.text === '') return undefined;
+    if (!value.text.trim()) return undefined;
     return field.type === 'number' ? parseFloat(value.text) : value.text;
   }
   const { chosen, custom } = value;

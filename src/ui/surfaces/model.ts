@@ -9,10 +9,10 @@ import { effortLabel } from '@config/reasoningEffort.js';
 import { choose, currentTarget, followPrimary, setEffort, setVision } from '@services/ModelConnections.js';
 import { doubtAbout, enabledConnections, groupModels, problemOf } from '@services/modelCatalog.js';
 import { confirm } from '../pages/confirmation.js';
-import type { Next, PageSource, Row } from '../pages/page.js';
+import type { Next, PageSource, Row, Verb } from '../pages/page.js';
 import { fileSize, plural } from '../theme/format.js';
 import { question } from './context.js';
-import { live, statusOf, type Endpoints } from './endpoints.js';
+import { CHECKING_MODEL, live, statusOf, type Endpoints } from './endpoints.js';
 
 const ROLE_NAMES: Record<ModelRole, string> = { ally: 'Primary model', service: 'Background model', vision: 'Vision model' };
 
@@ -24,10 +24,12 @@ interface Choice {
   done: 'root' | 'close';
 }
 
+const USE = { label: 'use', abortable: true, progress: CHECKING_MODEL } as const;
+
 /** Use a model. Ask first when it may not be there, and for its reasoning effort when it has a choice of them. */
 const targetRow = (choice: Choice, row: Pick<Row, 'id' | 'label' | 'meta' | 'detail' | 'current'>, target: Target, backups: Target[] = []): Row => ({
   ...row,
-  run: { label: 'use', abortable: true, run: (_, signal) => pick(choice, target, backups, signal) },
+  run: { ...USE, run: (_, signal) => pick(choice, target, backups, signal) },
 });
 
 async function pick(choice: Choice, target: Target, backups: Target[], signal: AbortSignal): Promise<Next> {
@@ -36,18 +38,20 @@ async function pick(choice: Choice, target: Target, backups: Target[], signal: A
   const same = now?.model === target.model && now.connection === target.connection;
   const doubt = same ? undefined : doubtAbout(await endpoints.resultOf(target.connection, signal), target.model);
   return doubt
-    ? { to: 'page', page: confirm({ ...doubtfulModelQuestion(target.model, doubt), run: signal => adopt(choice, target, backups, signal, true) }) }
+    ? { to: 'page', page: confirm({ ...doubtfulModelQuestion(target.model, doubt), abortable: true, progress: CHECKING_MODEL, run: signal => adopt(choice, target, backups, signal, true) }) }
     : adopt(choice, target, backups, signal);
 }
 
 async function adopt({ endpoints, role, done }: Choice, target: Target, backups: Target[], signal: AbortSignal, replace = false): Promise<Next> {
-  const save = async (effort?: string, stop?: AbortSignal): Promise<Next> =>
-    ({ to: done, notice: await choose(endpoints.registry, role, target, backups, effort, stop) });
+  const save = async (effort: string | undefined, stop: AbortSignal): Promise<Next> => {
+    const { confirmation, message } = await choose(endpoints.registry, role, target, backups, effort, stop);
+    return confirmation ? { to: done, notice: confirmation } : { to: done, remark: message };
+  };
   const efforts = await endpoints.effortsOf(target, signal);
-  return efforts.length ? { to: 'page', page: effortPage(endpoints, target, efforts, save), replace } : save(undefined, signal);
+  return efforts.length ? { to: 'page', page: effortPage(endpoints, target, efforts, { ...USE, run: save }), replace } : save(undefined, signal);
 }
 
-const effortPage = (endpoints: Endpoints, target: Target, efforts: string[], apply: (effort: string) => Promise<Next>): PageSource =>
+const effortPage = (endpoints: Endpoints, target: Target, efforts: string[], apply: Verb<string>): PageSource =>
   live(endpoints, 'reasoning effort', () => {
     const current = modelEffort(endpoints.config, target) ?? MODEL_DEFAULT_EFFORT;
     return {
@@ -59,7 +63,7 @@ const effortPage = (endpoints: Endpoints, target: Target, efforts: string[], app
       rows: [MODEL_DEFAULT_EFFORT, ...efforts].map(effort => ({
         id: effort, label: effortLabel(effort), current: effort === current,
         meta: effort === MODEL_DEFAULT_EFFORT ? 'the model decides' : undefined,
-        run: { label: 'use', run: () => apply(effort) },
+        run: { ...apply, run: (_, signal) => apply.run(effort, signal) },
       })),
     };
   });
@@ -112,12 +116,12 @@ export function modelsPage({ only, more = [], ...choice }: ModelsPageOptions): P
       }, model, names);
     });
     rows.push({ id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
-      'Model name', { placeholder: 'model-name' }, 'use', (model, signal) => {
+      'Model name', { placeholder: 'model-name' }, { ...USE, run: async (model, signal) => {
         const on = asked.map(({ name }) => name);
         return enabled.length === 1 && role !== 'vision'
           ? pick(choice, { connection: on[0]!, model }, [], signal)
           : { to: 'page', page: whereToRunPage(choice, model, on) };
-      }) } });
+      } }) } });
     if (failed.length) rows.push({ id: 'retry', label: failed.length > 1 ? 'Try the servers again' : 'Try the server again',
       run: { label: 'retry', abortable: true, run: async (_, signal) => {
         await Promise.all(failed.map(({ entry }) => endpoints.check(entry, signal)));
@@ -127,8 +131,8 @@ export function modelsPage({ only, more = [], ...choice }: ModelsPageOptions): P
       const efforts = target && endpoints.knownEfforts(target);
       if (target && efforts?.length) rows.push({
         id: 'effort', label: 'Reasoning effort', meta: effortLabel(modelEffort(config, target) ?? MODEL_DEFAULT_EFFORT),
-        open: { verb: 'change', page: effortPage(endpoints, target, efforts, async effort =>
-          ({ to: 'back', notice: await setEffort(registry, role, effort) })) },
+        open: { verb: 'change', page: effortPage(endpoints, target, efforts,
+          { label: 'use', run: async effort => ({ to: 'back', notice: await setEffort(registry, role, effort) }) }) },
       });
       if (role === 'vision' && target) rows.push({ id: 'native', label: 'Use the primary model for images',
         run: { label: 'use', run: async () => ({ to: done, notice: await setVision(registry) }) } });
@@ -222,8 +226,8 @@ function backupsPage(choice: Choice, target: Target, initial: Target[]): PageSou
         run: { label: 'add', run: async () => change([...backups, { connection: connection.name, model: name }], 1, 'save') },
       })),
       { id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
-        `Model name on ${connection.name}`, { placeholder: target.model }, 'add', model =>
-          change([...backups, { connection: connection.name, model }], 2, 'save')) } },
+        `Model name on ${connection.name}`, { placeholder: target.model },
+        { label: 'add', run: async model => change([...backups, { connection: connection.name, model }], 2, 'save') }) } },
     ],
   }));
   return live(endpoints, 'backups', () => {

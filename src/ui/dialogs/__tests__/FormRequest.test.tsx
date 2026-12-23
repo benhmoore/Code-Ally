@@ -103,6 +103,12 @@ describe('questions', () => {
   });
 });
 
+it('refuses two questions with the same header, whose answers could not be told apart', async () => {
+  const same = { header: 'Scope', question: 'Which?' };
+  const result = await new AskUserQuestionTool(new ActivityStream()).execute({ questions: [same, { ...same, question: 'How much?' }] });
+  expect(result).toMatchObject({ success: false, error: expect.stringContaining('header "Scope" is used already') });
+});
+
 describe('fields of a tool', () => {
   const field = (type: FormField['type'], rest: Partial<FormField> = {}): FormField => ({ name: 'value', label: 'Value', type, ...rest });
 
@@ -129,6 +135,12 @@ describe('fields of a tool', () => {
     await press(typed, KEY.enter);
     expect(press.frame()).toContain(problem);
     expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('take only spaces in an optional number for no number', async () => {
+    const { press, onAnswer } = ask({ fields: [field('number')] });
+    await press('  ', KEY.enter);
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ data: { value: undefined } });
   });
 
   it('can be answered when the pattern of the tool is not valid', async () => {

@@ -183,6 +183,16 @@ describe('reasoning effort', () => {
 });
 
 describe('the models of a single endpoint', () => {
+  it('say in the conversation when nothing is known about their tools', async () => {
+    answer(() => ({ data: [{ id: 'silent' }] }));
+    await manager.setValues({ provider: 'openai-responses' });
+    const at = walk(modelPage({ registry }, 'ally'));
+    await at.choose('model:silent');
+    expect(at.close).toHaveBeenCalledOnce();
+    expect(at.reports).toEqual([expect.stringContaining('Tool support is unverified')]);
+    expect(at.notices).toEqual([]);
+  });
+
   it('are sorted, start on the one in use, and close once one is chosen', async () => {
     answer(url => url.endsWith('/api/show') ? { capabilities: ['tools'] } : { models: [{ name: 'zeta', size: 4096 }, { name: 'alpha' }] });
     await manager.setValues({ model: 'zeta' });
@@ -232,5 +242,32 @@ describe('the models of a single endpoint', () => {
     await at.choose('confirm');
     expect(manager.getConfig().model).toBe('unlisted');
     expect(at.close).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, string[], (at: ReturnType<typeof walk>) => Promise<unknown>]>([
+    ['Model name', ['manual'], at => at.type('plain')],
+    ['Reasoning effort', ['model:gpt-oss:20b'], at => at.start('high')],
+    ['Use "absent" anyway?', ['manual', 'absent'], at => at.start('confirm')],
+  ])('stay as they are when Esc stops the check that "%s" led to', async (title, [row, name], start) => {
+    let checking: AbortSignal | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL, { signal }: RequestInit) => {
+      if (String(url).endsWith('/api/tags')) return Response.json({ models: [{ name: 'plain' }, { name: 'gpt-oss:20b' }] });
+      if (String(url).endsWith('/api/show')) return Response.json({ capabilities: ['tools', 'thinking'] });
+      checking = signal!;
+      return new Promise<Response>((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)));
+    }));
+    const before = manager.getConfig().model;
+    const at = walk(modelPage({ registry }, 'ally'));
+    await at.choose(row!);
+    if (name) await at.type(name);
+    expect(await at.title()).toBe(title);
+    const started = start(at);
+    await vi.waitFor(() => expect(checking).toBeDefined());
+    at.back();
+    await started;
+    expect(await at.title()).toBe(title);
+    expect(checking!.aborted).toBe(true);
+    expect(manager.getConfig().model).toBe(before);
+    expect(at.notices).toEqual([]);
   });
 });

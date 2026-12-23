@@ -145,7 +145,7 @@ function Progress({ state: { problem, waiting, slow }, width }: { state: PageSta
   const theme = useTheme();
   if (problem) return <Text {...theme.danger}>{selectorText(clean(problem), width * 3)}</Text>;
   if (!waiting || !slow) return null;
-  return <Text {...theme.info}>{waiting.canceling ? 'Canceling' : waiting.label && clean(waiting.label)}…</Text>;
+  return <Text {...theme.info}>{waiting.canceling ? 'Canceling' : waiting.progress && clean(waiting.progress)}…</Text>;
 }
 
 function footer(state: PageState, page?: Page, selected?: Row, rows: readonly Row[] = []): Hint[] {

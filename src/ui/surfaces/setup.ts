@@ -1,6 +1,6 @@
 /** Connect a model server and choose how Ally works with it. Nothing is saved before the last page. */
 import { needsSetup } from '../../cli/validation.js';
-import { ENDPOINT_RULE, parseEndpoint } from '@config/endpoint.js';
+import { parseEndpoint } from '@config/endpoint.js';
 import { connections, credentials } from '@config/modelConnections.js';
 import { getModelProvider, MODEL_PROVIDERS, type ModelProvider } from '@config/providers.js';
 import type { ProviderModel } from '@llm/ProviderAdapter.js';
@@ -14,7 +14,7 @@ import { textOf } from '../pages/formState.js';
 import { page, type Next, type PageSource, type Row, type Verb } from '../pages/page.js';
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
 import { question, type SurfaceContext } from './context.js';
-import { keyField, reach } from './endpoints.js';
+import { CHECKING_MODEL, keyField, reach, validateEndpoint } from './endpoints.js';
 
 const STEPS = ['Provider', 'Server', 'Model', 'Context window', 'Permissions', 'Review'] as const;
 const PERMISSION_DETAILS: Record<PermissionMode, string> = {
@@ -42,8 +42,8 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
   let saved: string | undefined;
 
   /** What a row or a form does that goes on to the next page. */
-  const lead = <T>(next: (value: T, signal: AbortSignal) => Promise<PageSource>): Verb<T> => ({
-    label: 'continue', abortable: true, run: async (value, signal) => ({ to: 'page', page: await next(value, signal) }),
+  const lead = <T>(next: (value: T, signal: AbortSignal) => Promise<PageSource>, progress?: string): Verb<T> => ({
+    label: 'continue', abortable: true, progress, run: async (value, signal) => ({ to: 'page', page: await next(value, signal) }),
   });
 
   const save = async (): Promise<Next> => {
@@ -113,28 +113,30 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
     ],
   }));
 
-  const model = (models: readonly ProviderModel[], listed: boolean): PageSource => {
-    const choose = (name: string): Verb<unknown> => lead(async (_, signal) => {
-      const { tools, note: doubt } = await wizard.inspectModel({ ...draft, model: name }, models.find(item => item.name === name), signal);
-      signal.throwIfAborted();
-      if (tools === 'unsupported') throw new Error(`${name} does not support tools. Choose another model.`);
-      draft.model = name;
-      note = tools === 'unknown' ? doubt : undefined;
-      return note ? unverified(note) : contextWindow;
-    });
-    return page('models', () => ({
-      kind: 'list', ...step('Model'),
-      text: models.length ? undefined
-        : listed ? 'The server has no models yet. Install one and go back, or enter its name.' : 'The server does not list its models.',
-      selected: `model:${draft.model}`,
-      rows: [
-        ...models.map(({ name }): Row => ({ id: `model:${name}`, label: name, current: name === config.model, run: choose(name) })),
-        { id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
-          'Model name', { placeholder: 'model-name', initial: models.length ? undefined : draft.model }, 'continue',
-          (name, signal) => choose(name).run(undefined, signal)) } },
-      ],
-    }));
+  /** Go on with a model, unless it cannot do the work. */
+  const take = async (name: string, models: readonly ProviderModel[], signal: AbortSignal): Promise<PageSource> => {
+    const { tools, note: doubt } = await wizard.inspectModel({ ...draft, model: name }, models.find(item => item.name === name), signal);
+    signal.throwIfAborted();
+    if (tools === 'unsupported') throw new Error(`${name} does not support tools. Choose another model.`);
+    draft.model = name;
+    note = tools === 'unknown' ? doubt : undefined;
+    return note ? unverified(note) : contextWindow;
   };
+
+  const model = (models: readonly ProviderModel[], listed: boolean): PageSource => page('models', () => ({
+    kind: 'list', ...step('Model'),
+    text: models.length ? undefined
+      : listed ? 'The server has no models yet. Install one and go back, or enter its name.' : 'The server does not list its models.',
+    selected: `model:${draft.model}`,
+    rows: [
+      ...models.map(({ name }): Row => ({
+        id: `model:${name}`, label: name, current: name === config.model, run: lead((_, signal) => take(name, models, signal), CHECKING_MODEL),
+      })),
+      { id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
+        'Model name', { placeholder: 'model-name', initial: models.length ? undefined : draft.model },
+        lead((name, signal) => take(name, models, signal), CHECKING_MODEL)) } },
+    ],
+  }));
 
   const server = (provider: ModelProvider): PageSource => {
     // Neither an address nor a key means anything to another kind of server.
@@ -144,7 +146,7 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
       text: getModelProvider(provider).label,
       fields: [
         { kind: 'text', id: 'endpoint', label: 'Base URL', initial: known?.endpoint || getModelProvider(provider).endpoint,
-          validate: text => parseEndpoint(text) === undefined ? ENDPOINT_RULE : undefined },
+          validate: validateEndpoint },
         keyField(provider, !!known?.api_key),
       ],
       submit: lead(async (values, signal) => {
@@ -153,7 +155,7 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
         const found = await reach({ name: 'setup', provider, endpoint, api_key }, signal);
         Object.assign(draft, { provider, endpoint, api_key });
         return model(found.models, found.supported);
-      }),
+      }, 'Connecting'),
     }));
   };
 
