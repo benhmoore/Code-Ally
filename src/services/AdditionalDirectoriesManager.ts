@@ -71,11 +71,15 @@ export class AdditionalDirectoriesManager {
     return Array.from(this.additionalDirectories);
   }
 
-  /**
-   * Clear all additional directories
-   */
-  clear(): void {
+  /** Have these directories and no others. Returns why any of them could not be added. */
+  async replaceDirectories(paths: readonly string[]): Promise<string[]> {
     this.additionalDirectories.clear();
+    const problems: string[] = [];
+    for (const path of paths) {
+      const { success, message } = await this.addDirectory(path);
+      if (!success) problems.push(message);
+    }
+    return problems;
   }
 
   /**

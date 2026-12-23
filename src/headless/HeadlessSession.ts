@@ -17,7 +17,7 @@ import type { CLIOptions } from '../cli/arguments.js';
 import { JsonlEventWriter } from './JsonlEventWriter.js';
 import { StreamJsonInput } from './StreamJsonInput.js';
 import { resultSubtype } from './wire.js';
-import { prepareConversationResume } from '../services/ConversationResume.js';
+import { resumeConversation } from '../services/ConversationResume.js';
 import { grantUserReferencedPaths } from '../security/UserReferencedPaths.js';
 
 const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -127,16 +127,10 @@ export class HeadlessSession {
     const opened = this.deps.session;
     this.sessionName = opened?.name ?? null;
     if (opened?.existed) {
-      const { state, interruption } = prepareConversationResume(
-        await this.deps.sessionManager.getSessionData(opened.name));
-      this.deps.agent.getSession().resume(state);
-      if (interruption === 'interrupted_turn') {
-        this.deps.agent.addMessage({ role: 'user',
-          content: 'Continue from where you left off. The previous turn was interrupted.',
-          metadata: { ephemeral: true } });
+      const data = await this.deps.sessionManager.getSessionData(opened.name);
+      for (const problem of await resumeConversation(data, this.deps.agent, ServiceRegistry.getInstance())) {
+        process.stderr.write(`${problem}\n`);
       }
-      this.deps.agent.removeEphemeralSystemReminders();
-      this.deps.agent.cleanupStaleReminders();
     }
     this.sessionId = this.sessionName
       ?? this.deps.sessionManager.getCurrentSession()

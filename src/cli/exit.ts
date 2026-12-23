@@ -19,9 +19,12 @@ let requestedCode = 0;
 /** What to print last. */
 let farewell: string | undefined;
 
-/** Close everything and leave. A later request can still turn success into failure. */
+/**
+ * Close everything and leave. The first reason that is not success decides the
+ * code: a signal also ends the run it interrupts, which then reports its own.
+ */
 export function endProcess(code = 0): Promise<void> {
-  if (code !== 0) requestedCode = code;
+  if (requestedCode === 0) requestedCode = code;
   return ending ??= closeAndExit();
 }
 

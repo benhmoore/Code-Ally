@@ -1,10 +1,13 @@
 import React, { useEffect } from 'react';
 import { EventEmitter } from 'node:events';
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { render } from 'ink';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Agent } from '@agent/Agent.js';
 import { ConversationManager } from '@agent/ConversationManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
+import { AdditionalDirectoriesManager } from '@services/AdditionalDirectoriesManager.js';
 import { ConversationInputQueue } from '@services/ConversationInputQueue.js';
 import { PlanModeManager } from '@services/PlanModeManager.js';
 import { ConversationViewStore } from '@services/ConversationViewStore.js';
@@ -151,6 +154,20 @@ describe('startup session transaction', () => {
     f.finish({ messages: [{ id: 'b', role: 'user', content: 'B' }] });
     await vi.waitFor(() => expect(f.ready()).toBe(true));
     expect(planMode.isActive()).toBe(false);
+  });
+
+  it('continues without a directory that is gone, and says so', async () => {
+    const directories = new AdditionalDirectoriesManager();
+    ServiceRegistry.getInstance().registerInstance('additional_dirs_manager', directories);
+    const f = setup();
+    await vi.waitFor(() => expect(f.manager.getSessionData).toHaveBeenCalledOnce());
+    f.finish({ messages: [{ id: 'b', role: 'user', content: 'B' }], additional_directories: ['/nosuch/folder', tmpdir()] });
+    await vi.waitFor(() => expect(f.ready()).toBe(true));
+    expect(f.pair()).toBe('B:B');
+    expect(directories.getAdditionalDirectories()).toEqual([realpathSync(tmpdir())]);
+    expect(f.messages).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      content: 'There is no directory /nosuch/folder. This conversation no longer has access to it.',
+    }));
   });
 
   it('discards a delayed startup read after unmount without changing the original session owner', async () => {

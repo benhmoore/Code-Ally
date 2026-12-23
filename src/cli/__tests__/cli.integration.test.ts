@@ -1,6 +1,6 @@
 /** The program as a shell starts it: what it prints, where, and the exit code. */
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,8 @@ let server: Server;
 let endpoint: string;
 /** What the model was sent, by request. */
 const asked: string[] = [];
+/** Ends the run that is waiting for an answer. */
+let interrupt: (() => void) | undefined;
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'ally-cli-'));
@@ -25,6 +27,10 @@ beforeAll(async () => {
     }
     const { messages, stream } = JSON.parse(body) as { messages: { role: string; content: unknown }[]; stream?: boolean };
     asked.push(JSON.stringify(messages.filter(({ role }) => role === 'user')));
+    if (asked.at(-1)?.includes('never answered')) {
+      interrupt?.();
+      return;
+    }
     // A run without a person goes on until the model reports that it is done, and what it says then is the answer.
     const answer = { tool_calls: [{
       index: 0, id: 'done', type: 'function', function: { name: 'complete-objective', arguments: '{"summary":"Fixture answer"}' },
@@ -51,6 +57,7 @@ function allyIn(data: string, ...args: string[]): Promise<{ code: number | null;
     const child = spawn(process.execPath, ['--import', 'tsx', join(root, 'src/cli.ts'), ...args], {
       cwd: root, env: { ...process.env, HOME: home, ALLY_DATA_DIR: data, NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
     });
+    interrupt = () => { child.kill('SIGINT'); };
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
@@ -103,6 +110,26 @@ describe('ally', { timeout: 60_000 }, () => {
     expect(await ally(...provider(), '--once', 'the second message', '--resume', 'mine')).toMatchObject({ code: 0 });
     expect(asked.at(-1)).toContain('the first message');
     expect(asked.at(-1)).toContain('the second message');
+  });
+
+  it('keeps the to-dos and directories of a session it goes on with, and names a directory that is gone', async () => {
+    const data = join(home, 'kept');
+    await allyIn(data, ...provider(), '--once', 'the first message', '--session-id', 'kept');
+    const [file = ''] = (await readdir(data, { recursive: true })).filter(name => name.endsWith('kept.json'));
+    const saved = async () => JSON.parse(await readFile(join(data, file), 'utf8')) as Record<string, unknown>;
+    const added = await realpath(await mkdtemp(join(home, 'added-')));
+    const gone = join(home, 'gone');
+    const todos = [{ id: 'one', task: 'Write it', status: 'completed', created_at: '2026-01-01T00:00:00.000Z' }];
+    await writeFile(join(data, file), JSON.stringify({ ...await saved(), todos, additional_directories: [added, gone] }));
+    expect(await allyIn(data, ...provider(), '--once', 'the second message', '--resume', 'kept')).toEqual({
+      code: 0, stdout: 'Fixture answer\n\n[Session: kept]\n',
+      stderr: `There is no directory ${gone}. This conversation no longer has access to it.\n`,
+    });
+    expect(await saved()).toMatchObject({ todos: [{ task: 'Write it' }], additional_directories: [added] });
+  });
+
+  it('exits as interrupted when a signal ends the run', async () => {
+    expect(await ally(...provider(), '--once', 'never answered', '--no-session')).toMatchObject({ code: 130 });
   });
 });
 

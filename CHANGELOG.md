@@ -294,6 +294,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`.
 
 ### Fixed
+- `--once --resume` keeps the to-dos and added directories of the session. They
+  were lost when the run was saved.
+- A session with an added directory that no longer exists can be resumed. Ally
+  goes on without it and says so.
+- An automatic run that is ended with Ctrl+C exits with 130.
 - While Ally looked something up in earlier sessions, its other work could not read or
   write files outside the sessions folder. Only the search is limited to it now.
 - `/rewind` says which files it deletes before and after it does, and that the

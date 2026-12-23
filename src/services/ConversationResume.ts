@@ -1,4 +1,7 @@
+import type { Agent } from '../agent/Agent.js';
 import type { Message } from '../types/index.js';
+import type { ServiceRegistry } from './ServiceRegistry.js';
+import type { SessionReplayData, SessionResume } from './SessionRestoreCoordinator.js';
 import type { SessionResumeState } from './SessionRuntime.js';
 import { recoverConversation } from '../utils/conversationRecovery.js';
 import { isPersistentMessage } from '../utils/messagePersistence.js';
@@ -47,4 +50,35 @@ export function prepareConversationResume(state: SessionResumeState) {
       canonicalMessages: state.canonicalMessages ?? [] },
     interruption: recovered.interruption,
   };
+}
+
+/**
+ * Continue a saved conversation with everything the session holds. What is left
+ * out here is lost, because the next save writes the live state over it.
+ * Returns what could not be restored, in words for the user.
+ */
+export async function resumeConversation(
+  data: SessionReplayData,
+  agent: Agent,
+  registry: ServiceRegistry,
+  resume: SessionResume = state => agent.getSession().resume(state),
+): Promise<string[]> {
+  const { state, interruption } = prepareConversationResume(data);
+  // Rejects active or queued work before any shared service changes.
+  resume(state);
+
+  registry.get('todo_manager')?.setTodos(data.todos ?? []);
+  registry.get('project_context_detector')?.setCached(data.projectContext ?? null);
+  const problems = await registry.get('additional_dirs_manager')?.replaceDirectories(data.additional_directories ?? []) ?? [];
+
+  if (interruption === 'interrupted_turn') {
+    agent.addMessage({
+      role: 'user',
+      content: 'Continue from where you left off. The previous turn was interrupted.',
+      metadata: { ephemeral: true },
+    });
+  }
+  agent.removeEphemeralSystemReminders();
+  agent.cleanupStaleReminders();
+  return problems.map(problem => `${problem}. This conversation no longer has access to it.`);
 }

@@ -17,7 +17,7 @@ import {
   type SessionRestoreOutcome,
 } from '@services/SessionRestoreCoordinator.js';
 import { logger } from '@services/Logger.js';
-import { prepareConversationResume } from '@services/ConversationResume.js';
+import { resumeConversation } from '@services/ConversationResume.js';
 
 /**
  * Result of session resume operation
@@ -38,23 +38,10 @@ async function loadSessionData(
 ): Promise<void> {
   const serviceRegistry = ServiceRegistry.getInstance();
 
-  const { state: restoredState, interruption } = prepareConversationResume(sessionData);
-  // Reject active/queued work before changing any global session services.
-  (resume ?? (state => agent.getSession().resume(state)))(restoredState);
+  const problems = await resumeConversation(sessionData, agent, serviceRegistry, resume);
 
   // Totals belong to the session, so a resumed session shows what it already cost.
   serviceRegistry.get('session_manager')?.restoreUsage(sessionData.usage);
-  serviceRegistry.get('todo_manager')?.setTodos(sessionData.todos ?? []);
-  serviceRegistry.get('project_context_detector')?.setCached(sessionData.projectContext ?? null);
-
-  const additionalDirectories = serviceRegistry.get('additional_dirs_manager');
-  if (additionalDirectories) {
-    additionalDirectories.clear();
-    for (const path of sessionData.additional_directories ?? []) {
-      const result = await additionalDirectories.addDirectory(path);
-      if (!result.success) throw new Error(`Failed to restore directory "${path}": ${result.message}`);
-    }
-  }
 
   // A plan belongs to the conversation it was made in.
   serviceRegistry.get('plan_mode_manager')?.reset();
@@ -63,24 +50,11 @@ async function loadSessionData(
   const coordinator = serviceRegistry.get('idle_task_coordinator');
   coordinator?.initializeFromSession(sessionData);
 
-  // If the session was interrupted mid-turn, inject a continuation prompt
-  // so the model picks up where it left off on the next user message
-  if (interruption === 'interrupted_turn') {
-    agent.addMessage({
-      role: 'user',
-      content: 'Continue from where you left off. The previous turn was interrupted.',
-      metadata: { ephemeral: true },
-    });
-  }
-
-  // Clean up ephemeral reminders from loaded session
-  agent.removeEphemeralSystemReminders();
-
-  // Clean up stale persistent reminders (defensive - removes persistent reminders older than 30 minutes)
-  agent.cleanupStaleReminders();
-
   // Resume already replaced the owner projection, including reconstructed tools.
   actions.resetTranscriptView();
+  for (const problem of problems) {
+    actions.addMessage({ role: 'assistant', content: problem, metadata: { isError: true } });
+  }
 
   // Update context usage
   // loadConversationState already refreshed the agent-owned TokenManager. Read
@@ -114,14 +88,8 @@ function captureSessionRollback(agent: Agent, actions: AppActions): (resume?: Se
     (resume ?? (saved => agent.getSession().resume(saved)))(state);
     if (todos) registry.get('todo_manager')?.setTodos(todos);
     if (project !== undefined) registry.get('project_context_detector')?.setCached(project);
-    const manager = registry.get('additional_dirs_manager');
-    if (manager && directories) {
-      manager.clear();
-      for (const path of directories) {
-        const result = await manager.addDirectory(path);
-        if (!result.success) throw new Error(`Failed to restore directory "${path}": ${result.message}`);
-      }
-    }
+    // One that is gone by now cannot be had back, and is no reason to give the conversation up.
+    if (directories) await registry.get('additional_dirs_manager')?.replaceDirectories(directories);
     actions.resetTranscriptView();
     actions.setContextUsage(agent.getContextUsagePercentage());
   };
