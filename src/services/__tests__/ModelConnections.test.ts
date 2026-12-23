@@ -12,6 +12,7 @@ import { providerPinsConversation } from '../../config/providers.js';
 import { connections, selection, route, type Connection } from '../../config/modelConnections.js';
 import { createModelClient } from '../../llm/createModelClient.js';
 import { ActivityStream } from '../ActivityStream.js';
+import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
 
 vi.mock('../../config/paths.js', async original => ({
   ...(await original<object>()),
@@ -81,7 +82,7 @@ it('combines live catalogs and resolves unique names, requiring disambiguation f
   ]);
   const completion = new CompletionProvider(manager);
   expect((await completion.getCompletions('/model al', 9)).map(c => c.value)).toContain('alias');
-  expect((await command.execute(['shared'], [], registry)).response).toContain('--connection');
+  expect(resultText(await command.execute(['shared'], [], registry))).toContain('--connection');
   await command.execute(['alias'], [], registry);
   expect(manager.getConfig().endpoint).toBe(b.endpoint);
   await command.execute(['service', 'shared', '--connection', 'default'], [], registry);

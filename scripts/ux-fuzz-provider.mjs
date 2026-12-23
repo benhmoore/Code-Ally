@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /** Deterministic loopback-only Ollama fixture. Never contacts a model or executes commands.
  * node scripts/ux-fuzz-provider.mjs --port 11435 --workdir /tmp/ally-ux --trace /tmp/ally-ux/trace.jsonl
- * Prompt markers: UX:markdown|thinking|question|permission|late-permission|requests|plan|background|delegate|failure|slow|tool-error.
- * late-permission waits six seconds before asking; requests asks for two permissions and one answer in the same response.
+ * Prompt markers: UX:markdown|thinking|question|permission|edit|late-permission|requests|plan|background|delegate|failure|slow|tool-error.
+ * edit changes the file that permission wrote. late-permission waits six seconds before asking; requests asks for two permissions and one answer in the same response.
  * Each marker produces at most one tool per user turn; subsequent tool results get a final answer.
  */
 import http from 'node:http';
@@ -185,6 +185,10 @@ function response(body) {
     permission: call('write', {
       file_path: join(workdir, 'permission-demo.txt'),
       content: 'Deterministic UX fixture permission test.\n',
+    }),
+    edit: call('apply-patch', {
+      file_path: join(workdir, 'permission-demo.txt'),
+      patch: '@@\n Deterministic UX fixture permission test.\n+Edited by the fixture.\n',
     }),
     'late-permission': call('write', {
       file_path: join(workdir, 'late-permission-demo.txt'),

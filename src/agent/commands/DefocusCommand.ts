@@ -7,7 +7,7 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata } from './types.js';
 
@@ -16,7 +16,6 @@ export class DefocusCommand extends Command {
     name: '/defocus',
     description: 'Clear current focus',
     helpCategory: 'Project',
-    useYellowOutput: true,
   };
 
   static {
@@ -25,7 +24,6 @@ export class DefocusCommand extends Command {
 
   readonly name = DefocusCommand.metadata.name;
   readonly description = DefocusCommand.metadata.description;
-  protected readonly useYellowOutput = DefocusCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     _args: string[],
@@ -34,10 +32,10 @@ export class DefocusCommand extends Command {
   ): Promise<CommandResult> {
     const focusManager = serviceRegistry.get('focus_manager');
     if (!focusManager) {
-      return this.createError('Focus feature not available');
+      return failure('Focus feature not available');
     }
 
     const result = focusManager.clearFocus();
-    return result.success ? this.createConfirmation(result.message) : this.createResponse(result.message);
+    return result.success ? notice(result.message) : failure(result.message);
   }
 }

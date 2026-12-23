@@ -1,20 +1,9 @@
 /**
- * UndoCoordinator - Business logic for the undo and rewind flows
+ * What undo and rewind do. The surfaces ask and show; every file and history
+ * change is made here.
  *
- * Owns every decision and side effect behind the undo/rewind cluster that used
- * to live inline in `useActivitySubscriptions`:
- *   - previewing a single patch before the user confirms an undo
- *   - applying a single-patch undo and rebuilding the recent-file list
- *   - deciding whether a rewind is currently allowed
- *   - restoring files and rewinding conversation history
- *
- * The UI layer keeps only event plumbing: it hands the coordinator the request,
- * then pushes the returned outcome into React state. No patch manager access,
- * no history manipulation and no filesystem work happens in the hook.
- *
- * Collaborators are constructor-injected as suppliers so the coordinator can be
- * constructed before the underlying services exist (matching the previous
- * late-binding lookup semantics) without ever calling ServiceRegistry itself.
+ * Collaborators are suppliers, because some of them can be replaced while the
+ * application runs.
  */
 
 import type { Message } from '../types/index.js';
@@ -33,6 +22,7 @@ export interface UndoPatchManager {
   undoSinglePatch(patchNumber: number): Promise<UndoResult>;
   getRecentFileList(limit?: number): Promise<UndoFileEntry[]>;
   getPatchesSinceTimestamp(timestamp: number): Promise<PatchMetadata[]>;
+  previewUndoSinceTimestamp(timestamp: number): Promise<UndoPreview[] | null>;
   undoOperationsSinceTimestamp(timestamp: number): Promise<UndoResult>;
 }
 
@@ -64,77 +54,32 @@ export interface UndoCoordinatorDeps {
   getTokenManager?: () => TokenRecomputable | null | undefined;
 }
 
-/** Result of previewing a patch selected from the undo file list */
-export type UndoPreviewOutcome =
-  | { status: 'ok'; patchNumber: number; filePath: string; preview: UndoPreview }
-  | { status: 'error'; message: string };
-
-/**
- * Result of applying a single-patch undo.
- *
- * `closeUndoRequest` mirrors the original inline behavior exactly: the confirm
- * modal is only dismissed once `undoSinglePatch` has actually settled. If the
- * request is malformed, the patch manager is missing, or the undo call itself
- * rejects, the modal is deliberately left open.
- *
- * `fileList` is `undefined` when the recent-file list must be left untouched,
- * an empty array when it must be closed, and a populated array when it must be
- * reopened with fresh entries.
- */
-export interface UndoApplyOutcome {
-  status: 'invalid-request' | 'unavailable' | 'reverted' | 'failed' | 'error';
-  closeUndoRequest: boolean;
-  /** Assistant messages to surface, in order */
-  messages: string[];
-  fileList?: UndoFileEntry[];
-}
-
-/** Whether a rewind may start right now */
-export interface RewindReadiness {
-  allowed: boolean;
-  message?: string;
-}
-
-/** Initial selection state for the rewind selector */
-export interface RewindSelection {
-  /** Exact agent-transcript messages presented to the user, in display order. */
-  targets: Message[];
-  selectedIndex: number;
-}
-
-/**
- * Stable identity for one rewind target.
- *
- * Agent-side user messages do not reliably carry an `id` (see
- * `Agent.sendMessage`, which builds them from role/content/timestamp only), so
- * the identity falls back to `timestamp::content` and is disambiguated by
- * occurrence so two identical messages never collapse onto each other.
- */
-type RewindTargetId = string;
-
-/** Options carried by REWIND_RESPONSE */
-export interface RewindOptions {
-  restoreFiles?: boolean;
+/** A message to rewind to, as it was submitted. */
+export interface RewindTarget {
+  /** Finds the message again when the history has moved in the meantime. */
+  id: string;
+  message: Message;
 }
 
 /** Everything the UI needs to repaint itself after a successful rewind */
 export interface RewindOutcome {
+  /** Its place among the submitted messages. */
+  targetIndex: number;
   targetTimestamp?: number;
   targetMessageContent: string;
-  rewindedMessages: Message[];
   restoredFiles: string[];
   failedRestorations: string[];
 }
 
+/** What undoing does to one file, however many changes it takes. */
+export interface NetFileChange {
+  path: string;
+  before: string;
+  after: string;
+}
+
 /** Tool call statuses that block a rewind */
 const BLOCKING_TOOL_STATUSES = new Set(['executing', 'pending', 'validating']);
-
-const REWIND_BUSY_MESSAGE =
-  'Cannot rewind while agent is processing. Please wait for current operation to complete.';
-const NO_USER_MESSAGES_MESSAGE = 'No user messages to rewind to.';
-const NO_PATCH_MANAGER_MESSAGE = 'Error: Patch manager not available';
-
-const UNDO_SINGLE_REQUEST_PREFIX = 'undo_single_';
 
 const STALE_REWIND_TARGET_MESSAGE =
   'The message selected for rewind is no longer in the conversation history ' +
@@ -149,10 +94,11 @@ function contentKey(content: Message['content']): string {
 }
 
 /**
- * Build a stable identity per user message, disambiguated by occurrence so
- * duplicate prompts ("continue" twice) stay distinguishable.
+ * A stable identity per user message. They do not reliably carry an `id`, so it
+ * falls back to time and content, and to the occurrence so that two identical
+ * prompts ("continue" twice) stay apart.
  */
-function identifyTargets(userMessages: ReadonlyArray<Message>): RewindTargetId[] {
+function identifyTargets(userMessages: ReadonlyArray<Message>): string[] {
   const seen = new Map<string, number>();
   return userMessages.map((message) => {
     const base =
@@ -163,319 +109,122 @@ function identifyTargets(userMessages: ReadonlyArray<Message>): RewindTargetId[]
   });
 }
 
-export class UndoCoordinator {
-  /**
-   * Identities of the rewind targets presented to the user, captured when the
-   * selector was opened. The selector hands back a position in *this* list, so
-   * the position is translated back through the identity at the moment of the
-   * rewind rather than being trusted as an index into whatever the history
-   * happens to look like by then.
-   */
-  private pendingRewindTargets: RewindTargetId[] | null = null;
+/** Previews come newest first, each one starting from the result of the one before it. */
+export function netFileChanges(previews: readonly UndoPreview[]): NetFileChange[] {
+  const files = new Map<string, NetFileChange>();
+  for (const { file_path: path, current_content, predicted_content } of previews) {
+    files.set(path, { path, before: files.get(path)?.before ?? current_content, after: predicted_content });
+  }
+  return [...files.values()];
+}
 
+export class UndoCoordinator {
   constructor(private readonly deps: UndoCoordinatorDeps) {}
 
-  // ---------------------------------------------------------------- undo ---
+  private get patches(): UndoPatchManager {
+    const manager = this.deps.getPatchManager();
+    if (!manager) throw new Error('File changes are not tracked in this session');
+    return manager;
+  }
 
-  /**
-   * Load the preview for a patch the user picked from the undo file list.
-   */
-  async previewPatch(patchNumber: number, filePath: string): Promise<UndoPreviewOutcome> {
-    const patchManager = this.deps.getPatchManager();
-    if (!patchManager) {
-      return { status: 'error', message: NO_PATCH_MANAGER_MESSAGE };
-    }
+  /** The file changes that can be undone, most recent first. */
+  async recentChanges(limit = 10): Promise<UndoFileEntry[]> {
+    return this.patches.getRecentFileList(limit);
+  }
 
-    try {
-      const preview = await patchManager.previewSinglePatch(patchNumber);
-      if (!preview) {
-        return { status: 'error', message: `Error: Could not load preview for ${filePath}` };
-      }
-      return { status: 'ok', patchNumber, filePath, preview };
-    } catch (error) {
-      return { status: 'error', message: `Error loading preview: ${describeError(error)}` };
-    }
+  async previewPatch(patchNumber: number): Promise<UndoPreview> {
+    const preview = await this.patches.previewSinglePatch(patchNumber);
+    if (!preview) throw new Error('This change can no longer be undone, because the file has changed since');
+    return preview;
+  }
+
+  /** Rewrite the file as it was before the change. */
+  async undoPatch(patchNumber: number): Promise<void> {
+    const result = await this.patches.undoSinglePatch(patchNumber);
+    if (!result.success) throw new Error(result.failed_operations.join('; ') || 'The change could not be undone');
+  }
+
+  /** Why a rewind cannot start now: the agent is mid-turn or tools are in flight. */
+  rewindBlocker(isThinking: boolean, toolCalls: ReadonlyArray<{ status: string }>): string | undefined {
+    return isThinking || toolCalls.some(({ status }) => BLOCKING_TOOL_STATUSES.has(status))
+      ? 'Ally is still working. Wait for it to finish, or interrupt it first.'
+      : undefined;
   }
 
   /**
-   * Build the list of currently undoable file changes, most recent first.
-   */
-  async buildFileList(limit: number = 10): Promise<UndoFileEntry[]> {
-    const patchManager = this.deps.getPatchManager();
-    if (!patchManager) return [];
-    return patchManager.getRecentFileList(limit);
-  }
-
-  /**
-   * Extract the patch number encoded in an undo request id.
-   * Returns null when the id does not carry a usable patch number.
-   */
-  parsePatchNumber(requestId: string): number | null {
-    const patchNumber = parseInt(requestId.replace(UNDO_SINGLE_REQUEST_PREFIX, ''));
-    return Number.isNaN(patchNumber) ? null : patchNumber;
-  }
-
-  /** Build the request id for a single-patch undo confirmation. */
-  buildUndoRequestId(patchNumber: number): string {
-    return `${UNDO_SINGLE_REQUEST_PREFIX}${patchNumber}`;
-  }
-
-  /**
-   * Apply the undo the user confirmed, then rebuild the recent-file list.
+   * The messages to choose from, oldest first.
    *
-   * This is the destructive path: it rewrites files on disk via the patch
-   * manager. Failures are reported to the UI and never leave the confirm modal
-   * closed on a half-applied undo.
+   * They come from the agent's history, which is what a rewind truncates and
+   * whose times decide which file changes to undo. The transcript on screen
+   * also has messages that the agent never received.
    */
-  async applyUndo(requestId: string): Promise<UndoApplyOutcome> {
-    const patchNumber = this.parsePatchNumber(requestId);
-    if (patchNumber === null) {
-      return {
-        status: 'invalid-request',
-        closeUndoRequest: false,
-        messages: ['Error: Invalid patch number'],
-      };
-    }
-
-    const patchManager = this.deps.getPatchManager();
-    if (!patchManager) {
-      return {
-        status: 'unavailable',
-        closeUndoRequest: false,
-        messages: [NO_PATCH_MANAGER_MESSAGE],
-      };
-    }
-
-    let result: UndoResult;
-    try {
-      result = await patchManager.undoSinglePatch(patchNumber);
-    } catch (error) {
-      // The undo never settled: leave the confirm modal exactly as it was.
-      return {
-        status: 'error',
-        closeUndoRequest: false,
-        messages: [`Error during undo: ${describeError(error)}`],
-      };
-    }
-
-    if (!result.success) {
-      const errors = result.failed_operations.join('\n  - ');
-      return {
-        status: 'failed',
-        closeUndoRequest: true,
-        messages: [`Undo failed:\n  - ${errors}`],
-      };
-    }
-
-    const revertedList = result.reverted_files.map((file) => `  - ${file}`).join('\n');
-    const successMessage = `Successfully undid operation:\n${revertedList}`;
-
-    try {
-      const fileList = await this.buildFileList(10);
-      return {
-        status: 'reverted',
-        closeUndoRequest: true,
-        messages: [successMessage],
-        fileList,
-      };
-    } catch (error) {
-      // The undo itself succeeded; only the refreshed list is unavailable, so
-      // the existing list is left untouched and the error surfaces after the
-      // success notice.
-      return {
-        status: 'error',
-        closeUndoRequest: true,
-        messages: [successMessage, `Error during undo: ${describeError(error)}`],
-      };
-    }
+  rewindTargets(): RewindTarget[] {
+    const messages = this.deps.getAgent().getMessages().filter(isSubmittedPrompt);
+    const ids = identifyTargets(messages);
+    return messages.map((message, index) => ({ id: ids[index]!, message: withSubmittedContent(message) }));
   }
 
-  // -------------------------------------------------------------- rewind ---
-
-  /**
-   * A rewind may not start while the agent is mid-turn or tools are in flight.
-   */
-  checkRewindReadiness(
-    isThinking: boolean,
-    toolCalls: ReadonlyArray<{ status: string }>
-  ): RewindReadiness {
-    const runningToolCalls = toolCalls.filter((tc) => BLOCKING_TOOL_STATUSES.has(tc.status));
-    if (isThinking || runningToolCalls.length > 0) {
-      return { allowed: false, message: REWIND_BUSY_MESSAGE };
-    }
-    return { allowed: true };
+  /** For each time, the files that changed after it. */
+  async changedFilesSince(timestamps: ReadonlyArray<number | undefined>): Promise<string[][]> {
+    const patches = await this.patches.getPatchesSinceTimestamp(0);
+    return timestamps.map(timestamp => timestamp === undefined ? [] : [...new Set(
+      patches.filter(patch => new Date(patch.timestamp).getTime() >= timestamp).map(patch => patch.file_path)
+    )]);
   }
 
-  /**
-   * Resolve the initial rewind selector position.
-   *
-   * The agent's conversation history is the single source of truth here: it is
-   * the array the rewind actually truncates, and the array whose timestamps
-   * drive file restoration. Deriving the selector from the React transcript
-   * instead lets the two disagree (slash commands and tool-routed interjections
-   * add UI-only user messages; compaction and ephemeral cleanup drop agent-side
-   * messages), and a mismatch means rewinding to the wrong message and
-   * restoring files to the wrong timestamp.
-   *
-   * Returns null when there is nothing to rewind to.
-   */
-  resolveRewindSelection(): RewindSelection | null {
-    const userMessages = this.deps.getAgent().getMessages().filter(isSubmittedPrompt);
-    if (userMessages.length === 0) {
-      this.pendingRewindTargets = null;
-      return null;
-    }
-    this.pendingRewindTargets = identifyTargets(userMessages);
-    return {
-      targets: userMessages.map(withSubmittedContent),
-      selectedIndex: Math.max(0, userMessages.length - 1),
-    };
-  }
-
-  /** Forget the presented targets (rewind cancelled or superseded). */
-  cancelRewindSelection(): void {
-    this.pendingRewindTargets = null;
-  }
-
-  /** Message shown when a rewind is requested with no user messages present. */
-  get noUserMessagesMessage(): string {
-    return NO_USER_MESSAGES_MESSAGE;
+  /** What restoring the files to an earlier time would change. */
+  async previewRewind(timestamp: number | undefined): Promise<NetFileChange[]> {
+    if (timestamp === undefined || !(await this.patches.getPatchesSinceTimestamp(timestamp)).length) return [];
+    const previews = await this.patches.previewUndoSinceTimestamp(timestamp);
+    if (!previews) throw new Error('The file changes could not be read');
+    return netFileChanges(previews);
   }
 
   /**
    * Restore files (when requested) and rewind conversation history.
    *
-   * File restoration failures are logged and reported but never abort the
-   * rewind — matching the previous behavior. A failure of the history rewind
-   * itself propagates to the caller.
+   * A file that cannot be restored is reported, and never stops the rewind.
    */
-  async performRewind(selectedIndex: number, options?: RewindOptions): Promise<RewindOutcome> {
+  async performRewind(id: string, restoreFiles: boolean): Promise<RewindOutcome> {
     const agent = this.deps.getAgent();
+    const target = this.rewindTargets().find(candidate => candidate.id === id);
+    if (!target) throw new Error(STALE_REWIND_TARGET_MESSAGE);
+    const targetTimestamp = target.message.timestamp;
 
-    // Read the target BEFORE rewinding, since rewinding truncates. The index is
-    // resolved against the same array the selector was built from, via the
-    // target's stable identity, so a history that shifted in between is
-    // rejected instead of silently truncating at the wrong point.
-    const userMessages = agent.getMessages().filter(isSubmittedPrompt);
-    const targetIndex = this.resolveTargetIndex(selectedIndex, userMessages);
-    this.pendingRewindTargets = null;
-
-    const identity = identifyTargets(userMessages)[targetIndex];
-    const targetMessage = userMessages[targetIndex];
-    const targetTimestamp = targetMessage?.timestamp;
-
-    let restoredFiles: string[] = [];
-    let failedRestorations: string[] = [];
-
-    // Default to true for backwards compatibility with older events.
-    const shouldRestoreFiles = options?.restoreFiles ?? true;
-
-    if (shouldRestoreFiles && targetTimestamp !== undefined) {
-      const patchManager = this.deps.getPatchManager();
-      if (patchManager) {
-        try {
-          const patchesToUndo = await patchManager.getPatchesSinceTimestamp(targetTimestamp);
-
-          if (patchesToUndo.length > 0) {
-            logger.info(`Restoring ${patchesToUndo.length} file changes during rewind`);
-
-            const undoResult = await patchManager.undoOperationsSinceTimestamp(targetTimestamp);
-            const uniqueRevertedFiles = [...new Set(undoResult.reverted_files)];
-
-            if (undoResult.success) {
-              restoredFiles = uniqueRevertedFiles;
-              logger.info(
-                `Successfully reverted ${undoResult.reverted_files.length} changes across ` +
-                `${restoredFiles.length} files`
-              );
-            } else {
-              restoredFiles = uniqueRevertedFiles;
-              failedRestorations = undoResult.failed_operations;
-              logger.warn(
-                `Partial file restoration: ${undoResult.reverted_files.length} changes succeeded ` +
-                `across ${restoredFiles.length} files, ${failedRestorations.length} failed`
-              );
-            }
-          } else {
-            logger.debug('No file changes to restore');
-          }
-        } catch (error) {
-          // Log but don't fail the entire rewind if patch restoration fails
-          logger.error('Error restoring file changes during rewind:', error);
-          failedRestorations = [`Patch restoration error: ${describeError(error)}`];
-        }
-      }
-    } else if (!shouldRestoreFiles) {
-      logger.info('File restoration skipped (user opted out)');
-    } else {
-      logger.debug('Target message has no timestamp, skipping file restoration');
-    }
+    const { restoredFiles, failedRestorations } = restoreFiles && targetTimestamp !== undefined
+      ? await this.restoreFiles(targetTimestamp)
+      : { restoredFiles: [], failedRestorations: [] };
 
     // Filesystem work can yield. Resolve again immediately before truncation.
     // Agent.rewindToMessage counts every user-role turn, including model input.
     const allUsers = agent.getMessages().filter(message => message.role === 'user');
     const submitted = allUsers.filter(isSubmittedPrompt);
-    const current = submitted[identifyTargets(submitted).findIndex(id => id === identity)];
+    const targetIndex = identifyTargets(submitted).indexOf(id);
+    const current = submitted[targetIndex];
     if (!current) throw new Error(STALE_REWIND_TARGET_MESSAGE);
     const original = await agent.rewindToMessage(allUsers.indexOf(current));
-    const targetMessageContent = current.metadata?.submittedContent ?? original;
-    const rewindedMessages = agent.getMessages().filter((m) => m.role !== 'system');
 
     return {
+      targetIndex,
       targetTimestamp,
-      targetMessageContent,
-      rewindedMessages,
+      targetMessageContent: current.metadata?.submittedContent ?? original,
       restoredFiles,
       failedRestorations,
     };
   }
 
-  /**
-   * Translate the selector position back into a position in the agent's
-   * current history.
-   *
-   * With a presented selection in hand the position is resolved by identity, so
-   * the rewind lands on the message the user actually looked at even if the
-   * history shifted underneath. Without one (a rewind driven straight from an
-   * event), the position is bounds-checked against the live history.
-   *
-   * @throws when the position is out of range or its target has since vanished.
-   */
-  private resolveTargetIndex(
-    selectedIndex: number,
-    userMessages: ReadonlyArray<Message>
-  ): number {
-    const pending = this.pendingRewindTargets;
-
-    if (pending) {
-      const targetId = pending[selectedIndex];
-      if (targetId === undefined) {
-        this.pendingRewindTargets = null;
-        throw new Error(
-          `Invalid rewind selection: ${selectedIndex}. ` +
-            `Only ${pending.length} message(s) were offered.`
-        );
-      }
-
-      const currentIndex = identifyTargets(userMessages).indexOf(targetId);
-      if (currentIndex === -1) {
-        this.pendingRewindTargets = null;
-        throw new Error(STALE_REWIND_TARGET_MESSAGE);
-      }
-      return currentIndex;
+  private async restoreFiles(timestamp: number): Promise<Pick<RewindOutcome, 'restoredFiles' | 'failedRestorations'>> {
+    try {
+      if (!(await this.patches.getPatchesSinceTimestamp(timestamp)).length) return { restoredFiles: [], failedRestorations: [] };
+      const result = await this.patches.undoOperationsSinceTimestamp(timestamp);
+      const restoredFiles = [...new Set(result.reverted_files)];
+      const failedRestorations = result.success ? [] : result.failed_operations;
+      logger.info(`Rewind restored ${restoredFiles.length} files; ${failedRestorations.length} operations failed`);
+      return { restoredFiles, failedRestorations };
+    } catch (error) {
+      logger.error('Error restoring file changes during rewind:', error);
+      return { restoredFiles: [], failedRestorations: [`Patch restoration error: ${describeError(error)}`] };
     }
-
-    if (
-      !Number.isInteger(selectedIndex) ||
-      selectedIndex < 0 ||
-      selectedIndex >= userMessages.length
-    ) {
-      throw new Error(
-        `Invalid message index: ${selectedIndex}. ` +
-          `Must be between 0 and ${userMessages.length - 1}`
-      );
-    }
-    return selectedIndex;
   }
 
   /** Drop any todos carried over from the rewound portion of the session. */

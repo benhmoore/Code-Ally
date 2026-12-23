@@ -24,7 +24,6 @@ export type HelpCategory =
 export interface SubcommandEntry {
   aliases?: string[];
   destructive?: boolean;
-  confirmation?: (target: string) => string;
   /** Subcommand name (e.g., "list", "show", "create") */
   name: string;
   /** Brief description for help and completion */
@@ -49,7 +48,6 @@ export interface CommandCompletionOptions {
 export interface CommandMetadata {
   scope?: CommandScope;
   destructive?: boolean;
-  confirmation?: (target: string) => string;
   /** Full command name including slash (e.g., "/task") */
   name: string;
   /** Brief one-line description */
@@ -60,14 +58,12 @@ export interface CommandMetadata {
   subcommands?: SubcommandEntry[];
   /** Completion behavior for Enter when this command is highlighted */
   completion?: CommandCompletionOptions;
-  /** Whether responses should use yellow styling (default: false) */
-  useYellowOutput?: boolean;
 }
 
 export type CommandScope = 'application' | 'primary-conversation' | 'foreground-conversation';
 
 export interface CommandExecutionContext {
-  readonly confirmed?: boolean;
+  /** Someone is at the terminal, to choose from a list or answer a question. */
   readonly interactive?: boolean;
   readonly route: ConversationRoute;
 }

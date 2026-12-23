@@ -5,7 +5,7 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { done, failure, notice, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
@@ -43,16 +43,10 @@ export class CompactCommand extends Command {
         customInstructions,
       });
 
-      return {
-        handled: true,
-        response: '',
-      };
+      return done;
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return this.createConfirmation('Compaction interrupted');
-      return {
-        handled: true,
-        response: `Error compacting conversation: ${error instanceof Error ? error.message : 'Unknown error'}`,
-      };
+      if (error instanceof Error && error.name === 'AbortError') return notice('Compaction interrupted');
+      return failure(`Error compacting conversation: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 }

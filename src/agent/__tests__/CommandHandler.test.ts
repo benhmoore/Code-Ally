@@ -14,6 +14,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { ActivityStream } from '@services/ActivityStream.js';
 import type { CommandExecutionContext } from '../commands/types.js';
+import { resultText } from '../commands/__tests__/helpers/resultText.js';
 
 vi.mock('../../llm/ModelValidation.js', () => ({
   testModelCapabilities: vi.fn(async () => ({ supportsTools: true, supportsImages: true, fromCache: false })),
@@ -75,39 +76,35 @@ describe('CommandHandler', () => {
   describe('parseCommand', () => {
     it('should parse simple commands', async () => {
       const result = await commandHandler.handleCommand('/help', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('/help');
+      expect(resultText(result)).toContain('/help');
     });
 
     it('should parse commands with arguments', async () => {
       const result = await commandHandler.handleCommand('/model test-model', []);
-      expect(result.handled).toBe(true);
+      expect(resultText(result)).toContain('test-model');
     });
 
     it('should ignore non-commands', async () => {
       const result = await commandHandler.handleCommand('not a command', []);
-      expect(result.handled).toBe(false);
+      expect(result).toBeUndefined();
     });
   });
 
   describe('Core Commands', () => {
     it('should handle /help', async () => {
       const result = await commandHandler.handleCommand('/help', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('**Core**');
-      expect(result.response).not.toContain('/agent');
+      expect(resultText(result)).toContain('**Core**');
+      expect(resultText(result)).not.toContain('/agent');
     });
 
     it('should handle /config-show', async () => {
       const result = await commandHandler.handleCommand('/config', []);
-      expect(result.handled).toBe(true);
-      // /config without args triggers UI viewer, no response text
+      expect(resultText(result)).toContain('/config show all');
     });
 
     it('should handle /config set', async () => {
       const result = await commandHandler.handleCommand('/config set temperature=0.5', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('Configuration updated');
+      expect(resultText(result)).toContain('Saved temperature');
     });
 
     it('should handle /config-reset', async () => {
@@ -116,49 +113,39 @@ describe('CommandHandler', () => {
 
       // Then reset
       const result = await commandHandler.handleCommand('/config reset', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('reset');
+      expect(resultText(result)).toContain('reset');
     });
 
     it('should handle /model', async () => {
       const result = await commandHandler.handleCommand('/model', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toMatch(/Error fetching models|Current model|Failed to fetch|No models were reported/);
+      expect(resultText(result)).toMatch(/Error fetching models|Current model|Failed to fetch|No models were reported/);
     });
 
     it('should handle /model <name>', async () => {
       const result = await commandHandler.handleCommand('/model qwen2.5-coder', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('Primary model changed');
+      expect(resultText(result)).toContain('Primary model set to qwen2.5-coder');
     });
 
     it('should handle /debug', async () => {
       const result = await commandHandler.handleCommand('/debug', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('Debug Commands');
+      expect(resultText(result)).toContain('Debug Commands');
     });
   });
 
   describe('Focus Commands', () => {
     it('should handle /focus without args', async () => {
       const result = await commandHandler.handleCommand('/focus', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('focus');
+      expect(resultText(result)).toContain('focus');
     });
 
     it('should handle /focus <path>', async () => {
       const result = await commandHandler.handleCommand('/focus .', []);
-      expect(result.handled).toBe(true);
+      expect(result?.kind).not.toBe('error');
     });
 
     it('should handle /defocus', async () => {
       const result = await commandHandler.handleCommand('/defocus', []);
-      expect(result.handled).toBe(true);
-    });
-
-    it('should handle /focus-show', async () => {
-      const result = await commandHandler.handleCommand('/focus-show', []);
-      expect(result.handled).toBe(true);
+      expect(result?.kind).not.toBe('error');
     });
   });
 
@@ -178,30 +165,26 @@ describe('CommandHandler', () => {
 
     it('should report a missing ALLY.md for /project view', async () => {
       const result = await commandHandler.handleCommand('/project view', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('No ALLY.md found');
+      expect(resultText(result)).toContain('No ALLY.md found');
     });
 
     it('should show ALLY.md contents for /project view', async () => {
       await writeFile(path.join(tempDir, 'ALLY.md'), '# ALLY.md\n\nhello project\n');
       const result = await commandHandler.handleCommand('/project view', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('hello project');
+      expect(resultText(result)).toContain('hello project');
     });
 
     it('should delete ALLY.md for /project clear', async () => {
       const allyPath = path.join(tempDir, 'ALLY.md');
       await writeFile(allyPath, '# ALLY.md\n');
       const result = await commandHandler.handleCommand('/project clear', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('Removed');
+      expect(resultText(result)).toContain('Deleted ALLY.md');
       expect(existsSync(allyPath)).toBe(false);
     });
 
     it('should be a no-op for /project clear without ALLY.md', async () => {
       const result = await commandHandler.handleCommand('/project clear', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('No ALLY.md to clear');
+      expect(resultText(result)).toContain('There is no ALLY.md');
     });
   });
 
@@ -209,14 +192,12 @@ describe('CommandHandler', () => {
   describe('Error Handling', () => {
     it('should handle unknown commands', async () => {
       const result = await commandHandler.handleCommand('/unknown', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toContain('Unknown command');
+      expect(resultText(result)).toContain('Unknown command');
     });
 
     it('should handle invalid config values', async () => {
       const result = await commandHandler.handleCommand('/config invalid', []);
-      expect(result.handled).toBe(true);
-      expect(result.response).toMatch(/Invalid|format/);
+      expect(resultText(result)).toMatch(/Invalid|format/);
     });
   });
 
@@ -234,12 +215,12 @@ describe('CommandHandler', () => {
       };
 
       await expect(raw.handleCommand('/debug', [], childContext)).resolves.toMatchObject({
-        handled: true,
-        response: expect.stringContaining('primary conversation'),
+        kind: 'error',
+        message: expect.stringContaining('primary conversation'),
       });
       await expect(raw.handleCommand('/help', [], childContext)).resolves.toMatchObject({
-        handled: true,
-        response: expect.stringContaining('/help'),
+        kind: 'report',
+        markdown: expect.stringContaining('/help'),
       });
     });
   });

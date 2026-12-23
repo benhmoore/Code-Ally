@@ -7,9 +7,9 @@
  */
 
 import { Command } from './Command.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import type { MemoryService } from '@services/MemoryService.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
@@ -40,10 +40,10 @@ export class MemoryCommand extends Command {
     context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'memory' });
+      return open({ kind: 'memory' });
     }
     const memoryService = this.getRequiredService(serviceRegistry, 'memory_service', 'Memory');
-    if ('handled' in memoryService) {
+    if ('kind' in memoryService) {
       return memoryService;
     }
 
@@ -57,16 +57,16 @@ export class MemoryCommand extends Command {
         return this.handleShow(memoryService, target);
       case 'forget':
       case 'delete':
-        return this.handleForget(memoryService, target);
+        return this.handleForget(memoryService, target, context);
       default:
-        return this.createError(`Unknown memory subcommand: ${subcommand}. Try list, show, or forget.`);
+        return failure(`Unknown memory subcommand: ${subcommand}. Try list, show, or forget.`);
     }
   }
 
   private async handleList(memoryService: MemoryService): Promise<CommandResult> {
     const records = await memoryService.list();
     if (records.length === 0) {
-      return { handled: true, response: 'No memories yet. Ally saves them automatically as it learns about this project.' };
+      return report('No memories yet. Ally saves them automatically as it learns about this project.');
     }
 
     let output = `**Project Memory** (${records.length})\n\n`;
@@ -79,30 +79,35 @@ export class MemoryCommand extends Command {
       output += `\`${record.name}\`  ${record.description}\n`;
     }
     output += `\nStored in ${memoryService.getMemoryDir()}`;
-    return { handled: true, response: output };
+    return report(output);
   }
 
   private async handleShow(memoryService: MemoryService, name: string): Promise<CommandResult> {
     if (!name) {
-      return this.createError('Usage: /memory show <name>');
+      return failure('Usage: /memory show <name>');
     }
     const [record] = await memoryService.recall({ name });
     if (!record) {
-      return this.createError(`No memory named "${name}". Use /memory list to see what's stored.`);
+      return failure(`No memory named "${name}". Use /memory list to see what's stored.`);
     }
-    return {
-      handled: true,
-      response: `**${record.name}** (${record.type})\n${record.description}\n\n${record.body}`,
-    };
+    return report(`**${record.name}** (${record.type})\n${record.description}\n\n${record.body}`);
   }
 
-  private async handleForget(memoryService: MemoryService, name: string): Promise<CommandResult> {
+  private async handleForget(
+    memoryService: MemoryService,
+    name: string,
+    context?: CommandExecutionContext,
+  ): Promise<CommandResult> {
     if (!name) {
-      return this.createError('Usage: /memory forget <name>');
+      return failure('Usage: /memory forget <name>');
     }
-    const removed = await memoryService.delete(name);
-    return removed
-      ? this.createConfirmation(`Forgot: ${name}`)
-      : this.createError(`No memory named "${name}".`);
+    if (!(await memoryService.recall({ name })).length) return failure(`No memory named "${name}".`);
+    return this.askFirst(context, {
+      question: `Forget "${name}"?`,
+      effect: 'Ally will no longer know this in new conversations.',
+      verb: 'Forget',
+    }, async () => await memoryService.delete(name)
+      ? notice(`Forgot: ${name}`)
+      : failure(`No memory named "${name}".`));
   }
 }

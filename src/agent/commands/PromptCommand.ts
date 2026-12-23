@@ -1,9 +1,6 @@
 /**
  * PromptCommand - Manage saved prompts
  *
- * Provides full CRUD operations for saved prompts, plus interactive selection.
- * Also supports interactive selection and direct insertion by ID.
- *
  * Usage:
  *   /prompt              - Browse prompts interactively
  *   /prompt <id>         - Insert prompt by ID
@@ -18,15 +15,15 @@
  *   - Shows match indicator (content match, tag match) when relevant
  */
 
-import { isSubmittedPrompt, withSubmittedContent } from '@services/conversationBounds.js';
+import { isSubmittedPrompt } from '@services/conversationBounds.js';
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
-import { ActivityEventType } from '@shared/index.js';
-import { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import type { ServiceRegistry } from '@services/ServiceRegistry.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import type { PromptLibraryManager } from '@services/PromptLibraryManager.js';
+import { plural } from '@ui/theme/format.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
 export class PromptCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -48,146 +45,33 @@ export class PromptCommand extends Command {
 
   readonly name = PromptCommand.metadata.name;
   readonly description = PromptCommand.metadata.description;
-  protected readonly useYellowOutput = PromptCommand.metadata.useYellowOutput ?? false;
-
-  // Subcommands that should be routed to handlers
-  private readonly SUBCOMMANDS = ['add', 'edit', 'delete', 'list', 'clear'];
 
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    const argString = args.join(' ').trim();
-
-    // No args → show interactive selector
-    if (!argString) {
-      return this.handleInteractiveSelect(serviceRegistry);
-    }
-
-    // Parse first argument
-    const parts = argString.split(/\s+/);
-    const firstArg = parts[0]?.toLowerCase() || '';
-
-    // Check if it's a subcommand
-    if (this.SUBCOMMANDS.includes(firstArg)) {
-      // Get PromptLibraryManager
-      const promptLibraryManager = serviceRegistry.get('prompt_library_manager');
-
-      if (!promptLibraryManager) {
-        return this.createError('Prompt library manager not available.');
-      }
-
-      // Route to subcommand handler
-      switch (firstArg) {
-        case 'add':
-          return this.handleAdd(serviceRegistry);
-
-        case 'edit':
-          return this.handleEdit(promptLibraryManager, parts.slice(1));
-
-        case 'delete':
-          return this.handleDelete(promptLibraryManager, parts.slice(1));
-
-        case 'list':
-          return this.handleList(promptLibraryManager);
-
-        case 'clear':
-          return this.handleClear(promptLibraryManager);
-
-        default:
-          return this.createError(`Unknown subcommand: ${firstArg}`);
-      }
-    }
-
-    // Not a subcommand - treat as prompt ID for direct insertion
-    return this.handleDirectInsert(serviceRegistry, firstArg);
-  }
-
-  /**
-   * Show interactive prompt library selector
-   */
-  private async handleInteractiveSelect(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
-    return this.emitActivityEvent(
-      serviceRegistry,
-      ActivityEventType.LIBRARY_SELECT_REQUEST,
-      {},
-      'library_select'
-    );
-  }
-
-  /**
-   * Directly insert a prompt by ID
-   */
-  private async handleDirectInsert(
     serviceRegistry: ServiceRegistry,
-    promptId: string
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
-    return this.emitActivityEvent(
-      serviceRegistry,
-      ActivityEventType.LIBRARY_SELECT_RESPONSE,
-      {
-        requestId: `library_select_${Date.now()}`,
-        promptId: promptId,
-        cancelled: false,
-      },
-      'library_select_response'
-    );
-  }
+    const [action, ...rest] = args;
+    if (!action) return open({ kind: 'prompts' });
+    const library = this.getRequiredService(serviceRegistry, 'prompt_library_manager', 'Prompt library');
+    if ('kind' in library) return library;
 
-  /**
-   * Add a new prompt via interactive wizard (with optional message selection)
-   */
-  private async handleAdd(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
-    // Get agent to access conversation messages
-    const agent = serviceRegistry.get('agent');
-
-    if (!agent) {
-      // Agent not available - go straight to wizard
-      return this.emitActivityEvent(
-        serviceRegistry,
-        ActivityEventType.PROMPT_ADD_REQUEST,
-        {
-          requestId: `prompt_add_${Date.now()}`,
-          title: '',
-          content: '',
-          tags: '',
-          focusedField: 'title',
-        },
-        'prompt_add'
-      );
+    switch (action.toLowerCase()) {
+      case 'add':
+        return open({ kind: serviceRegistry.get('agent')?.getMessages().some(isSubmittedPrompt) ? 'newPrompt' : 'promptEditor' });
+      case 'edit':
+        return this.handleEdit(library, rest);
+      case 'delete':
+        return this.handleDelete(library, rest, context);
+      case 'list':
+        return this.handleList(library);
+      case 'clear':
+        return this.handleClear(library, context);
     }
 
-    // Get user messages from conversation
-    const userMessages = agent.getMessages().filter(isSubmittedPrompt).map(withSubmittedContent);
-
-    if (userMessages.length === 0) {
-      // No messages - skip selector, go straight to wizard
-      return this.emitActivityEvent(
-        serviceRegistry,
-        ActivityEventType.PROMPT_ADD_REQUEST,
-        {
-          requestId: `prompt_add_${Date.now()}`,
-          title: '',
-          content: '',
-          tags: '',
-          focusedField: 'title',
-        },
-        'prompt_add'
-      );
-    }
-
-    // Show message selector first
-    return this.emitActivityEvent(
-      serviceRegistry,
-      ActivityEventType.PROMPT_MESSAGE_SELECT_REQUEST,
-      {
-        requestId: `message_select_${Date.now()}`,
-        messages: userMessages,
-        selectedIndex: userMessages.length - 1, // Start at most recent message
-      },
-      'message_select'
-    );
+    const prompt = await library.getPrompt(action);
+    return prompt ? { kind: 'insert', text: prompt.content } : failure(`No saved prompt "${action}". Use /prompt to choose one.`);
   }
 
   /**
@@ -198,7 +82,7 @@ export class PromptCommand extends Command {
     args: string[]
   ): Promise<CommandResult> {
     if (args.length === 0 || !args[0]) {
-      return this.createError('Prompt ID required. Usage: /prompt edit <id>');
+      return failure('Prompt ID required. Usage: /prompt edit <id>');
     }
 
     const promptId = args[0];
@@ -208,26 +92,12 @@ export class PromptCommand extends Command {
       const prompt = await promptLibraryManager.getPrompt(promptId);
 
       if (!prompt) {
-        return this.createError(`Prompt not found: ${promptId}`);
+        return failure(`Prompt not found: ${promptId}`);
       }
 
-      // Show wizard with pre-filled data from existing prompt
-      const serviceRegistry = ServiceRegistry.getInstance();
-      return this.emitActivityEvent(
-        serviceRegistry,
-        ActivityEventType.PROMPT_ADD_REQUEST,
-        {
-          requestId: `prompt_edit_${Date.now()}`,
-          promptId: prompt.id, // Include ID to indicate this is an edit
-          title: prompt.title,
-          content: prompt.content,
-          tags: prompt.tags ? prompt.tags.join(', ') : '',
-          focusedField: 'title',
-        },
-        'prompt_edit'
-      );
+      return open({ kind: 'promptEditor', id: prompt.id });
     } catch (error) {
-      return this.createError(`Failed to load prompt: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      return failure(`Failed to load prompt: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
@@ -236,28 +106,32 @@ export class PromptCommand extends Command {
    */
   private async handleDelete(
     promptLibraryManager: PromptLibraryManager,
-    args: string[]
+    args: string[],
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (args.length === 0 || !args[0]) {
-      return this.createError('Prompt ID required. Usage: /prompt delete <id>');
+      return failure('Prompt ID required. Usage: /prompt delete <id>');
     }
 
     const promptId = args[0];
 
     try {
-      // Check if prompt exists before deleting
-      const prompts = await promptLibraryManager.getPrompts();
-      const prompt = prompts.find(p => p.id === promptId);
+      const prompt = await promptLibraryManager.getPrompt(promptId);
 
       if (!prompt) {
-        return this.createError(`Prompt not found: ${promptId}`);
+        return failure(`Prompt not found: ${promptId}`);
       }
 
-      await promptLibraryManager.deletePrompt(promptId);
-
-      return this.createConfirmation(`Deleted prompt: ${prompt.title}`);
+      return await this.askFirst(context, {
+        question: `Delete prompt "${prompt.title}"?`,
+        effect: 'It cannot be recovered.',
+        verb: 'Delete',
+      }, async () => {
+        await promptLibraryManager.deletePrompt(promptId);
+        return notice(`Deleted prompt "${prompt.title}"`);
+      });
     } catch (error) {
-      return this.createError(`Failed to delete prompt: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      return failure(`Failed to delete prompt: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
@@ -269,10 +143,7 @@ export class PromptCommand extends Command {
       const prompts = await promptLibraryManager.getPrompts();
 
       if (prompts.length === 0) {
-        return {
-          handled: true,
-          response: 'No saved prompts. Use `/prompt add` to create one.',
-        };
+        return report('No saved prompts. Use `/prompt add` to create one.');
       }
 
       let output = '**Saved Prompts**\n\n';
@@ -292,40 +163,36 @@ export class PromptCommand extends Command {
       output += '`/prompt edit <id>`  Edit prompt\n';
       output += '`/prompt delete <id>`  Delete prompt';
 
-      return {
-        handled: true,
-        response: output,
-      };
+      return report(output);
     } catch (error) {
-      return this.createError(`Failed to list prompts: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      return failure(`Failed to list prompts: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
   /**
-   * Clear all prompts from the library (with confirmation)
+   * Clear all prompts from the library
    */
-  private async handleClear(promptLibraryManager: PromptLibraryManager): Promise<CommandResult> {
+  private async handleClear(
+    promptLibraryManager: PromptLibraryManager,
+    context?: CommandExecutionContext,
+  ): Promise<CommandResult> {
     try {
       const prompts = await promptLibraryManager.getPrompts();
 
       if (prompts.length === 0) {
-        return this.createConfirmation('No prompts to clear.');
+        return notice('No prompts to clear.');
       }
 
-      // Show confirmation dialog
-      const serviceRegistry = ServiceRegistry.getInstance();
-      return this.emitActivityEvent(
-        serviceRegistry,
-        ActivityEventType.LIBRARY_CLEAR_CONFIRM_REQUEST,
-        {
-          requestId: `library_clear_${Date.now()}`,
-          promptCount: prompts.length,
-          selectedIndex: 1, // Default to Cancel (safer option)
-        },
-        'library_clear_confirm'
-      );
+      return await this.askFirst(context, {
+        question: `Delete all ${plural(prompts.length, 'saved prompt')}?`,
+        effect: 'They cannot be recovered.',
+        verb: 'Delete',
+      }, async () => {
+        await promptLibraryManager.clearAllPrompts();
+        return notice(`Deleted ${plural(prompts.length, 'saved prompt')}`);
+      });
     } catch (error) {
-      return this.createError(`Failed to clear prompts: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      return failure(`Failed to clear prompts: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 }

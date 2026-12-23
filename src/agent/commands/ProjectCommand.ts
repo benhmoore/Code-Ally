@@ -7,13 +7,14 @@
 
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
-import { ActivityEventType } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import { getProjectInstructionsFile } from '../../config/paths.js';
 import { OpenCommand } from './OpenCommand.js';
+import { displayPath } from '@ui/theme/format.js';
+import { existsSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 
 export class ProjectCommand extends Command {
@@ -35,7 +36,6 @@ export class ProjectCommand extends Command {
 
   readonly name = ProjectCommand.metadata.name;
   readonly description = ProjectCommand.metadata.description;
-  protected readonly useYellowOutput = ProjectCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
@@ -44,62 +44,43 @@ export class ProjectCommand extends Command {
     context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'project' });
+      return open({ kind: 'projectInstructions' });
     }
 
     const argString = args.join(' ').trim();
 
     // No args → show help/usage
     if (!argString) {
-      return {
-        handled: true,
-        response: `Project Commands:
+      return report(`Project Commands:
   /project init    - Initialize project context
   /project edit    - Edit project file
   /project view    - View project file
   /project clear   - Delete ALLY.md
-`,
-      };
+`);
     }
 
     const parts = argString.split(/\s+/);
     const subcommand = parts[0];
     if (!subcommand) {
-      return { handled: true, response: 'Invalid project command' };
+      return failure('Invalid project command');
     }
 
     switch (subcommand.toLowerCase()) {
       case 'init':
-        return this.handleInit(serviceRegistry);
+        return open({ kind: 'project' });
       case 'view':
         return this.handleView();
       case 'clear':
-        return this.handleClear();
+        return this.handleClear(context);
       case 'edit':
         return new OpenCommand().execute([getProjectInstructionsFile()], [], serviceRegistry);
       default:
-        return {
-          handled: true,
-          response: `Unknown project subcommand: ${subcommand}`,
-        };
+        return failure(`Unknown project subcommand: ${subcommand}`);
     }
   }
 
   /**
-   * Initialize project context - shows modal UI
-   */
-  private async handleInit(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
-    // Emit project wizard request event
-    return this.emitActivityEvent(
-      serviceRegistry,
-      ActivityEventType.PROJECT_WIZARD_REQUEST,
-      {},
-      'project_wizard'
-    );
-  }
-
-  /**
-   * View ALLY.md contents - multi-line output, not yellow
+   * View ALLY.md contents
    */
   private async handleView(): Promise<CommandResult> {
     const allyPath = getProjectInstructionsFile();
@@ -109,26 +90,25 @@ export class ProjectCommand extends Command {
       content = await readFile(allyPath, 'utf-8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      return {
-        handled: true,
-        response: 'No ALLY.md found. Use /project init to create one.',
-      };
+      return report('No ALLY.md found. Use /project init to create one.');
     }
 
-    return { handled: true, response: `${allyPath}\n\n${content.trim()}` };
+    return report(`${allyPath}\n\n${content.trim()}`);
   }
 
   /**
-   * Delete ALLY.md - yellow output
+   * Delete ALLY.md
    */
-  private async handleClear(): Promise<CommandResult> {
+  private async handleClear(context?: CommandExecutionContext): Promise<CommandResult> {
     const allyPath = getProjectInstructionsFile();
-    try {
+    if (!existsSync(allyPath)) return failure('There is no ALLY.md in this project');
+    return this.askFirst(context, {
+      question: 'Delete ALLY.md?',
+      effect: `${displayPath(allyPath)} will be removed from this project.`,
+      verb: 'Delete',
+    }, async () => {
       await rm(allyPath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return this.createConfirmation('No ALLY.md to clear.');
-      throw error;
-    }
-    return this.createConfirmation(`Removed ${allyPath}.`);
+      return notice(`Deleted ${displayPath(allyPath)}`);
+    });
   }
 }

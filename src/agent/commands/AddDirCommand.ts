@@ -7,9 +7,9 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import { createDirectoryAddedReminder } from '@utils/messageUtils.js';
 
 export class AddDirCommand extends Command {
@@ -21,7 +21,6 @@ export class AddDirCommand extends Command {
     subcommands: [
       { name: '<path>', description: 'Path to directory to add' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -30,35 +29,28 @@ export class AddDirCommand extends Command {
 
   readonly name = AddDirCommand.metadata.name;
   readonly description = AddDirCommand.metadata.description;
-  protected readonly useYellowOutput = AddDirCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context: CommandExecutionContext,
   ): Promise<CommandResult> {
     const additionalDirsManager = serviceRegistry.get('additional_dirs_manager');
     if (!additionalDirsManager) {
-      return this.createError('Additional directories feature not available');
+      return failure('Additional directories feature not available');
     }
 
     const path = args.join(' ').trim();
 
     if (!path) {
-      return this.createResponse('Usage: /add-dir <path>\n\nAdd a directory to extend accessible scope.');
+      return report('Usage: /add-dir <path>\n\nAdd a directory to extend accessible scope.');
     }
 
     const result = await additionalDirsManager.addDirectory(path);
 
-    // If directory was successfully added (not already in CWD), add system reminder
-    if (result.success && result.path) {
-      const systemReminder = createDirectoryAddedReminder(result.path);
-      return {
-        ...this.createConfirmation(result.message),
-        updatedMessages: [systemReminder],
-      };
-    }
-
-    return result.success ? this.createConfirmation(result.message) : this.createResponse(result.message);
+    // The path is only given when Ally can now reach more than before.
+    if (result.success && result.path) context.route.agent.addMessage(createDirectoryAddedReminder(result.path));
+    return result.success ? notice(result.message) : failure(result.message);
   }
 }

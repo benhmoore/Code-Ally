@@ -3,7 +3,7 @@ import { isModelOnlyToolOutput, resolveDisplayContent } from '../../utils/toolRe
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata } from './types.js';
 
@@ -34,13 +34,13 @@ export class HistoryCommand extends Command {
     serviceRegistry: ServiceRegistry,
   ): Promise<CommandResult> {
     const sessionManager = serviceRegistry.get('session_manager');
-    if (!sessionManager) return this.createError('Session history is not available');
+    if (!sessionManager) return failure('Session history is not available');
     const sessionId = sessionManager.getCurrentSession();
-    if (!sessionId) return this.createError('No active session');
+    if (!sessionId) return failure('No active session');
 
     const action = args[0]?.toLowerCase() ?? 'older';
     if (action !== 'older' && action !== 'latest') {
-      return this.createError('Usage: /history [older|latest]');
+      return failure('Usage: /history [older|latest]');
     }
     if (action === 'latest') this.cursors.delete(sessionId);
     const cursor = this.cursors.get(sessionId);
@@ -49,7 +49,7 @@ export class HistoryCommand extends Command {
     if (this.cursors.size > 20) this.cursors.delete(this.cursors.keys().next().value!);
 
     if (page.messages.length === 0) {
-      return this.createResponse('No older transcript messages.');
+      return report('No older transcript messages.');
     }
     const firstIndex = (page.nextCursor ?? 0) + 1;
     const lastIndex = firstIndex + page.messages.length - 1;
@@ -85,7 +85,7 @@ export class HistoryCommand extends Command {
     }
     if (!lines.length) lines.push('No visible messages on this page.');
     const older = page.nextCursor === null ? 'start of transcript' : 'use `/history older` for the previous page';
-    return this.createResponse(
+    return report(
       `Transcript ${firstIndex}–${lastIndex} of ${page.totalMessages} (${older})\n\n${lines.join('\n\n')}`
     );
   }

@@ -7,9 +7,9 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import { createDirectoryRemovedReminder } from '@utils/messageUtils.js';
 
 export class RemoveDirCommand extends Command {
@@ -21,7 +21,6 @@ export class RemoveDirCommand extends Command {
     subcommands: [
       { name: '<path>', description: 'Path to directory to remove' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -30,16 +29,16 @@ export class RemoveDirCommand extends Command {
 
   readonly name = RemoveDirCommand.metadata.name;
   readonly description = RemoveDirCommand.metadata.description;
-  protected readonly useYellowOutput = RemoveDirCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context: CommandExecutionContext,
   ): Promise<CommandResult> {
     const additionalDirsManager = serviceRegistry.get('additional_dirs_manager');
     if (!additionalDirsManager) {
-      return this.createError('Additional directories feature not available');
+      return failure('Additional directories feature not available');
     }
 
     const path = args.join(' ').trim();
@@ -57,20 +56,12 @@ export class RemoveDirCommand extends Command {
         });
       }
 
-      return this.createResponse(message.trimEnd());
+      return report(message.trimEnd());
     }
 
     const result = additionalDirsManager.removeDirectory(path);
 
-    // If directory was successfully removed, add system reminder
-    if (result.success && result.path) {
-      const systemReminder = createDirectoryRemovedReminder(result.path);
-      return {
-        ...this.createConfirmation(result.message),
-        updatedMessages: [systemReminder],
-      };
-    }
-
-    return result.success ? this.createConfirmation(result.message) : this.createResponse(result.message);
+    if (result.success && result.path) context.route.agent.addMessage(createDirectoryRemovedReminder(result.path));
+    return result.success ? notice(result.message) : failure(result.message);
   }
 }

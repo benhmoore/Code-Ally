@@ -82,8 +82,6 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
     // Trim all leading/trailing whitespace for clean display
     const thinking = message.thinking?.trim() || null;
 
-    // Command output is text, not markdown
-    const isCommandResponse = message.metadata?.isCommandResponse === true;
     const isError = message.metadata?.isError === true;
 
     // Get agent name from metadata (persisted) or fallback to current agent prop (live)
@@ -107,10 +105,6 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
         {safeContent && (
           isError ? (
             <Text {...theme.danger}>
-              {marks.line(agentPrefix + safeContent)}
-            </Text>
-          ) : isCommandResponse ? (
-            <Text>
               {marks.line(agentPrefix + safeContent)}
             </Text>
           ) : (

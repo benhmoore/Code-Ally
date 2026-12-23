@@ -5,7 +5,6 @@ import { KEY, mount, Owner } from '../../components/__tests__/helpers/keys.js';
 import { TextInput } from '../../components/TextInput.js';
 import { KeyScope, useKeyGuard, useKeyObserver, useKeyOwner, useKeys, useSendKey } from '../KeyRouter.js';
 import { chord, SCOPES, type KeyPress, type Scope } from '../keymap.js';
-import { useSelectionKeys, type ListSelection } from '../useSelectionKeys.js';
 
 /** Records what reaches a scope as `scope:action`, or the typed text without an action. */
 function Listener({ scope, log, handles = true, active }: {
@@ -107,15 +106,19 @@ describe('presses', () => {
       return null;
     }
     const press = mount(<Paste/>);
-    await press(KEY.paste('n'), 'n');
-    expect(presses).toEqual([[undefined, 'n'], ['create', 'n']]);
+    await press(KEY.paste('r'), 'r');
+    expect(presses).toEqual([[undefined, 'r'], ['retry', 'r']]);
   });
 
   it('renders each key before the next, however many arrive in one chunk', async () => {
     const opened: number[] = [];
     function Rows() {
-      const [selectedIndex, navigate] = useState(0);
-      useSelectionKeys({ count: 500, selectedIndex, navigate, activate: index => { opened.push(index); }, cancel: () => {} });
+      const [selected, select] = useState(0);
+      useKeys('surface', action => {
+        if (action === 'down') select(selected + 1);
+        if (action === 'select') opened.push(selected);
+        return true;
+      });
       return null;
     }
     const press = mount(<Rows/>);
@@ -183,43 +186,4 @@ it('reports who has a key now, for the hints', async () => {
   press.rerender(view('request'));
   await press();
   expect(press.frame()).toContain('esc=request enter=request');
-});
-
-describe('useSelectionKeys', () => {
-  function List({ selection }: { selection: ListSelection }) {
-    useSelectionKeys(selection);
-    return null;
-  }
-  const selection = (extra: Partial<ListSelection> = {}) => ({
-    count: 9, selectedIndex: 4, navigate: vi.fn(), activate: vi.fn(), cancel: vi.fn(), createNew: vi.fn(), retry: vi.fn(), ...extra,
-  });
-
-  it('moves, activates, creates, retries and cancels', async () => {
-    const list = selection({ pageSize: 3 });
-    const press = mount(<List selection={list}/>);
-    await press(KEY.up, KEY.down, KEY.pageUp, KEY.pageDown, '\x1b[H', '\x1b[F', KEY.enter, 'N', 'r', KEY.escape);
-    expect(list.navigate.mock.calls.flat()).toEqual([3, 5, 1, 7, 0, 8]);
-    expect(list.activate).toHaveBeenCalledExactlyOnceWith(4);
-    expect(list.createNew).toHaveBeenCalledOnce();
-    expect(list.retry).toHaveBeenCalledOnce();
-    expect(list.cancel).toHaveBeenCalledOnce();
-  });
-
-  it('never navigates to a negative index or activates an empty list, but can be left', async () => {
-    const list = selection({ count: 0, selectedIndex: 0 });
-    const press = mount(<List selection={list}/>);
-    await press(KEY.up, KEY.down, KEY.enter, KEY.escape);
-    expect(list.navigate).not.toHaveBeenCalled();
-    expect(list.activate).not.toHaveBeenCalled();
-    expect(list.cancel).toHaveBeenCalledOnce();
-  });
-
-  it('leaves the page keys to the transcript when the list has no pages', async () => {
-    const log: string[] = [];
-    const list = selection();
-    const press = mount(<><List selection={list}/><Listener scope="transcript" log={log}/></>);
-    await press(KEY.pageUp, KEY.pageDown);
-    expect(list.navigate).not.toHaveBeenCalled();
-    expect(log).toEqual(['transcript:pageUp', 'transcript:pageDown']);
-  });
 });

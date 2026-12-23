@@ -11,7 +11,7 @@ import { openExternal } from '@utils/openExternal.js';
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata } from './types.js';
 import { displayPath } from '@ui/theme/format.js';
@@ -24,7 +24,6 @@ export class OpenCommand extends Command {
     subcommands: [
       { name: '<path>', description: 'Open file/URL (or last touched file if omitted)' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -33,7 +32,6 @@ export class OpenCommand extends Command {
 
   readonly name = OpenCommand.metadata.name;
   readonly description = OpenCommand.metadata.description;
-  protected readonly useYellowOutput = OpenCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
@@ -51,7 +49,7 @@ export class OpenCommand extends Command {
       const lastTouched = tracker?.getLastTouched();
 
       if (!lastTouched) {
-        return this.createResponse(
+        return report(
           'No file to open. Provide a path or let the agent interact with a file first.\n\n' +
           'Usage: /open <path>'
         );
@@ -64,15 +62,15 @@ export class OpenCommand extends Command {
 
     // Validate: URLs pass through, files must exist
     if (!this.isUrl(resolvedTarget) && !existsSync(resolvedTarget)) {
-      return this.createError(`File not found: ${displayPath(resolvedTarget)}`);
+      return failure(`File not found: ${displayPath(resolvedTarget)}`);
     }
 
     // Launch in system application
     try {
       await openExternal(resolvedTarget);
-      return this.createConfirmation(`Opened ${this.isUrl(resolvedTarget) ? resolvedTarget : displayPath(resolvedTarget)}`);
+      return notice(`Opened ${this.isUrl(resolvedTarget) ? resolvedTarget : displayPath(resolvedTarget)}`);
     } catch (error) {
-      return this.createError(
+      return failure(
         `Failed to open: ${error instanceof Error ? error.message : String(error)}`
       );
     }

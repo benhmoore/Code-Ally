@@ -3,9 +3,9 @@
  */
 
 import { Command } from './Command.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import type { ScheduledTaskManager, ScheduledTask } from '@services/ScheduledTaskManager.js';
@@ -104,7 +104,6 @@ export class ScheduleCommand extends Command {
       { name: 'delete', destructive: true, aliases: ['remove'], description: 'Delete a scheduled task', args: '<id>' },
       { name: 'delete-all', destructive: true, aliases: ['remove-all', 'clear'], description: 'Delete all scheduled tasks for this project' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -113,7 +112,6 @@ export class ScheduleCommand extends Command {
 
   readonly name = ScheduleCommand.metadata.name;
   readonly description = ScheduleCommand.metadata.description;
-  protected readonly useYellowOutput = ScheduleCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
@@ -122,41 +120,49 @@ export class ScheduleCommand extends Command {
     context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'schedule' });
+      return open({ kind: 'schedules' });
     }
     const manager = this.getRequiredService(serviceRegistry, 'scheduled_task_manager', 'Scheduled tasks');
-    if ('handled' in manager) return manager;
+    if ('kind' in manager) return manager;
 
     const subcommand = (args[0] || 'list').toLowerCase();
     const acceptsId = ['run', 'delete', 'remove'].includes(subcommand);
-    if (args.length > (acceptsId ? 2 : 1)) return this.createError('Unexpected arguments. Use /help schedule.');
+    if (args.length > (acceptsId ? 2 : 1)) return failure('Unexpected arguments. Use /help schedule.');
     switch (subcommand) {
       case 'list':
-        return { handled: true, response: renderTasks(await manager.listCurrentProject()) };
+        return report(renderTasks(await manager.listCurrentProject()));
       case 'status':
         return this.handleStatus(manager);
       case 'install':
-        return this.handleInstall();
+        return this.askFirst(context, {
+          question: 'Install the scheduler?',
+          effect: 'The operating system will run scheduled tasks when Ally is closed.',
+          verb: 'Install',
+        }, () => this.handleInstall());
       case 'uninstall':
-        return this.handleUninstall();
+        return this.askFirst(context, {
+          question: 'Uninstall the scheduler?',
+          effect: 'Scheduled tasks stop running in every project. They stay saved.',
+          verb: 'Uninstall',
+        }, () => this.handleUninstall());
       case 'run':
-        return this.handleRun(manager, args[1]);
+        return this.handleRun(manager, args[1], context);
       case 'delete':
       case 'remove':
-        return this.handleDelete(manager, args[1]);
+        return this.handleDelete(manager, args[1], context);
       case 'delete-all':
       case 'remove-all':
       case 'clear':
-        return this.handleDeleteAll(manager);
+        return this.handleDeleteAll(manager, context);
       default:
-        return this.createError(`Unknown schedule subcommand: ${subcommand}`);
+        return failure(`Unknown schedule subcommand: ${subcommand}`);
     }
   }
 
   private async handleStatus(manager: ScheduledTaskManager): Promise<CommandResult> {
     const status = await new SchedulerInstaller().status();
     const enabled = (await manager.listCurrentProject()).filter((task) => task.enabled).length;
-    return this.createResponse(
+    return report(
       `Scheduler ${status.installed ? 'installed' : 'not installed'} (${status.platform}): ${status.detail}\n` +
       `${plural(enabled, 'enabled scheduled task')} in this project.`
     );
@@ -164,35 +170,66 @@ export class ScheduleCommand extends Command {
 
   private async handleInstall(): Promise<CommandResult> {
     const status = await new SchedulerInstaller().install();
-    return this.createResponse(`Scheduler ${status.installed ? 'installed' : 'not installed'} (${status.platform}): ${status.detail}`);
+    return report(`Scheduler ${status.installed ? 'installed' : 'not installed'} (${status.platform}): ${status.detail}`);
   }
 
   private async handleUninstall(): Promise<CommandResult> {
     const status = await new SchedulerInstaller().uninstall();
-    return this.createResponse(`Scheduler uninstalled (${status.platform}): ${status.detail}`);
+    return report(`Scheduler uninstalled (${status.platform}): ${status.detail}`);
   }
 
-  private async handleRun(manager: ScheduledTaskManager, taskId?: string): Promise<CommandResult> {
-    if (!taskId) return this.createError('Usage: /schedule run <id>');
+  private async handleRun(manager: ScheduledTaskManager, taskId?: string, context?: CommandExecutionContext): Promise<CommandResult> {
+    if (!taskId) return failure('Usage: /schedule run <id>');
+    const task = (await manager.listCurrentProject()).find(({ id }) => id === taskId);
+    if (!task) return failure(`Scheduled task not found: ${taskId}`);
+    return this.askFirst(context, {
+      question: `Run "${task.title}" now?`,
+      effect: 'It runs with its own permissions and can change files.',
+      verb: 'Run',
+    }, () => this.runNow(manager, taskId));
+  }
+
+  private async runNow(manager: ScheduledTaskManager, taskId: string): Promise<CommandResult> {
     const result = await runViaSchedulerCli(taskId);
     const cleanupMessage = await uninstallSchedulerIfIdle(manager);
-    return this.createResponse(
+    return report(
       `Scheduled task ${taskId} finished with exit code ${result.exitCode ?? 'unknown'}${cleanupMessage}.\n${result.output || '(no output)'}`
     );
   }
 
-  private async handleDelete(manager: ScheduledTaskManager, taskId?: string): Promise<CommandResult> {
-    if (!taskId) return this.createError('Usage: /schedule delete <id>');
+  private async handleDelete(manager: ScheduledTaskManager, taskId?: string, context?: CommandExecutionContext): Promise<CommandResult> {
+    if (!taskId) return failure('Usage: /schedule delete <id>');
+    const task = (await manager.listCurrentProject()).find(({ id }) => id === taskId);
+    if (!task) return failure(`Scheduled task not found: ${taskId}`);
+    return this.askFirst(context, {
+      question: `Delete "${task.title}"?`,
+      effect: 'It will not run again.',
+      verb: 'Delete',
+    }, () => this.delete(manager, taskId));
+  }
+
+  private async delete(manager: ScheduledTaskManager, taskId: string): Promise<CommandResult> {
     const removed = await manager.delete(taskId);
     const cleanupMessage = removed ? await uninstallSchedulerIfIdle(manager) : '';
     return removed
-      ? this.createResponse(`Deleted scheduled task ${taskId}${cleanupMessage}`)
-      : this.createError(`Scheduled task not found: ${taskId}`);
+      ? report(`Deleted scheduled task ${taskId}${cleanupMessage}`)
+      : failure(`Scheduled task not found: ${taskId}`);
   }
 
-  private async handleDeleteAll(manager: ScheduledTaskManager): Promise<CommandResult> {
+  private async handleDeleteAll(manager: ScheduledTaskManager, context?: CommandExecutionContext): Promise<CommandResult> {
+    const tasks = await manager.listCurrentProject();
+    if (!tasks.length) return failure('This project has no scheduled tasks');
+    return this.askFirst(context, {
+      question: `Delete ${plural(tasks.length, 'scheduled task')}?`,
+      effect: 'They will no longer run in this project.',
+      verb: 'Delete',
+      details: { text: tasks.map(task => task.title).join('\n') },
+    }, () => this.deleteAll(manager));
+  }
+
+  private async deleteAll(manager: ScheduledTaskManager): Promise<CommandResult> {
     const count = await manager.deleteAllCurrentProject();
     const cleanupMessage = await uninstallSchedulerIfIdle(manager);
-    return this.createResponse(`Deleted ${plural(count, 'scheduled task')} from this project.${cleanupMessage}`);
+    return report(`Deleted ${plural(count, 'scheduled task')} from this project.${cleanupMessage}`);
   }
 }

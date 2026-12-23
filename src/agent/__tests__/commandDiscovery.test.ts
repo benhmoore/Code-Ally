@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { CompletionProvider } from '@services/CompletionProvider.js';
-import { ActivityEventType } from '@shared/index.js';
 import { DynamicPluginCommand } from '../../marketplace/MarkdownCommandLoader.js';
-import { helpPage } from '../../ui/components/helpPage.js';
+import { walk } from '../../ui/pages/__tests__/helpers/walk.js';
+import { filterRows } from '../../ui/pages/SelectList.js';
+import { helpPage } from '../../ui/surfaces/help.js';
 import { CommandHandler } from '../CommandHandler.js';
 import type { CommandExecutionContext } from '../commands/types.js';
+import { resultText } from '../commands/__tests__/helpers/resultText.js';
 
 function setup() {
   const service = new ServiceRegistry();
@@ -16,27 +18,22 @@ function setup() {
   const route = { id: 'main', kind: 'primary', activityStream, agent: { clearConversation } } as unknown as CommandExecutionContext['route'];
   const handler = new CommandHandler(null, service, true);
   const provider = new CompletionProvider(undefined, handler.registry);
-  const run = (input: string, confirmed = false) => handler.handleCommand(input, [], { route, confirmed });
+  const run = (input: string) => handler.handleCommand(input, [], { route });
   const complete = async (input: string, child = false) =>
     (await provider.getCompletions(input, input.length, child)).map(item => item.value);
-  return { handler, activityStream, clearConversation, run, complete };
+  return { handler, service, clearConversation, run, complete };
 }
 
 describe('command discovery and execution', () => {
   it('opens interactive help and keeps exact topic queries focused', async () => {
-    const { run, handler, activityStream } = setup();
-    const emit = vi.spyOn(activityStream, 'emit');
-    expect(await run('/help')).toEqual({ handled: true });
-    expect(emit).toHaveBeenCalledWith(expect.objectContaining({
-      type: ActivityEventType.COMMAND_MENU_REQUEST, data: expect.objectContaining({ menu: 'help' }),
-    }));
-    const reply = await run('/help /MODEL');
-    expect(reply.response).toContain('/model vision');
-    expect(reply.response).not.toContain('/history');
-    const search = helpPage(false, handler.registry).rows[0]!.open!().input!;
-    expect(search.next('model').rows.every(row => row.label.startsWith('/model'))).toBe(true);
-    expect(search.next('model vision').rows).toHaveLength(1);
-    expect(search.next('nonsense').rows[0]?.back).toBe(true);
+    const { run, handler } = setup();
+    expect(await run('/help')).toEqual({ kind: 'open', surface: { kind: 'help' } });
+    const reply = resultText(await run('/help /MODEL'));
+    expect(reply).toContain('/model vision');
+    expect(reply).not.toContain('/history');
+    const rows = await walk(helpPage({ commands: handler.registry, child: false })).rows();
+    expect(filterRows(rows, '/model vision').map(row => row.id)).toContainEqual(expect.stringMatching(/^\/model vision/));
+    expect(filterRows(rows, 'nonsense')).toEqual([]);
   });
 
   it('suggests registered actions and filters both help and commands in child conversations', async () => {
@@ -60,32 +57,43 @@ describe('command discovery and execution', () => {
     expect(handler.unregisterDynamicCommand('/help')).toBe(false);
     expect(await complete('/rev')).toContain('reviewfiles');
     expect(await setup().complete('/rev')).not.toContain('reviewfiles');
-    expect((await run('/help plugins')).response).toContain('Review files');
-    expect((await run('/ReviewFiles')).response).toBe('Review');
+    expect(resultText(await run('/help plugins'))).toContain('Review files');
+    expect(resultText(await run('/ReviewFiles'))).toBe('Review');
     expect(handler.unregisterDynamicCommand('ReviewFiles')).toBe(true);
     expect(await complete('/rev')).not.toContain('reviewfiles');
   });
 
-  it.each([
-    ['/config reset', 'Reset app settings to defaults'],
-    ['/config reset temperature', 'Reset temperature to its default value'],
-    ['/todo clear all', 'Clear all todos'],
-    ['/todo clear', 'Clear completed todos'],
-    ['/memory DELETE idea', 'Delete a memory · idea'],
-    ['/schedule clear', 'Delete all scheduled tasks'],
-    ['/schedule remove-all', 'Delete all scheduled tasks'],
-    ['/mcp remove demo', 'Remove server and config · demo'],
-    ['/prompt delete saved', 'Delete a prompt · saved'],
-  ])('requests confirmation for %s before calling services', async (input, expected) => {
-    expect((await setup().run(input)).confirm).toContain(expected);
-  });
-
-  it('only clears the foreground history after explicit approval', async () => {
-    const { run, clearConversation } = setup();
-    expect((await run('/clear')).confirm).toContain('Permanently clear the saved history of this conversation');
-    expect((await run('/clear extra')).response).toContain('Usage');
+  it('asks about what is hard to reverse before any service is called', async () => {
+    const { run, clearConversation, service } = setup();
+    const change = vi.fn();
+    const task = { id: 't1', title: 'Nightly check' };
+    const todos = [{ id: '1', task: 'Write', status: 'completed' }];
+    for (const [name, instance] of Object.entries({
+      config_manager: { getConfig: () => ({}), resetField: change, reset: change },
+      todo_manager: { getTodos: () => todos, getCompletedTodos: () => todos, setTodos: change },
+      memory_service: { recall: async () => [{ name: 'idea' }], delete: change },
+      scheduled_task_manager: { listCurrentProject: async () => [task], delete: change },
+      mcp_server_manager: { getServerConfig: () => ({}), removeServerConfig: change },
+      prompt_library_manager: { getPrompt: async () => ({ id: 'saved', title: 'Saved' }), deletePrompt: change },
+    })) service.registerInstance(name as 'agent', instance as never);
+    for (const [input, question] of [
+      ['/config reset', 'Reset all settings?'],
+      ['/config reset temperature', 'Reset temperature?'],
+      ['/todo clear all', 'Clear all todos?'],
+      ['/todo clear', 'Clear completed todos?'],
+      ['/memory DELETE idea', 'Forget "idea"?'],
+      ['/schedule remove t1', 'Delete "Nightly check"?'],
+      ['/schedule clear', 'Delete 1 scheduled task?'],
+      ['/schedule remove-all', 'Delete 1 scheduled task?'],
+      ['/mcp remove demo', 'Remove "demo"?'],
+      ['/prompt delete saved', 'Delete prompt "Saved"?'],
+      ['/clear', 'Clear this conversation?'],
+    ]) expect(await run(input!), input).toMatchObject({ kind: 'confirm', confirmation: { question } });
+    expect(await run('/clear extra')).toMatchObject({ kind: 'error', message: expect.stringContaining('Usage') });
+    expect(change).not.toHaveBeenCalled();
     expect(clearConversation).not.toHaveBeenCalled();
-    await run('/clear', true);
+    const asked = await run('/clear');
+    if (asked?.kind === 'confirm') await asked.confirmation.run(new AbortController().signal);
     expect(clearConversation).toHaveBeenCalledOnce();
   });
 });

@@ -1,13 +1,9 @@
 /**
- * SessionRestoreCoordinator - Business logic behind the session picker
+ * SessionRestoreCoordinator - Business logic behind resuming a session
  *
- * Owns the two non-rendering halves of the session-select cluster:
+ * Owns the parts that draw nothing:
  *   - listing the sessions recorded for the current working directory
  *   - switching the active session and replaying its data into the app
- *
- * The UI layer keeps only event plumbing: it opens/closes the picker modal and
- * pushes the returned outcome into React state. No SessionManager access, no
- * PatchManager rebinding and no error formatting happens in the hook.
  *
  * Collaborators are constructor-injected as suppliers (matching
  * {@link UndoCoordinator}) so the coordinator can be built before the underlying
@@ -64,14 +60,7 @@ export interface SessionRestoreCoordinatorDeps {
   getPatchManager: () => SessionAwarePatchManager | null | undefined;
 }
 
-/**
- * Result of listing sessions for the picker.
- *
- * Both `unavailable` and `error` are silent for the user: the failure is logged,
- * the modal never opens, and no chat message appears, so pressing the shortcut
- * looks like nothing happened. They are distinct statuses rather than one error
- * message so the oddity stays visible in the type.
- */
+/** The sessions of this project. `unavailable` means that sessions are not kept at all. */
 export type SessionListOutcome =
   { status: 'ok'; sessions: SessionInfo[] } | { status: 'unavailable' } | { status: 'error'; message: string };
 

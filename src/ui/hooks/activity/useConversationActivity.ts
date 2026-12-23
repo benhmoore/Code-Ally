@@ -3,11 +3,12 @@ import { ActivityEventType } from '@shared/index.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { toolEndStatus } from '../../../utils/toolStatus.js';
 import { resolveDisplayContent } from '../../../utils/toolResultContent.js';
-import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.js';
-import { useDomainActivityEvent } from './useDomainActivityEvent.js';
+import type { Agent } from '@agent/Agent.js';
+import type { AppActions, AppState } from '../../contexts/AppContext.js';
+import { useActivityEvent } from '../useActivityEvent.js';
 
-export function useConversationActivity({ state, actions, agent, lifetime }: ActivitySubscriptionContext): void {
-  useDomainActivityEvent(
+export function useConversationActivity(state: AppState, actions: AppActions, agent: Agent): void {
+  useActivityEvent(
     ActivityEventType.TOOL_CALL_END,
     event => {
       if (event.data?.groupExecution) return;
@@ -26,11 +27,10 @@ export function useConversationActivity({ state, actions, agent, lifetime }: Act
             error: event.data.error,
             result: event.data.result,
           });
-    },
-    lifetime
+    }
   );
 
-  useDomainActivityEvent(
+  useActivityEvent(
     ActivityEventType.SYSTEM_PROMPT_DISPLAY,
     event => {
       const agentType = event.data?.agentType || 'Agent';
@@ -43,35 +43,31 @@ export function useConversationActivity({ state, actions, agent, lifetime }: Act
           timestamp: Date.now(),
         });
       }
-    },
-    lifetime
+    }
   );
 
-  useDomainActivityEvent(
+  useActivityEvent(
     ActivityEventType.AGENT_START,
     event => {
       if (event.data?.isDelegatedAgent && event.data.agentName) actions.addSubAgent(event.data.agentName);
-    },
-    lifetime
+    }
   );
 
-  useDomainActivityEvent(
+  useActivityEvent(
     ActivityEventType.AGENT_END,
     event => {
       if (event.data?.isDelegatedAgent && event.data.agentName) actions.removeSubAgent(event.data.agentName);
-    },
-    lifetime
+    }
   );
 
-  useDomainActivityEvent(
+  useActivityEvent(
     ActivityEventType.USER_INTERRUPT_INITIATED,
     () => {
       state.activeSubAgents.forEach(agentName => actions.removeSubAgent(agentName));
-    },
-    lifetime
+    }
   );
 
-  useDomainActivityEvent(
+  useActivityEvent(
     ActivityEventType.CONVERSATION_CLEAR,
     () => {
       const serviceRegistry = ServiceRegistry.getInstance();
@@ -88,7 +84,6 @@ export function useConversationActivity({ state, actions, agent, lifetime }: Act
 
       // Reset context usage
       actions.setContextUsage(0);
-    },
-    lifetime
+    }
   );
 }

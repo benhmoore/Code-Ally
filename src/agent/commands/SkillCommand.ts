@@ -8,9 +8,9 @@
  */
 
 import { Command } from './Command.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import { plural } from '@ui/theme/format.js';
@@ -25,7 +25,6 @@ export class SkillCommand extends Command {
       { name: 'show', description: 'Show skill details', args: '<name>' },
       { name: 'reload', description: 'Reload skills from disk' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -35,8 +34,6 @@ export class SkillCommand extends Command {
   readonly name = SkillCommand.metadata.name;
   readonly description = SkillCommand.metadata.description;
 
-  protected readonly useYellowOutput = SkillCommand.metadata.useYellowOutput ?? false;
-
   async execute(
     args: string[],
     _messages: Message[],
@@ -44,7 +41,7 @@ export class SkillCommand extends Command {
     context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'skill' });
+      return open({ kind: 'skills' });
     }
 
     // No args - show help
@@ -64,10 +61,7 @@ export class SkillCommand extends Command {
       case 'reload':
         return this.handleReload(serviceRegistry);
       default:
-        return {
-          handled: true,
-          response: `Unknown skill subcommand: ${subcommand}. Use /help skill for available commands.`,
-        };
+        return failure(`Unknown skill subcommand: ${subcommand}. Use /help skill for available commands.`);
     }
   }
 
@@ -81,25 +75,19 @@ export class SkillCommand extends Command {
       return `\`${cmd}\`  ${sub.description}`;
     });
 
-    return {
-      handled: true,
-      response: `**Skill Commands**\n${lines.join('\n')}`,
-    };
+    return report(`**Skill Commands**\n${lines.join('\n')}`);
   }
 
   private async handleList(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
     const skillManager = serviceRegistry.getSkillManager();
     if (!skillManager) {
-      return this.createError('Skill system not available');
+      return failure('Skill system not available');
     }
 
     const skills = await skillManager.listSkills();
 
     if (skills.length === 0) {
-      return {
-        handled: true,
-        response: 'No skills available.',
-      };
+      return report('No skills available.');
     }
 
     let output = '**Available Skills**\n\n';
@@ -110,27 +98,23 @@ export class SkillCommand extends Command {
       output += `| ${skill.name} | ${skill.source} | ${skill.description} |\n`;
     }
 
-    // Multi-line output, not yellow
-    return { handled: true, response: output };
+    return report(output);
   }
 
   private async handleShow(name: string, serviceRegistry: ServiceRegistry): Promise<CommandResult> {
     if (!name) {
-      return this.createError('Skill name required. Usage: /skill show <name>');
+      return failure('Skill name required. Usage: /skill show <name>');
     }
 
     const skillManager = serviceRegistry.getSkillManager();
     if (!skillManager) {
-      return this.createError('Skill system not available');
+      return failure('Skill system not available');
     }
 
     const skill = await skillManager.getSkill(name);
 
     if (!skill) {
-      return {
-        handled: true,
-        response: `Skill '${name}' not found.`,
-      };
+      return failure(`No skill named "${name}"`);
     }
 
     let output = `**Skill: ${skill.name}**\n\n`;
@@ -141,19 +125,18 @@ export class SkillCommand extends Command {
     output += `| Description | ${skill.description} |\n\n`;
     output += `**Instructions**\n\n${skill.instructions}`;
 
-    // Multi-line output, not yellow
-    return { handled: true, response: output };
+    return report(output);
   }
 
   private async handleReload(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
     const skillManager = serviceRegistry.getSkillManager();
     if (!skillManager) {
-      return this.createError('Skill system not available');
+      return failure('Skill system not available');
     }
 
     await skillManager.reload();
     const count = skillManager.getSkillCount();
 
-    return this.createConfirmation(`Reloaded ${plural(count, 'skill')} from disk`);
+    return notice(`Reloaded ${plural(count, 'skill')} from disk`);
   }
 }

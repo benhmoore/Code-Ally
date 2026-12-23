@@ -21,7 +21,7 @@ describe('ClearCommand', () => {
       route: { id: 'child', kind: 'child', agent, activityStream, isAvailable: () => true },
     } as never);
 
-    expect(result.handled).toBe(true);
+    expect(result.kind).not.toBe('error');
     expect(agent.clearConversation).toHaveBeenCalledOnce();
     expect(activityStream.emit).toHaveBeenCalledWith(expect.objectContaining({
       type: ActivityEventType.CONVERSATION_CLEAR,

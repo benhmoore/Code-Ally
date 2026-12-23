@@ -5,7 +5,7 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { open, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata } from './types.js';
 
@@ -26,29 +26,8 @@ export class RewindCommand extends Command {
   async execute(
     _args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    _serviceRegistry: ServiceRegistry
   ): Promise<CommandResult> {
-    const activityStream = serviceRegistry.get('activity_stream');
-
-    if (!activityStream || typeof (activityStream as any).emit !== 'function') {
-      return {
-        handled: true,
-        response: 'Rewind feature not available (activity stream not found).',
-      };
-    }
-
-    // Emit rewind request event
-    const requestId = `rewind_${Date.now()}`;
-
-    (activityStream as any).emit({
-      id: requestId,
-      type: 'rewind_request',
-      timestamp: Date.now(),
-      data: {
-        requestId,
-      },
-    });
-
-    return { handled: true };
+    return open({ kind: 'rewind' });
   }
 }

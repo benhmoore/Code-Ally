@@ -20,6 +20,8 @@ interface PromptAddWizardProps {
   title: string;
   content: string;
   tags: string;
+  /** The prompt exists already. */
+  editing: boolean;
   focusedField: 'title' | 'content' | 'tags';
   onFieldChange: (field: 'title' | 'content' | 'tags', value: string) => void;
   onFieldFocus: (field: 'title' | 'content' | 'tags') => void;
@@ -31,15 +33,13 @@ export const PromptAddWizard: React.FC<PromptAddWizardProps> = ({
   title,
   content,
   tags,
+  editing,
   focusedField,
   onFieldChange,
   onFieldFocus,
   onSubmit,
   onCancel,
 }) => {
-  // Detect edit mode by checking if initial values are provided
-  const [isEditMode] = useState(() => title.trim().length > 0 && content.trim().length > 0);
-
   // Cursor positions for each field
   const [titleCursor, setTitleCursor] = useState(title.length);
   const [contentCursor, setContentCursor] = useState(content.length);
@@ -101,8 +101,8 @@ export const PromptAddWizard: React.FC<PromptAddWizardProps> = ({
 
   return (
     <InteractiveSurface scrollable
-      title={isEditMode ? 'Edit prompt' : 'Add prompt'}
-      description={isEditMode ? 'Update the saved prompt.' : 'Create a reusable prompt.'}
+      title={editing ? 'Edit prompt' : 'Add prompt'}
+      description={editing ? 'Update the saved prompt.' : 'Create a reusable prompt.'}
       footer={<KeyHints hints={[hint('surface', 'select', isValid ? 'save' : 'save (title and content required)'), hint('surface', 'next', 'next field'), hint('surface', 'back', 'cancel')]}/>}
     >
 

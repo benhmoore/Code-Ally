@@ -13,4 +13,3 @@ export { DiffDisplay } from './DiffDisplay.js';
 export { ToolCallDisplay } from './ToolCallDisplay.js';
 export { ProgressIndicator } from './ProgressIndicator.js';
 export { FreshnessLabel } from './FreshnessLabel.js';
-export { ModelSelector, type ModelOption } from './ModelSelector.js';

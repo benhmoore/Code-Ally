@@ -14,7 +14,7 @@ import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
 import { parseFrontmatterYAML, extractFrontmatter } from '../utils/yamlUtils.js';
 import { Command } from '../agent/commands/Command.js';
-import type { CommandResult } from '../agent/CommandHandler.js';
+import { report, type CommandResult } from '@agent/commands/CommandResult.js';
 import type { Message } from '../types/index.js';
 import type { ServiceRegistry } from '../services/ServiceRegistry.js';
 import type { PluginManager } from './PluginManager.js';
@@ -27,7 +27,7 @@ export class DynamicPluginCommand extends Command {
   readonly description: string;
   readonly pluginName: string;
   private readonly body: string;
-  private readonly allowedTools: string[];
+  readonly allowedTools: string[];
 
   constructor(
     commandName: string,
@@ -49,18 +49,7 @@ export class DynamicPluginCommand extends Command {
     _messages: Message[],
     _serviceRegistry: ServiceRegistry
   ): Promise<CommandResult> {
-    const userArgs = args.join(' ');
-    const expandedBody = this.body.replace(/\$ARGUMENTS/g, userArgs);
-
-    return {
-      handled: true,
-      response: expandedBody,
-      metadata: {
-        isCommandResponse: false,
-        allowedTools: this.allowedTools.length > 0 ? this.allowedTools : undefined,
-        pluginName: this.pluginName,
-      } as any,
-    };
+    return report(this.body.replace(/\$ARGUMENTS/g, args.join(' ')));
   }
 }
 

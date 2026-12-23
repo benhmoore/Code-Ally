@@ -49,7 +49,7 @@ function mount(stream = false) {
     const messages = useConversationSelector(agent.getSession(), view => view.messages);
     handlers = useInputHandlers(null, { id: 'main', kind: 'primary', agent, activityStream, isAvailable: () => true }, {
       addMessage: (message: Message) => setDisplay(previous => [...previous, message]), setContextUsage: () => {},
-    } as unknown as AppActions);
+    } as unknown as AppActions, { open: () => {}, insert: () => {}, resume: async () => {} });
     return <Box flexDirection="column">{[...messages, ...display].map((message, index) =>
       <MessageDisplay key={message.id ?? index} message={message}/>)}</Box>;
   }

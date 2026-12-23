@@ -43,28 +43,6 @@ describe('ModelConfigCoordinator', () => {
     vi.clearAllMocks();
   });
 
-  describe('resolveModelSlot', () => {
-    it('prefers the slot named by the response', () => {
-      const { coordinator } = makeCoordinator(makeConfigManager());
-      expect(coordinator.resolveModelSlot('service', 'ally')).toBe('service');
-    });
-
-    it('falls back to the still-open request when the response omits it', () => {
-      const { coordinator } = makeCoordinator(makeConfigManager());
-      expect(coordinator.resolveModelSlot(undefined, 'service')).toBe('service');
-    });
-
-    it('defaults to the ally slot with neither present', () => {
-      const { coordinator } = makeCoordinator(makeConfigManager());
-      expect(coordinator.resolveModelSlot(undefined, undefined)).toBe('ally');
-    });
-
-    it('treats an unrecognized slot name as the ally slot', () => {
-      const { coordinator } = makeCoordinator(makeConfigManager());
-      expect(coordinator.resolveModelSlot('nonsense')).toBe('ally');
-    });
-  });
-
   describe('switchModel', () => {
     it('does not persist a late probe from a superseded selection', async () => {
       let finishOld!: (value: ModelCapabilities) => void;

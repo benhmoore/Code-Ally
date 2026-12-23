@@ -1,7 +1,7 @@
 import { Command } from './Command.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
@@ -26,24 +26,34 @@ export class RunCommand extends Command {
     context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
-      return this.emitActivityEvent(registry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'run' });
+      return open({ kind: 'objectives' });
     }
     const supervisor = registry.get('run_supervisor');
-    if (!supervisor) return this.createError('Durable run supervisor is unavailable');
+    if (!supervisor) return failure('Durable run supervisor is unavailable');
     const action = args[0]?.toLowerCase() ?? 'list';
     if (action === 'list') {
       const runs = await supervisor.listResumableRuns();
-      if (!runs.length) return this.createResponse('No resumable durable objectives.');
-      return this.createResponse(runs.map((run) =>
+      if (!runs.length) return report('No resumable durable objectives.');
+      return report(runs.map((run) =>
         `\`${run.runId}\` — ${run.objective.slice(0, 160)} [${run.status}] (${new Date(run.updatedAt).toLocaleString()})`
       ).join('\n'));
     }
     if (action === 'resume' && args.length === 2 && args[1]) {
-      const run = await supervisor.resumeRun(args[1]);
-      return this.createResponse(
-        `Resumed durable objective \`${run.runId}\`. Send a message to continue. Ally will wait until you do.`
-      );
+      const id = args[1];
+      const objective = (await supervisor.listResumableRuns()).find(run => run.runId === id);
+      if (!objective) return failure(`No resumable objective ${id}`);
+      return this.askFirst(context, {
+        question: 'Resume this objective?',
+        effect: 'Ally waits for your next message before it continues.',
+        verb: 'Resume',
+        details: { text: objective.objective },
+      }, async () => {
+        const run = await supervisor.resumeRun(id);
+        return report(
+          `Resumed durable objective \`${run.runId}\`. Send a message to continue. Ally will wait until you do.`
+        );
+      });
     }
-    return this.createError('Usage: /run list | /run resume <run-id>');
+    return failure('Usage: /run list | /run resume <run-id>');
   }
 }

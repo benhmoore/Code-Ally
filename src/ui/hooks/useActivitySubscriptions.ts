@@ -1,27 +1,10 @@
-/** Compose independent terminal activity domains around one publication lifetime. */
+/** Keep the application state in step with the activity stream. */
 import type { Agent } from '@agent/Agent.js';
-import type { ActivityStream } from '@services/ActivityStream.js';
 import type { AppState, AppActions } from '../contexts/AppContext.js';
-import type { ModalState } from './useModalState.js';
-import { useActivityRequestScope } from './activity/useActivityRequestScope.js';
 import { useConversationActivity } from './activity/useConversationActivity.js';
 import { useConfigurationActivity } from './activity/useConfigurationActivity.js';
-import { useProjectActivity } from './activity/useProjectActivity.js';
-import { useHistoryActivity } from './activity/useHistoryActivity.js';
-import { useLibraryActivity } from './activity/useLibraryActivity.js';
 
-export function useActivitySubscriptions(
-  state: AppState,
-  actions: AppActions,
-  modal: ModalState,
-  agent: Agent,
-  activityStream: ActivityStream
-): void {
-  const lifetime = useActivityRequestScope(agent, modal.activeModal, state.activeAgentId);
-  const context = { state, actions, modal, agent, activityStream, lifetime };
-  useConversationActivity(context);
-  useConfigurationActivity(context);
-  useProjectActivity(context);
-  useHistoryActivity(context);
-  useLibraryActivity(context);
+export function useActivitySubscriptions(state: AppState, actions: AppActions, agent: Agent): void {
+  useConversationActivity(state, actions, agent);
+  useConfigurationActivity(actions);
 }

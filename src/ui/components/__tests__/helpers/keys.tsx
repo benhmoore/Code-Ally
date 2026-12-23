@@ -11,7 +11,7 @@ import {
 } from 'ink';
 import { afterEach } from 'vitest';
 import { stripAnsi } from '@utils/terminalText.js';
-import { KeyRouter, useKeys } from '../../../keys/KeyRouter.js';
+import { KeyRouter, KeyScope, useKeys } from '../../../keys/KeyRouter.js';
 import type { Scope } from '../../../keys/keymap.js';
 
 const withKeys = (node: React.ReactNode) => <KeyRouter>{node}</KeyRouter>;
@@ -68,6 +68,10 @@ export function mount(element: React.ReactNode, { columns, rows } = { columns: 1
     rerender: instance.rerender,
   });
 }
+
+/** The way the app shows a surface: its text fields have the surface's keys. */
+export const mountSurface = (element: React.ReactNode, geometry?: { columns: number; rows: number }) =>
+  mount(<KeyScope scope="surface">{element}</KeyScope>, geometry);
 
 export const KEY = {
   up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', pageUp: '\x1b[5~', pageDown: '\x1b[6~',

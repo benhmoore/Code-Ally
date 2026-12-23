@@ -54,7 +54,8 @@ export const KEYMAP = {
   },
   surface: {
     ...LIST,
-    create: { keys: ['n'], label: 'new' },
+    /** Any other text filters too. */
+    erase: { keys: ['backspace'], label: 'erase' },
     retry: { keys: ['r'], label: 'retry' },
     back: { keys: ['esc'], label: 'back', help: 'Go back one step. Denies a permission request.' },
   },

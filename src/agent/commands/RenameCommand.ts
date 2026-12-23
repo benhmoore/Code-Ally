@@ -8,7 +8,7 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, type CommandResult } from './CommandResult.js';
 import { setTerminalTitle } from '../../utils/terminal.js';
 import { logger } from '@services/Logger.js';
 import { CommandRegistry } from './CommandRegistry.js';
@@ -23,7 +23,6 @@ export class RenameCommand extends Command {
     subcommands: [
       { name: '<title>', description: 'New title for this conversation' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -32,7 +31,6 @@ export class RenameCommand extends Command {
 
   readonly name = RenameCommand.metadata.name;
   readonly description = RenameCommand.metadata.description;
-  protected readonly useYellowOutput = RenameCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
@@ -42,17 +40,17 @@ export class RenameCommand extends Command {
     const newTitle = args.join(' ').trim();
 
     if (!newTitle) {
-      return this.createError('Usage: /rename <title>');
+      return failure('Usage: /rename <title>');
     }
 
     const sessionManager = serviceRegistry.get('session_manager');
     if (!sessionManager) {
-      return this.createError('Session manager not available');
+      return failure('Session manager not available');
     }
 
     const currentSession = sessionManager.getCurrentSession();
     if (!currentSession) {
-      return this.createError('No active session');
+      return failure('No active session');
     }
 
     try {
@@ -64,7 +62,7 @@ export class RenameCommand extends Command {
       });
 
       if (!success) {
-        return this.createError('Failed to update session title');
+        return failure('Failed to update session title');
       }
 
       // Update terminal title to reflect the change
@@ -72,11 +70,11 @@ export class RenameCommand extends Command {
 
       logger.debug('[RENAME_CMD]', `Renamed session to: "${newTitle}"`);
 
-      return this.createConfirmation(`Renamed to: ${newTitle}`);
+      return notice(`Renamed to: ${newTitle}`);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.error('[RENAME_CMD]', 'Failed to rename session:', errorMessage);
-      return this.createError(`Failed to rename: ${errorMessage}`);
+      return failure(`Failed to rename: ${errorMessage}`);
     }
   }
 }

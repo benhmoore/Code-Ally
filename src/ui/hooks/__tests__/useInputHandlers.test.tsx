@@ -12,7 +12,7 @@ import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { AppActions } from '../../contexts/AppContext.js';
 import { attachDroppedImages, clearImageAttachments } from '@services/ImageAttachments.js';
-import { useInputHandlers } from '../useInputHandlers.js';
+import { useInputHandlers, type CommandTerminal } from '../useInputHandlers.js';
 
 class FakeStdout extends EventEmitter {
   columns = 100;
@@ -22,9 +22,11 @@ class FakeStdout extends EventEmitter {
 }
 
 const mounted: Array<{ unmount: () => void }> = [];
+const terminal = { open: vi.fn(), insert: vi.fn(), resume: vi.fn(async () => {}) } satisfies CommandTerminal;
 
 afterEach(() => {
   for (const instance of mounted.splice(0)) instance.unmount();
+  vi.clearAllMocks();
   const registry = ServiceRegistry.getInstance() as any;
   registry._services.clear();
   registry._descriptors.clear();
@@ -56,6 +58,7 @@ describe('useInputHandlers interjection routing', () => {
         null,
         { id: 'main', kind: 'primary', agent: mainAgent, activityStream, isAvailable: () => true },
         { addMessage: vi.fn() } as unknown as AppActions,
+        terminal,
       );
       useEffect(() => {
         completion = handleInterjection('keep this with main');
@@ -96,6 +99,7 @@ describe('useInputHandlers interjection routing', () => {
         null,
         { id: 'child-call', kind: 'child', agent: childAgent, activityStream: childStream, isAvailable: () => true },
         { addMessage } as unknown as AppActions,
+        terminal,
       );
       useEffect(() => { completion = handleInterjection('change the child task'); }, [handleInterjection]);
       return null;
@@ -132,6 +136,7 @@ describe('useInputHandlers interjection routing', () => {
           isAvailable: () => false,
         },
         { addMessage } as unknown as AppActions,
+        terminal,
       );
       useEffect(() => { completion = handleInterjection('late follow-up'); }, [handleInterjection]);
       return null;
@@ -164,7 +169,7 @@ describe('command background and prompt submission', () => {
     ServiceRegistry.getInstance().registerInstance('bash_process_manager',{backgroundForeground} as any);
     let handlers!: ReturnType<typeof useInputHandlers>;
     function Harness() {
-      handlers=useInputHandlers(null,{id:'child',kind:'child',agent:childAgent,activityStream:new ActivityStream('child'),isAvailable:()=>true},{addMessage:vi.fn()} as any);
+      handlers=useInputHandlers(null,{id:'child',kind:'child',agent:childAgent,activityStream:new ActivityStream('child'),isAvailable:()=>true},{addMessage:vi.fn()} as any,terminal);
       return null;
     }
     mounted.push(render(<Harness/>,{stdout:new FakeStdout() as unknown as NodeJS.WriteStream,debug:true,exitOnCtrlC:false,patchConsole:false}));
@@ -180,12 +185,12 @@ it('executes credential assignments unchanged while redacting the submitted comm
   const input = '/config set api_key=UX-FAKE-CANARY=tail';
   const agent = { getInstanceId: () => 'main', getMessages: () => [] } as any;
   const stream = new ActivityStream(); const addMessage = vi.fn();
-  const handleCommand = vi.fn(async () => ({ handled: true, response: `Saved securely: ${input}` }));
+  const handleCommand = vi.fn(async () => ({ kind: 'report' as const, markdown: `Saved securely: ${input}` }));
   let completion: Promise<void> | undefined;
   const actions = { addMessage } as unknown as AppActions;
   function Harness() {
     const { handleInput } = useInputHandlers({ handleCommand } as any,
-      { id: 'main', kind: 'primary', agent, activityStream: stream, isAvailable: () => true }, actions);
+      { id: 'main', kind: 'primary', agent, activityStream: stream, isAvailable: () => true }, actions, terminal);
     useEffect(() => { completion = handleInput(input); }, [handleInput]);
     return null;
   }
@@ -197,31 +202,59 @@ it('executes credential assignments unchanged while redacting the submitted comm
   expect(JSON.stringify(addMessage.mock.calls)).not.toContain('UX-FAKE-CANARY');
 });
 
-it('keeps selector commands and routine confirmations out of chat while updating agent context', async () => {
-  const agent = { getInstanceId: () => 'main', getMessages: () => [], addMessage: vi.fn() } as any;
-  const stream = new ActivityStream();
-  const statuses: unknown[] = [];
-  stream.subscribe(ActivityEventType.STATUS_MESSAGE, event => statuses.push(event.data));
-  const addMessage = vi.fn();
-  const reminder = { role: 'system', content: 'Directory added' };
-  const handleCommand = vi.fn()
-    .mockResolvedValueOnce({ handled: true })
-    .mockResolvedValueOnce({ handled: true, response: 'Full response', confirmation: 'Directory added', updatedMessages: [reminder] });
-  let handlers!: ReturnType<typeof useInputHandlers>;
-  function Harness() {
-    handlers = useInputHandlers({ handleCommand } as any,
-      { id: 'main', kind: 'primary', agent, activityStream: stream, isAvailable: () => true },
-      { addMessage } as unknown as AppActions);
-    return null;
+describe('what a command did', () => {
+  async function run(result: unknown) {
+    const agent = { getInstanceId: () => 'main', getMessages: () => [] } as any;
+    const stream = new ActivityStream();
+    const statuses: unknown[] = [];
+    stream.subscribe(ActivityEventType.STATUS_MESSAGE, event => statuses.push(event.data));
+    const addMessage = vi.fn();
+    const handleCommand = vi.fn(async () => { if (result instanceof Error) throw result; return result; });
+    let handlers!: ReturnType<typeof useInputHandlers>;
+    function Harness() {
+      handlers = useInputHandlers({ handleCommand } as any,
+        { id: 'main', kind: 'primary', agent, activityStream: stream, isAvailable: () => true },
+        { addMessage } as unknown as AppActions, terminal);
+      return null;
+    }
+    mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
+      debug: true, exitOnCtrlC: false, patchConsole: false }));
+    await vi.waitFor(() => expect(handlers).toBeDefined());
+    await handlers.handleInput('/command');
+    return { statuses, conversation: addMessage.mock.calls.map(([{ role, content, metadata }]) => [role, content, metadata]) };
   }
-  mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
-    debug: true, exitOnCtrlC: false, patchConsole: false }));
-  await vi.waitFor(() => expect(handlers).toBeDefined());
-  await handlers.handleInput('/model');
-  await handlers.handleInput('/add-dir example');
-  expect(agent.addMessage).toHaveBeenCalledWith(reminder);
-  expect(statuses).toEqual([{ message: 'Directory added', transient: true }]);
-  expect(addMessage).not.toHaveBeenCalled();
+
+  it('stays out of the conversation when there is nothing to read', async () => {
+    expect(await run({ kind: 'none' })).toEqual({ statuses: [], conversation: [] });
+    expect(await run({ kind: 'notice', text: 'Directory added' }))
+      .toEqual({ statuses: [{ message: 'Directory added', transient: true }], conversation: [] });
+  });
+
+  it('is shown under the command when it is an answer or an error', async () => {
+    expect((await run({ kind: 'report', markdown: '**Usage**' })).conversation).toEqual([
+      ['user', '/command', undefined], ['assistant', '**Usage**', { isCommandResponse: true }],
+    ]);
+    const failed = [['user', '/command', undefined], ['assistant', 'No such prompt', { isError: true }]];
+    expect((await run({ kind: 'error', message: 'No such prompt' })).conversation).toEqual(failed);
+    expect((await run(new Error('No such prompt'))).conversation).toEqual(failed);
+  });
+
+  it('goes to the terminal when it opens, asks, inserts or resumes', async () => {
+    const confirmation = { question: 'Clear?', effect: '', verb: 'Clear', run: vi.fn() };
+    const shown = [
+      await run({ kind: 'open', surface: { kind: 'todos' } }),
+      await run({ kind: 'confirm', confirmation }),
+      await run({ kind: 'insert', text: 'Write the notes' }),
+      await run({ kind: 'resume', sessionId: 'b' }),
+    ];
+    expect(terminal.open.mock.calls).toEqual([[{ kind: 'todos' }], [{ kind: 'confirm', confirmation }]]);
+    expect(terminal.insert).toHaveBeenCalledWith('Write the notes');
+    expect(terminal.resume).toHaveBeenCalledWith('b');
+    expect(shown.flatMap(({ conversation }) => conversation)).toEqual([]);
+    expect(confirmation.run).not.toHaveBeenCalled();
+    terminal.resume.mockRejectedValueOnce(new Error('The session file is damaged'));
+    expect((await run({ kind: 'resume', sessionId: 'b' })).conversation.at(-1)?.[1]).toBe('The session file is damaged');
+  });
 });
 
 it('checks for interrupted edits since the last submission, ignoring synthetic turns', async () => {
@@ -243,7 +276,7 @@ it('checks for interrupted edits since the last submission, ignoring synthetic t
   function Harness() {
     handlers = useInputHandlers(null,
       { id: 'main', kind: 'primary', agent, activityStream: new ActivityStream(), isAvailable: () => true },
-      { addMessage: vi.fn(), setContextUsage: vi.fn() } as unknown as AppActions);
+      { addMessage: vi.fn(), setContextUsage: vi.fn() } as unknown as AppActions, terminal);
     return null;
   }
   mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
@@ -251,31 +284,6 @@ it('checks for interrupted edits since the last submission, ignoring synthetic t
   await vi.waitFor(() => expect(handlers).toBeDefined());
   await handlers.handleInput('Edit');
   expect(getPatchesSinceTimestamp).toHaveBeenCalledWith(10);
-});
-
-it('binds confirmation to the original conversation and accepts only once', async () => {
-  const agent = { getInstanceId: () => 'main', getMessages: () => [] } as any;
-  const handleCommand = vi.fn()
-    .mockResolvedValueOnce({ handled: true, confirm: 'Clear this conversation?' })
-    .mockResolvedValueOnce({ handled: true });
-  const route = { id: 'main', kind: 'primary' as const, agent, activityStream: new ActivityStream(), isAvailable: () => true };
-  const confirm = vi.fn();
-  const addMessage = vi.fn();
-  let handlers!: ReturnType<typeof useInputHandlers>;
-  function Harness() {
-    handlers = useInputHandlers({ handleCommand } as any, route, { addMessage } as unknown as AppActions, confirm);
-    return null;
-  }
-  mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
-    debug: true, exitOnCtrlC: false, patchConsole: false }));
-  await vi.waitFor(() => expect(handlers).toBeDefined());
-  await handlers.handleInput('/clear');
-  expect(handleCommand).toHaveBeenCalledTimes(1);
-  const accept = confirm.mock.calls[0]![1];
-  await Promise.all([accept(), accept()]);
-  expect(handleCommand).toHaveBeenCalledTimes(2);
-  expect(handleCommand).toHaveBeenLastCalledWith('/clear', [], { route, confirmed: true });
-  expect(addMessage).not.toHaveBeenCalled();
 });
 
 describe('image attachments', () => {
@@ -300,7 +308,7 @@ describe('image attachments', () => {
       function Harness() {
         handlers = useInputHandlers(null,
           { id: 'main', kind: 'primary', agent, activityStream: new ActivityStream(), isAvailable: () => true },
-          { addMessage: vi.fn(), setContextUsage: vi.fn() } as unknown as AppActions);
+          { addMessage: vi.fn(), setContextUsage: vi.fn() } as unknown as AppActions, terminal);
         return null;
       }
       mounted.push(render(<Harness />, { stdout: new FakeStdout() as unknown as NodeJS.WriteStream,

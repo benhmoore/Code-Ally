@@ -18,7 +18,7 @@ import { ToolCallState } from '@shared/index.js';
 import type { ToolCallTreeNode } from '@shared/index.js';
 import { CompactionNotice } from '../contexts/AppContext.js';
 import { basename } from 'node:path';
-import { DiffDisplay, EditCounts } from './DiffDisplay.js';
+import { DiffDisplay, diffSettings, EditCounts } from './DiffDisplay.js';
 import { formatDuration } from '../utils/timeUtils.js';
 import { getOutcomeLabel, getStatusGlyph, getStatusRole } from '../utils/statusUtils.js';
 import { formatDisplayName } from '../utils/uiHelpers.js';
@@ -448,6 +448,7 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
         && !visibility.collapsed && toolCall.diffPreview && config?.diff_display_enabled !== false && (
         <Box flexDirection="column" paddingLeft={indent.length + 4}>
           <DiffDisplay
+            {...diffSettings(config)}
             patch={toolCall.diffPreview.patch}
             tooLarge={toolCall.diffPreview.tooLarge}
             oldContent={toolCall.diffPreview.oldContent}
@@ -456,15 +457,8 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
             fileCount={toolCall.diffPreview.fileCount}
             maxLinesPerHunk={10}
             editsCount={toolCall.diffPreview.editsCount}
-            contextLines={config?.diff_display_context_lines}
-            diffTheme={config?.diff_display_theme}
-            maxHighlightBytes={config?.diff_display_max_file_size}
             reservedColumns={indent.length + 6}
-            addedColor={config?.diff_display_color_added}
-            removedColor={config?.diff_display_color_removed}
-            modifiedColor={config?.diff_display_color_modified}
             hyperlinks={hyperlinks}
-            layout={config?.diff_display_layout}
           />
         </Box>
       )}

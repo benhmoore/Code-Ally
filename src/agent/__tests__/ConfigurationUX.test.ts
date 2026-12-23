@@ -9,6 +9,7 @@ import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { ActivityEventType } from '../../types/index.js';
 import { listProviderModels, probeModelCapabilities } from '../../llm/ProviderAdapter.js';
+import { resultText } from '../commands/__tests__/helpers/resultText.js';
 
 vi.mock('../../config/paths.js', async () => ({
   ...(await vi.importActual('../../config/paths.js')),
@@ -51,26 +52,26 @@ describe('everyday settings and model commands', () => {
     manager.applyRuntimeOverrides({ api_key: 'private-provider-secret' });
     const command = new ConfigCommand();
     const overview = await command.execute([], [], registry);
-    expect(overview.response!.split('\n').length).toBeLessThan(40);
-    expect(overview.response).toContain('/config show all');
+    expect(resultText(overview).split('\n').length).toBeLessThan(40);
+    expect(resultText(overview)).toContain('/config show all');
     const detail = await command.execute(['show', 'context_size'], [], registry);
-    expect(detail.response).toContain('32768');
-    expect(detail.response).toContain('whole number');
-    expect(detail.response).toContain('/config set context_size=');
+    expect(resultText(detail)).toContain('32768');
+    expect(resultText(detail)).toContain('whole number');
+    expect(resultText(detail)).toContain('/config set context_size=');
     const secret = await command.execute(['show', 'api_key'], [], registry);
-    expect(secret.response).toContain('[REDACTED]');
-    expect(secret.response).not.toContain('private-provider-secret');
+    expect(resultText(secret)).toContain('[REDACTED]');
+    expect(resultText(secret)).not.toContain('private-provider-secret');
   });
 
   it('validates numeric values before persisting and applies a permitted 16k stress context once', async () => {
     const command = new ConfigCommand();
     const invalid = await command.execute(['set', 'context_size=0'], [], registry);
-    expect(invalid.response).toContain('at least 1');
+    expect(resultText(invalid)).toContain('at least 1');
     expect(manager.getConfig().context_size).toBe(32768);
     expect(applied).not.toHaveBeenCalled();
     const changed = await command.execute(['set', 'context_size=16384'], [], registry);
-    expect(changed.response).toContain('Saved to profile');
-    expect(changed.response).toContain('stress testing');
+    expect(resultText(changed)).toContain('Saved to profile');
+    expect(resultText(changed)).toContain('stress testing');
     expect(manager.getConfig().context_size).toBe(16384);
     expect(applied).toHaveBeenCalledExactlyOnceWith({ context_size: 16384 });
     expect(notified).toHaveBeenCalledOnce();
@@ -110,18 +111,18 @@ describe('everyday settings and model commands', () => {
     } as never);
     const command = new ConfigCommand();
     const result = await command.execute(['set', 'search_api_key=UX-FAKE-CANARY'], [], registry);
-    expect(result.response).toContain('Saved securely');
+    expect(resultText(result)).toContain('Search API key saved');
     expect(persisted).toEqual(['UX-FAKE-CANARY']);
     saveSettings.mockRejectedValueOnce(new Error('fixture storage denied'));
     const failed = await command.execute(['set', 'search_api_key=not-committed'], [], registry);
-    expect(failed.response).toContain('fixture storage denied');
+    expect(resultText(failed)).toContain('fixture storage denied');
     expect(settings.searchAPIKey).toBe('UX-FAKE-CANARY');
   });
 
   it('uses the shared model transaction for direct selection and emits one applied update', async () => {
     const result = await new ModelCommand().execute(['coding-model'], [], registry);
     expect(manager.getConfig().model).toBe('coding-model');
-    expect(result.response).toContain('Saved to profile and applied');
+    expect(result).toEqual({ kind: 'notice', text: 'Primary model set to coding-model' });
     expect(probeModelCapabilities).toHaveBeenCalledOnce();
     expect(applied).toHaveBeenCalledExactlyOnceWith({ model: 'coding-model' });
     expect(notified).toHaveBeenCalledOnce();
@@ -133,7 +134,7 @@ describe('everyday settings and model commands', () => {
     });
     const result = await new ConfigCommand().execute(['set', 'context_size=65536'], [], registry);
     expect(manager.getConfig().context_size).toBe(65536);
-    expect(result.response).toContain('Settings saved, but could not be applied');
+    expect(resultText(result)).toContain('Settings saved, but could not be applied');
     expect(notified).toHaveBeenCalledOnce();
     expect(notified.mock.calls[0]![0].data).toEqual({ context_size: 65536 });
   });
@@ -145,7 +146,7 @@ describe('everyday settings and model commands', () => {
     const command = new ConfigCommand();
     await command.execute(['set', 'context_size=65536'], [], registry);
     const retry = await command.execute(['set', 'context_size=65536'], [], registry);
-    expect(retry.response).toContain('Saved to profile and applied');
+    expect(retry).toEqual({ kind: 'notice', text: 'Saved context_size' });
     expect(applied).toHaveBeenCalledTimes(2);
     expect(applied).toHaveBeenLastCalledWith({ context_size: 65536 });
   });
@@ -157,7 +158,7 @@ describe('everyday settings and model commands', () => {
     });
     const result = await new ConfigCommand().execute(['reset'], [], registry);
     expect(manager.getConfig().context_size).toBe(32768);
-    expect(result.response).toContain('Defaults saved, but could not be applied');
+    expect(resultText(result)).toContain('Defaults saved, but could not be applied');
     expect(notified).toHaveBeenCalledOnce();
   });
 
@@ -167,7 +168,7 @@ describe('everyday settings and model commands', () => {
     });
     const result = await new ModelCommand().execute(['saved-model'], [], registry);
     expect(manager.getConfig().model).toBe('saved-model');
-    expect(result.response).toContain('Model saved, but could not be applied');
+    expect(resultText(result)).toContain('Model saved, but could not be applied');
     expect(notified).toHaveBeenCalledOnce();
     expect(notified.mock.calls[0]![0].data).toEqual({ model: 'saved-model' });
   });
@@ -175,6 +176,6 @@ describe('everyday settings and model commands', () => {
   it('keeps service discovery recovery specific to the service command', async () => {
     vi.mocked(listProviderModels).mockResolvedValue({ supported: false, models: [] });
     const result = await new ModelCommand().execute(['service'], [], registry);
-    expect(result.response).toContain('/model service <name>');
+    expect(resultText(result)).toContain('/model service <name>');
   });
 });

@@ -6,6 +6,13 @@ import { truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 export const plural = (count: number, noun: string, nouns = `${noun}s`): string =>
   `${count.toLocaleString('en-US')} ${count === 1 ? noun : nouns}`;
 
+/** `512 B`, `4.1 GB` */
+export function fileSize(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const unit = Math.min(units.length - 1, Math.floor(Math.log2(Math.max(1, bytes)) / 10));
+  return `${unit ? (bytes / 1024 ** unit).toFixed(1) : bytes} ${units[unit]}`;
+}
+
 /** `~` under home, otherwise absolute. For a place that is not read from the project, such as the project itself. */
 export function homePath(path: string, home = homedir()): string {
   if (path === home) return '~';

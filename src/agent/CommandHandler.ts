@@ -3,7 +3,6 @@ import { CommandRegistry, CommandRegistryClass } from './commands/CommandRegistr
 import { Agent } from './Agent.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { Message } from '../types/index.js';
-import type { MessageMetadata } from '../types/index.js';
 import { Command } from './commands/Command.js';
 import { UndoCommand } from './commands/UndoCommand.js';
 import { ClearCommand } from './commands/ClearCommand.js';
@@ -35,17 +34,8 @@ import { SkillCommand } from './commands/SkillCommand.js';
 import { ScheduleCommand } from './commands/ScheduleCommand.js';
 import { HistoryCommand } from './commands/HistoryCommand.js';
 import { RunCommand } from './commands/RunCommand.js';
+import { failure, type CommandResult } from './commands/CommandResult.js';
 import type { CommandExecutionContext } from './commands/types.js';
-
-export interface CommandResult {
-  handled: boolean;
-  confirm?: string;
-  response?: string;
-  /** Short terminal status for routine successes. Other clients still receive the full response. */
-  confirmation?: string;
-  updatedMessages?: Message[];
-  metadata?: MessageMetadata; // Presentation hints for command responses
-}
 
 export class CommandHandler {
   readonly registry = new CommandRegistryClass();
@@ -121,66 +111,23 @@ export class CommandHandler {
     return true;
   }
 
-  /**
-   * Handle a slash command
-   *
-   * @param input - Raw input starting with "/"
-   * @param messages - Current conversation messages
-   * @returns Command result with updated messages if needed
-   */
+  /** Run a slash command. The result is undefined when the input is not one. */
   async handleCommand(
     input: string,
     messages: Message[],
     context: CommandExecutionContext,
-  ): Promise<CommandResult> {
+  ): Promise<CommandResult | undefined> {
     const parsed = this.parseCommand(input);
-
-    if (!parsed) {
-      return { handled: false };
-    }
-
+    if (!parsed) return undefined;
     const { command, args } = parsed;
-
-    // Check if this is a class-based command
-    const commandInstance = this.commands.get(command);
-    if (commandInstance) {
-      if (context.route.kind === 'child' && commandInstance.scope === 'primary-conversation') {
-        return {
-          handled: true,
-          metadata: { isError: true },
-          response: `/${command} applies to the primary conversation. Return to main before running it.`,
-        };
-      }
-      const interactive = context.interactive ?? this.interactive;
-      const meta = this.registry.get(command);
-      // Match the longest literal action first, e.g. "clear all" before "clear".
-      const action = args.join(' ').toLowerCase();
-      const sub = meta?.subcommands?.filter(item => item.name === action || action.startsWith(item.name + ' ')
-        || item.aliases?.includes(args[0]?.toLowerCase() ?? ''))
-        .sort((a, b) => b.name.length - a.name.length)[0];
-      const tokens = sub?.name.split(' ') ?? [];
-      if (sub) args.splice(0, tokens.length, ...tokens);
-      if (interactive && !context.confirmed && (meta?.destructive || (sub && sub.destructive))) {
-        if (sub && args.length === tokens.length && sub.args?.includes('<')) {
-          return { handled: true, response: 'Usage: /' + command + ' ' + sub.name + ' ' + sub.args };
-        }
-        const selected = sub ?? meta!;
-        const target = args.slice(tokens.length).join(' ');
-        if (target && (!sub || !sub.args)) {
-          return { handled: true, response: 'Usage: /' + [command, ...tokens].join(' ') };
-        }
-        const confirm = selected.confirmation?.(target) ?? selected.description + (target ? ' · ' + target : '') + '?';
-        return { handled: true, confirm };
-      }
-      return commandInstance.execute(args, messages, this.serviceRegistry, { ...context, interactive });
+    const instance = this.commands.get(command);
+    if (!instance) return failure(`Unknown command: /${command}. Type /help for available commands.`);
+    if (context.route.kind === 'child' && instance.scope === 'primary-conversation') {
+      return failure(`/${command} applies to the primary conversation. Return to main before running it.`);
     }
-
-    // Unknown command
-    return {
-      handled: true,
-      metadata: { isError: true },
-      response: `Unknown command: /${command}. Type /help for available commands.`,
-    };
+    return instance.execute(args, messages, this.serviceRegistry, {
+      ...context, interactive: context.interactive ?? this.interactive,
+    });
   }
 
   /**

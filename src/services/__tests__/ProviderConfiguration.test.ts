@@ -11,6 +11,7 @@ import { MODEL_PROVIDERS, getModelProvider } from '../../config/providers.js';
 import { createModelClient } from '../../llm/createModelClient.js';
 import { SetupWizard } from '../SetupWizard.js';
 import { applyRuntimeConfigUpdates } from '../RuntimeConfigSync.js';
+import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
 
 vi.mock('../../config/paths.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -83,7 +84,7 @@ describe('provider configuration across user entry points', () => {
     registry.registerInstance('service_model_client', service);
     await manager.setValue('api_key', 'old-provider-secret');
     const result = await command.execute(['set', 'provider=rapid-mlx'], [], registry);
-    expect(result.response).not.toContain('Error:');
+    expect(result.kind).not.toBe('error');
     expect(manager.getConfig()).toMatchObject({
       provider: 'rapid-mlx',
       endpoint: 'http://127.0.0.1:8000',
@@ -114,12 +115,12 @@ describe('provider configuration across user entry points', () => {
   it('preserves explicit endpoints and does not leak API keys in display or completions', async () => {
     await manager.setValues({ endpoint: 'http://127.0.0.1:9999', api_key: 'private-key' });
     const shown = await command.execute(['show', 'api_key'], [], registry);
-    expect(shown.response).toContain('api_key');
-    expect(shown.response).not.toContain('private-key');
+    expect(resultText(shown)).toContain('api_key');
+    expect(resultText(shown)).not.toContain('private-key');
     expect(JSON.stringify(await complete('/config set api'))).not.toContain('private-key');
     expect(await complete('/config set api_key=')).toEqual([]);
     const changed = await command.execute(['set', 'api_key=new-private-key'], [], registry);
-    expect(changed.response).not.toContain('private-key');
+    expect(resultText(changed)).not.toContain('private-key');
     expect(await readFile(join(directory, 'config.json'), 'utf8')).not.toContain('private-key');
     await manager.setValue('provider', 'rapid-mlx');
     expect(manager.getValue('endpoint')).toBe('http://127.0.0.1:9999');
@@ -175,7 +176,7 @@ describe('provider configuration across user entry points', () => {
       getModelIdentityChangeBlock: () => 'Provider-native state requires a new session',
     });
     const result = await command.execute(['set', 'provider=rapid-mlx'], [], registry);
-    expect(result.response).toContain('new session');
+    expect(resultText(result)).toContain('new session');
     expect(manager.getValue('provider')).toBe('ollama');
   });
 
@@ -188,7 +189,7 @@ describe('provider configuration across user entry points', () => {
     expect(manager.getValue('temperature')).toBeUndefined();
     expect(manager.getValue('provider')).toBe('rapid-mlx');
     const result = await command.execute(['reset', 'not-a-setting'], [], registry);
-    expect(result.response).toContain('Unknown config key');
+    expect(resultText(result)).toContain('Unknown config key');
     expect(manager.getValue('provider')).toBe('rapid-mlx');
   });
 });

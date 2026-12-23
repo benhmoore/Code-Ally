@@ -8,8 +8,7 @@
  * conversation, and Esc to return to main.
  *
  * Display-only: keyboard handling lives in InputPrompt's `fleet` key scope and
- * is driven by the `focused` / `selectedIndex` props (the same pattern as
- * SessionSelector and the other list selectors).
+ * is driven by the `focused` / `selectedIndex` props.
  *
  * The selectable list is [main, ...agents]; selectedIndex 0 === 'main'.
  */

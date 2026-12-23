@@ -7,7 +7,7 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata } from './types.js';
 
@@ -20,7 +20,6 @@ export class FocusCommand extends Command {
     subcommands: [
       { name: '<path>', description: 'Set focus to directory' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -29,7 +28,6 @@ export class FocusCommand extends Command {
 
   readonly name = FocusCommand.metadata.name;
   readonly description = FocusCommand.metadata.description;
-  protected readonly useYellowOutput = FocusCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
@@ -38,7 +36,7 @@ export class FocusCommand extends Command {
   ): Promise<CommandResult> {
     const focusManager = serviceRegistry.get('focus_manager');
     if (!focusManager) {
-      return this.createError('Focus feature not available');
+      return failure('Focus feature not available');
     }
 
     const path = args.join(' ').trim();
@@ -48,15 +46,15 @@ export class FocusCommand extends Command {
 
       if (focused) {
         const display = focusManager.getFocusDisplay();
-        return this.createResponse(
+        return report(
           `Currently focused on: ${display}\n\nUsage:\n  /focus <path>  - Set focus\n  /defocus       - Clear focus`
         );
       } else {
-        return this.createResponse('No focus is currently set.\n\nUsage: /focus <path>');
+        return report('No focus is currently set.\n\nUsage: /focus <path>');
       }
     }
 
     const result = await focusManager.setFocus(path);
-    return result.success ? this.createConfirmation(result.message) : this.createResponse(result.message);
+    return result.success ? notice(result.message) : failure(result.message);
   }
 }

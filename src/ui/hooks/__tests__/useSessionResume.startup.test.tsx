@@ -12,7 +12,7 @@ import { SessionRuntime } from '@services/SessionRuntime.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { SessionReplayData } from '@services/SessionRestoreCoordinator.js';
 import type { AppActions } from '../../contexts/AppContext.js';
-import { useSessionResume } from '../useSessionResume.js';
+import { resumeSavedSession, useSessionResume } from '../useSessionResume.js';
 
 class Output extends EventEmitter {
   columns = 100;
@@ -89,15 +89,14 @@ function setup(target: string | null = 'B') {
   };
   ServiceRegistry.getInstance().registerInstance('session_manager', manager as never);
   const messages = vi.fn();
-  const picker = vi.fn();
+  const actions = {
+    addMessage: messages,
+    repaintConversationSurface: vi.fn(),
+    setContextUsage: vi.fn(),
+  } as unknown as AppActions;
   let ready = false;
   function Harness({ request, repaint }: { request: string | null; repaint: number }) {
-    const actions = {
-      addMessage: messages,
-      repaintConversationSurface: () => repaint,
-      setContextUsage: vi.fn(),
-    } as unknown as AppActions;
-    const result = useSessionResume(request, agent, actions, picker);
+    const result = useSessionResume(request, agent, { ...actions, repaintConversationSurface: () => repaint } as AppActions);
     useEffect(() => {
       ready = result.sessionLoaded;
     }, [result.sessionLoaded]);
@@ -117,10 +116,11 @@ function setup(target: string | null = 'B') {
     }
   );
   return {
+    agent,
+    actions,
     manager,
     resume,
     messages,
-    picker,
     ready: () => ready,
     pair: () => `${binding}:${conversation.getMessages()[0]?.content}`,
     finish: (data: SessionReplayData) => finish(data),
@@ -174,22 +174,16 @@ describe('startup session transaction', () => {
     expect(f.pair()).toBe('A:A');
   });
 
-  it('does not open a stale interactive startup picker after its target is replaced', async () => {
+  it('tells whoever asked why a saved session could not be continued', async () => {
     const f = setup(null);
-    let finish!: (sessions: never[]) => void;
-    f.manager.getSessionsInfoByDirectory.mockImplementationOnce(
-      () =>
-        new Promise(resolve => {
-          finish = resolve;
-        })
-    );
-    f.rerender('interactive');
-    await vi.waitFor(() => expect(f.manager.getSessionsInfoByDirectory).toHaveBeenCalledOnce());
-    f.rerender(null);
-    await new Promise<void>(resolve => setImmediate(resolve));
-    finish([]);
-    await new Promise<void>(resolve => setImmediate(resolve));
-    expect(f.picker).not.toHaveBeenCalled();
+    f.manager.getSessionData.mockRejectedValueOnce(new Error('corrupt session'));
+    await expect(resumeSavedSession('B', f.agent, f.actions)).rejects.toThrow('corrupt session');
+    expect(f.messages).not.toHaveBeenCalled();
     expect(f.pair()).toBe('A:A');
+    const continued = resumeSavedSession('B', f.agent, f.actions);
+    await vi.waitFor(() => expect(f.manager.getSessionData).toHaveBeenCalledTimes(2));
+    f.finish({ messages: [{ id: 'b', role: 'user', content: 'B' }] });
+    await continued;
+    expect(f.pair()).toBe('B:B');
   });
 });

@@ -7,7 +7,7 @@
  * - Descriptions for each completion
  */
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { Box, Text } from 'ink';
 import { Completion } from '@services/CompletionProvider.js';
 import { hint, KeyHints } from '../keys/KeyHints.js';
@@ -16,8 +16,11 @@ import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
-import { centeredWindow, visibleItemBudget } from '../utils/layout.js';
+import { slideWindow } from '../utils/layout.js';
 import { getCompletionAcceptDecision } from '../utils/inputInteraction.js';
+
+/** The prompt, the footer and the end of the conversation stay in view. */
+const ROWS_AROUND = 10;
 
 export interface CompletionDropdownProps {
   /** Available completions */
@@ -42,6 +45,7 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
   const theme = useTheme();
   const terminalRows = useTerminalRows();
   const width = useInnerWidth();
+  const start = useRef(0);
 
   if (!visible || completions.length === 0) {
     return null;
@@ -73,11 +77,10 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
     );
   }
 
-  const visibleCount = Math.min(
-    maxHeight,
-    visibleItemBudget(terminalRows, { chromeRows: 10, maximum: maxHeight })
-  );
-  const window = centeredWindow(completions, selectedIndex, visibleCount);
+  const size = Math.max(1, Math.min(maxHeight, terminalRows - ROWS_AROUND));
+  start.current = slideWindow({ start: start.current, size, count: completions.length, selected: selectedIndex });
+  const above = start.current;
+  const below = completions.length - above - size;
 
   return (
     <Box flexDirection="column" marginTop={1} paddingLeft={1} width="100%">
@@ -89,15 +92,15 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
         </Box>
 
         {/* Scroll indicator */}
-        {window.above > 0 && (
+        {above > 0 && (
           <Box justifyContent="center">
-            <Text dimColor>↑ {window.above} more</Text>
+            <Text dimColor>↑ {above} more</Text>
           </Box>
         )}
 
         {/* Completion items */}
-        {window.items.map((completion, idx) => {
-          const actualIndex = window.start + idx;
+        {completions.slice(above, above + size).map((completion, idx) => {
+          const actualIndex = above + idx;
           const isSelected = actualIndex === selectedIndex;
 
           return (
@@ -134,9 +137,9 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
         })}
 
         {/* Scroll indicator */}
-        {window.below > 0 && (
+        {below > 0 && (
           <Box justifyContent="center">
-            <Text dimColor>↓ {window.below} more</Text>
+            <Text dimColor>↓ {below} more</Text>
           </Box>
         )}
 

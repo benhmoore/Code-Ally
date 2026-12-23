@@ -26,12 +26,14 @@ import { logger } from '@services/Logger.js';
 import { PERMISSION_MESSAGES } from '@config/constants.js';
 import { sendTerminalNotification } from '../../utils/terminal.js';
 import { fileToBase64, isImageFile } from '@utils/imageUtils.js';
+import { formatError } from '@utils/errorUtils.js';
 import { resolvePath } from '@utils/pathUtils.js';
 import { hasImageAttachments, resolveImageAttachments } from '@services/ImageAttachments.js';
 import { grantUserReferencedPaths } from '@security/UserReferencedPaths.js';
 import { ModelCapabilitiesIndex } from '@services/ModelCapabilitiesIndex.js';
 import { UserShortcutService } from '@services/UserShortcutService.js';
 import { MentionAttachmentService } from '@services/MentionAttachmentService.js';
+import type { SurfaceRequest } from '../pages/page.js';
 import type { ConversationRoute } from '@services/ConversationRoute.js';
 import type { Message } from '@shared/index.js';
 import { redactSensitiveConfigCommand, redactSensitiveConfigCommandsInText } from '@config/configCommandPrivacy.js';
@@ -49,12 +51,22 @@ export interface InputHandlers {
   handleFollowUp: (input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }) => Promise<void>;
 }
 
+/** What a command result can ask of the terminal. */
+export interface CommandTerminal {
+  open(surface: SurfaceRequest): void;
+  /** Put text in the prompt. */
+  insert(text: string): void;
+  /** Continue a saved session. Rejects with the reason when that fails. */
+  resume(sessionId: string): Promise<void>;
+}
+
 /**
  * Create input handler functions
  *
  * @param commandHandler - The command handler instance
  * @param route - Immutable target conversation and its scoped activity stream
  * @param actions - App context actions
+ * @param terminal - Where command results go that are not messages
  * @returns Input handler functions
  *
  * @example
@@ -62,7 +74,8 @@ export interface InputHandlers {
  * const { handleInput, handleInterjection } = useInputHandlers(
  *   commandHandler,
  *   route,
- *   actions
+ *   actions,
+ *   terminal
  * );
  *
  * <InputPrompt
@@ -75,7 +88,7 @@ export const useInputHandlers = (
   commandHandler: CommandHandler | null,
   route: ConversationRoute,
   actions: AppActions,
-  confirmCommand?: (description: string, accept: () => Promise<void>) => void,
+  terminal: CommandTerminal,
 ): InputHandlers => {
   const ensureRouteAvailable = useCallback(() => {
     if (route.isAvailable()) return true;
@@ -100,10 +113,38 @@ export const useInputHandlers = (
     });
   }, [actions, route]);
 
+  /** False when the input is not a command. */
+  const runCommand = useCallback(async (input: string): Promise<boolean> => {
+    if (!commandHandler) return false;
+    // A command that answers in the conversation is shown above its answer.
+    const answer = (content: string, metadata: Message['metadata']) => {
+      addDisplayMessage({ role: 'user', content: redactSensitiveConfigCommand(input) });
+      addDisplayMessage({ role: 'assistant', content: redactSensitiveConfigCommandsInText(content), metadata });
+    };
+    try {
+      const messages = route.agent.getMessages().filter(message => message.role !== 'system') as Message[];
+      const result = await commandHandler.handleCommand(input, messages, { route });
+      if (!result) return false;
+      switch (result.kind) {
+        case 'none': break;
+        case 'notice': confirmActivity(route.activityStream, result.text); break;
+        case 'report': answer(result.markdown, { isCommandResponse: true }); break;
+        case 'error': answer(result.message, { isError: true }); break;
+        case 'open': terminal.open(result.surface); break;
+        case 'confirm': terminal.open({ kind: 'confirm', confirmation: result.confirmation }); break;
+        case 'insert': terminal.insert(result.text); break;
+        case 'resume': await terminal.resume(result.sessionId); break;
+      }
+    } catch (error) {
+      answer(formatError(error), { isError: true });
+    }
+    return true;
+  }, [addDisplayMessage, commandHandler, route, terminal]);
+
   /**
    * Handle user input (messages, commands, bash shortcuts)
    */
-  const executeInput = useCallback(async function executeInput(input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }, signal?: AbortSignal, { confirmed = false, taskWake = false } = {}): Promise<void> {
+  const executeInput = useCallback(async function executeInput(input: string, mentions?: { files?: string[]; images?: string[]; directories?: string[] }, signal?: AbortSignal, { taskWake = false } = {}): Promise<void> {
     if (signal?.aborted) return;
     if (!ensureRouteAvailable()) return;
     const serviceRegistry = ServiceRegistry.getInstance();
@@ -155,57 +196,7 @@ export const useInputHandlers = (
       }
     }
 
-    // Check for slash commands
-    if (trimmed.startsWith('/') && commandHandler) {
-      try {
-        const routeMessages = agent.getMessages().filter((message) => message.role !== 'system') as Message[];
-        const result = await commandHandler.handleCommand(trimmed, routeMessages, { route, ...(confirmed && { confirmed }) });
-        if (result.confirm) {
-          if (!confirmCommand || confirmed) throw new Error('This command requires interactive confirmation.');
-          let accepted = false;
-          confirmCommand(result.confirm, async () => {
-            if (accepted) return;
-            accepted = true;
-            await executeInput(trimmed, mentions, signal, { confirmed: true });
-          });
-          return;
-        }
-
-        if (result.handled) {
-          // InputPrompt owns recall. Opening a selector needs no transcript entry.
-          if (result.confirmation) {
-            confirmActivity(activityStream, result.confirmation);
-          } else if (result.response) {
-            addDisplayMessage({
-              role: 'user',
-              content: redactSensitiveConfigCommand(trimmed),
-            });
-            addDisplayMessage({
-              role: 'assistant',
-              content: redactSensitiveConfigCommandsInText(result.response),
-              metadata: result.metadata, // Pass command metadata for styling
-            });
-          }
-
-          // Add any updated messages (e.g., system reminders) to both UI and Agent
-          if (result.updatedMessages) {
-            result.updatedMessages.forEach(msg => {
-              agent.addMessage(msg);    // Agent context for LLM
-            });
-          }
-
-          return;
-        }
-      } catch (error) {
-        // Add error message for failed command
-        addDisplayMessage({
-          role: 'assistant',
-          metadata: { isError: true },
-          content: redactSensitiveConfigCommandsInText(`Command error: ${error instanceof Error ? error.message : 'Unknown error'}`),
-        });
-        return;
-      }
-    }
+    if (trimmed.startsWith('/') && await runCommand(trimmed)) return;
 
     // Add user message
     if (trimmed) {
@@ -401,7 +392,7 @@ export const useInputHandlers = (
         sendTerminalNotification();
       }
     }
-  }, [addDisplayMessage, commandHandler, ensureRouteAvailable, route, actions, confirmCommand]);
+  }, [addDisplayMessage, ensureRouteAvailable, runCommand, route, actions]);
 
   const handleTaskWake = useCallback((input: string) => {
     return route.agent.getSession().submit(input, {

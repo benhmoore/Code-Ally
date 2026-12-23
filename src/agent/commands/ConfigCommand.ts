@@ -1,4 +1,3 @@
-import { publicConfigPatch } from '@config/metadata.js';
 /**
  * ConfigCommand - Manage configuration
  *
@@ -9,12 +8,12 @@ import { Command } from './Command.js';
 import type { Config, Message } from '@shared/index.js';
 import { ActivityEventType } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import type { IntegrationStore } from '@services/IntegrationStore.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
-import { formatConfigValue } from '@config/metadata.js';
+import { formatConfigValue, publicConfigPatch } from '@config/metadata.js';
 import { DEFAULT_CONFIG, validateConfigValue } from '@config/defaults.js';
 import { presentConfiguration } from '@config/configPresentation.js';
 import { SEARCH_PROVIDER_INFO } from '../../types/integration.js';
@@ -40,9 +39,6 @@ export class ConfigCommand extends Command {
       { name: 'set', description: 'Set a config value', args: '<key>=<value>' },
       {
         name: 'reset', destructive: true, description: 'Reset app settings or one named setting to defaults', args: '[key]',
-        confirmation: key => key
-          ? 'Reset ' + key + ' to its default value?'
-          : 'Reset app settings to defaults, including saved model connections and credentials? Search settings are retained.',
       },
     ],
   };
@@ -53,11 +49,10 @@ export class ConfigCommand extends Command {
 
   readonly name = ConfigCommand.metadata.name;
   readonly description = ConfigCommand.metadata.description;
-  protected readonly useYellowOutput = ConfigCommand.metadata.useYellowOutput ?? false;
 
   async execute(args: string[], _messages: Message[], serviceRegistry: ServiceRegistry, context?: CommandExecutionContext): Promise<CommandResult> {
-    if (!args.length && context?.interactive && serviceRegistry.get('activity_stream')) {
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'config' });
+    if (!args.length && context?.interactive) {
+      return open({ kind: 'config' });
     }
     const argString = args.join(' ').trim();
 
@@ -71,41 +66,44 @@ export class ConfigCommand extends Command {
     }
 
     if (!subcommand) {
-      return this.createError('Invalid config command');
+      return failure('Invalid config command');
     }
 
     if (subcommand.toLowerCase() === 'setup') {
-      serviceRegistry.get('activity_stream')?.emit({
-        id: `setup_${Date.now()}`,
-        type: ActivityEventType.SETUP_WIZARD_REQUEST,
-        timestamp: Date.now(),
-        data: {},
-      });
-      return { handled: true };
+      return open({ kind: 'setup' });
     }
 
     if (subcommand.toLowerCase() === 'reset') {
-      if (parts.length > 2) return this.createError('Use /config reset [key]');
+      if (parts.length > 2) return failure('Use /config reset [key]');
       const key = parts[1];
-      if (key === 'model_connections') return this.createError('Manage endpoints with /connections.');
+      if (key === 'model_connections') return failure('Manage endpoints with /connections.');
+      const askToReset = (setting: keyof Config, reset: () => Promise<CommandResult>) => this.askFirst(context, {
+        question: `Reset ${setting}?`,
+        effect: `It goes back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}.`,
+        verb: 'Reset',
+      }, reset);
       if (key) {
         if (!Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG, key))
-          return this.createError(`Unknown config key '${key}'`);
+          return failure(`Unknown config key '${key}'`);
         const setting = key as keyof Config;
         if (INTEGRATION_STORE_FIELDS.includes(setting as IntegrationStoreField)) {
-          return this.handleIntegrationStoreSet(
+          return askToReset(setting, () => this.handleIntegrationStoreSet(
             setting as IntegrationStoreField,
             JSON.stringify(DEFAULT_CONFIG[setting]),
             serviceRegistry
-          );
+          ));
         }
         const block = this.identityChangeBlock(serviceRegistry, { [setting]: DEFAULT_CONFIG[setting] });
-        if (block) return this.createError(block);
+        if (block) return failure(block);
         const manager = serviceRegistry.get('config_manager');
-        if (!manager) return this.createError('Configuration manager not available');
-        return this.persistConfigChange(serviceRegistry, () => manager.resetField(setting));
+        if (!manager) return failure('Configuration manager not available');
+        return askToReset(setting, () => this.persistConfigChange(serviceRegistry, () => manager.resetField(setting)));
       }
-      return this.handleConfigReset(serviceRegistry);
+      return this.askFirst(context, {
+        question: 'Reset all settings?',
+        effect: 'They go back to the defaults, and saved model connections and their keys are deleted. Web search settings are kept.',
+        verb: 'Reset',
+      }, () => this.handleConfigReset(serviceRegistry));
     }
 
     if (subcommand.toLowerCase() === 'set') {
@@ -114,20 +112,20 @@ export class ConfigCommand extends Command {
       return this.handleConfigSet(kvString, serviceRegistry);
     }
 
-    return this.createError(
+    return failure(
       'Invalid format. Use /config, /config setup, /config set key=value, or /config reset [key]'
     );
   }
 
   private async handleConfigView(serviceRegistry: ServiceRegistry, query?: string): Promise<CommandResult> {
     const manager = serviceRegistry.get('config_manager');
-    if (!manager) return this.createError('Configuration manager not available');
+    if (!manager) return failure('Configuration manager not available');
     const search = await this.getSearchConfig(serviceRegistry.get('integration_store') ?? undefined);
     const config = { ...manager.getConfig(), search_provider: search.provider, search_api_key: search.apiKey };
     const content = presentConfiguration(config, query);
     return content
-      ? { handled: true, response: content }
-      : this.createError(
+      ? report(content)
+      : failure(
           `No setting or category matches '${query}'. Use /config show all or /config show context_size.`
         );
   }
@@ -146,7 +144,7 @@ export class ConfigCommand extends Command {
     write: () => Promise<{ key: string; oldValue: unknown; newValue: unknown }>
   ): Promise<CommandResult> {
     const manager = registry.get('config_manager');
-    if (!manager) return this.createError('Configuration manager not available');
+    if (!manager) return failure('Configuration manager not available');
     let committed: Partial<Config> | undefined;
     try {
       const before = manager.getConfig();
@@ -173,15 +171,15 @@ export class ConfigCommand extends Command {
         key === 'setup_completed'
           ? 'Saved to profile. Takes effect at the next launch.'
           : 'Saved to profile and applied to subsequent work.';
-      return this.createResponse(
+      if (updates.provider === undefined && !smallWindow && key !== 'setup_completed') return notice(`Saved ${key}`);
+      return report(
         `Configuration updated: ${key}\n${phase}\n  Previous: ${formatConfigValue(key as keyof Config, oldValue)}\n  Current: ${formatConfigValue(key as keyof Config, newValue)}` +
           (updates.provider !== undefined
             ? `\nEndpoint: ${after.endpoint}\nChoose a model with /model. Configure credentials with /config setup.`
             : '') +
           (smallWindow
             ? '\nFor everyday coding, use context_size=32768 or larger. This smaller window is useful for stress testing.'
-            : ''),
-        updates.provider !== undefined || smallWindow || key === 'setup_completed' ? undefined : `Saved ${key}`
+            : '')
       );
     } catch (error) {
       if (committed) {
@@ -191,11 +189,11 @@ export class ConfigCommand extends Command {
           timestamp: Date.now(),
           data: publicConfigPatch(committed),
         });
-        return this.createError(
+        return failure(
           `Settings saved, but could not be applied: ${formatError(error)}\nRestart Ally to use the saved settings, or retry the change.`
         );
       }
-      return this.createError(formatError(error));
+      return failure(formatError(error));
     }
   }
 
@@ -213,7 +211,7 @@ export class ConfigCommand extends Command {
     const configManager = serviceRegistry.get('config_manager');
 
     if (!configManager) {
-      return this.createError('Configuration manager not available');
+      return failure('Configuration manager not available');
     }
 
     const trimmed = kvString.trim();
@@ -239,7 +237,7 @@ export class ConfigCommand extends Command {
       const validation = validateConfigValue(parsed.key, parsedValue);
       if (validation.valid) {
         const block = this.identityChangeBlock(serviceRegistry, { [parsed.key]: validation.coercedValue });
-        if (block) return this.createError(block);
+        if (block) return failure(block);
       }
     }
 
@@ -285,10 +283,7 @@ export class ConfigCommand extends Command {
     lines.push('Usage: `/config set search_provider=<provider>`');
     lines.push('Then:  `/config set search_api_key=<your-key>`');
 
-    return {
-      handled: true,
-      response: lines.join('\n'),
-    };
+    return report(lines.join('\n'));
   }
 
   /**
@@ -302,7 +297,7 @@ export class ConfigCommand extends Command {
     const integrationStore = serviceRegistry.get('integration_store');
 
     if (!integrationStore) {
-      return this.createError('Integration store not available');
+      return failure('Integration store not available');
     }
 
     try {
@@ -318,49 +313,34 @@ export class ConfigCommand extends Command {
         // Validate provider value
         const validation = validateConfigValue('search_provider', parsedValue);
         if (!validation.valid) {
-          return this.createError(validation.error || 'Invalid search provider');
+          return failure(validation.error || 'Invalid search provider');
         }
 
         const oldValue = currentSettings.searchProvider;
         await updateSearchConfiguration(integrationStore, 'search_provider', validation.coercedValue);
 
-        // If switching to a provider that requires API key and none set, remind user
         const providerInfo = SEARCH_PROVIDER_INFO[validation.coercedValue as keyof typeof SEARCH_PROVIDER_INFO];
-        let note = '';
-        if (providerInfo?.requiresAPIKey && !currentSettings.searchAPIKey) {
-          note = `\n\nNote: ${providerInfo.displayName} requires an API key.`;
-          note += `\nUse: /config set search_api_key=<your-key>`;
-          if (providerInfo.signupURL) {
-            note += `\nGet one at: ${providerInfo.signupURL}`;
-          }
-        }
-
-        return this.createResponse(
-          `Configuration updated: search_provider\nSaved securely and applied to subsequent searches.\n  Old value: "${oldValue}"\n  New value: "${validation.coercedValue}"${note}`,
-          note ? undefined : `Search provider set to ${validation.coercedValue}`
+        if (!providerInfo?.requiresAPIKey || currentSettings.searchAPIKey) return notice(`Search provider set to ${validation.coercedValue}`);
+        return report(
+          `Configuration updated: search_provider\nSaved securely and applied to subsequent searches.\n  Old value: "${oldValue}"\n  New value: "${validation.coercedValue}"` +
+          `\n\nNote: ${providerInfo.displayName} requires an API key.\nUse: /config set search_api_key=<your-key>` +
+          (providerInfo.signupURL ? `\nGet one at: ${providerInfo.signupURL}` : '')
         );
       } else if (key === 'search_api_key') {
         // Handle API key - validate it's a string
         const validation = validateConfigValue('search_api_key', parsedValue);
         if (!validation.valid) {
-          return this.createError(validation.error || 'Invalid API key');
+          return failure(validation.error || 'Invalid API key');
         }
-
-        const oldValue = currentSettings.searchAPIKey;
-        const oldDisplay = oldValue ? `****${oldValue.slice(-4)}` : 'null';
-        const newDisplay = validation.coercedValue ? `****${String(validation.coercedValue).slice(-4)}` : 'null';
 
         await updateSearchConfiguration(integrationStore, 'search_api_key', validation.coercedValue);
 
-        return this.createResponse(
-          `Configuration updated: search_api_key\nSaved securely and applied to subsequent searches.\n  Old value: "${oldDisplay}"\n  New value: "${newDisplay}"`,
-          validation.coercedValue ? 'Search API key saved' : 'Search API key cleared'
-        );
+        return notice(validation.coercedValue ? 'Search API key saved' : 'Search API key cleared');
       }
 
-      return this.createError(`Unknown integration field: ${key}`);
+      return failure(`Unknown integration field: ${key}`);
     } catch (error) {
-      return this.createError(`Failed to update ${key}: ${formatError(error)}`);
+      return failure(`Failed to update ${key}: ${formatError(error)}`);
     }
   }
 
@@ -368,7 +348,7 @@ export class ConfigCommand extends Command {
     const configManager = serviceRegistry.get('config_manager');
 
     if (!configManager) {
-      return this.createError('Configuration manager not available');
+      return failure('Configuration manager not available');
     }
 
     let committed: Partial<Config> | undefined;
@@ -379,7 +359,7 @@ export class ConfigCommand extends Command {
           model: DEFAULT_CONFIG.model,
           endpoint: DEFAULT_CONFIG.endpoint,
         }) ?? serviceRegistry.get('agent_pool')?.getModelIdentityChangeBlock(DEFAULT_CONFIG);
-      if (block) return this.createError(block);
+      if (block) return failure(block);
       const changes = await configManager.reset();
       const changedKeys = Object.keys(changes);
 
@@ -398,7 +378,7 @@ export class ConfigCommand extends Command {
         data: publicConfigPatch(updates),
       });
 
-      return this.createResponse(
+      return report(
         `Configuration reset to defaults. ${changedKeys.length} settings changed. Saved to profile; live settings refreshed.\nSearch integration settings are retained; reset them by name with /config reset search_provider or /config reset search_api_key.\nUse /config to review.`
       );
     } catch (error) {
@@ -409,11 +389,11 @@ export class ConfigCommand extends Command {
           timestamp: Date.now(),
           data: publicConfigPatch(committed),
         });
-        return this.createError(
+        return failure(
           `Defaults saved, but could not be applied: ${formatError(error)}\nRestart Ally to use the saved defaults.`
         );
       }
-      return this.createError(`Error resetting configuration: ${formatError(error)}`);
+      return failure(`Error resetting configuration: ${formatError(error)}`);
     }
   }
 }

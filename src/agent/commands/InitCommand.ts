@@ -3,10 +3,9 @@
  */
 
 import { Command } from './Command.js';
-import { ActivityEventType } from '@shared/index.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { open, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata } from './types.js';
 
@@ -27,29 +26,8 @@ export class InitCommand extends Command {
   async execute(
     _args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    _serviceRegistry: ServiceRegistry
   ): Promise<CommandResult> {
-    const activityStream = serviceRegistry.get('activity_stream');
-
-    if (!activityStream || typeof (activityStream as any).emit !== 'function') {
-      return {
-        handled: true,
-        response: 'Setup wizard not available.',
-      };
-    }
-
-    // Emit setup wizard request event
-    const requestId = `setup_wizard_${Date.now()}`;
-
-    (activityStream as any).emit({
-      id: requestId,
-      type: ActivityEventType.SETUP_WIZARD_REQUEST,
-      timestamp: Date.now(),
-      data: {
-        requestId,
-      },
-    });
-
-    return { handled: true };
+    return open({ kind: 'setup' });
   }
 }

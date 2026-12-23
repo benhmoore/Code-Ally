@@ -7,17 +7,16 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import type { MCPServerManager } from '@mcp/MCPServerManager.js';
 import { MCPServerStatus } from '@mcp/types.js';
 import { applyConfigDefaults } from '@mcp/MCPConfig.js';
 import { MCP_PRESETS, MCP_PRESET_ORDER, buildConfigFromPreset } from '@mcp/MCPPresets.js';
 import { deriveServerName, parseKeyValuePairs, parseImportPayload, parseServerObject } from '@mcp/MCPServerSpec.js';
 import type { ImportResult } from '@mcp/MCPServerSpec.js';
-import { ActivityEventType } from '@shared/index.js';
 import { addAndConnectServer, runServerAction } from '@mcp/serverActions.js';
 import { plural } from '@ui/theme/format.js';
 import { GLYPHS, SPINNERS } from '@ui/theme/glyphs.js';
@@ -38,7 +37,6 @@ export class MCPCommand extends Command {
       { name: 'remove', destructive: true, description: 'Remove server and config', args: '<name>' },
       { name: 'tools', description: 'List discovered tools', args: '[name]' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -47,20 +45,19 @@ export class MCPCommand extends Command {
 
   readonly name = MCPCommand.metadata.name;
   readonly description = MCPCommand.metadata.description;
-  protected readonly useYellowOutput = MCPCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
     _messages: Message[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     const argString = args.join(' ').trim();
     const parts = argString.split(/\s+/);
     const subcommand = parts[0];
 
     if (!subcommand) {
-      if (!serviceRegistry.get('activity_stream')) return this.listServers(serviceRegistry);
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.MCP_MANAGE_REQUEST, {});
+      return context?.interactive ? open({ kind: 'mcp' }) : this.listServers(serviceRegistry);
     }
 
     const action = subcommand.toLowerCase();
@@ -74,21 +71,30 @@ export class MCPCommand extends Command {
       case 'restart':
       case 'remove': {
         const name = parts.slice(1).join(' ').trim();
-        if (!name) return this.createError(`Server name required. Use \`/mcp ${action} <name>\``);
-        try {
-          return this.createConfirmation(await runServerAction(serviceRegistry, action, name));
-        } catch (error) {
-          return this.createError(`Failed to ${action} '${name}': ${formatError(error)}`);
-        }
+        if (!name) return failure(`Server name required. Use /mcp ${action} <name>`);
+        const run = async () => {
+          try {
+            return notice(await runServerAction(serviceRegistry, action, name));
+          } catch (error) {
+            return failure(`Failed to ${action} '${name}': ${formatError(error)}`);
+          }
+        };
+        if (action !== 'remove') return run();
+        if (!this.getManager(serviceRegistry)?.getServerConfig(name)) return failure(`No server named '${name}'`);
+        return this.askFirst(context, {
+          question: `Remove "${name}"?`,
+          effect: 'It is disconnected and deleted from your profile.',
+          verb: 'Remove',
+        }, run);
       }
       case 'add':
-        return this.addServer(parts.slice(1), serviceRegistry);
+        return this.addServer(parts.slice(1), serviceRegistry, context);
       case 'import':
         return this.importServers(parts.slice(1).join(' ').trim(), serviceRegistry);
       case 'tools':
         return this.listTools(parts.slice(1).join(' ').trim(), serviceRegistry);
       default:
-        return this.showHelp();
+        return failure(`Unknown mcp subcommand: ${subcommand}. Use /help mcp.`);
     }
   }
 
@@ -98,11 +104,11 @@ export class MCPCommand extends Command {
 
   private async listServers(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
     const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
+    if (!manager) return failure('MCP server management not available');
 
     const servers = manager.getConfiguredServers();
     if (servers.length === 0) {
-      return this.createResponse('No MCP servers configured. Use `/mcp add <name>` to add one.');
+      return report('No MCP servers configured. Use `/mcp add <name>` to add one.');
     }
 
     let output = '## MCP Servers\n\n';
@@ -122,16 +128,16 @@ export class MCPCommand extends Command {
       output += `| ${statusGlyph} ${status.status} | ${name} | ${transport} | ${toolCount} | ${autoStart} |\n`;
     }
 
-    return { handled: true, response: output };
+    return report(output);
   }
 
   private async showStatus(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
     const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
+    if (!manager) return failure('MCP server management not available');
 
     const servers = manager.getConfiguredServers();
     if (servers.length === 0) {
-      return this.createResponse('No MCP servers configured.');
+      return report('No MCP servers configured.');
     }
 
     let output = '## MCP Server Status\n\n';
@@ -159,20 +165,18 @@ export class MCPCommand extends Command {
       output += '\n';
     }
 
-    return { handled: true, response: output };
+    return report(output);
   }
 
   private async addServer(
     args: string[],
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
-    if (args.length === 0) {
-      if (!serviceRegistry.get('activity_stream')) return this.showPresets();
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.MCP_MANAGE_REQUEST, { add: true });
-    }
+    if (args.length === 0) return context?.interactive ? open({ kind: 'mcp', add: true }) : this.showPresets();
 
     const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
+    if (!manager) return failure('MCP server management not available');
 
     // Pasted JSON as the first token (e.g. `/mcp add {"mcpServers": ...}`):
     // treat the whole thing as an import payload.
@@ -186,15 +190,15 @@ export class MCPCommand extends Command {
     // `/mcp add https://host/mcp [name]` — connect now and save on success.
     if (/^https?:\/\//i.test(name)) {
       const parsed = parseServerObject({ url: name });
-      if (!parsed.ok) return this.createError(parsed.errors.join(' '));
+      if (!parsed.ok) return failure(parsed.errors.join(' '));
       const serverName = args[1] ?? deriveServerName(parsed.config);
       try {
         const { length } = await addAndConnectServer(serviceRegistry, serverName, parsed.config);
-        return this.createConfirmation(
+        return notice(
           `Added and connected '${serverName}' — ${plural(length, 'tool')} discovered`
         );
       } catch (error) {
-        return this.createError(`Could not add '${serverName}': ${formatError(error)}`);
+        return failure(`Could not add '${serverName}': ${formatError(error)}`);
       }
     }
 
@@ -211,9 +215,9 @@ export class MCPCommand extends Command {
 
       // Preset requires input but none provided — show usage
       if (preset.needsPath && !extraArg) {
-        return this.createError(
+        return failure(
           `The '${name}' server requires a directory path.\n` +
-          `Usage: \`/mcp add ${name} /path/to/directory\``
+          `Usage: /mcp add ${name} /path/to/directory`
         );
       }
       const path = preset.needsPath ? extraArg : undefined;
@@ -228,24 +232,24 @@ export class MCPCommand extends Command {
         } else {
           response += `\nUse \`/mcp start ${name}\` to connect.`;
         }
-        return this.createResponse(response);
+        return report(response);
       } catch (error) {
-        return this.createError(`Failed to add server: ${formatError(error)}`);
+        return failure(`Failed to add server: ${formatError(error)}`);
       }
     }
 
     // Not a preset — parse key=value pairs for custom config
     if (args.length < 2) {
-      return this.createError(
+      return failure(
         `Custom server '${name}' needs a command or url.\n` +
-        `Usage: \`/mcp add ${name} command=npx args=-y,@scope/server\`\n` +
-        `Or paste JSON: \`/mcp add ${name} {"command": "npx", "args": ["-y", "@scope/server"]}\``
+        `Usage: /mcp add ${name} command=npx args=-y,@scope/server\n` +
+        `Or paste JSON: /mcp add ${name} {"command": "npx", "args": ["-y", "@scope/server"]}`
       );
     }
 
     const parsed = parseKeyValuePairs(args.slice(1));
     if (!parsed.ok) {
-      return this.createError(
+      return failure(
         `Could not add '${name}':\n` +
         parsed.errors.map(e => `  • ${e}`).join('\n')
       );
@@ -261,9 +265,9 @@ export class MCPCommand extends Command {
       if (parsed.config.url) response += ` — url: ${parsed.config.url}`;
       for (const w of parsed.warnings) response += `\n⚠ ${w}`;
       response += `\nUse \`/mcp start ${name}\` to connect.`;
-      return this.createResponse(response);
+      return report(response);
     } catch (error) {
-      return this.createError(`Failed to add server: ${formatError(error)}`);
+      return failure(`Failed to add server: ${formatError(error)}`);
     }
   }
 
@@ -279,27 +283,27 @@ export class MCPCommand extends Command {
     fallbackName?: string
   ): Promise<CommandResult> {
     if (!jsonText) {
-      return this.createError(
+      return failure(
         'Paste an MCP JSON config. Example:\n' +
-        '`/mcp import {"mcpServers": {"memory": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]}}}`'
+        '/mcp import {"mcpServers": {"memory": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]}}}'
       );
     }
 
     const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
+    if (!manager) return failure('MCP server management not available');
 
     let payload: unknown;
     try {
       payload = JSON.parse(jsonText);
     } catch (error) {
-      return this.createError(`That is not valid JSON: ${formatError(error)}`);
+      return failure(`That is not valid JSON: ${formatError(error)}`);
     }
 
     const result: ImportResult = parseImportPayload(payload, fallbackName);
 
     const serverNames = Object.keys(result.servers);
     if (serverNames.length === 0 && Object.keys(result.errors).length === 0) {
-      return this.createError('No servers found in that payload.');
+      return failure('No servers found in that payload.');
     }
 
     // Persist each valid server (addServerConfig re-validates at the boundary).
@@ -336,8 +340,8 @@ export class MCPCommand extends Command {
     }
 
     return added.length > 0
-      ? this.createResponse(output.trimEnd())
-      : this.createError(output.trimEnd());
+      ? report(output.trimEnd())
+      : failure(output.trimEnd());
   }
 
   private showPresets(): CommandResult {
@@ -362,7 +366,7 @@ export class MCPCommand extends Command {
     output += '**Paste JSON from a compatible server\'s docs:**\n';
     output += '`/mcp import {"mcpServers": {"memory": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]}}}`\n';
 
-    return { handled: true, response: output };
+    return report(output);
   }
 
   private async listTools(
@@ -370,7 +374,7 @@ export class MCPCommand extends Command {
     serviceRegistry: ServiceRegistry
   ): Promise<CommandResult> {
     const manager = this.getManager(serviceRegistry);
-    if (!manager) return this.createError('MCP server management not available');
+    if (!manager) return failure('MCP server management not available');
 
     const servers = name ? [name] : manager.getConfiguredServers();
     let output = '## MCP Tools\n\n';
@@ -404,7 +408,7 @@ export class MCPCommand extends Command {
       output += 'No tools discovered. Start a server with `/mcp start <name>` first.\n';
     }
 
-    return { handled: true, response: output };
+    return report(output);
   }
 
   private statusGlyph(status: MCPServerStatus): string {
@@ -414,20 +418,5 @@ export class MCPCommand extends Command {
       case MCPServerStatus.ERROR: return GLYPHS.failed;
       case MCPServerStatus.DISCONNECTED: return GLYPHS.waiting;
     }
-  }
-
-  private showHelp(): CommandResult {
-    const meta = MCPCommand.metadata;
-    const lines = meta.subcommands!.map(sub => {
-      const cmd = sub.args
-        ? `${meta.name} ${sub.name} ${sub.args}`
-        : `${meta.name} ${sub.name}`;
-      return `\`${cmd}\`  ${sub.description}`;
-    });
-
-    return {
-      handled: true,
-      response: `**${meta.description}**\n${lines.join('\n')}`,
-    };
   }
 }

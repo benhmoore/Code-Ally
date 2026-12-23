@@ -62,7 +62,7 @@ export interface MessageMetadata {
   submittedContent?: string;
   /** Persist a system event as conversation history rather than request-only context. */
   persistent?: boolean;
-  /** Whether this is a command response that should be styled in yellow */
+  /** The answer to a slash command. Only the person at the terminal sees it. */
   isCommandResponse?: boolean;
   /** Whether this is an error message that should be styled in red */
   isError?: boolean;
@@ -299,11 +299,7 @@ export interface ToolResult {
 // Activity Stream Types
 // ===========================
 
-export type CommandMenuName = 'run' | 'instructions' | 'help' | 'config' | 'task' | 'todo' | 'memory' | 'schedule'
-  | 'skill' | 'marketplace' | 'project' | 'debug';
-
 export enum ActivityEventType {
-  COMMAND_MENU_REQUEST = 'command_menu_request',
   TOOL_CALL_START = 'tool_call_start',
   TOOL_CALL_END = 'tool_call_end',
   TOOL_PERMISSION_DECISION = 'tool_permission_decision',
@@ -341,29 +337,10 @@ export enum ActivityEventType {
   PERMISSION_DISMISSED = 'permission_dismissed',
   /** An open permission prompt changed what the agent is doing about it. */
   PERMISSION_PHASE = 'permission_phase',
-  MODEL_SELECT_REQUEST = 'model_select_request',
-  MODEL_SELECT_RESPONSE = 'model_select_response',
-  SESSION_SELECT_REQUEST = 'session_select_request',
-  SESSION_SELECT_RESPONSE = 'session_select_response',
-  REWIND_REQUEST = 'rewind_request',
-  REWIND_RESPONSE = 'rewind_response',
   TODO_UPDATE = 'todo-update',
-  UNDO_FILE_LIST_REQUEST = 'undo_file_list_request',
-  UNDO_FILE_SELECTED = 'undo_file_selected',
-  UNDO_FILE_BACK = 'undo_file_back',
-  UNDO_CONFIRM = 'undo_confirm',
-  UNDO_CANCELLED = 'undo_cancelled',
   USER_INTERRUPT_INITIATED = 'user_interrupt_initiated',
   INTERRUPT_ALL = 'interrupt_all',
   DIFF_PREVIEW = 'diff_preview',
-  SETUP_WIZARD_REQUEST = 'setup_wizard_request',
-  SETUP_WIZARD_COMPLETE = 'setup_wizard_complete',
-  SETUP_WIZARD_SKIP = 'setup_wizard_skip',
-  CONNECTIONS_REQUEST = 'connections_request',
-  MCP_MANAGE_REQUEST = 'mcp_manage_request',
-  PROJECT_WIZARD_REQUEST = 'project_wizard_request',
-  PROJECT_WIZARD_COMPLETE = 'project_wizard_complete',
-  PROJECT_WIZARD_SKIP = 'project_wizard_skip',
   CONTEXT_USAGE_UPDATE = 'context_usage_update',
   COMPACTION_START = 'compaction_start',
   COMPACTION_COMPLETE = 'compaction_complete',
@@ -372,14 +349,6 @@ export enum ActivityEventType {
   BACKGROUND_TASK_COMPLETE = 'background_task_complete',
   USER_INTERJECTION = 'user_interjection',
   INTERJECTION_ACKNOWLEDGMENT = 'interjection_acknowledgment',
-  LIBRARY_SELECT_REQUEST = 'library_select_request',
-  LIBRARY_SELECT_RESPONSE = 'library_select_response',
-  PROMPT_MESSAGE_SELECT_REQUEST = 'prompt_message_select_request',
-  PROMPT_MESSAGE_SELECT_RESPONSE = 'prompt_message_select_response',
-  PROMPT_ADD_REQUEST = 'prompt_add_request',
-  PROMPT_ADD_RESPONSE = 'prompt_add_response',
-  LIBRARY_CLEAR_CONFIRM_REQUEST = 'library_clear_confirm_request',
-  LIBRARY_CLEAR_CONFIRM_RESPONSE = 'library_clear_confirm_response',
   CONVERSATION_CLEAR = 'conversation_clear',
   STATUS_MESSAGE = 'status_message',
   TOOL_FORM_REQUEST = 'tool_form_request',

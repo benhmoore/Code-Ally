@@ -1,0 +1,343 @@
+/**
+ * The pages of one surface: what is open, what is being read or done, and
+ * where a finished action leads.
+ */
+import { formatError } from '@utils/errorUtils.js';
+import type { Notify } from '../shell/notices.js';
+import type { Next, Page, PageSource, Row, SurfaceRequest, Verb } from './page.js';
+
+/** Reading that finishes sooner is not worth a message. */
+const SLOW_MS = 150;
+
+export interface Draft {
+  text: string;
+  cursor: number;
+}
+
+export interface PageHost {
+  close(): void;
+  open(surface: SurfaceRequest): void;
+  notify: Notify;
+}
+
+interface Level {
+  id: number;
+  /** The rows that led here. A draft is kept by it, so leaving a form and returning loses nothing. */
+  path: string;
+  source: PageSource;
+  page?: Page;
+  /** Why it could not be read. */
+  failure?: string;
+  loading?: AbortController;
+  /** Long enough to say so. */
+  slow?: boolean;
+  selected?: string;
+  filter: string;
+}
+
+interface Work {
+  label: string;
+  abortable: boolean;
+  controller: AbortController;
+}
+
+export interface PageState {
+  /** Changes when another page is shown. */
+  id: number;
+  depth: number;
+  subject: string;
+  page?: Page;
+  selected?: string;
+  filter: string;
+  draft?: Draft;
+  /** Why the page could not be read. */
+  failure?: string;
+  /** Why the last action did not happen. */
+  problem?: string;
+  /** Keys that act on the page wait for this. Shown once `slow`. */
+  waiting?: { label?: string; abortable: boolean; canceling: boolean };
+  slow: boolean;
+}
+
+/** When the selected row is gone, the one that took its place. */
+function keptSelection(before: Page | undefined, after: Page | undefined, selected: string | undefined): string | undefined {
+  const [old, now] = [before, after].map(page => page && page.kind !== 'form' ? page.rows ?? [] : []);
+  const at = old!.findIndex(row => row.id === selected);
+  if (at < 0 || now!.some(row => row.id === selected)) return selected;
+  const remains = (row: Row) => now!.some(({ id }) => id === row.id);
+  return (old!.slice(at).find(remains) ?? old!.slice(0, at).findLast(remains))?.id;
+}
+
+export class PageStack {
+  private readonly levels: Level[] = [];
+  private readonly drafts = new Map<string, Draft>();
+  private readonly listeners = new Set<() => void>();
+  private nextId = 0;
+  private work?: Work;
+  private workSlow = false;
+  private problem?: string;
+  private closed = false;
+  private unwatch?: () => void;
+  private state: PageState;
+
+  constructor(sources: readonly PageSource[], private readonly host: PageHost) {
+    for (const [index, source] of sources.entries()) {
+      const level = this.add(source, String(index));
+      if (index === sources.length - 1) this.load(level);
+    }
+    this.state = this.describe();
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  readonly getState = (): PageState => this.state;
+
+  /** Follow the data of the page in front. */
+  mount(): () => void {
+    this.closed = false;
+    this.watch();
+    return () => {
+      this.closed = true;
+      this.unwatch?.();
+      this.unwatch = undefined;
+      for (const level of this.levels) level.loading?.abort();
+      // What was started finishes and is reported. Only what can stop is stopped.
+      if (this.work?.abortable) this.work.controller.abort();
+      this.work = undefined;
+    };
+  }
+
+  select(id: string): void {
+    this.top.selected = id;
+    this.problem = undefined;
+    this.changed();
+  }
+
+  filter(text: string): void {
+    this.top.filter = text;
+    this.top.selected = undefined;
+    this.problem = undefined;
+    this.changed();
+  }
+
+  write(changes: Partial<Draft>): void {
+    this.drafts.set(this.top.path, { ...this.draftOf(this.top)!, ...changes });
+    this.problem = undefined;
+    this.changed();
+  }
+
+  retry(): void {
+    this.load(this.top);
+    this.changed();
+  }
+
+  /** What Enter and a click do. */
+  activate(row: Row): void {
+    if (this.busy || row.unavailable) return;
+    this.select(row.id);
+    if (row.open) this.push(row.open.page, row.id);
+    else if (row.run) void this.perform(row.label, row.run, undefined);
+  }
+
+  submit(text: string): void {
+    const { page } = this.top;
+    if (this.busy || page?.kind !== 'form') return;
+    const value = text.trim();
+    if (!value) return this.fail('Enter a value to continue');
+    void this.perform(page.title, page.submit, value);
+  }
+
+  /** One step: stop what can be stopped, clear the filter, then the page before, then close. */
+  back(): void {
+    if (this.work?.abortable) {
+      this.work.controller.abort();
+      return this.changed();
+    }
+    // It finishes on its own, and `perform` reports it.
+    this.work = undefined;
+    if (this.top.filter) return this.filter('');
+    this.pop();
+  }
+
+  private draftOf({ path, page }: Level): Draft | undefined {
+    if (page?.kind !== 'form') return undefined;
+    const { initial = '' } = page.field;
+    return this.drafts.get(path) ?? { text: initial, cursor: initial.length };
+  }
+
+  private get top(): Level {
+    return this.levels.at(-1)!;
+  }
+
+  private get busy(): boolean {
+    return this.work !== undefined || (this.top.loading !== undefined && !this.top.page);
+  }
+
+  private add(source: PageSource, path: string): Level {
+    const level: Level = { id: this.nextId++, path, source, filter: '' };
+    this.levels.push(level);
+    return level;
+  }
+
+  private push(source: PageSource, step: string): void {
+    this.problem = undefined;
+    this.load(this.add(source, `${this.top.path}/${step}`));
+    this.watch();
+    this.changed();
+  }
+
+  private pop(steps = 1, select?: string): void {
+    if (this.levels.length <= steps) return this.close();
+    for (const level of this.levels.splice(-steps)) level.loading?.abort();
+    if (select !== undefined) this.top.selected = select;
+    this.problem = undefined;
+    // What the page after it did may have changed this one.
+    this.load(this.top);
+    this.watch();
+    this.changed();
+  }
+
+  private close(): void {
+    this.closed = true;
+    this.host.close();
+    this.changed();
+  }
+
+  private watch(): void {
+    this.unwatch?.();
+    const level = this.top;
+    this.unwatch = level.source.subscribe?.(() => {
+      this.load(level);
+      this.changed();
+    });
+  }
+
+  /** A page that is already shown stays until the new one is there. */
+  private load(level: Level): void {
+    level.loading?.abort();
+    const controller = new AbortController();
+    level.loading = controller;
+    const settle = (result: Pick<Level, 'page' | 'failure'>) => {
+      if (level.loading !== controller || controller.signal.aborted) return;
+      const selected = keptSelection(level.page, result.page, level.selected);
+      Object.assign(level, { page: undefined, failure: undefined, loading: undefined, slow: false, selected }, result);
+      this.changed();
+    };
+    const failed = (error: unknown) => settle({ failure: formatError(error) });
+    try {
+      const result = level.source.load(controller.signal);
+      if (!(result instanceof Promise)) return settle({ page: result });
+      void result.then(page => settle({ page }), failed);
+      setTimeout(() => {
+        if (level.loading !== controller || controller.signal.aborted) return;
+        level.slow = true;
+        this.changed();
+      }, SLOW_MS);
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  private fail(message: string): void {
+    this.problem = message;
+    this.changed();
+  }
+
+  private async perform<T>(label: string, verb: Verb<T>, value: T): Promise<void> {
+    const work: Work = { label, abortable: verb.abortable === true, controller: new AbortController() };
+    this.work = work;
+    this.workSlow = false;
+    this.problem = undefined;
+    this.changed();
+    const slow = setTimeout(() => {
+      if (this.work !== work) return;
+      this.workSlow = true;
+      this.changed();
+    }, SLOW_MS);
+    let next: Next;
+    try {
+      next = await verb.run(value, work.controller.signal);
+    } catch (error) {
+      if (this.work === work) {
+        this.work = undefined;
+        // Someone who cancelled knows that it did not happen.
+        if (work.controller.signal.aborted) this.changed();
+        else this.fail(formatError(error));
+      } else if (!work.controller.signal.aborted) {
+        this.host.notify(`${label}: ${formatError(error)}`, { failed: true });
+      }
+      return;
+    } finally {
+      clearTimeout(slow);
+    }
+    if (this.work === work) {
+      this.work = undefined;
+      return this.follow(next, verb.label);
+    }
+    // The page it started on is gone, so there is only the result to report.
+    this.host.notify(next.notice ?? `Finished: ${label}`);
+    if (!this.closed) this.retry();
+  }
+
+  private follow(next: Next, step: string): void {
+    if (next.notice) this.host.notify(next.notice);
+    switch (next.to) {
+      case 'stay':
+        if (next.select) this.top.selected = next.select;
+        return this.retry();
+      case 'back':
+        for (const { path } of this.levels.slice(-(next.steps ?? 1))) this.drafts.delete(path);
+        return this.pop(next.steps, next.select);
+      case 'root': {
+        this.drafts.clear();
+        for (const level of this.levels.splice(1)) level.loading?.abort();
+        if (next.select) this.top.selected = next.select;
+        this.watch();
+        return this.retry();
+      }
+      case 'close': return this.close();
+      case 'surface':
+        this.host.open(next.surface);
+        return this.changed();
+      case 'page':
+        if (next.replace) {
+          const { path } = this.levels.pop()!;
+          this.drafts.delete(path);
+          this.load(this.add(next.page, path));
+          this.watch();
+          return this.changed();
+        }
+        return this.push(next.page, step);
+    }
+  }
+
+  /** The page before stays in view until the next one is there or is slow to come. */
+  private describe(): PageState {
+    const top = this.top;
+    const before = this.levels.at(-2);
+    const arriving = top.loading !== undefined && !top.page && !top.failure;
+    const shown = arriving && !top.slow && before?.page ? before : top;
+    return {
+      id: shown.id,
+      depth: this.levels.length,
+      subject: shown.source.subject,
+      page: shown.page,
+      selected: shown.selected,
+      filter: shown.filter,
+      draft: this.draftOf(shown),
+      failure: shown.failure,
+      problem: this.problem,
+      waiting: this.work
+        ? { label: this.work.label, abortable: this.work.abortable, canceling: this.work.controller.signal.aborted }
+        : arriving ? { abortable: true, canceling: false } : undefined,
+      slow: this.work ? this.workSlow || this.work.controller.signal.aborted : top.slow === true && !top.page,
+    };
+  }
+
+  private changed(): void {
+    this.state = this.describe();
+    this.listeners.forEach(listener => listener());
+  }
+}

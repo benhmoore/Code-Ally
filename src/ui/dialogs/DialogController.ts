@@ -1,4 +1,4 @@
-/** Collect the agent's requests from the activity stream and answer each one once. */
+/** What is open: the requests of the agent, each answered once, and the surface the user opened. */
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { PermissionChoice } from '@agent/TrustManager.js';
 import type { PlanApprovalResponse } from '@services/PlanModeManager.js';
@@ -8,6 +8,7 @@ import type { PermissionRequest } from '../components/PermissionPrompt.js';
 import type { PlanApprovalRequest } from '../components/PlanApprovalPrompt.js';
 import { useActivityStreamContext } from '../contexts/ActivityContext.js';
 import { useActivityEvent } from '../hooks/useActivityEvent.js';
+import type { SurfaceRequest } from '../pages/page.js';
 import { inboxReducer, type AgentRequest, type InboxAction } from './requestInbox.js';
 
 export interface RequestAnswer {
@@ -19,6 +20,11 @@ export interface RequestAnswer {
 
 export interface DialogController {
   readonly requests: readonly AgentRequest[];
+  /** Every opening has an id of its own, so opening the same surface again starts it afresh. */
+  readonly surface?: { id: number; request: SurfaceRequest };
+  /** Open a surface in place of the one that is open. */
+  open(surface: SurfaceRequest): void;
+  close(): void;
   /** Look at the next waiting request. */
   next(): void;
   /** Send the one answer to a request and close it. A second answer does nothing. */
@@ -61,11 +67,18 @@ export function useDialogController(onInstruct: (instruction: string) => void): 
   const instruct = useRef(onInstruct);
   instruct.current = onInstruct;
 
+  const [surface, setSurface] = useState<DialogController['surface']>();
+  const open = useCallback((request: SurfaceRequest) => setSurface(previous => ({ id: (previous?.id ?? 0) + 1, request })), []);
+  const close = useCallback(() => setSurface(undefined), []);
+
   return useMemo<DialogController>(() => {
     const respond = (requestId: string, type: ActivityEventType, data: object) =>
       stream.emit({ id: `response_${requestId}`, type, timestamp: Date.now(), data: { requestId, ...data } });
     return {
       requests,
+      surface,
+      open,
+      close,
       next: () => update({ type: 'next' }),
       answer: (request, answer) => {
         if (!current.current.some(item => item.id === request.id)) return;
@@ -88,5 +101,5 @@ export function useDialogController(onInstruct: (instruction: string) => void): 
         }
       },
     };
-  }, [requests, stream, update]);
+  }, [requests, surface, open, close, stream, update]);
 }

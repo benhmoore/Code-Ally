@@ -6,9 +6,9 @@
  */
 
 import { Command } from './Command.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import type { TodoManager } from '@services/TodoManager.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
@@ -27,7 +27,6 @@ export class TodoCommand extends Command {
       { name: 'clear', destructive: true, description: 'Clear completed todos' },
       { name: 'clear all', destructive: true, description: 'Clear all todos' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -36,7 +35,6 @@ export class TodoCommand extends Command {
 
   readonly name = TodoCommand.metadata.name;
   readonly description = TodoCommand.metadata.description;
-  protected readonly useYellowOutput = TodoCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
@@ -45,7 +43,7 @@ export class TodoCommand extends Command {
     context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'todo' });
+      return open({ kind: 'todos' });
     }
     const argString = args.join(' ').trim();
 
@@ -58,14 +56,14 @@ export class TodoCommand extends Command {
     const subcommand = parts[0];
 
     if (!subcommand) {
-      return this.createError('Invalid todo command');
+      return failure('Invalid todo command');
     }
 
     // Get TodoManager
     const todoManager = serviceRegistry.get('todo_manager');
 
     if (!todoManager) {
-      return this.createError('Todo manager not available.');
+      return failure('Todo manager not available.');
     }
 
     // Route to subcommand handlers
@@ -74,17 +72,17 @@ export class TodoCommand extends Command {
         return this.handleTodoAdd(todoManager, parts.slice(1).join(' '));
 
       case 'complete':
-        if (parts.length !== 2) return this.createError('Usage: /todo complete <index>');
+        if (parts.length !== 2) return failure('Usage: /todo complete <index>');
         return this.handleTodoComplete(todoManager, parts.length > 1 ? parts[1] : undefined);
 
       case 'clear': {
-        if (parts.length > 2 || (parts[1] && parts[1].toLowerCase() !== 'all')) return this.createError('Usage: /todo clear [all]');
+        if (parts.length > 2 || (parts[1] && parts[1].toLowerCase() !== 'all')) return failure('Usage: /todo clear [all]');
         const clearAll = parts.length > 1 && parts[1]?.toLowerCase() === 'all';
-        return this.handleTodoClear(todoManager, clearAll);
+        return this.handleTodoClear(todoManager, clearAll, context);
       }
 
       default:
-        return this.createError(`Unknown todo subcommand: ${subcommand}. Type /help for usage.`);
+        return failure(`Unknown todo subcommand: ${subcommand}. Type /help for usage.`);
     }
   }
 
@@ -95,17 +93,13 @@ export class TodoCommand extends Command {
     const todoManager = serviceRegistry.get('todo_manager');
 
     if (!todoManager) {
-      return this.createError('Todo manager not available.');
+      return failure('Todo manager not available.');
     }
 
     const todos = todoManager.getTodos();
 
     if (todos.length === 0) {
-      // Not using yellow output for this message (it's not a status update)
-      return {
-        handled: true,
-        response: 'No todos. Use `/todo add <task>` to add one.',
-      };
+      return report('No todos. Use `/todo add <task>` to add one.');
     }
 
     // Use the same ordering as completeTodoByIndex, including in-progress items.
@@ -124,11 +118,7 @@ export class TodoCommand extends Command {
       });
     }
 
-    // Multi-line display should not use yellow output
-    return {
-      handled: true,
-      response: output,
-    };
+    return report(output);
   }
 
   /**
@@ -136,7 +126,7 @@ export class TodoCommand extends Command {
    */
   private async handleTodoAdd(todoManager: TodoManager, task: string): Promise<CommandResult> {
     if (!task || task.trim() === '') {
-      return this.createError('Task description required. Usage: /todo add <task>');
+      return failure('Task description required. Usage: /todo add <task>');
     }
 
     const newTodo = todoManager.createTodoItem(task.trim(), 'pending');
@@ -144,7 +134,7 @@ export class TodoCommand extends Command {
     todos.push(newTodo);
     todoManager.setTodos(todos);
 
-    return this.createConfirmation(`Todo added: ${task.trim()}`);
+    return notice(`Todo added: ${task.trim()}`);
   }
 
   /**
@@ -155,22 +145,22 @@ export class TodoCommand extends Command {
     indexStr: string | undefined
   ): Promise<CommandResult> {
     if (!indexStr) {
-      return this.createError('Index required. Usage: /todo complete <index>');
+      return failure('Index required. Usage: /todo complete <index>');
     }
 
     const index = Number(indexStr);
 
     if (!/^\d+$/.test(indexStr) || !Number.isSafeInteger(index)) {
-      return this.createError('Invalid index. Use /todo list to see indices.');
+      return failure('Invalid index. Use /todo list to see indices.');
     }
 
     const completedTodo = todoManager.completeTodoByIndex(index);
 
     if (!completedTodo) {
-      return this.createError(`No unfinished todo at index ${index}. Use /todo to see current list.`);
+      return failure(`No unfinished todo at index ${index}. Use /todo to see current list.`);
     }
 
-    return this.createConfirmation(`Completed: ${completedTodo.task}`);
+    return notice(`Completed: ${completedTodo.task}`);
   }
 
   /**
@@ -178,14 +168,15 @@ export class TodoCommand extends Command {
    */
   private async handleTodoClear(
     todoManager: TodoManager,
-    clearAll: boolean
+    clearAll: boolean,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
-    const cleared = todoManager.clearTodos(clearAll);
-
-    if (cleared === 0) {
-      return this.createConfirmation(clearAll ? 'No todos to clear.' : 'No completed todos to clear.');
-    }
-
-    return this.createConfirmation(`Cleared ${plural(cleared, 'todo')}`);
+    const count = clearAll ? todoManager.getTodos().length : todoManager.getCompletedTodos().length;
+    if (count === 0) return notice(clearAll ? 'No todos to clear' : 'No completed todos to clear');
+    return this.askFirst(context, {
+      question: clearAll ? 'Clear all todos?' : 'Clear completed todos?',
+      effect: `${plural(count, 'todo')} will be removed from the list.`,
+      verb: 'Clear',
+    }, async () => notice(`Cleared ${plural(todoManager.clearTodos(clearAll), 'todo')}`));
   }
 }

@@ -9,7 +9,7 @@ import { Command } from './Command.js';
 import { ActivityEventType } from '@shared/index.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { done, failure, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 
@@ -18,10 +18,8 @@ export class ClearCommand extends Command {
   static readonly metadata: CommandMetadata = {
     name: '/clear',
     destructive: true,
-    confirmation: () => 'Permanently clear the saved history of this conversation?',
     description: 'Clear conversation history',
     helpCategory: 'Core',
-    useYellowOutput: true,
   };
 
   static {
@@ -30,15 +28,23 @@ export class ClearCommand extends Command {
 
   readonly name = ClearCommand.metadata.name;
   readonly description = ClearCommand.metadata.description;
-  protected readonly useYellowOutput = ClearCommand.metadata.useYellowOutput ?? false;
 
   async execute(
-    _args: string[],
+    args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
     context: CommandExecutionContext,
   ): Promise<CommandResult> {
-    const { agent, activityStream, kind } = context.route;
+    if (args.length) return failure('Usage: /clear');
+    return this.askFirst(context, {
+      question: 'Clear this conversation?',
+      effect: 'Its saved history is deleted for good.',
+      verb: 'Clear',
+    }, () => this.clear(serviceRegistry, context));
+  }
+
+  private async clear(serviceRegistry: ServiceRegistry, { route }: CommandExecutionContext): Promise<CommandResult> {
+    const { agent, activityStream, kind } = route;
 
     // The agent owns both the in-memory reset and its durable replacement. The
     // command must not emit a clear event until both have succeeded.
@@ -54,7 +60,6 @@ export class ClearCommand extends Command {
       data: {},
     });
 
-    // Return silent success - UI will be completely reset so no message needed
-    return this.createSilentResponse();
+    return done;
   }
 }

@@ -14,9 +14,8 @@ import {
  *   - persisting the choice through ConfigManager
  *   - pushing config changes into the live services (RuntimeConfigSync)
  *
- * The UI layer keeps only event plumbing: it toggles the picker modal, applies
- * the returned config patch to React state and renders the returned messages.
- * No ConfigManager writes and no runtime sync happen in the hook.
+ * The caller reports the returned messages and publishes the returned config
+ * patch.
  *
  * Collaborators are constructor-injected as suppliers (matching
  * {@link UndoCoordinator}) so the coordinator can be built before the underlying
@@ -94,17 +93,6 @@ function describeError(error: unknown): string {
 
 export class ModelConfigCoordinator {
   constructor(private readonly deps: ModelConfigCoordinatorDeps) {}
-
-  /**
-   * Resolve which slot a MODEL_SELECT_RESPONSE targets.
-   *
-   * The response event may omit the type, in which case the still-open request
-   * decides; with neither present the main ("ally") model is assumed.
-   */
-  resolveModelSlot(responseType?: string, pendingRequestType?: string): ModelSlot {
-    const resolved = responseType || pendingRequestType || 'ally';
-    return resolved === 'service' ? 'service' : 'ally';
-  }
 
   /**
    * Probe, persist and adopt a newly selected model.

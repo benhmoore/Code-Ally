@@ -10,14 +10,12 @@ import { Agent } from '@agent/Agent.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { AppActions } from '../contexts/AppContext.js';
 export { reconstructToolCallsFromMessages } from '@services/conversationTools.js';
-import { SessionSelectRequest } from './useModalState.js';
 import { setTerminalTitle } from '../../utils/terminal.js';
 import {
   SessionRestoreCoordinator,
   type SessionResume,
   type SessionReplayData,
   type SessionRestoreOutcome,
-  type SessionListOutcome,
 } from '@services/SessionRestoreCoordinator.js';
 import { logger } from '@services/Logger.js';
 import { prepareConversationResume } from '@services/ConversationResume.js';
@@ -33,9 +31,8 @@ export interface SessionResumeResult {
 
 /**
  * Core session loading logic shared between direct resume and interactive selection
- * This consolidates the duplicated logic between useSessionResume and SESSION_SELECT_RESPONSE
  */
-export async function loadSessionData(
+async function loadSessionData(
   sessionData: SessionReplayData,
   agent: Agent,
   actions: AppActions,
@@ -100,7 +97,7 @@ export async function loadSessionData(
 }
 
 /** Capture the live owner and service state for an admitted restore rollback. */
-export function captureSessionRollback(agent: Agent, actions: AppActions): (resume?: SessionResume) => Promise<void> {
+function captureSessionRollback(agent: Agent, actions: AppActions): (resume?: SessionResume) => Promise<void> {
   const registry = ServiceRegistry.getInstance();
   const conversation = agent.getConversationManager();
   const messages = conversation.getMessages();
@@ -135,8 +132,8 @@ export function captureSessionRollback(agent: Agent, actions: AppActions): (resu
   };
 }
 
-/** Share one admitted restore transaction between startup and the picker. */
-export function restoreSessionForAgent(
+/** Share one admitted restore transaction between startup and `/resume`. */
+function restoreSessionForAgent(
   coordinator: SessionRestoreCoordinator,
   sessionId: string,
   agent: Agent,
@@ -157,54 +154,51 @@ export function restoreSessionForAgent(
   });
 }
 
-type StartupOutcome =
-  { kind: 'list'; outcome: SessionListOutcome } | { kind: 'restore'; outcome: SessionRestoreOutcome };
+/** Continue a saved session at the user's request. Rejects with the reason when that fails. */
+export async function resumeSavedSession(sessionId: string, agent: Agent, actions: AppActions): Promise<void> {
+  const outcome = await restoreSessionForAgent(restoreCoordinator(), sessionId, agent, actions, () => true);
+  if (outcome.status === 'error') throw new Error(outcome.message);
+  if (outcome.status === 'unavailable') throw new Error('Session storage is unavailable');
+}
+
+function restoreCoordinator(): SessionRestoreCoordinator {
+  const registry = ServiceRegistry.getInstance();
+  return new SessionRestoreCoordinator({
+    getSessionManager: () => registry.get('session_manager'),
+    getPatchManager: () => registry.get('patch_manager'),
+  });
+}
+
 interface StartupJob {
   agent: Agent;
   target: string;
   active: boolean;
-  promise: Promise<StartupOutcome>;
+  promise: Promise<SessionRestoreOutcome>;
 }
 
 /** Resume startup once per owner/target; stale completion cannot publish into a new route. */
 export function useSessionResume(
-  resumeSession: string | 'interactive' | null | undefined,
+  sessionId: string | null | undefined,
   agent: Agent,
   actions: AppActions,
-  setSessionSelectRequest: (request?: SessionSelectRequest) => void
 ): SessionResumeResult {
-  const [readiness, setReadiness] = useState({ agent, target: resumeSession, loaded: !resumeSession });
-  const latest = useRef({ agent, target: resumeSession, actions, setSessionSelectRequest });
-  latest.current = { agent, target: resumeSession, actions, setSessionSelectRequest };
+  const [readiness, setReadiness] = useState({ agent, target: sessionId, loaded: !sessionId });
+  const latest = useRef({ agent, target: sessionId, actions });
+  latest.current = { agent, target: sessionId, actions };
   const pending = useRef<StartupJob | undefined>(undefined);
 
   useEffect(() => {
-    if (!resumeSession) {
-      setReadiness({ agent, target: resumeSession, loaded: true });
+    if (!sessionId) {
+      setReadiness({ agent, target: sessionId, loaded: true });
       return;
     }
     let job = pending.current;
-    if (!job || job.agent !== agent || job.target !== resumeSession) {
-      const registry = ServiceRegistry.getInstance();
-      const coordinator = new SessionRestoreCoordinator({
-        getSessionManager: () => registry.get('session_manager'),
-        getPatchManager: () => registry.get('patch_manager'),
-      });
-      job = {
-        agent,
-        target: resumeSession,
-        active: true,
-        promise: Promise.resolve({ kind: 'list', outcome: { status: 'unavailable' } }),
-      };
+    if (!job || job.agent !== agent || job.target !== sessionId) {
+      job = { agent, target: sessionId, active: true, promise: Promise.resolve({ status: 'unavailable' }) };
       const owner = job;
       const ownsRequest = () =>
         owner.active && latest.current.agent === owner.agent && latest.current.target === owner.target;
-      owner.promise =
-        resumeSession === 'interactive'
-          ? coordinator.listSessions().then(outcome => ({ kind: 'list', outcome }))
-          : restoreSessionForAgent(coordinator, resumeSession, agent, latest.current.actions, ownsRequest).then(
-              outcome => ({ kind: 'restore', outcome })
-            );
+      owner.promise = restoreSessionForAgent(restoreCoordinator(), sessionId, agent, latest.current.actions, ownsRequest);
       pending.current = owner;
     }
     job.active = true;
@@ -212,38 +206,25 @@ export function useSessionResume(
     let cancelled = false;
     const current = () =>
       !cancelled && owner.active && latest.current.agent === owner.agent && latest.current.target === owner.target;
-    void owner.promise
-      .then(result => {
-        if (!current()) return;
-        if (result.kind === 'list' && result.outcome.status === 'ok') {
-          latest.current.setSessionSelectRequest({
-            requestId: `session_select_${Date.now()}`,
-            sessions: result.outcome.sessions,
-            selectedIndex: 0,
-          });
-        } else if (result.outcome.status === 'error') {
-          latest.current.actions.addMessage({ role: 'assistant', content: result.outcome.message });
-        } else if (result.outcome.status === 'unavailable') {
-          latest.current.actions.addMessage({ role: 'assistant', content: 'Session restoration is unavailable.' });
-        }
-        setReadiness({ agent: owner.agent, target: owner.target, loaded: true });
-      })
-      .catch(error => {
+    const settle = (problem?: string) => {
+      if (!current()) return;
+      if (problem) latest.current.actions.addMessage({ role: 'assistant', content: problem, metadata: { isError: true } });
+      setReadiness({ agent: owner.agent, target: owner.target, loaded: true });
+    };
+    void owner.promise.then(
+      outcome => settle(outcome.status === 'error' ? outcome.message
+        : outcome.status === 'unavailable' ? 'Session storage is unavailable' : undefined),
+      error => {
         logger.error('[SessionRestore] Startup failed:', error);
-        if (!current()) return;
-        latest.current.actions.addMessage({
-          role: 'assistant',
-          content: `Failed to restore session: ${error instanceof Error ? error.message : String(error)}`,
-        });
-        setReadiness({ agent: owner.agent, target: owner.target, loaded: true });
+        settle(`Failed to restore session: ${error instanceof Error ? error.message : String(error)}`);
       });
     return () => {
       cancelled = true;
       owner.active = false;
     };
-  }, [agent, resumeSession]);
+  }, [agent, sessionId]);
 
   return {
-    sessionLoaded: readiness.agent === agent && readiness.target === resumeSession ? readiness.loaded : !resumeSession,
+    sessionLoaded: readiness.agent === agent && readiness.target === sessionId ? readiness.loaded : !sessionId,
   };
 }

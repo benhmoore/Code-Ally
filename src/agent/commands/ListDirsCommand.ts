@@ -7,7 +7,7 @@
 import { Command } from './Command.js';
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata } from './types.js';
 
@@ -16,7 +16,6 @@ export class ListDirsCommand extends Command {
     name: '/list-dirs',
     description: 'List all additional working directories',
     helpCategory: 'Project',
-    useYellowOutput: true,
   };
 
   static {
@@ -25,7 +24,6 @@ export class ListDirsCommand extends Command {
 
   readonly name = ListDirsCommand.metadata.name;
   readonly description = ListDirsCommand.metadata.description;
-  protected readonly useYellowOutput = ListDirsCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     _args: string[],
@@ -34,13 +32,13 @@ export class ListDirsCommand extends Command {
   ): Promise<CommandResult> {
     const additionalDirsManager = serviceRegistry.get('additional_dirs_manager');
     if (!additionalDirsManager) {
-      return this.createError('Additional directories feature not available');
+      return failure('Additional directories feature not available');
     }
 
     const displayPaths = additionalDirsManager.getDisplayPaths();
 
     if (displayPaths.length === 0) {
-      return this.createResponse('No additional directories configured.');
+      return report('No additional directories configured.');
     }
 
     let message = 'Additional working directories:\n';
@@ -48,6 +46,6 @@ export class ListDirsCommand extends Command {
       message += `  ${dir}\n`;
     });
 
-    return this.createResponse(message.trimEnd());
+    return report(message.trimEnd());
   }
 }

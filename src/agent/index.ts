@@ -17,4 +17,5 @@ export {
   PermissionChoice,
 } from './TrustManager.js';
 export { PermissionDeniedError } from '../security/PathSecurity.js';
-export { CommandHandler, CommandResult } from './CommandHandler.js';
+export { CommandHandler } from './CommandHandler.js';
+export type { CommandResult } from './commands/CommandResult.js';

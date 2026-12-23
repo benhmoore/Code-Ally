@@ -56,7 +56,8 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   const body = useRef<DOMElement>(null);
   const manualScroll = useRef(false);
   const active = useRef<{ node: DOMElement; row: number } | null>(null);
-  const [layout, setLayout] = useState({ height: rows, offset: 0, content: rows });
+  // Most surfaces are a divider, a title and a footer around the body. Starting there spares them a second pass.
+  const [layout, setLayout] = useState({ height: Math.max(1, rows - 4), offset: 0, content: rows });
   const update = useCallback(() => {
     const headerRows = heading.current ? measureElement(heading.current).height : 0;
     const footerRows = ending.current ? measureElement(ending.current).height : 0;
@@ -89,13 +90,18 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   // Any other key follows the focused row again.
   useKeyObserver(({ key }) => { manualScroll.current = key.pageUp || key.pageDown; });
   useKeys(useKeyScope(), (_action, { key }) => {
-    if ((!key.pageUp && !key.pageDown) || layout.content <= layout.height) return false;
-    setLayout(previous => ({ ...previous, offset: Math.max(0,
-      Math.min(Math.max(0, previous.content - previous.height),
-        previous.offset + (key.pageUp ? -previous.height : previous.height))) }));
+    const { height, content } = layout;
+    if (content <= height) return false;
+    // Without a cursor or a selection to follow, every movement key scrolls.
+    const rows = key.pageUp ? -height : key.pageDown ? height
+      : active.current ? 0
+      : key.upArrow ? -1 : key.downArrow ? 1 : key.home ? -content : key.end ? content : 0;
+    if (!rows) return false;
+    setLayout(previous => ({ ...previous,
+      offset: Math.max(0, Math.min(previous.content - previous.height, previous.offset + rows)) }));
     return true;
   }, scrollable);
-  const viewport = useMemo(() => ({ inputRows: Math.max(1, layout.height - 2), focus }), [layout.height, focus]);
+  const viewport = useMemo(() => ({ rows: layout.height, inputRows: Math.max(1, layout.height - 2), focus }), [layout.height, focus]);
 
   if (!scrollable) return (
     <Box flexDirection="column" paddingX={1}>
@@ -116,7 +122,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
           {meta && <Text dimColor> · {meta}</Text>}
         </Text>
       )}
-      {description && <Text dimColor wrap="truncate-end">{description}</Text>}
+      {description && <Text dimColor>{description}</Text>}
       </Box>
       <SurfaceViewportContext.Provider value={viewport}>
         <Box height={Math.min(layout.height, layout.content)} maxHeight={layout.height} overflowY="hidden" flexDirection="column" flexShrink={0}>

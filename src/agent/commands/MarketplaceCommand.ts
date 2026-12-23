@@ -5,14 +5,15 @@
  */
 
 import { Command } from './Command.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import type { MCPServerConfig } from '@mcp/MCPConfig.js';
 import { toKebabCase } from '@utils/namingValidation.js';
+import type { PluginManager } from '../../marketplace/PluginManager.js';
 import { plural } from '@ui/theme/format.js';
 
 export class MarketplaceCommand extends Command {
@@ -32,7 +33,6 @@ export class MarketplaceCommand extends Command {
       { name: 'enable', description: 'Enable a plugin', args: '<name>' },
       { name: 'disable', description: 'Disable a plugin', args: '<name>' },
     ],
-    useYellowOutput: true,
   };
 
   static {
@@ -41,7 +41,6 @@ export class MarketplaceCommand extends Command {
 
   readonly name = MarketplaceCommand.metadata.name;
   readonly description = MarketplaceCommand.metadata.description;
-  protected readonly useYellowOutput = MarketplaceCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
@@ -50,7 +49,7 @@ export class MarketplaceCommand extends Command {
     context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'marketplace' });
+      return open({ kind: 'marketplace' });
     }
 
     const argString = args.join(' ').trim();
@@ -67,15 +66,15 @@ export class MarketplaceCommand extends Command {
       case 'add':
         return this.addMarketplace(parts.slice(1).join(' ').trim(), serviceRegistry);
       case 'remove':
-        return this.removeMarketplace(parts.slice(1).join(' ').trim(), serviceRegistry);
+        return this.removeMarketplace(parts.slice(1).join(' ').trim(), serviceRegistry, context);
       case 'sync':
         return this.syncMarketplace(parts.slice(1).join(' ').trim(), serviceRegistry);
       case 'install':
-        return this.installPlugin(parts.slice(1).join(' ').trim(), serviceRegistry);
+        return this.installPlugin(parts.slice(1).join(' ').trim(), serviceRegistry, context);
       case 'uninstall':
-        return this.uninstallPlugin(parts.slice(1).join(' ').trim(), serviceRegistry);
+        return this.uninstallPlugin(parts.slice(1).join(' ').trim(), serviceRegistry, context);
       case 'update':
-        return this.updatePlugin(parts.slice(1).join(' ').trim(), serviceRegistry);
+        return this.updatePlugin(parts.slice(1).join(' ').trim(), serviceRegistry, context);
       case 'status':
         return this.showStatus(serviceRegistry);
       case 'enable':
@@ -83,7 +82,7 @@ export class MarketplaceCommand extends Command {
       case 'disable':
         return this.togglePlugin(parts.slice(1).join(' ').trim(), false, serviceRegistry);
       default:
-        return this.showHelp();
+        return failure(`Unknown marketplace subcommand: ${subcommand}. Use /help marketplace.`);
     }
   }
 
@@ -107,17 +106,17 @@ export class MarketplaceCommand extends Command {
       '`/marketplace enable <plugin>`     Enable a plugin',
       '`/marketplace disable <plugin>`    Disable a plugin',
     ];
-    return this.createResponse(lines.join('\n'));
+    return report(lines.join('\n'));
   }
 
   private async listMarketplaces(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
     const mm = serviceRegistry.get('marketplace_manager');
-    if (!mm) return this.createError('Marketplace manager not available');
+    if (!mm) return failure('Marketplace manager not available');
 
     const marketplaces = await mm.listMarketplaces();
 
     if (marketplaces.length === 0) {
-      return this.createResponse(
+      return report(
         'No marketplaces registered. Use `/marketplace add <path>` to add one.'
       );
     }
@@ -142,7 +141,7 @@ export class MarketplaceCommand extends Command {
       lines.push('');
     }
 
-    return this.createResponse(lines.join('\n'));
+    return report(lines.join('\n'));
   }
 
   private async addMarketplace(
@@ -150,11 +149,11 @@ export class MarketplaceCommand extends Command {
     serviceRegistry: ServiceRegistry
   ): Promise<CommandResult> {
     if (!input) {
-      return this.createError('Usage: /marketplace add <path> or /marketplace add github:<owner/repo>');
+      return failure('Usage: /marketplace add <path> or /marketplace add github:<owner/repo>');
     }
 
     const mm = serviceRegistry.get('marketplace_manager');
-    if (!mm) return this.createError('Marketplace manager not available');
+    if (!mm) return failure('Marketplace manager not available');
 
     try {
       let source: { type: 'directory' | 'github'; path?: string; repo?: string };
@@ -165,27 +164,35 @@ export class MarketplaceCommand extends Command {
       }
 
       const name = await mm.addMarketplace(source);
-      return this.createConfirmation(`Marketplace '${name}' added successfully.`);
+      return notice(`Marketplace '${name}' added successfully.`);
     } catch (error) {
-      return this.createError(formatError(error));
+      return failure(formatError(error));
     }
   }
 
   private async removeMarketplace(
     name: string,
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
-    if (!name) return this.createError('Usage: /marketplace remove <name>');
+    if (!name) return failure('Usage: /marketplace remove <name>');
 
     const mm = serviceRegistry.get('marketplace_manager');
-    if (!mm) return this.createError('Marketplace manager not available');
+    if (!mm) return failure('Marketplace manager not available');
 
-    try {
-      await mm.removeMarketplace(name);
-      return this.createConfirmation(`Marketplace '${name}' removed.`);
-    } catch (error) {
-      return this.createError(formatError(error));
-    }
+    if (!(await mm.listMarketplaces()).some(marketplace => marketplace.name === name)) return failure(`No marketplace named '${name}'`);
+    return this.askFirst(context, {
+      question: `Remove "${name}"?`,
+      effect: 'Its plugins can no longer be installed or updated.',
+      verb: 'Remove',
+    }, async () => {
+      try {
+        await mm.removeMarketplace(name);
+        return notice(`Removed marketplace ${name}`);
+      } catch (error) {
+        return failure(formatError(error));
+      }
+    });
   }
 
   private async syncMarketplace(
@@ -193,32 +200,33 @@ export class MarketplaceCommand extends Command {
     serviceRegistry: ServiceRegistry
   ): Promise<CommandResult> {
     const mm = serviceRegistry.get('marketplace_manager');
-    if (!mm) return this.createError('Marketplace manager not available');
+    if (!mm) return failure('Marketplace manager not available');
 
     try {
       if (name) {
         await mm.syncMarketplace(name);
-        return this.createConfirmation(`Marketplace '${name}' synced.`);
+        return notice(`Marketplace '${name}' synced.`);
       } else {
         await mm.syncAll();
-        return this.createConfirmation('All marketplaces synced.');
+        return notice('All marketplaces synced.');
       }
     } catch (error) {
-      return this.createError(formatError(error));
+      return failure(formatError(error));
     }
   }
 
   private async installPlugin(
     input: string,
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!input) {
-      return this.createError('Usage: /marketplace install <plugin> or /marketplace install <marketplace>/<plugin>');
+      return failure('Usage: /marketplace install <plugin> or /marketplace install <marketplace>/<plugin>');
     }
 
     const mm = serviceRegistry.get('marketplace_manager');
     const pm = serviceRegistry.get('plugin_manager');
-    if (!mm || !pm) return this.createError('Marketplace system not available');
+    if (!mm || !pm) return failure('Marketplace system not available');
 
     let marketplace: string;
     let pluginName: string;
@@ -233,11 +241,11 @@ export class MarketplaceCommand extends Command {
       const matches = available.filter(p => p.name === input);
 
       if (matches.length === 0) {
-        return this.createError(`Plugin '${input}' not found in any marketplace`);
+        return failure(`Plugin '${input}' not found in any marketplace`);
       }
       if (matches.length > 1) {
         const names = matches.map(m => `${m.marketplace}/${m.name}`).join(', ');
-        return this.createError(
+        return failure(
           `Plugin '${input}' found in multiple marketplaces: ${names}. Specify as marketplace/plugin.`
         );
       }
@@ -246,9 +254,22 @@ export class MarketplaceCommand extends Command {
       pluginName = input;
     }
 
+    return this.askFirst(context, {
+      question: `Install "${marketplace}/${pluginName}"?`,
+      effect: 'A plugin can run its own servers on this computer, so install only what you trust.',
+      verb: 'Install',
+    }, () => this.install(pm, marketplace, pluginName, serviceRegistry));
+  }
+
+  private async install(
+    pm: PluginManager,
+    marketplace: string,
+    pluginName: string,
+    serviceRegistry: ServiceRegistry
+  ): Promise<CommandResult> {
     const result = await pm.install(marketplace, pluginName);
     if (!result.success) {
-      return this.createError(result.error || 'Installation failed');
+      return failure(result.error || 'Installation failed');
     }
 
     // Start MCP servers for the new plugin
@@ -301,23 +322,35 @@ export class MarketplaceCommand extends Command {
       }
     }
 
-    return this.createResponse(lines.join('\n'));
+    return report(lines.join('\n'));
   }
 
   private async uninstallPlugin(
     input: string,
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
-    if (!input) return this.createError('Usage: /marketplace uninstall <name>');
+    if (!input) return failure('Usage: /marketplace uninstall <name>');
 
     const pm = serviceRegistry.get('plugin_manager');
-    if (!pm) return this.createError('Plugin manager not available');
+    if (!pm) return failure('Plugin manager not available');
 
     // Installed keys include the marketplace. Runtime services use the bare name.
     const installed = pm.getInstalledPlugins();
     const plugin = installed.find(p => p.pluginKey === input || p.pluginName === input);
-    if (!plugin) return this.createError("Plugin '" + input + "' is not installed");
-    const { pluginName } = plugin;
+    if (!plugin) return failure("Plugin '" + input + "' is not installed");
+    return this.askFirst(context, {
+      question: `Uninstall "${plugin.pluginName}"?`,
+      effect: 'Its commands, skills and servers are removed.',
+      verb: 'Uninstall',
+    }, () => this.uninstall(pm, plugin, serviceRegistry));
+  }
+
+  private async uninstall(
+    pm: PluginManager,
+    { pluginName, pluginKey }: { pluginName: string; pluginKey: string },
+    serviceRegistry: ServiceRegistry
+  ): Promise<CommandResult> {
     // Stop MCP servers first
     const mcpManager = serviceRegistry.get('mcp_server_manager');
     const toolManager = serviceRegistry.get('tool_manager');
@@ -340,27 +373,41 @@ export class MarketplaceCommand extends Command {
       await skillManager.removePluginSkills(pluginName);
     }
 
-    const result = await pm.uninstall(input);
+    const result = await pm.uninstall(pluginKey);
     if (!result.success) {
-      return this.createError(result.error || 'Uninstall failed');
+      return failure(result.error || 'Uninstall failed');
     }
 
-    return this.createConfirmation(`Plugin '${result.pluginName}' uninstalled.`);
+    return notice(`Plugin '${result.pluginName}' uninstalled.`);
   }
 
   private async updatePlugin(
     input: string,
-    serviceRegistry: ServiceRegistry
+    serviceRegistry: ServiceRegistry,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     const pm = serviceRegistry.get('plugin_manager');
-    if (!pm) return this.createError('Plugin manager not available');
+    if (!pm) return failure('Plugin manager not available');
 
+    const plugins = pm.getInstalledPlugins();
+    if (input && !plugins.some(({ pluginKey, pluginName }) => pluginKey === input || pluginName === input)) {
+      return failure(`Plugin '${input}' is not installed`);
+    }
+    if (!plugins.length) return report('No plugins installed.');
+    return this.askFirst(context, {
+      question: input ? `Update "${input}"?` : `Update ${plural(plugins.length, 'plugin')}?`,
+      effect: 'The newest version replaces the installed one and can run its own code.',
+      verb: 'Update',
+    }, () => this.update(pm, input));
+  }
+
+  private async update(pm: PluginManager, input: string): Promise<CommandResult> {
     if (input) {
       const result = await pm.update(input);
       if (!result.success) {
-        return this.createError(result.error || 'Update failed');
+        return failure(result.error || 'Update failed');
       }
-      return this.createConfirmation(`Plugin '${result.pluginName}' updated to v${result.version}.`);
+      return notice(`Plugin '${result.pluginName}' updated to v${result.version}.`);
     }
 
     // Update all
@@ -375,20 +422,18 @@ export class MarketplaceCommand extends Command {
       }
     }
 
-    return this.createResponse(
-      lines.length > 0 ? lines.join('\n') : 'No plugins installed.'
-    );
+    return report(lines.join('\n'));
   }
 
   private async showStatus(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
     const pm = serviceRegistry.get('plugin_manager');
-    if (!pm) return this.createError('Plugin manager not available');
+    if (!pm) return failure('Plugin manager not available');
 
     const mcpManager = serviceRegistry.get('mcp_server_manager');
     const plugins = pm.getInstalledPlugins();
 
     if (plugins.length === 0) {
-      return this.createResponse(
+      return report(
         'No plugins installed. Use `/marketplace install <name>` to install one.'
       );
     }
@@ -413,7 +458,7 @@ export class MarketplaceCommand extends Command {
       lines.push('');
     }
 
-    return this.createResponse(lines.join('\n'));
+    return report(lines.join('\n'));
   }
 
   private async togglePlugin(
@@ -421,17 +466,17 @@ export class MarketplaceCommand extends Command {
     enabled: boolean,
     serviceRegistry: ServiceRegistry
   ): Promise<CommandResult> {
-    if (!input) return this.createError(`Usage: /marketplace ${enabled ? 'enable' : 'disable'} <name>`);
+    if (!input) return failure(`Usage: /marketplace ${enabled ? 'enable' : 'disable'} <name>`);
 
     const pm = serviceRegistry.get('plugin_manager');
-    if (!pm) return this.createError('Plugin manager not available');
+    if (!pm) return failure('Plugin manager not available');
 
     const success = await pm.setEnabled(input, enabled);
     if (!success) {
-      return this.createError(`Plugin '${input}' not found`);
+      return failure(`Plugin '${input}' not found`);
     }
 
     const action = enabled ? 'enabled' : 'disabled';
-    return this.createResponse(`Plugin '${input}' ${action}. Restart to apply.`);
+    return report(`Plugin '${input}' ${action}. Restart to apply.`);
   }
 }

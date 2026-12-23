@@ -1,0 +1,185 @@
+import { applyConfigDefaults, type MCPServerConfig } from '@mcp/MCPConfig.js';
+import { MCP_PRESETS, MCP_PRESET_ORDER, buildConfigFromPreset } from '@mcp/MCPPresets.js';
+import type { MCPServerManager } from '@mcp/MCPServerManager.js';
+import { parseImportPayload, parseKeyValuePairs, parseServerObject } from '@mcp/MCPServerSpec.js';
+import { runServerAction, type ServerAction } from '@mcp/serverActions.js';
+import { MCPServerStatus } from '@mcp/types.js';
+import type { ServiceRegistry } from '@services/ServiceRegistry.js';
+import { confirm } from '../pages/confirmation.js';
+import { page, type PageSource, type Row } from '../pages/page.js';
+import { plural } from '../theme/format.js';
+import { question, type SurfaceContext } from './context.js';
+
+type Context = Pick<SurfaceContext, 'registry'>;
+
+function managerOf(registry: ServiceRegistry): MCPServerManager {
+  const manager = registry.get('mcp_server_manager');
+  if (!manager) throw new Error('MCP servers are unavailable');
+  return manager;
+}
+
+function settings(config: MCPServerConfig): string {
+  const { transport, enabled, autoStart, requiresConfirmation } = applyConfigDefaults(config);
+  const startup = !enabled ? 'disabled' : autoStart ? 'auto-start' : 'manual start';
+  return [transport, startup, requiresConfirmation ? 'asks before use' : 'does not ask before use'].join(' · ');
+}
+
+export const mcpPage = ({ registry }: Context): PageSource => ({
+  subject: 'MCP servers',
+  subscribe: changed => managerOf(registry).subscribeStatus(changed),
+  load: () => {
+    const manager = managerOf(registry);
+    const servers = manager.getConfiguredServers().map(name => ({ name, ...manager.getServerStatus(name) }));
+    const connected = servers.filter(({ status }) => status === MCPServerStatus.CONNECTED).length;
+    return {
+      kind: 'list',
+      title: 'MCP servers',
+      meta: servers.length ? `${connected} of ${servers.length} connected` : undefined,
+      text: servers.length ? undefined : 'No servers yet. A server gives Ally more tools.',
+      rows: [
+        ...servers.map(({ name, status, toolCount, error }) => ({
+          id: `server:${name}`,
+          label: name,
+          meta: toolCount === undefined ? status : `${status} · ${plural(toolCount, 'tool')}`,
+          detail: error || settings(manager.getServerConfig(name)!),
+          open: { verb: 'open', page: serverPage(registry, name) },
+        })),
+        { id: 'add', label: 'Add a server…', open: { verb: 'add', page: addServerPage({ registry }) } },
+      ],
+    };
+  },
+});
+
+const serverPage = (registry: ServiceRegistry, name: string): PageSource => ({
+  subject: `"${name}"`,
+  subscribe: changed => managerOf(registry).subscribeStatus(changed),
+  load: () => {
+    const manager = managerOf(registry);
+    const config = manager.getServerConfig(name);
+    if (!config) throw new Error('This server is no longer configured');
+    const { status, error, toolCount } = manager.getServerStatus(name);
+    const source = manager.getServerSource(name);
+    const action = (id: ServerAction, label: string, verb: string): Row => {
+      const connects = id === 'start' || id === 'restart';
+      return {
+        id, label,
+        run: {
+          label: verb,
+          // It can wait for a sign-in in the browser.
+          abortable: connects,
+          run: async (_, signal) => {
+            const cancel = () => manager.cancelConnect(name);
+            if (connects) signal.addEventListener('abort', cancel, { once: true });
+            try {
+              return { to: 'stay', notice: await runServerAction(registry, id, name) };
+            } finally {
+              signal.removeEventListener('abort', cancel);
+            }
+          },
+        },
+      };
+    };
+    const rows: Row[] = [];
+    if (status === MCPServerStatus.CONNECTED) {
+      rows.push(
+        { id: 'tools', label: 'Tools', meta: String(toolCount ?? 0), open: { verb: 'browse', page: page('tools', () => ({
+          kind: 'list',
+          title: `Tools of ${name}`,
+          empty: 'This server offers no tools.',
+          rows: manager.getDiscoveredTools(name).map(tool => ({ id: tool.name, label: tool.name, detail: tool.description || 'No description' })),
+        })) } },
+        action('restart', 'Reconnect and refresh the tools', 'reconnect'),
+        action('stop', 'Disconnect', 'disconnect'),
+      );
+    } else if (status === MCPServerStatus.CONNECTING) {
+      rows.push(action('stop', 'Cancel the connection', 'cancel'));
+    } else {
+      rows.push(action('start', error ? 'Try to connect again' : 'Connect', 'connect'));
+    }
+    if (source === 'profile' && status !== MCPServerStatus.CONNECTING) {
+      const autoStart = !(config.autoStart && config.enabled !== false);
+      rows.push(
+        { id: 'startup', label: autoStart ? 'Turn on auto-start' : 'Turn off auto-start', run: { label: 'save', run: async () => {
+          await manager.addServerConfig(name, { ...config, autoStart, enabled: true });
+          return { to: 'stay', notice: autoStart ? `${name} connects at the next launch` : `${name} no longer connects by itself` };
+        } } },
+        { id: 'remove', label: 'Remove…', danger: true, open: { verb: 'review', page: confirm({
+          question: `Remove "${name}"?`,
+          effect: 'It is disconnected and deleted from your profile.',
+          verb: 'Remove',
+          run: async () => ({ to: 'root', notice: await runServerAction(registry, 'remove', name) }),
+        }) } },
+      );
+    }
+    return { kind: 'list', title: name, meta: status, text: error, facts: [{ label: `From ${source}`, value: settings(config) }], rows };
+  },
+});
+
+/** Check new servers before anything is saved or started. */
+function reviewServers(registry: ServiceRegistry, servers: Record<string, MCPServerConfig>, preset = false): PageSource {
+  const manager = managerOf(registry);
+  const entries = Object.entries(servers);
+  if (!entries.length) throw new Error('No servers found');
+  for (const [name] of entries) {
+    if (!name.trim()) throw new Error('The server needs a name');
+    if (!preset && manager.getServerConfig(name)) throw new Error(`Server "${name}" already exists`);
+  }
+  const names = entries.map(([name]) => name).join(', ');
+  return page('server', () => ({
+    kind: 'list',
+    title: entries.length === 1 ? `Add "${names}"?` : `Add ${entries.length} servers?`,
+    text: 'A server runs with your permissions, so add only servers you trust.',
+    facts: entries.map(([name, config]) => ({
+      label: name,
+      value: `${config.command ? [config.command, ...config.args ?? []].join(' ') : new URL(config.url!).host} · ${settings(config)}`,
+    })),
+    rows: [
+      { id: 'cancel', label: 'Cancel', run: { label: 'cancel', run: async () => ({ to: 'back' }) } },
+      { id: 'save', label: 'Add', run: { label: 'add', run: async () => {
+        await manager.saveServers(servers, { createOnly: true });
+        return { to: 'root', select: `server:${entries[0]![0]}`, notice: `Added ${names}. Open it to connect.` };
+      } } },
+    ],
+  }));
+}
+
+export const addServerPage = ({ registry }: Context): PageSource => page('server presets', () => {
+  const manager = managerOf(registry);
+  return {
+    kind: 'list',
+    title: 'Add an MCP server',
+    rows: [
+      ...MCP_PRESET_ORDER.filter(name => !manager.getServerConfig(name)).map((name): Row => {
+        const preset = MCP_PRESETS[name]!;
+        const review = (path?: string) => reviewServers(registry, { [name]: buildConfigFromPreset(preset, path) }, true);
+        return {
+          id: name, label: preset.displayName, meta: preset.description,
+          open: { verb: 'choose', page: preset.needsPath
+            ? question('Folder it may use', { placeholder: preset.pathHint ?? '/path' }, 'continue', path => ({ to: 'page', page: review(path) }))
+            : review() },
+        };
+      }),
+      { id: 'custom', label: 'Another server…', meta: 'by URL, command or JSON', open: { verb: 'choose', page: question(
+        'Name of the server', { placeholder: 'my-server' }, 'continue', name => ({ to: 'page', page: question(
+          `Where is "${name}"?`,
+          { placeholder: 'https://host/mcp, command=npx args=-y,@scope/server, or JSON' },
+          'continue',
+          value => {
+            const result = value.startsWith('{') ? parseServerObject(JSON.parse(value))
+              : /^https?:\/\//i.test(value) ? parseServerObject({ url: value })
+              : parseKeyValuePairs(value.split(/\s+/));
+            if (!result.ok) throw new Error(result.errors.join(' '));
+            return { to: 'page', page: reviewServers(registry, { [name]: result.config }) };
+          },
+        ) }),
+      ) } },
+      { id: 'import', label: 'Import JSON…', meta: 'one or more servers at once', open: { verb: 'choose', page: question(
+        'Paste an MCP configuration', { placeholder: '{"mcpServers": {…}}' }, 'continue', value => {
+          const result = parseImportPayload(JSON.parse(value));
+          for (const [name, errors] of Object.entries(result.errors)) throw new Error(`${name}: ${errors.join(' ')}`);
+          return { to: 'page', page: reviewServers(registry, result.servers) };
+        },
+      ) } },
+    ],
+  };
+});

@@ -5,9 +5,9 @@
  */
 
 import { Command } from './Command.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import type { ToolCallHistory } from '@services/ToolCallHistory.js';
 import type { ToolCallState } from '@shared/index.js';
 import { logger, LogLevel, type LogEntry } from '@services/Logger.js';
@@ -19,6 +19,7 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { ModelRequestPreview } from '../../llm/ModelClient.js';
 import { redactSensitiveText } from '../../utils/redaction.js';
 import { tokenCounter } from '../../services/TokenCounter.js';
 import { getOutcomeLabel, getStatusGlyph } from '../../ui/utils/statusUtils.js';
@@ -55,7 +56,6 @@ export class DebugCommand extends Command {
 
   readonly name = DebugCommand.metadata.name;
   readonly description = DebugCommand.metadata.description;
-  protected readonly useYellowOutput = DebugCommand.metadata.useYellowOutput ?? false;
 
   async execute(
     args: string[],
@@ -64,16 +64,14 @@ export class DebugCommand extends Command {
     context?: CommandExecutionContext,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
-      return this.emitActivityEvent(serviceRegistry, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'debug' });
+      return open({ kind: 'diagnostics' });
     }
 
     const argString = args.join(' ').trim();
 
     // No args → show usage
     if (!argString) {
-      return {
-        handled: true,
-        response: `Debug Commands:
+      return report(`Debug Commands:
   /debug enable        - Enable debug-level logging
   /debug disable       - Disable debug-level logging
   /debug calls [n]     - Show last N tool calls (default: ${BUFFER_SIZES.DEBUG_HISTORY_DEFAULT})
@@ -81,8 +79,7 @@ export class DebugCommand extends Command {
   /debug dump [n]      - Dump debug info to file (last N entries, default: ${BUFFER_SIZES.MAX_LOG_BUFFER_SIZE})
   /debug request       - Export the last provider-ready model request
   /debug agent [n]     - Export last N agent prompts/responses to file (default: 5)
-`,
-      };
+`);
     }
 
     // Parse subcommand
@@ -90,7 +87,7 @@ export class DebugCommand extends Command {
     const subcommand = parts[0];
 
     if (!subcommand) {
-      return this.createError('Invalid debug command');
+      return failure('Invalid debug command');
     }
 
     // Route to subcommand handlers
@@ -104,7 +101,7 @@ export class DebugCommand extends Command {
       case 'calls': {
         const toolCallHistory = serviceRegistry.getToolCallHistory();
         if (!toolCallHistory) {
-          return this.createError('Tool call history not available');
+          return failure('Tool call history not available');
         }
         return this.handleDebugCalls(
           toolCallHistory,
@@ -115,7 +112,7 @@ export class DebugCommand extends Command {
       case 'errors': {
         const errorToolCallHistory = serviceRegistry.getToolCallHistory();
         if (!errorToolCallHistory) {
-          return this.createError('Tool call history not available');
+          return failure('Tool call history not available');
         }
         return this.handleDebugErrors(
           errorToolCallHistory,
@@ -126,34 +123,48 @@ export class DebugCommand extends Command {
       case 'dump':
         return this.handleDebugDump(
           serviceRegistry,
-          parts.length > 1 ? parts[1] : undefined
+          parts.length > 1 ? parts[1] : undefined,
+          context
         );
 
       case 'request':
-        return this.handleDebugRequest(serviceRegistry);
+        return this.handleDebugRequest(serviceRegistry, context);
 
       case 'agent':
         return this.handleDebugAgent(
           serviceRegistry,
-          parts.length > 1 ? parts[1] : undefined
+          parts.length > 1 ? parts[1] : undefined,
+          context
         );
 
       default:
-        return this.createError(
+        return failure(
           `Unknown debug subcommand: ${subcommand}. Available: enable, disable, calls, errors, dump, request, agent`
         );
     }
   }
 
-  /** Export the exact JSON body captured immediately before the last model send. */
-  private handleDebugRequest(serviceRegistry: ServiceRegistry): CommandResult {
-    try {
-      const agent = serviceRegistry.get('agent');
-      const preview = agent?.getLastRequestPreview();
-      if (!preview) {
-        return this.createError('No model request has been captured in this session yet.');
-      }
+  private askToSave(
+    context: CommandExecutionContext | undefined,
+    what: string,
+    save: () => CommandResult,
+  ): Promise<CommandResult> {
+    return this.askFirst(context, {
+      question: `Save ${what} to a file?`,
+      effect: 'The file is written to your home folder. It can include private prompts, code and tool output.',
+      verb: 'Save',
+    }, async () => save());
+  }
 
+  /** Export the exact JSON body captured immediately before the last model send. */
+  private async handleDebugRequest(serviceRegistry: ServiceRegistry, context?: CommandExecutionContext): Promise<CommandResult> {
+    const preview = serviceRegistry.get('agent')?.getLastRequestPreview();
+    if (!preview) return failure('No model request has been captured in this session yet.');
+    return this.askToSave(context, 'the last model request', () => this.writeRequest(preview));
+  }
+
+  private writeRequest(preview: ModelRequestPreview): CommandResult {
+    try {
       const compactPayload = JSON.stringify(preview.payload);
       const tools = Array.isArray((preview.payload as any).tools)
         ? (preview.payload as any).tools.length
@@ -184,12 +195,9 @@ export class DebugCommand extends Command {
         mode: 0o600,
       });
 
-      return {
-        handled: true,
-        response: `Model request snapshot written to: ${filepath}\n\n${preview.provider}: ${messages} messages, ${tools} tools, approximately ${snapshot.metrics.estimatedTokens} tokens.`,
-      };
+      return report(`Model request snapshot written to: ${filepath}\n\n${preview.provider}: ${messages} messages, ${tools} tools, approximately ${snapshot.metrics.estimatedTokens} tokens.`);
     } catch (error) {
-      return this.createError(
+      return failure(
         `Failed to export model request: ${error instanceof Error ? error.message : String(error)}`
       );
     }
@@ -200,11 +208,7 @@ export class DebugCommand extends Command {
    */
   private async handleDebugEnable(): Promise<CommandResult> {
     logger.setLevel(LogLevel.DEBUG);
-    return {
-      handled: true,
-      confirmation: 'Debug logging enabled',
-      response: 'Debug logging enabled. Use /debug disable to turn it off.',
-    };
+    return notice('Debug logging enabled');
   }
 
   /**
@@ -212,11 +216,7 @@ export class DebugCommand extends Command {
    */
   private async handleDebugDisable(): Promise<CommandResult> {
     logger.setLevel(LogLevel.INFO);
-    return {
-      handled: true,
-      confirmation: 'Debug logging disabled',
-      response: 'Debug logging disabled.',
-    };
+    return notice('Debug logging disabled');
   }
 
   /**
@@ -233,7 +233,7 @@ export class DebugCommand extends Command {
       const parsed = parseInt(countStr, 10);
 
       if (isNaN(parsed) || parsed < 1) {
-        return this.createError('Invalid count. Must be a positive number.');
+        return failure('Invalid count. Must be a positive number.');
       }
 
       count = parsed;
@@ -243,10 +243,7 @@ export class DebugCommand extends Command {
 
     // Handle no history
     if (totalCount === 0) {
-      return {
-        handled: true,
-        response: 'No tool call history available.',
-      };
+      return report('No tool call history available.');
     }
 
     // Get the last N calls
@@ -271,10 +268,7 @@ export class DebugCommand extends Command {
       }
     }
 
-    return {
-      handled: true,
-      response: output,
-    };
+    return report(output);
   }
 
   /**
@@ -291,7 +285,7 @@ export class DebugCommand extends Command {
       const parsed = parseInt(countStr, 10);
 
       if (isNaN(parsed) || parsed < 1) {
-        return this.createError('Invalid count. Must be a positive number.');
+        return failure('Invalid count. Must be a positive number.');
       }
 
       count = parsed;
@@ -304,10 +298,7 @@ export class DebugCommand extends Command {
 
     // Handle no errors
     if (totalErrorCount === 0) {
-      return {
-        handled: true,
-        response: 'No failed tool calls in history.',
-      };
+      return report('No failed tool calls in history.');
     }
 
     // Get the last N error calls
@@ -336,10 +327,7 @@ export class DebugCommand extends Command {
       }
     }
 
-    return {
-      handled: true,
-      response: output,
-    };
+    return report(output);
   }
 
   /**
@@ -347,22 +335,16 @@ export class DebugCommand extends Command {
    */
   private async handleDebugDump(
     serviceRegistry: ServiceRegistry,
-    countStr: string | undefined
+    countStr: string | undefined,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
+    const maxEntries = countStr ? parseInt(countStr, 10) : BUFFER_SIZES.MAX_LOG_BUFFER_SIZE;
+    if (isNaN(maxEntries) || maxEntries < 1) return failure('Invalid count. Must be a positive number.');
+    return this.askToSave(context, 'recent activity', () => this.writeDump(serviceRegistry, maxEntries));
+  }
+
+  private writeDump(serviceRegistry: ServiceRegistry, maxEntries: number): CommandResult {
     try {
-      // Parse entry count (default to max buffer size)
-      let maxEntries: number = BUFFER_SIZES.MAX_LOG_BUFFER_SIZE;
-
-      if (countStr) {
-        const parsed = parseInt(countStr, 10);
-
-        if (isNaN(parsed) || parsed < 1) {
-          return this.createError('Invalid count. Must be a positive number.');
-        }
-
-        maxEntries = parsed;
-      }
-
       // Generate timestamp for filename
       const now = new Date();
       const timestamp = now.toISOString().replace(/[:.]/g, '-').slice(0, -5); // Remove milliseconds
@@ -504,12 +486,9 @@ export class DebugCommand extends Command {
           ? ` (${timeline.length} timestamped entries; ${untimestampedMessages} untimestamped)`
           : '';
 
-      return {
-        handled: true,
-        response: `Debug dump written to: ${filepath}${timelineInfo}\n\nContains:\n  - ${logs.length} log entries\n  - ${messages.length} conversation messages\n  - ${allToolCalls.length} tool calls\n  - System information`,
-      };
+      return report(`Debug dump written to: ${filepath}${timelineInfo}\n\nContains:\n  - ${logs.length} log entries\n  - ${messages.length} conversation messages\n  - ${allToolCalls.length} tool calls\n  - System information`);
     } catch (error) {
-      return this.createError(
+      return failure(
         `Failed to write debug dump: ${error instanceof Error ? error.message : String(error)}`
       );
     }
@@ -523,42 +502,21 @@ export class DebugCommand extends Command {
    */
   private async handleDebugAgent(
     serviceRegistry: ServiceRegistry,
-    countStr: string | undefined
+    countStr: string | undefined,
+    context?: CommandExecutionContext,
   ): Promise<CommandResult> {
-    // Agent delegation tool names
     const DEFAULT_AGENT_COUNT = 5;
+    const count = countStr ? parseInt(countStr, 10) : DEFAULT_AGENT_COUNT;
+    if (isNaN(count) || count < 1) return failure('Invalid count. Must be a positive number.');
+    const toolCallHistory = serviceRegistry.getToolCallHistory();
+    if (!toolCallHistory) return failure('Tool call history not available');
+    const agentCalls = toolCallHistory.getAll().filter(call => isAgentDelegationTool(call.toolName));
+    if (agentCalls.length === 0) return report('No agent calls in history.');
+    return this.askToSave(context, 'agent prompts and responses', () => this.writeAgentCalls(agentCalls, count));
+  }
 
+  private writeAgentCalls(agentCalls: ToolCallState[], count: number): CommandResult {
     try {
-      // Parse count parameter
-      let count = DEFAULT_AGENT_COUNT;
-
-      if (countStr) {
-        const parsed = parseInt(countStr, 10);
-
-        if (isNaN(parsed) || parsed < 1) {
-          return this.createError('Invalid count. Must be a positive number.');
-        }
-
-        count = parsed;
-      }
-
-      // Get tool call history
-      const toolCallHistory = serviceRegistry.getToolCallHistory();
-      if (!toolCallHistory) {
-        return this.createError('Tool call history not available');
-      }
-
-      // Filter to agent-related tool calls only
-      const allCalls = toolCallHistory.getAll();
-      const agentCalls = allCalls.filter(call => isAgentDelegationTool(call.toolName));
-
-      if (agentCalls.length === 0) {
-        return {
-          handled: true,
-          response: 'No agent calls in history.',
-        };
-      }
-
       // Get the last N agent calls (most recent last in array, so slice from end)
       const calls = agentCalls.slice(-count);
       const actualCount = calls.length;
@@ -596,12 +554,9 @@ export class DebugCommand extends Command {
       // Write to file
       fs.writeFileSync(filepath, content, 'utf-8');
 
-      return {
-        handled: true,
-        response: `Agent debug export written to: ${filepath}\n\nContains ${plural(actualCount, 'agent call')}${agentCalls.length > actualCount ? ` (of ${agentCalls.length} total in history)` : ''}.`,
-      };
+      return report(`Agent debug export written to: ${filepath}\n\nContains ${plural(actualCount, 'agent call')}${agentCalls.length > actualCount ? ` (of ${agentCalls.length} total in history)` : ''}.`);
     } catch (error) {
-      return this.createError(
+      return failure(
         `Failed to write agent debug export: ${error instanceof Error ? error.message : String(error)}`
       );
     }

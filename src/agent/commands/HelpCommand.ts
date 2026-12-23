@@ -3,9 +3,9 @@
  */
 
 import { Command } from './Command.js';
-import { ActivityEventType, type Message } from '@shared/index.js';
+import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { CommandResult } from '../CommandHandler.js';
+import { failure, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata, CommandExecutionContext } from './types.js';
 
@@ -34,16 +34,16 @@ export class HelpCommand extends Command {
   async execute(
     args: string[],
     _messages: Message[],
-    services: ServiceRegistry,
+    _services: ServiceRegistry,
     context: CommandExecutionContext
   ): Promise<CommandResult> {
     const topic = args.join(' ').trim();
-    if (!topic && context.interactive && services.get('activity_stream')) {
-      return this.emitActivityEvent(services, ActivityEventType.COMMAND_MENU_REQUEST, { menu: 'help' });
+    if (!topic && context.interactive) {
+      return open({ kind: 'help' });
     }
     const sections = this.registry.searchHelp(topic, context.route.kind === 'child');
-    if (!sections.length) return this.createError('No help found for "' + topic + '". Try /help.');
-    return this.createResponse(sections.map(section => [
+    if (!sections.length) return failure('No help found for "' + topic + '". Try /help.');
+    return report(sections.map(section => [
       '**' + section.name + '**',
       ...section.entries.map(entry => '`' + entry.usage + '`  ' + entry.description),
     ].join('\n')).join('\n\n'));

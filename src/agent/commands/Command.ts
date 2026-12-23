@@ -1,14 +1,10 @@
-/**
- * Base Command class for implementing slash commands
- *
- * Provides a clean, extensible architecture for adding new commands.
- * Each command controls its own presentation through the useYellowOutput flag.
- */
+/** Base of every slash command. */
 
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { ServiceMap, ServiceName } from '@services/ServiceMap.js';
-import type { CommandResult } from '../CommandHandler.js';
+import type { Confirmation } from '@ui/pages/page.js';
+import { failure, nextFrom, type CommandResult } from './CommandResult.js';
 import type { CommandExecutionContext, CommandScope } from './types.js';
 
 export abstract class Command {
@@ -28,18 +24,11 @@ export abstract class Command {
   abstract readonly description: string;
 
   /**
-   * Whether simple text responses should be displayed in yellow.
-   * Set to true for commands that output brief status messages.
-   */
-  protected readonly useYellowOutput: boolean = false;
-
-  /**
    * Execute the command
    *
    * @param args - Command arguments (split by spaces)
    * @param messages - Current conversation messages
    * @param serviceRegistry - Access to application services
-   * @returns Command result with optional response and metadata
    */
   abstract execute(
     args: string[],
@@ -49,107 +38,24 @@ export abstract class Command {
   ): Promise<CommandResult>;
 
   /**
-   * Helper to create a response with appropriate metadata
-   *
-   * @param content - Response content
-   * @returns CommandResult with yellow styling if useYellowOutput is true
+   * Ask before an action that is hard to reverse. Call it once the arguments
+   * are known to be valid. Without someone to ask, the caller has decided.
    */
-  protected createResponse(content: string, confirmation?: string): CommandResult {
-    return {
-      handled: true,
-      response: content,
-      ...(confirmation && { confirmation }),
-      metadata: this.useYellowOutput ? { isCommandResponse: true } : undefined,
-    };
+  protected async askFirst(
+    context: Pick<CommandExecutionContext, 'interactive'> | undefined,
+    question: Omit<Confirmation, 'run'>,
+    action: () => Promise<CommandResult>,
+  ): Promise<CommandResult> {
+    if (!context?.interactive) return action();
+    return { kind: 'confirm', confirmation: { ...question, run: async () => nextFrom(await action(), 'close') } };
   }
 
-  protected createConfirmation(content: string, confirmation = content): CommandResult {
-    return this.createResponse(content, confirmation);
-  }
-
-  /**
-   * Identify failures independently of the wording in the response.
-   *
-   * @param error - Error message
-   * @returns CommandResult with error message
-   */
-  protected createError(error: string): CommandResult {
-    return {
-      handled: true,
-      response: `Error: ${error}`,
-      metadata: { isError: true },
-    };
-  }
-
-  /**
-   * Helper to create a silent response (no message displayed)
-   *
-   * @returns CommandResult with no response content
-   */
-  protected createSilentResponse(): CommandResult {
-    return {
-      handled: true,
-    };
-  }
-
-  /**
-   * Helper to emit an activity stream event
-   *
-   * @param serviceRegistry - Service registry
-   * @param eventType - Event type constant
-   * @param data - Additional event data
-   * @param requestIdPrefix - Prefix for the request ID (default: 'cmd')
-   * @returns CommandResult indicating the event was emitted, or error if unavailable
-   */
-  protected emitActivityEvent(
-    serviceRegistry: ServiceRegistry,
-    eventType: any,
-    data: Record<string, any>,
-    requestIdPrefix: string = 'cmd'
-  ): CommandResult {
-    const activityStream = serviceRegistry.get('activity_stream');
-
-    if (!activityStream || typeof (activityStream as any).emit !== 'function') {
-      return this.createError('Activity stream not available');
-    }
-
-    const requestId = `${requestIdPrefix}_${Date.now()}`;
-
-    (activityStream as any).emit({
-      id: requestId,
-      type: eventType,
-      timestamp: Date.now(),
-      data: {
-        requestId,
-        ...data,
-      },
-    });
-
-    return { handled: true };
-  }
-
-  /**
-   * Helper to get a required service from the registry
-   *
-   * Returns either the service or an error CommandResult.
-   * Use type narrowing to check: `const service = this.getRequiredService(...); if ('response' in service) return service;`
-   *
-   * @param serviceRegistry - Service registry
-   * @param serviceName - Name of the service
-   * @param featureName - Human-readable feature name for error message
-   * @returns The service or an error CommandResult
-   */
+  /** A service, or the error to return when it is missing: `if ('kind' in service) return service;` */
   protected getRequiredService<K extends ServiceName>(
     serviceRegistry: ServiceRegistry,
     serviceName: K,
     featureName: string
   ): NonNullable<ServiceMap[K]> | CommandResult {
-    const service = serviceRegistry.get(serviceName);
-
-    if (!service) {
-      return this.createError(`${featureName} not available`);
-    }
-
-    return service as NonNullable<ServiceMap[K]>;
+    return serviceRegistry.get(serviceName) as NonNullable<ServiceMap[K]> | null ?? failure(`${featureName} not available`);
   }
 }

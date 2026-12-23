@@ -25,7 +25,6 @@ import { CommandHistory } from '@services/CommandHistory.js';
 import { CompletionProvider, Completion } from '@services/CompletionProvider.js';
 import { CompletionDropdown } from './CompletionDropdown.js';
 import { ActivityStream } from '@services/ActivityStream.js';
-import { ActivityEventType } from '@shared/index.js';
 import { logger } from '@services/Logger.js';
 import { attachDroppedImages, trailingImageTokenLength } from '@services/ImageAttachments.js';
 import { Agent } from '@agent/Agent.js';
@@ -89,19 +88,15 @@ interface InputPromptProps {
   activityStream?: ActivityStream;
   /** Agent instance for interruption */
   agent?: Agent;
-  /** Text to pre-fill the input buffer (e.g., after rewind) */
-  prefillText?: string;
-  /** Callback when prefill is consumed */
-  onPrefillConsumed?: () => void;
   /** Conversation-owned editing state, retained while a modal or another agent is selected. */
   draft?: PromptDraft;
   onDraftChange?: (draft: PromptDraft) => void;
   /** Effective permission mode (Allow-all uses a danger-colored border) */
   permissionMode?: PermissionMode;
-  /** Whether the input was prefilled from prompt library (changes border color to primary) */
-  promptPrefilled?: boolean;
-  /** Callback when prompt prefill state should be cleared (user modified buffer) */
-  onPromptPrefilledClear?: () => void;
+  /** The draft was put here, by a saved prompt or a rewind, and is not edited yet. */
+  inserted?: boolean;
+  /** Escape was pressed twice with nothing running. */
+  onRewind?: () => void;
 }
 
 /**
@@ -131,13 +126,11 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   completionProvider,
   activityStream,
   agent,
-  prefillText,
-  onPrefillConsumed,
   draft,
   onDraftChange,
   permissionMode = 'manual',
-  promptPrefilled = false,
-  onPromptPrefilledClear,
+  inserted = false,
+  onRewind,
 }) => {
   const bottomLayout = useBottomLayout();
   const terminalRows = useTerminalRows();
@@ -145,20 +138,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     draft,
     onDraftChange
   );
-  const onPrefillConsumedRef = useRef(onPrefillConsumed);
-
-  useEffect(() => {
-    onPrefillConsumedRef.current = onPrefillConsumed;
-  }, [onPrefillConsumed]);
-
-  // Handle prefill text
-  useEffect(() => {
-    if (prefillText !== undefined && prefillText !== '') {
-      updateBuffer(prefillText);
-      setCursorPosition(prefillText.length);
-      onPrefillConsumedRef.current?.();
-    }
-  }, [prefillText, updateBuffer, setCursorPosition]);
 
   // Use refs for agent and activityStream to avoid stale closures in key handlers
   // This is critical for interrupt handling - a stale agent reference can cause
@@ -299,11 +278,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     cursor: number,
     options: CompletionApplicationOptions = {}
   ) => {
-    // Clear prompt prefill highlight if user modifies buffer
-    if (promptPrefilled) {
-      onPromptPrefilledClear?.();
-    }
-
     completionRequestIdRef.current++;
     const application = applyCompletionToInput(input, cursor, completion, options);
 
@@ -470,10 +444,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
    * Handle value changes from TextInput
    */
   const handleValueChange = (newValue: string) => {
-    // Clear prompt prefill highlight if user modifies buffer
-    if (promptPrefilled) {
-      onPromptPrefilledClear?.();
-    }
     completionRequestIdRef.current++;
     updateBuffer(newValue);
     setHistoryIndex(-1); // Reset history when editing
@@ -551,7 +521,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
       interruptTurn(currentAgentRef, currentActivityStream);
       return;
     }
-    if (currentActivityStream) {
+    if (onRewind) {
       escCountRef.current += 1;
       if (escTimerRef.current) clearTimeout(escTimerRef.current);
       escTimerRef.current = setTimeout(() => {
@@ -559,14 +529,8 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
       }, UI_DELAYS.ESC_RESET);
 
       if (escCountRef.current >= 2) {
-        const requestId = `rewind_${Date.now()}`;
-        currentActivityStream.emit({
-          id: requestId,
-          type: ActivityEventType.REWIND_REQUEST,
-          timestamp: Date.now(),
-          data: { requestId },
-        });
         escCountRef.current = 0;
+        onRewind();
       }
     }
   };
@@ -656,7 +620,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   const theme = useTheme();
   // Unrestricted approval stays visible whatever is being typed.
   const tone = permissionMode === 'allow-all' ? theme.danger
-    : promptPrefilled ? theme.accent
+    : inserted ? theme.accent
       : buffer.startsWith('#') ? theme.info : undefined;
 
   const attachedImages = useAttachedImages(buffer);

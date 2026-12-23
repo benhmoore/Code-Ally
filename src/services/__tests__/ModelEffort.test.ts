@@ -21,6 +21,7 @@ import { validateConfigValue, DEFAULT_CONFIG } from '../../config/defaults.js';
 import { offeredEfforts } from '../../llm/ProviderAdapter.js';
 import { createModelClient } from '../../llm/createModelClient.js';
 import type { Config } from '../../types/index.js';
+import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
 
 vi.mock('../../config/paths.js', async original => ({
   ...(await original<object>()),
@@ -213,11 +214,11 @@ describe('live model switching', () => {
 
     it('sets an effort with a model and connection and validates it against the offered levels', async () => {
       const bad = await run(large.model, '--connection', 'default', '--effort', 'max');
-      expect(bad.response).toMatch(/offers low, medium, high/);
+      expect(resultText(bad)).toMatch(/offers low, medium, high/);
       expect(manager.getConfig().model).toBe(small.model);
-      expect((await run(large.model, '--connection', 'default', '--effort', 'turbo')).response).toMatch(/Unknown reasoning effort/);
+      expect(resultText(await run(large.model, '--connection', 'default', '--effort', 'turbo'))).toMatch(/Unknown reasoning effort/);
       const ok = await run(large.model, '--effort', 'high', '--connection', 'default');
-      expect(ok.response).toContain('effort high');
+      expect(resultText(ok)).toContain('effort high');
       expect(manager.getConfig().model).toBe(large.model);
       expect(modelEffort(manager.getConfig(), large)).toBe('high');
     });
@@ -225,18 +226,18 @@ describe('live model switching', () => {
     it('works without --connection on a configuration with a single endpoint', async () => {
       await manager.setValues({ model_connections: null });
       const ok = await run(large.model, '--effort', 'medium');
-      expect(ok.response).toContain('effort medium');
+      expect(resultText(ok)).toContain('effort medium');
       expect(modelEffort(manager.getConfig(), large)).toBe('medium');
     });
 
     it('changes only the current model with /model effort and clears with default', async () => {
-      expect((await run('effort', 'high')).response).toContain('Reasoning effort · high');
+      expect(resultText(await run('effort', 'high'))).toContain('Reasoning effort · high');
       expect(modelEffort(manager.getConfig(), small)).toBe('high');
-      expect((await run('effort', 'xhigh')).response).toMatch(/offers low, medium, high/);
-      expect((await run('effort', 'default')).response).toContain('Model default');
+      expect(resultText(await run('effort', 'xhigh'))).toMatch(/offers low, medium, high/);
+      expect(resultText(await run('effort', 'default'))).toContain('Model default');
       expect(modelEffort(manager.getConfig(), small)).toBeUndefined();
-      expect((await run('effort')).response).toMatch(/Offered: default, low, medium, high/);
-      expect((await run('--effort', 'low')).response).toContain('low');
+      expect(resultText(await run('effort'))).toMatch(/Offered: default, low, medium, high/);
+      expect(resultText(await run('--effort', 'low'))).toContain('low');
       expect(modelEffort(manager.getConfig(), small)).toBe('low');
     });
 

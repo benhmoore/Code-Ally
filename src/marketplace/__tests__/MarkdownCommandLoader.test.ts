@@ -54,10 +54,7 @@ Search things. $ARGUMENTS`);
       const commands = await loader.loadCommandsFromPlugin(pluginDir, 'my-plugin');
       const cmd = commands[0] as DynamicPluginCommand;
 
-      // Execute to verify allowed-tools are passed through
-      const result = await cmd.execute(['test', 'query'], [], {} as any);
-      expect(result.handled).toBe(true);
-      expect((result.metadata as any)?.allowedTools).toEqual(['mcp-rt-*', 'mcp-wiki-*']);
+      expect(cmd.allowedTools).toEqual(['mcp-rt-*', 'mcp-wiki-*']);
     });
 
     it('replaces $ARGUMENTS in body', async () => {
@@ -71,7 +68,7 @@ The user said: $ARGUMENTS. Please respond.`);
       const commands = await loader.loadCommandsFromPlugin(pluginDir, 'my-plugin');
       const result = await commands[0].execute(['hello', 'world'], [], {} as any);
 
-      expect(result.response).toContain('The user said: hello world. Please respond.');
+      expect(result).toMatchObject({ kind: 'report', markdown: expect.stringContaining('The user said: hello world. Please respond.') });
     });
 
     it('returns empty array when no commands/ directory exists', async () => {
@@ -102,7 +99,7 @@ The user said: $ARGUMENTS. Please respond.`);
       expect(commands).toHaveLength(1);
 
       const result = await commands[0].execute(['test'], [], {} as any);
-      expect(result.response).toContain('Just plain markdown');
+      expect(result).toMatchObject({ kind: 'report', markdown: expect.stringContaining('Just plain markdown') });
     });
 
     it('loads multiple commands from one plugin', async () => {
@@ -146,12 +143,11 @@ The user said: $ARGUMENTS. Please respond.`);
       expect(cmd.pluginName).toBe('my-plugin');
     });
 
-    it('returns handled=true from execute', async () => {
+    it('fills in the arguments', async () => {
       const cmd = new DynamicPluginCommand('test', 'my-plugin', '', 'Body: $ARGUMENTS', ['tool-*']);
       const result = await cmd.execute(['arg1'], [], {} as any);
 
-      expect(result.handled).toBe(true);
-      expect(result.response).toBe('Body: arg1');
+      expect(result).toEqual({ kind: 'report', markdown: 'Body: arg1' });
     });
   });
 

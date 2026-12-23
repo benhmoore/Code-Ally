@@ -12,14 +12,15 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityProvider, useActivityStreamContext } from './contexts/ActivityContext.js';
 import { AppProvider, useAppContext } from './contexts/AppContext.js';
 import { TerminalProvider } from './contexts/TerminalContext.js';
-import { ActivityEventType, Config } from '../types/index.js';
+import type { Config } from '../types/index.js';
 import { BottomAlignedLayout } from './components/BottomAlignedLayout.js';
 import { useProviderDiagnostics } from './hooks/useProviderDiagnostics.js';
 import { useTerminalRows } from './hooks/useTerminalRows.js';
 import { PermissionModeStatus } from './components/PermissionModeStatus.js';
 import { usePermissionMode } from './hooks/usePermissionPolicy.js';
-import { ModalHost } from './components/ModalHost.js';
 import { DialogHost } from './dialogs/DialogHost.js';
+import { SurfaceView } from './dialogs/SurfaceView.js';
+import type { SurfaceContext } from './surfaces/context.js';
 import { useDialogController } from './dialogs/DialogController.js';
 import { isWaiting } from './dialogs/requestInbox.js';
 import { KeyRouter, useKeys } from './keys/KeyRouter.js';
@@ -34,8 +35,7 @@ import { ConversationMetrics, SessionCostMetric } from './components/Conversatio
 import { Agent } from '../agent/Agent.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { useServiceInitialization } from './hooks/useServiceInitialization.js';
-import { useModalState } from './hooks/useModalState.js';
-import { useSessionResume } from './hooks/useSessionResume.js';
+import { resumeSavedSession, useSessionResume } from './hooks/useSessionResume.js';
 import { useInputHandlers } from './hooks/useInputHandlers.js';
 import { useActivitySubscriptions } from './hooks/useActivitySubscriptions.js';
 import { useTerminalWidth } from './hooks/useTerminalWidth.js';
@@ -64,15 +64,6 @@ import type { TerminalInputStream } from '@utils/terminalInput.js';
 const CHILD_STEERING_HINTS = [hint('composer', 'send', 'steer')];
 const MAIN_STEERING_HINTS = [...CHILD_STEERING_HINTS, hint('composer', 'queue')];
 
-/**
- * Props for the App component
- */
-interface AdvertisedModel {
-  name: string;
-  size?: number;
-  modified_at?: string;
-}
-
 export interface AppProps {
   /** Initial configuration */
   config: Config;
@@ -100,12 +91,6 @@ export interface AppProps {
 
   /** Force show setup wizard (e.g., from --init flag) */
   showSetupWizard?: boolean;
-
-  /** Force show model selector (e.g., when model not found during startup) */
-  showModelSelector?: boolean;
-
-  /** Available models from startup validation */
-  availableModels?: AdvertisedModel[];
 
   /** Number of active plugins */
   activePluginCount?: number;
@@ -144,8 +129,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   returnToPrimaryConversation,
   resumeSession,
   showSetupWizard,
-  showModelSelector,
-  availableModels,
   activePluginCount,
   totalPluginCount,
   activeMcpCount,
@@ -168,13 +151,17 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     showSetupWizard
   );
 
-  // Manage all modal and selector state
-  const modal = useModalState();
   const [drafts, setDrafts] = React.useState<Record<string, PromptDraft>>({});
   const inputDraft = drafts[state.activeAgentId] ?? EMPTY_DRAFT;
   const setInputDraft = React.useCallback((draft: PromptDraft) => {
     setDrafts(current => ({ ...current, [state.activeAgentId]: draft }));
   }, [state.activeAgentId]);
+  // Sets apart what was put in the prompt until it is edited.
+  const [insertedText, setInsertedText] = useState<string>();
+  const insert = React.useCallback((text: string) => {
+    setDrafts(current => ({ ...current, main: { text, cursor: text.length } }));
+    setInsertedText(text);
+  }, []);
   const foregroundStream = foregroundAgentId === 'main' ? activityStream : foregroundAgent.getActivityStream();
   const { notice, notify } = useNotices(useMemo(() => [activityStream, foregroundStream], [activityStream, foregroundStream]));
   const fleet = useFleetNavigation({
@@ -210,10 +197,9 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // Handle session resumption on mount
   const { sessionLoaded } = useSessionResume(
-    resumeSession,
+    resumeSession === 'interactive' ? null : resumeSession,
     primaryAgent,
-    actions,
-    modal.setSessionSelectRequest
+    actions
   );
 
   const interactiveReadySignalled = useRef(false);
@@ -224,7 +210,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       || !commandHandler
       || !completionProvider
       || shouldShowSetupWizard
-      || showModelSelector
       || resumeSession === 'interactive') return;
     interactiveReadySignalled.current = true;
     onInteractiveReady();
@@ -235,11 +220,9 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     resumeSession,
     sessionLoaded,
     shouldShowSetupWizard,
-    showModelSelector,
   ]);
 
-  // Subscribe to all activity events
-  useActivitySubscriptions(state, actions, modal, primaryAgent, activityStream);
+  useActivitySubscriptions(state, actions, primaryAgent);
 
   const conversationRoute = useMemo(() => ({
     id: foregroundAgentId,
@@ -254,17 +237,20 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     },
   }), [foregroundStream, foregroundAgent, foregroundAgentId]);
 
+  const dialogs = useDialogController(instruction => void handleInterjection(instruction));
+  const { open: openSurface } = dialogs;
+  const resume = React.useCallback((id: string) => resumeSavedSession(id, primaryAgent, actions), [primaryAgent, actions]);
+  const terminal = useMemo(() => ({ open: openSurface, insert, resume }), [openSurface, insert, resume]);
+
   // Get input handler functions. The immutable route is captured per submit,
   // so navigation cannot redirect an already-running operation.
   const { handleInput, handleTaskWake, handleInterjection, handleFollowUp, handleBackgroundAndSubmit } = useInputHandlers(
     commandHandler,
     conversationRoute,
     actions,
-    (description, accept) => modal.setCommandMenu({ menu: 'confirm', description, accept }),
+    terminal,
   );
-
-  const dialogs = useDialogController(handleInterjection);
-  const dialogOpen = dialogs.requests.length > 0 || modal.hasOpenModal;
+  const dialogOpen = dialogs.requests.length > 0 || dialogs.surface !== undefined;
 
   // Auto-wake the idle main agent when a watched task completes.
   const primaryThinking = useConversationSelector(primaryAgent.getSession(), selectThinking);
@@ -277,57 +263,28 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   const exitArmed = useInterruptKey({
     request: dialogs.requests.length > 0,
-    surface: modal.hasOpenModal,
+    surface: dialogs.surface !== undefined,
     draft: inputDraft.text.length > 0,
     settling: displayed.isCancelling,
     isRunning: () => foregroundAgent.getSession().isRunning(),
     interrupt: () => interruptTurn(foregroundAgent, activityStream),
-    clearDraft: () => {
-      setInputDraft(EMPTY_DRAFT);
-      modal.setPromptPrefilled(false);
-    },
+    clearDraft: () => setInputDraft(EMPTY_DRAFT),
   });
 
-  // Show setup wizard if needed
-  const setSetupWizardOpen = modal.setSetupWizardOpen;
   useEffect(() => {
-    if (shouldShowSetupWizard) {
-      setSetupWizardOpen(true);
-    }
-  }, [shouldShowSetupWizard, setSetupWizardOpen]);
+    if (shouldShowSetupWizard) openSurface({ kind: 'setup' });
+    else if (resumeSession === 'interactive') openSurface({ kind: 'sessions' });
+  }, [shouldShowSetupWizard, resumeSession, openSurface]);
 
-  // Track whether we've already shown the model selector (to prevent showing it twice)
-  const modelSelectorShownRef = useRef(false);
-
-  // Show model selector if model not found during startup (but NOT if setup wizard is open)
-  useEffect(() => {
-    if (showModelSelector && activityStream && !modal.setupWizardOpen && !modelSelectorShownRef.current) {
-      modelSelectorShownRef.current = true;
-      const requestId = `model_select_${Date.now()}`;
-      const config = state.config;
-
-      // Format available models for the selector
-      const models = (availableModels || []).map(m => ({
-        name: m.name,
-        size: m.size ? `${(m.size / (1024 * 1024 * 1024)).toFixed(2)}GB` : undefined,
-        modified: m.modified_at,
-      }));
-
-      activityStream.emit({
-        id: requestId,
-        type: ActivityEventType.MODEL_SELECT_REQUEST,
-        timestamp: Date.now(),
-        data: {
-          requestId,
-          models,
-          currentModel: config.model,
-          modelType: 'ally',
-          typeName: 'primary model',
-        },
-      });
-    }
-  }, [showModelSelector, activityStream, availableModels, modal.setupWizardOpen, state.config]);
-
+  const surfaceContext: SurfaceContext = {
+    registry: ServiceRegistry.getInstance(),
+    agent: primaryAgent,
+    actions,
+    commands: commandHandler?.registry,
+    child: isChildSelected,
+    insert,
+    resume,
+  };
 
   const diagnosticAgent = !completedChild && foregroundAgentId === state.activeAgentId ? foregroundAgent : undefined;
   const { isDebugMode, debugStats, currentFocus } = useAgentDiagnostics(diagnosticAgent,
@@ -401,10 +358,9 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         dialogs={dialogs}
         status={statusIndicator}
         notice={notice && <NoticeLine notice={notice}/>}
-        surface={modal.hasOpenModal && (
-          <ModalHost modal={modal} activityStream={activityStream} commandHandler={commandHandler}
-            isChildSelected={isChildSelected} runCommand={handleInput}
-            reportError={content => actions.addMessage({ role: 'assistant', content, metadata: { isError: true } })}/>
+        surface={dialogs.surface && (
+          <SurfaceView key={dialogs.surface.id} request={dialogs.surface.request} context={surfaceContext}
+            config={effectiveConfig} open={openSurface} close={dialogs.close} notify={notify}/>
         )}
         modelClient={foregroundAgent.getModelClient()}
         permissionMode={permission.effectiveMode}
@@ -448,10 +404,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             permissionMode={permission.effectiveMode}
             activityStream={activityStream}
             agent={foregroundAgent}
-            prefillText={modal.inputPrefillText}
-            onPrefillConsumed={() => modal.setInputPrefillText(undefined)}
-            promptPrefilled={modal.promptPrefilled}
-            onPromptPrefilledClear={() => modal.setPromptPrefilled(false)}
+            inserted={inputDraft.text !== '' && inputDraft.text === insertedText}
+            onRewind={state.activeAgentId === 'main' ? () => openSurface({ kind: 'rewind' }) : undefined}
             draft={inputDraft}
             onDraftChange={setInputDraft}
             fleetFocused={fleet.fleetFocused}

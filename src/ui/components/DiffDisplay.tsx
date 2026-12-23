@@ -9,9 +9,9 @@ import React, { useMemo } from 'react';
 import { Box, Text } from 'ink';
 import { createTwoFilesPatch } from 'diff';
 import { FORMATTING } from '@config/constants.js';
-import type { DiffLayout } from '@shared/index.js';
+import type { Config, DiffLayout } from '@shared/index.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
-import { displayPath, plural } from '../theme/format.js';
+import { displayPath, plural, truncateMiddle } from '../theme/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { Style, Theme } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
@@ -224,7 +224,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   if (deletions > 0) parts.push(plural(deletions, 'deletion'));
   if (!tooLarge && !additions && !deletions) return null;
   const summary = tooLarge ? 'Diff too large to preview' : parts.join(' · ');
-  const shownPath = displayPath(filePath);
+  const shownPath = truncateMiddle(displayPath(filePath), Math.max(12, renderWidth - summary.length - 3));
   const target = fileCount > 1 ? plural(fileCount, 'file') : hyperlinks ? fileHyperlink(shownPath, filePath) : shownPath;
   return (
     <Box flexDirection="column">
@@ -250,6 +250,34 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
     </Box>
   );
 };
+
+/** The user's settings for diffs, wherever one is shown. */
+export const diffSettings = (config: Partial<Config> | undefined) => ({
+  contextLines: config?.diff_display_context_lines,
+  diffTheme: config?.diff_display_theme,
+  maxHighlightBytes: config?.diff_display_max_file_size,
+  addedColor: config?.diff_display_color_added,
+  removedColor: config?.diff_display_color_removed,
+  modifiedColor: config?.diff_display_color_modified,
+  layout: config?.diff_display_layout,
+}) satisfies Partial<DiffDisplayProps>;
+
+export interface FileDiff {
+  path: string;
+  before: string;
+  after: string;
+}
+
+/** What happens to each of several files, in full. */
+export function DiffList({ files, ...settings }: { files: readonly FileDiff[] } & Partial<DiffDisplayProps>) {
+  return (
+    <Box flexDirection="column" rowGap={1}>
+      {files.map(({ path, before, after }) => before === after
+        ? <Text key={path} dimColor wrap="truncate-end">No changes · {displayPath(path)}</Text>
+        : <DiffDisplay key={path} {...settings} oldContent={before} newContent={after} filePath={path} maxLinesPerHunk={0}/>)}
+    </Box>
+  );
+}
 
 /**
  * Display a single hunk with optional truncation

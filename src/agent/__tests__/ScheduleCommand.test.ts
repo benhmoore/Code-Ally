@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ScheduleCommand } from '../commands/ScheduleCommand.js';
+import { resultText } from '../commands/__tests__/helpers/resultText.js';
 
 describe('ScheduleCommand', () => {
   it('renders scheduled tasks as compact details, not a wide table', async () => {
@@ -35,10 +36,9 @@ describe('ScheduleCommand', () => {
       },
     } as any);
 
-    expect(result.response).toContain('**Start Safari**');
-    expect(result.response).toContain('ID: `sched-1782068055821-73754010`');
-    expect(result.response).toContain('Schedule: daily 14:00 America/Chicago');
-    expect(result.response).not.toContain('| ID | Title | State | Schedule | Next | Last |');
-    expect(result.metadata).toBeUndefined();
+    expect(resultText(result)).toContain('**Start Safari**');
+    expect(resultText(result)).toContain('ID: `sched-1782068055821-73754010`');
+    expect(resultText(result)).toContain('Schedule: daily 14:00 America/Chicago');
+    expect(resultText(result)).not.toContain('| ID | Title | State | Schedule | Next | Last |');
   });
 });
