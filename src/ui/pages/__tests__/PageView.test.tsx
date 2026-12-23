@@ -475,7 +475,7 @@ describe('typing before the page is there', () => {
   it('goes to the filter once the list has been read', async () => {
     const { promise, resolve } = later<Page>();
     const { press, see } = show(page('sessions', () => promise));
-    await press('log', 'inx', '\x7f');
+    await press('wrong', '\x15', 'log', 'inx', '\x7f');
     resolve(list('Sessions', Array.from({ length: 12 }, (_, at) => ({ id: String(at), label: at === 7 ? 'Fix login' : `Row ${at}` }))));
     await see('Filter login');
     expect(press.frame()).toContain('> Fix login');

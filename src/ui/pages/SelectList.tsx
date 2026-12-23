@@ -10,7 +10,7 @@ import { SelectionIndicator } from '../components/SelectionIndicator.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useKeys, useWheel } from '../keys/KeyRouter.js';
-import { typedText } from '../prompt/typedText.js';
+import { typedOnto } from '../prompt/typedText.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { selectorText } from '../utils/formatters.js';
 import { surfaceFrame } from '../utils/layout.js';
@@ -99,14 +99,10 @@ export function SelectList({ view, height, filter: typed = '', paged = true, bus
         return true;
     }
     if (filter === undefined || !onFilter) return false;
-    if (action === 'erase') {
-      if (filter) onFilter(Array.from(filter).slice(0, -1).join(''));
-      return true;
-    }
-    const text = typedText(press);
+    const next = typedOnto(filter, press);
     // A filter does not start with a space.
-    if (!(filter + text).trim() || !text) return false;
-    onFilter(filter + text);
+    if (next === undefined || next === filter || !(filter || next.trim())) return false;
+    onFilter(next);
     return true;
   });
 

@@ -15,7 +15,7 @@ import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { footerHints, type Hint } from '../keys/KeyHints.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { GLYPHS } from '../theme/glyphs.js';
-import { typedText } from '../prompt/typedText.js';
+import { typedOnto } from '../prompt/typedText.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { selectorText } from '../utils/formatters.js';
@@ -47,8 +47,7 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   useKeys('surface', (action, press) => {
     if (action === 'back') stack.back();
     else if (action === 'retry' && state.failure !== undefined) stack.retry();
-    else if (action === 'erase') return stack.typeAhead(text => Array.from(text).slice(0, -1).join(''));
-    else return stack.typeAhead(text => text + typedText(press));
+    else return stack.typeAhead(text => typedOnto(text, press) ?? text);
     return true;
   });
 

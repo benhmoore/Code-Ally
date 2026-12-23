@@ -11,7 +11,7 @@ import { useKeyObserver, useKeyOwner, useKeys } from '../keys/KeyRouter.js';
 import { resolveAction } from '../keys/keymap.js';
 import type { Span } from '../utils/textSelection.js';
 import { inverseText } from '@utils/terminal.js';
-import { stripAnsi } from '@utils/terminalText.js';
+import { typedOnto } from '../prompt/typedText.js';
 import { AmbientHints, hint } from '../keys/KeyHints.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 
@@ -310,19 +310,15 @@ export function TranscriptViewport<T extends { key: string }>({
   useKeyObserver(press => {
     if (!press.key.pageUp && !press.key.pageDown && resolveAction('app', press) !== 'details') selection.clear();
   });
-  useKeys('search', (action, { input, key, pasted }) => {
+  useKeys('search', (action, press) => {
     switch (action) {
       case 'restart': return find();
       case 'next': return step(1);
       case 'previous': return step(-1);
       case 'close': return follow();
-      case 'erase':
-        setQuery(value => Array.from(value ?? '').slice(0, -1).join(''));
-        setChosen(undefined);
-        return true;
     }
-    if (key.pageUp || key.pageDown || key.ctrl || key.meta || !(pasted || input)) return false;
-    setQuery(value => ((value ?? '') + stripAnsi(input).replace(/\p{Cc}/gu, '')).slice(0, 256));
+    if (typedOnto(query ?? '', press) === undefined) return false;
+    setQuery(value => typedOnto(value ?? '', press)!.slice(0, 256));
     setChosen(undefined);
     return true;
   }, query !== null);

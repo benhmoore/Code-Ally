@@ -140,7 +140,8 @@ mouse only in dialogs and focused fleet lists.
 | `ctrl+y` | Put back what was cut last. |
 | `ctrl+z/alt+z` | Undo or redo, also after the text was cleared. |
 
-`ctrl+a` and `ctrl+e` work like `home` and `end`. Text fields in dialogs and forms take the same keys.
+`ctrl+a` and `ctrl+e` work like `home` and `end`. Text fields in dialogs and forms take the same keys. `ctrl+u` and `ctrl+w`
+also clear or shorten the filter of a list and the text to find.
 
 ### Lists and dialogs
 

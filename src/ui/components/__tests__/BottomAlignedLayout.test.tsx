@@ -153,6 +153,10 @@ describe('bottom interaction layout', () => {
     await settle();
     stdin.write('\x06');
     await settle();
+    stdin.write('nothing');
+    await settle();
+    stdin.write('\x15');
+    await settle();
     stdin.write('match');
     await settle();
     expect(frame()).toContain('Find match');

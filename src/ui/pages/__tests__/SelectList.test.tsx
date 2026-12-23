@@ -118,6 +118,15 @@ describe('filtering', () => {
     expect(press.frame()).toContain('Type to filter');
     expect(press.frame()).toContain('Fix login');
   });
+
+  it('is cleared and shortened with the keys of a text field', async () => {
+    const press = mount(<Harness rows={rows} filterable/>);
+    await press('login port', '\x17');
+    expect(press.frame()).toMatch(/Filter login\s/);
+    await press('port', '\x15');
+    expect(press.frame()).toContain('Type to filter');
+    expect(press.frame()).toContain('Update docs');
+  });
 });
 
 it('keeps its height while it is filtered, so that nothing around it moves', async () => {
