@@ -12,6 +12,9 @@
  */
 
 import type { MCPServerConfig } from './MCPConfig.js';
+import { formatError } from '../utils/errorUtils.js';
+import { shellWords } from '../utils/shellWords.js';
+import { expandHome } from '../utils/pathUtils.js';
 
 /** Successful parse: a normalized config plus any non-fatal advisories. */
 export interface ParseSuccess {
@@ -58,6 +61,7 @@ const PACKAGE_RUNNERS = new Set([
 
 /** Transports the spec layer understands. */
 const KNOWN_TRANSPORTS = new Set(['stdio', 'http']);
+const unsupported = (type: unknown): string => `A server of type "${String(type)}" cannot be used. The types are stdio and http`;
 
 /**
  * Normalize the many spellings of a transport/type field down to our canonical
@@ -103,7 +107,7 @@ export function parseServerObject(raw: unknown): ParseResult {
   const errors: string[] = [];
 
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, errors: ['Server definition must be a JSON object'], warnings };
+    return { ok: false, errors: ['A server has to be described by a JSON object'], warnings };
   }
 
   const obj = raw as Record<string, unknown>;
@@ -114,7 +118,7 @@ export function parseServerObject(raw: unknown): ParseResult {
   if (transportField !== undefined) {
     transport = normalizeTransport(transportField);
     if (!transport) {
-      errors.push(`Unsupported transport '${String(transportField)}' (expected stdio or http)`);
+      errors.push(unsupported(transportField));
     }
   }
   if (!transport) {
@@ -135,21 +139,21 @@ export function parseServerObject(raw: unknown): ParseResult {
   if (transport === 'stdio') {
     if (obj.command !== undefined) {
       if (typeof obj.command !== 'string') {
-        errors.push('`command` must be a string');
+        errors.push('The command must be text');
       } else {
         config.command = obj.command;
       }
     }
     if (obj.args !== undefined) {
       if (!Array.isArray(obj.args) || !obj.args.every(a => typeof a === 'string')) {
-        errors.push('`args` must be an array of strings');
+        errors.push('The arguments (args) must be a list of texts');
       } else {
         config.args = obj.args as string[];
       }
     }
     if (obj.env !== undefined) {
       if (!isStringRecord(obj.env)) {
-        errors.push('`env` must be an object of string values');
+        errors.push('The environment (env) must give a text for every name');
       } else {
         config.env = obj.env;
       }
@@ -157,14 +161,14 @@ export function parseServerObject(raw: unknown): ParseResult {
   } else {
     if (obj.url !== undefined) {
       if (typeof obj.url !== 'string') {
-        errors.push('`url` must be a string');
+        errors.push('The URL must be text');
       } else {
         config.url = obj.url;
       }
     }
     if (obj.headers !== undefined) {
       if (!isStringRecord(obj.headers)) {
-        errors.push('`headers` must be an object of string values');
+        errors.push('The headers must give a text for every name');
       } else {
         config.headers = obj.headers;
       }
@@ -172,12 +176,12 @@ export function parseServerObject(raw: unknown): ParseResult {
     if (obj.oauth !== undefined) {
       const { clientId, callbackPort } = (obj.oauth ?? {}) as Record<string, unknown>;
       if (clientId !== undefined && (typeof clientId !== 'string' || !clientId.trim())) {
-        errors.push('`oauth.clientId` must be a non-empty string');
+        errors.push('The OAuth client (oauth.clientId) must be text');
       } else if (
         callbackPort !== undefined &&
         !(typeof callbackPort === 'number' && Number.isInteger(callbackPort) && callbackPort > 0 && callbackPort < 65536)
       ) {
-        errors.push('`oauth.callbackPort` must be a port number');
+        errors.push('The OAuth port (oauth.callbackPort) must be a port number');
       } else {
         config.oauth = {
           ...(typeof clientId === 'string' && { clientId }),
@@ -196,7 +200,7 @@ export function parseServerObject(raw: unknown): ParseResult {
     } else if (value === 'true' || value === 'false') {
       config[key] = value === 'true';
     } else {
-      errors.push(`\`${key}\` must be true or false`);
+      errors.push(`${key} must be true or false`);
     }
   }
 
@@ -224,7 +228,7 @@ export function parseImportPayload(raw: unknown, fallbackName?: string): ImportR
   const result: ImportResult = { servers: {}, errors: {}, warnings: {} };
 
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    result.errors['_'] = ['Payload must be a JSON object'];
+    result.errors['_'] = ['The servers have to be described by a JSON object'];
     return result;
   }
 
@@ -234,7 +238,7 @@ export function parseImportPayload(raw: unknown, fallbackName?: string): ImportR
   let entries: Record<string, unknown>;
   if (wrapper !== undefined) {
     if (typeof wrapper !== 'object' || wrapper === null || Array.isArray(wrapper)) {
-      result.errors['_'] = ['`mcpServers`/`servers` must be an object'];
+      result.errors['_'] = ['"mcpServers" must be an object with a server for every name'];
       return result;
     }
     entries = wrapper as Record<string, unknown>;
@@ -248,7 +252,7 @@ export function parseImportPayload(raw: unknown, fallbackName?: string): ImportR
     entries = { [name]: obj };
   } else {
     result.errors['_'] = [
-      'Could not find any servers. Expected `{ "mcpServers": { ... } }` or a server with a `command`/`url`.',
+      'There is no server in it. Expected {"mcpServers": {…}}, or one server with a command or a url',
     ];
     return result;
   }
@@ -342,7 +346,7 @@ export function parseKeyValuePairs(tokens: string[]): ParseResult {
   const warnings: string[] = [];
   const errors: string[] = [];
   if (unknown.length > 0) {
-    errors.push(`Unknown option(s): ${unknown.join(', ')}`);
+    errors.push(`Unknown option: ${unknown.join(', ')}`);
   }
   if (malformed.length > 0) {
     errors.push(`Expected key=value but got: ${malformed.join(', ')}`);
@@ -358,6 +362,32 @@ export function parseKeyValuePairs(tokens: string[]): ParseResult {
   return parseServerObject(raw);
 }
 
+const KEY_VALUE = /^(command|args|url|transport|type|env|headers?|autoStart|requiresConfirmation|enabled)=/;
+
+/**
+ * Where a server is, however someone has it at hand: a URL, the command that
+ * starts it, JSON from its documentation, or `key=value` pairs. Variables in
+ * front of a command are its environment, as in a shell.
+ */
+export function parseServerText(text: string): ParseResult {
+  const typed = text.trim();
+  if (/^https?:\/\//i.test(typed)) return parseServerObject({ url: typed });
+  try {
+    if (typed.startsWith('{')) return parseServerObject(JSON.parse(typed));
+    const words = shellWords(typed);
+    if (words[0] && KEY_VALUE.test(words[0])) return parseKeyValuePairs(words);
+    const first = words.findIndex(word => !/^[A-Za-z_]\w*=/.test(word));
+    const [command, ...args] = first < 0 ? [] : words.slice(first).map(expandHome);
+    const env = Object.fromEntries(words.slice(0, first < 0 ? words.length : first).map(word => {
+      const at = word.indexOf('=');
+      return [word.slice(0, at), word.slice(at + 1)];
+    }));
+    return parseServerObject({ command, args, ...(Object.keys(env).length && { env }) });
+  } catch (error) {
+    return { ok: false, errors: [error instanceof SyntaxError ? `That is not valid JSON: ${error.message}` : formatError(error)], warnings: [] };
+  }
+}
+
 /**
  * Semantic validation of an already-shaped config. This is the gate that
  * prevents broken servers from being persisted, and is invoked both by the
@@ -368,43 +398,42 @@ export function validateConfig(config: MCPServerConfig): { errors: string[]; war
   const warnings: string[] = [];
 
   if (!KNOWN_TRANSPORTS.has(config.transport)) {
-    errors.push(`Unsupported transport '${config.transport}' (expected stdio or http)`);
+    errors.push(unsupported(config.transport));
     return { errors, warnings };
   }
 
   if (config.transport === 'stdio') {
     const command = config.command?.trim();
     if (!command) {
-      errors.push('stdio servers require a `command` to run');
+      errors.push('Enter a URL or the command that starts the server');
     } else {
       const base = basename(command);
       const args = config.args ?? [];
       if (PACKAGE_RUNNERS.has(base) && args.length === 0) {
         errors.push(
-          `'${command}' is a launcher and needs arguments (e.g. the server package to run); ` +
-          `with no args it never starts the server. Add args, e.g. \`args=-y,<package>\`.`
+          `"${command}" only launches other programs. Say which one, such as the package of the server`
         );
       }
     }
     if (config.url) {
-      warnings.push('`url` is ignored for stdio transport');
+      warnings.push('The URL is not used, because a command starts this server');
     }
   } else {
     const url = config.url?.trim();
     if (!url) {
-      errors.push(`${config.transport} servers require a \`url\``);
+      errors.push('This type of server needs a URL');
     } else {
       try {
         const parsed = new URL(url);
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          errors.push(`\`url\` must be http(s), got '${parsed.protocol}'`);
+          errors.push(`The URL must start with http:// or https://, not ${parsed.protocol}`);
         }
       } catch {
-        errors.push(`\`url\` is not a valid URL: '${url}'`);
+        errors.push(`"${url}" is not a URL`);
       }
     }
     if (config.command) {
-      warnings.push('`command` is ignored for non-stdio transport');
+      warnings.push('The command is not used, because the server has a URL');
     }
   }
 

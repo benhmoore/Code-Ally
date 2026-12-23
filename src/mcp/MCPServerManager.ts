@@ -23,8 +23,10 @@ import { applyConfigDefaults } from './MCPConfig.js';
 import { validateConfig } from './MCPServerSpec.js';
 import { MCPCredentialStore, type MCPServerCredentials, type MCPServerSecrets } from './MCPCredentialStore.js';
 import { MCPOAuthSession } from './MCPOAuthSession.js';
+import { formatError } from '../utils/errorUtils.js';
 import { openExternal } from '../utils/openExternal.js';
 import { ActivityEventType } from '@shared/index.js';
+import { connectionProblem } from './connectionProblem.js';
 import { MCPError } from './MCPError.js';
 import { MCPServerStatus } from './types.js';
 import type { MCPToolDefinition, MCPToolResult, MCPServerStatusInfo } from './types.js';
@@ -34,10 +36,18 @@ import type { BaseTool } from '@tools/BaseTool.js';
 const CONNECTION_TIMEOUT_MS = 30_000;
 const DISCOVERY_TIMEOUT_MS = 30_000;
 const TOOL_CALL_TIMEOUT_MS = 120_000;
+const PRINTED_LIMIT = 4000;
 const MCP_PROTOCOL_VERSION = '2026-07-28';
 
 const configAt = (path: string) => new JsonFile(path, contents =>
   objectWith<MCPConfig>('servers')({ servers: {}, ...objectWith()(contents) }));
+
+/**
+ * The library tries out a server on a process of its own, whose output it
+ * drops, unless the transport is a subclass. One version is asked for here and
+ * nothing else is tried, so the process that is kept can be asked.
+ */
+class ServerProcess extends StdioClientTransport {}
 
 export interface ConnectOptions {
   /** A person is present, so an OAuth server may open the browser. */
@@ -79,6 +89,8 @@ export class MCPServerManager implements IService {
   private activityStream: ActivityStream;
   private connecting: Map<string, Promise<BaseTool[]>> = new Map();
   private readonly attempts = new Map<string, AbortController>();
+  /** The end of what each program wrote for people to read. It often says why it stopped. */
+  private readonly printed = new Map<string, string>();
   private readonly credentials: MCPCredentialStore;
   private readonly openUrl: (url: string) => Promise<void>;
   private shuttingDown = false;
@@ -184,7 +196,7 @@ export class MCPServerManager implements IService {
     secrets: MCPServerSecrets = {},
     options: ConnectOptions = {}
   ): Promise<BaseTool[]> {
-    if (this.serverConfigs.has(name)) throw new Error(`Server “${name}” already exists.`);
+    if (this.serverConfigs.has(name)) throw new Error(`Server "${name}" already exists`);
     const { errors } = validateConfig(config);
     if (errors.length > 0) throw new MCPError('TRANSPORT_ERROR', errors.join('; '), name);
     this.serverConfigs.set(name, config);
@@ -206,15 +218,16 @@ export class MCPServerManager implements IService {
     if (this.shuttingDown) throw new MCPError('CONNECTION_FAILED', 'MCP manager is shutting down', name);
     const rawConfig = this.serverConfigs.get(name);
     if (!rawConfig) {
-      throw new MCPError('SERVER_NOT_FOUND', `No configuration found for server '${name}'`, name);
+      throw new MCPError('SERVER_NOT_FOUND', `No configuration found for server "${name}"`, name);
     }
 
     const config = applyConfigDefaults(rawConfig);
     if (this.clients.has(name)) {
-      throw new MCPError('ALREADY_CONNECTED', `Server '${name}' is already connected`, name);
+      throw new MCPError('ALREADY_CONNECTED', `Server "${name}" is already connected`, name);
     }
 
     this.setStatus(name, { status: MCPServerStatus.CONNECTING });
+    this.printed.delete(name);
 
     const attempt = new AbortController();
     this.attempts.set(name, attempt);
@@ -264,17 +277,18 @@ export class MCPServerManager implements IService {
         ownerPlugin
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const problem = connectionProblem(error, config, MCP_PROTOCOL_VERSION);
+      logger.debug(`[MCP] Could not connect to ${name}:`, error);
       this.setStatus(name, signal.aborted
         ? { status: MCPServerStatus.DISCONNECTED }
-        : { status: MCPServerStatus.ERROR, error: message });
+        : { status: MCPServerStatus.ERROR, error: problem, details: formatError(error) });
 
       // Clean up partial connection
       await this.cleanupServer(name);
 
-      if (signal.aborted) throw new MCPError('CONNECTION_FAILED', `Connection to '${name}' was canceled`, name);
+      if (signal.aborted) throw new MCPError('CONNECTION_FAILED', `Connection to "${name}" was canceled`, name);
       if (error instanceof MCPError) throw error;
-      throw new MCPError('CONNECTION_FAILED', `Failed to connect to '${name}': ${message}`, name);
+      throw new MCPError('CONNECTION_FAILED', `Could not connect to "${name}". ${problem}`, name);
     } finally {
       if (this.attempts.get(name) === attempt) this.attempts.delete(name);
     }
@@ -308,14 +322,14 @@ export class MCPServerManager implements IService {
       if (error instanceof MCPError) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       if (oauth?.challenged) {
-        throw new MCPError('AUTH_REQUIRED', `'${name}' requires authentication, but sign-in failed: ${reason}`, name);
+        throw new MCPError('AUTH_REQUIRED', `"${name}" requires authentication, but sign-in failed: ${reason}`, name);
       }
       if (httpStatus(error) === 401) {
         throw new MCPError(
           'AUTH_REQUIRED',
           fixedAuthorization
-            ? `'${name}' rejected the configured credentials (401)`
-            : `'${name}' requires authentication. Run /mcp start ${name} to sign in`,
+            ? `"${name}" rejected the configured credentials (401)`
+            : `"${name}" requires authentication. Run /mcp start ${name} to sign in`,
           name
         );
       }
@@ -370,11 +384,11 @@ export class MCPServerManager implements IService {
       return await Promise.race([
         operation,
         new Promise<never>((_, reject) => {
-          onAbort = () => reject(new MCPError('CONNECTION_FAILED', `Connection to '${name}' was canceled`, name));
+          onAbort = () => reject(new MCPError('CONNECTION_FAILED', `Connection to "${name}" was canceled`, name));
           if (signal.aborted) onAbort();
           signal.addEventListener('abort', onAbort, { once: true });
           timer = setTimeout(
-            () => reject(new MCPError('TIMEOUT', `Connection to '${name}' timed out after ${CONNECTION_TIMEOUT_MS}ms`, name)),
+            () => reject(new MCPError('TIMEOUT', `Connection to "${name}" timed out after ${CONNECTION_TIMEOUT_MS / 1000} seconds`, name)),
             CONNECTION_TIMEOUT_MS
           );
         }),
@@ -391,7 +405,7 @@ export class MCPServerManager implements IService {
       id: `mcp_sign_in_${Date.now()}`,
       type: ActivityEventType.STATUS_MESSAGE,
       timestamp: Date.now(),
-      data: { message: `Sign in to '${name}' in your browser. If it did not open, visit:\n${url}` },
+      data: { message: `Sign in to "${name}" in your browser. If it did not open, visit:\n${url}` },
     });
     await this.openUrl(url).catch(error => logger.debug('[MCP] Could not open a browser:', error));
   }
@@ -401,7 +415,7 @@ export class MCPServerManager implements IService {
    */
   async stopServer(name: string): Promise<void> {
     if (!this.serverConfigs.has(name)) {
-      throw new MCPError('SERVER_NOT_FOUND', `No configuration found for server '${name}'`, name);
+      throw new MCPError('SERVER_NOT_FOUND', `No configuration found for server "${name}"`, name);
     }
 
     await this.cleanupServer(name);
@@ -428,7 +442,7 @@ export class MCPServerManager implements IService {
   ): Promise<MCPToolResult> {
     const client = this.clients.get(serverName);
     if (!client) {
-      throw new MCPError('SERVER_NOT_FOUND', `Server '${serverName}' is not connected`, serverName);
+      throw new MCPError('SERVER_NOT_FOUND', `Server "${serverName}" is not connected`, serverName);
     }
 
     try {
@@ -450,7 +464,7 @@ export class MCPServerManager implements IService {
       const message = error instanceof Error ? error.message : String(error);
       this.setStatus(serverName, { status: MCPServerStatus.ERROR, error: message });
       await this.cleanupServer(serverName);
-      throw new MCPError('TOOL_CALL_FAILED', `Tool '${toolName}' on '${serverName}' failed: ${message}`, serverName);
+      throw new MCPError('TOOL_CALL_FAILED', `Tool "${toolName}" on "${serverName}" failed: ${message}`, serverName);
     }
   }
 
@@ -465,7 +479,10 @@ export class MCPServerManager implements IService {
    * Get status info for a specific server
    */
   getServerStatus(name: string): MCPServerStatusInfo {
-    return this.statuses.get(name) ?? { status: MCPServerStatus.DISCONNECTED };
+    const info = this.statuses.get(name) ?? { status: MCPServerStatus.DISCONNECTED };
+    // What a program prints can arrive after it is known to have ended.
+    const details = info.error && [this.printed.get(name)?.trim(), info.details].filter(Boolean).join('\n\n');
+    return { ...info, details: details && details !== info.error ? details : undefined };
   }
 
   /**
@@ -504,7 +521,7 @@ export class MCPServerManager implements IService {
 
   private assertProfileServer(name: string): void {
     const source = this.getServerSource(name);
-    if (source !== 'profile') throw new Error(`'${name}' is managed by its ${source}.`);
+    if (source !== 'profile') throw new Error(`"${name}" is managed by its ${source}.`);
   }
 
   /** Validate an entire import before publishing a single profile change. */
@@ -513,7 +530,7 @@ export class MCPServerManager implements IService {
       this.assertProfileServer(name);
       const { errors } = validateConfig(config);
       if (errors.length > 0) {
-        throw new MCPError('TRANSPORT_ERROR', `Invalid configuration for '${name}': ${errors.join('; ')}`, name);
+        throw new MCPError('TRANSPORT_ERROR', `Invalid configuration for "${name}": ${errors.join('; ')}`, name);
       }
     }
     // The servers of the profile alone, not merged with those of the project and of plugins.
@@ -521,7 +538,7 @@ export class MCPServerManager implements IService {
     const profile = await file.read() ?? { servers: {} };
     if (options.createOnly) {
       for (const name of Object.keys(servers)) {
-        if (Object.hasOwn(profile.servers, name)) throw new Error(`Server “${name}” already exists.`);
+        if (Object.hasOwn(profile.servers, name)) throw new Error(`Server "${name}" already exists`);
       }
     }
     profile.servers = { ...profile.servers, ...servers };
@@ -535,7 +552,7 @@ export class MCPServerManager implements IService {
     // The servers of the profile alone, not merged with those of the project and of plugins.
     const file = configAt(getMCPConfigFile());
     const profile = await file.read() ?? { servers: {} };
-    if (!Object.hasOwn(profile.servers, name)) throw new Error(`No profile server named '${name}'`);
+    if (!Object.hasOwn(profile.servers, name)) throw new Error(`No profile server named "${name}"`);
     delete profile.servers[name];
     await file.write(profile);
     if (this.clients.has(name)) await this.stopServer(name);
@@ -626,9 +643,9 @@ export class MCPServerManager implements IService {
   ): Transport {
     if (config.transport === 'stdio') {
       if (!config.command) {
-        throw new MCPError('TRANSPORT_ERROR', `Server '${name}' has transport 'stdio' but no command specified`, name);
+        throw new MCPError('TRANSPORT_ERROR', `Server "${name}" has transport 'stdio' but no command specified`, name);
       }
-      const transport = new StdioClientTransport({
+      const transport = new ServerProcess({
         command: config.command,
         args: config.args,
         env: this.createHeadlessEnvironment({ ...config.env, ...credentials.env }),
@@ -641,6 +658,7 @@ export class MCPServerManager implements IService {
         stderrStream.on('data', (chunk: Buffer) => {
           const line = chunk.toString().trimEnd();
           if (line) logger.debug(`[MCP:${name}] ${line}`);
+          this.printed.set(name, ((this.printed.get(name) ?? '') + chunk.toString()).slice(-PRINTED_LIMIT));
         });
       }
 
@@ -649,7 +667,7 @@ export class MCPServerManager implements IService {
 
     if (config.transport === 'http') {
       if (!config.url) {
-        throw new MCPError('TRANSPORT_ERROR', `Server '${name}' has transport 'http' but no url specified`, name);
+        throw new MCPError('TRANSPORT_ERROR', `Server "${name}" has transport 'http' but no url specified`, name);
       }
       const url = new URL(config.url);
       const configured = Object.entries({ ...config.headers, ...credentials.headers });
@@ -667,7 +685,7 @@ export class MCPServerManager implements IService {
       });
     }
 
-    throw new MCPError('TRANSPORT_ERROR', `Server '${name}' uses unsupported transport '${config.transport}'. Use stdio or Streamable HTTP (http).`, name);
+    throw new MCPError('TRANSPORT_ERROR', `Server "${name}" uses unsupported transport "${config.transport}". Use stdio or Streamable HTTP (http).`, name);
   }
 
   /** Maximum time to wait for a single MCP server to close during shutdown. */
@@ -683,7 +701,7 @@ export class MCPServerManager implements IService {
         await Promise.race([
           transport.close(),
           new Promise<void>((_, reject) =>
-            setTimeout(() => reject(new Error(`Timeout closing MCP server '${name}'`)), MCPServerManager.SERVER_CLOSE_TIMEOUT_MS)
+            setTimeout(() => reject(new Error(`Timeout closing MCP server "${name}"`)), MCPServerManager.SERVER_CLOSE_TIMEOUT_MS)
           ),
         ]);
       } catch (error) {

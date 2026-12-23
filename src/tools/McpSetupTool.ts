@@ -11,6 +11,7 @@ import type { FormField, FunctionDefinition, ToolExecutionContext, ToolResult } 
 import type { ActivityStream } from '../services/ActivityStream.js';
 import type { MCPServerConfig } from '../mcp/MCPConfig.js';
 import type { MCPServerSecrets } from '../mcp/MCPCredentialStore.js';
+import { commandLine } from '../utils/shellWords.js';
 import { deriveServerName, isSecureOrLoopback, parseServerObject } from '../mcp/MCPServerSpec.js';
 import { addAndConnectServer } from '../mcp/serverActions.js';
 import { formatError } from '../utils/errorUtils.js';
@@ -33,10 +34,6 @@ interface McpSetupArgs {
   oauth_callback_port?: number;
   oauth_client_secret?: boolean;
   auto_start?: boolean;
-}
-
-function shellQuote(value: string): string {
-  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 function resolveRequest(args: McpSetupArgs): { name: string; config: MCPServerConfig } | { error: string } {
@@ -95,7 +92,7 @@ export class McpSetupTool extends BaseTool {
   getShellCommand(args: Record<string, any>): string | null {
     if (typeof args.command !== 'string' || !args.command) return null;
     const rest = Array.isArray(args.args) ? args.args.map(String) : [];
-    return [args.command, ...rest].map(shellQuote).join(' ');
+    return commandLine([args.command, ...rest]);
   }
 
   /** A failed remote setup is rolled back. A local command may have had other effects. */

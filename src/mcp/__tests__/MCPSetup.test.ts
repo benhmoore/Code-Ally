@@ -359,7 +359,7 @@ describe('MCP setup', () => {
     [{ url: 'http://mcp.example.com/mcp' }, 'https'],
     [{ url: 'https://user:pass@example.com/mcp' }, 'credentials'],
     [{ url: 'https://a.test', secret_headers: ['Bad Header'] }, 'Invalid header'],
-    [{ command: 'npx' }, 'launcher'],
+    [{ command: 'npx' }, 'only launches other programs'],
   ])('rejects %j', (args, message) => {
     expect(setup.validateArgs(args)?.error).toContain(message);
   });

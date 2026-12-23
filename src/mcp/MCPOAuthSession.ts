@@ -109,11 +109,11 @@ export class MCPOAuthSession implements OAuthClientProvider {
       return await Promise.race([
         this.callback!,
         new Promise<never>((_, reject) => {
-          onAbort = () => reject(new MCPError('AUTH_REQUIRED', `Sign-in to '${this.name}' was canceled`, this.name));
+          onAbort = () => reject(new MCPError('AUTH_REQUIRED', `Sign-in to "${this.name}" was canceled`, this.name));
           if (signal.aborted) onAbort();
           signal.addEventListener('abort', onAbort, { once: true });
           timer = setTimeout(
-            () => reject(new MCPError('AUTH_REQUIRED', `Sign-in to '${this.name}' timed out after 5 minutes`, this.name)),
+            () => reject(new MCPError('AUTH_REQUIRED', `Sign-in to "${this.name}" timed out after 5 minutes`, this.name)),
             SIGN_IN_TIMEOUT_MS,
           );
         }),
@@ -213,13 +213,13 @@ export class MCPOAuthSession implements OAuthClientProvider {
       throw new MCPError(
         'AUTH_REQUIRED',
         this.signInStarted && this.server
-          ? `'${this.name}' rejected the new sign-in`
-          : `'${this.name}' needs you to sign in. Run /mcp start ${this.name}`,
+          ? `"${this.name}" rejected the new sign-in`
+          : `"${this.name}" needs you to sign in. Run /mcp start ${this.name}`,
         this.name,
       );
     }
     if (!isSecureOrLoopback(url)) {
-      throw new MCPError('AUTH_REQUIRED', `'${this.name}' requested sign-in over an insecure URL`, this.name);
+      throw new MCPError('AUTH_REQUIRED', `"${this.name}" requested sign-in over an insecure URL`, this.name);
     }
     const requested = mergeScopes(scope, pendingScope);
     if (requested) url.searchParams.set('scope', requested);

@@ -1,10 +1,11 @@
 import type { MCPServerConfig } from '@mcp/MCPConfig.js';
 import { applyConfigDefaults } from '@mcp/MCPConfig.js';
 import { MCP_PRESETS, buildConfigFromPreset } from '@mcp/MCPPresets.js';
-import { deriveServerName, parseImportPayload, parseKeyValuePairs, parseServerObject, type ParseResult } from '@mcp/MCPServerSpec.js';
+import { deriveServerName, parseImportPayload, parseServerObject, parseServerText } from '@mcp/MCPServerSpec.js';
 import { addAndConnectServer, runServerAction, type ServerAction } from '@mcp/serverActions.js';
 import { MCPServerStatus } from '@mcp/types.js';
 import { plural } from '@utils/format.js';
+import { commandLine } from '@utils/shellWords.js';
 import { formatError } from '@utils/errorUtils.js';
 import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { tokenize, unquote } from './parseArgs.js';
@@ -23,7 +24,7 @@ const list = (_: unknown, context: CommandContext): CommandResult => {
     const { transport, command, args = [], url, enabled, autoStart } = applyConfigDefaults(servers.getServerConfig(name)!);
     return [
       `**${name}** (${status}${toolCount === undefined ? '' : `, ${plural(toolCount, 'tool')}`})`,
-      transport === 'stdio' ? `- Command: \`${[command, ...args].join(' ')}\`` : `- URL: ${url}`,
+      transport === 'stdio' ? `- Command: \`${commandLine([command!, ...args])}\`` : `- URL: ${url}`,
       `- Starts: ${!enabled ? 'never, as it is disabled' : autoStart ? 'with Ally' : 'when you start it'}`,
       ...(error ? [`- Error: ${error}`] : []),
       '',
@@ -40,7 +41,7 @@ function act(verb: ServerAction, name: string, context: CommandContext): Command
     : run();
 }
 
-/** A URL, the name of a preset, `key=value` pairs, or JSON from the documentation of a server. */
+/** A URL, the name of a preset, or a name with whatever `parseServerText` takes. */
 async function add(typed: string, context: CommandContext): Promise<CommandResult> {
   if (typed.startsWith('{')) return importServers(typed, context);
   const [first, ...others] = tokenize(typed);
@@ -61,9 +62,10 @@ async function add(typed: string, context: CommandContext): Promise<CommandResul
     if (preset.needsPath && !rest) return failure(`The ${name} server needs a folder`, `/mcp add ${name} <folder>`);
     return save(name, buildConfigFromPreset(preset, preset.needsPath ? unquote(rest) : undefined), [], context);
   }
-  if (!rest) return failure(`The server "${name}" needs a command or a URL`, `/mcp add ${name} command=npx args=-y,<package>`);
-  const parsed: ParseResult = parseKeyValuePairs(others.map(({ value }) => value));
-  return parsed.ok ? save(name, parsed.config, parsed.warnings, context) : failure(parsed.errors.join('. '), `/mcp add ${name} command=npx args=-y,<package>`);
+  const example = `/mcp add ${name} npx -y <package>`;
+  if (!rest) return failure(`The server "${name}" needs a command or a URL`, example);
+  const parsed = parseServerText(rest);
+  return parsed.ok ? save(name, parsed.config, parsed.warnings, context) : failure(parsed.errors.join('. '), example);
 }
 
 async function save(name: string, config: MCPServerConfig, warnings: string[], context: CommandContext): Promise<CommandResult> {
@@ -127,7 +129,7 @@ export const mcpCommand: CommandSpec = {
     }),
     action({
       name: 'add',
-      description: 'Add a server from a URL, a preset, key=value pairs or JSON',
+      description: 'Add a server from a URL, a command, a preset or JSON',
       args: [{ name: 'server', optional: true, rest: true, complete: 'mcp-preset' }],
       run: ({ server }, context) => server ? add(server, context) : open({ kind: 'mcp', add: true }),
     }),

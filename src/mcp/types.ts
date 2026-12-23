@@ -26,5 +26,8 @@ export enum MCPServerStatus {
 export interface MCPServerStatusInfo {
   status: MCPServerStatus;
   toolCount?: number;
+  /** Why there is no connection, and what to do about it. */
   error?: string;
+  /** What the server printed and what the failure was called, to look into it. */
+  details?: string;
 }

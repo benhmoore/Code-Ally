@@ -7,6 +7,7 @@ import {
   parseServerObject,
   parseImportPayload,
   parseKeyValuePairs,
+  parseServerText,
   validateConfig,
 } from '@mcp/MCPServerSpec.js';
 
@@ -51,7 +52,7 @@ describe('parseServerObject', () => {
     const result = parseServerObject({ type: 'sse', url: 'https://x.test/stream' });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errors).toContain("Unsupported transport 'sse' (expected stdio or http)");
+    expect(result.errors).toContain('A server of type "sse" cannot be used. The types are stdio and http');
   });
 
   it('accepts string booleans from JSON-ish input', () => {
@@ -66,7 +67,7 @@ describe('parseServerObject', () => {
     const result = parseServerObject({ command: 'npx' });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errors.join(' ')).toMatch(/launcher and needs arguments/i);
+    expect(result.errors.join(' ')).toMatch(/only launches other programs/);
   });
 
   it('allows a direct binary with no args', () => {
@@ -140,6 +141,24 @@ describe('parseKeyValuePairs', () => {
     if (result.ok) return;
     expect(result.errors.join(' ')).toMatch(/key=value/i);
   });
+});
+
+describe('parseServerText', () => {
+  it.each([
+    ['https://host.test/mcp', { transport: 'http', url: 'https://host.test/mcp' }],
+    ['npx -y @scope/server', { transport: 'stdio', command: 'npx', args: ['-y', '@scope/server'] }],
+    ['A=1 B="x y" ./serve', { transport: 'stdio', command: './serve', args: [], env: { A: '1', B: 'x y' } }],
+    ['command=npx args=-y,@scope/server', { transport: 'stdio', command: 'npx', args: ['-y', '@scope/server'] }],
+    ['{"command": "serve"}', { transport: 'stdio', command: 'serve' }],
+  ])('reads %s', (text, config) => expect(parseServerText(text)).toMatchObject({ ok: true, config }));
+
+  it.each([
+    ['{"foo":1}', 'Enter a URL or the command that starts the server'],
+    ['A=1', 'Enter a URL or the command that starts the server'],
+    ['node "a b', 'A " is not closed'],
+    ['{broken', expect.stringMatching(/^That is not valid JSON/)],
+  ])('says in the words of whoever typed %s what is wrong', (text, error) =>
+    expect(parseServerText(text)).toMatchObject({ ok: false, errors: [error] }));
 });
 
 describe('parseImportPayload', () => {

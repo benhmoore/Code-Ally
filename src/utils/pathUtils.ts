@@ -20,19 +20,13 @@ import { isImageFile } from './imageUtils.js';
  * @returns Absolute path
  */
 export function resolvePath(pathStr: string, basePath?: string): string {
-  // Handle tilde expansion
-  if (pathStr.startsWith('~/') || pathStr === '~') {
-    return path.join(homedir(), pathStr.slice(1));
-  }
-
-  // Already absolute
-  if (path.isAbsolute(pathStr)) {
-    return pathStr;
-  }
-
-  // Relative path - resolve relative to basePath or cwd
-  return path.join(basePath ?? process.cwd(), pathStr);
+  const expanded = expandHome(pathStr);
+  return path.isAbsolute(expanded) ? expanded : path.join(basePath ?? process.cwd(), expanded);
 }
+
+/** The home folder in place of the `~` that a shell would replace. */
+export const expandHome = (typed: string): string =>
+  typed === '~' || typed.startsWith('~/') ? path.join(homedir(), typed.slice(1)) : typed;
 
 /** The path that links lead to, or the path itself when nothing is there. */
 export function canonicalPath(absolutePath: string): string {
