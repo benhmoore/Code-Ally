@@ -55,7 +55,7 @@ export function expandTabsAnsiAware(text: string, tabWidth: number = 4): string 
       column += spacesToAdd;
     } else {
       result += char;
-      column += getCharacterWidth(char);
+      column = char === '\n' ? 0 : column + getCharacterWidth(char);
     }
 
     index += char.length;

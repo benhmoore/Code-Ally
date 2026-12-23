@@ -13,6 +13,7 @@ describe('terminalText', () => {
 
   it('expands tabs while preserving ANSI sequences', () => {
     expect(expandTabsAnsiAware('a\t\x1b[31mb\x1b[39m')).toBe('a   \x1b[31mb\x1b[39m');
+    expect(expandTabsAnsiAware('abc\n\tb')).toBe('abc\n    b');
   });
 
   it('pads styled strings to a visible width', () => {
