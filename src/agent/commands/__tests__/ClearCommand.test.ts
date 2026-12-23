@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ActivityEventType } from '@shared/index.js';
+import { ActivityStream } from '@services/ActivityStream.js';
+import { PlanModeManager } from '@services/PlanModeManager.js';
 import { ClearCommand } from '../ClearCommand.js';
 
 describe('ClearCommand', () => {
@@ -41,5 +43,15 @@ describe('ClearCommand', () => {
       } as never)
     ).rejects.toThrow('save failed');
     expect(activityStream.emit).not.toHaveBeenCalled();
+  });
+
+  it.each([['primary', false], ['child', true]])('ends plan mode only with the conversation it belongs to (%s)', async (kind, active) => {
+    const planMode = new PlanModeManager(new ActivityStream());
+    planMode.enterPlanMode();
+    const registry = { get: () => planMode };
+    await new ClearCommand().execute([], [], registry as never, {
+      route: { id: 'one', kind, agent: { clearConversation: vi.fn() }, activityStream: { emit: vi.fn() }, isAvailable: () => true },
+    } as never);
+    expect(planMode.isActive()).toBe(active);
   });
 });

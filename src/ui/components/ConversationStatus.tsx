@@ -3,12 +3,12 @@ import { Box, Text } from 'ink';
 import { useTerminalWidth } from '../hooks/useTerminalWidth.js';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 import { StatusIndicator } from './StatusIndicator.js';
-import { useConversationSelector, shallowEqual, type ConversationSource } from '../hooks/useConversationSelector.js';
+import { useConversationSelector, selectActivity, shallowEqual, type ConversationSnapshot, type ConversationSource } from '../hooks/useConversationSelector.js';
 
-const selectStatus = (view: ConversationViewSnapshot) => ({
-  activity: view.progress?.message ?? view.confirmation,
-  isProcessing: view.isThinking, isCompacting: view.isCompacting, activeToolCalls: view.activeToolCalls,
-});
+const selectStatus = (view: ConversationSnapshot) => {
+  const { isThinking: isProcessing, ...activity } = selectActivity(view);
+  return { ...activity, isProcessing, activity: view.progress?.message ?? view.confirmation, activeToolCalls: view.activeToolCalls };
+};
 type Props = Omit<React.ComponentProps<typeof StatusIndicator>, keyof ReturnType<typeof selectStatus>> & {
   source: ConversationSource;
   /** Stable session identity; changing it resets presentation-only timing. */

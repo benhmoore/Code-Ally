@@ -66,6 +66,42 @@ describe('Agent - Interruption Handling', () => {
     expect(agent.isProcessing()).toBe(false);
   });
 
+  it('cancels a compaction between turns without spoiling the next one', async () => {
+    const signals: AbortSignal[] = [];
+    vi.spyOn((agent as any).agentCompactor, 'compactAndApply').mockImplementation(((context: { signal: AbortSignal }) => {
+      signals.push(context.signal);
+      return signals.length > 1 ? Promise.resolve({}) : new Promise((_resolve, reject) => {
+        context.signal.addEventListener('abort', () => reject(context.signal.reason));
+      });
+    }) as never);
+    const session = agent.getSession();
+    const compaction = agent.requestCompaction();
+    const rejection = expect(compaction).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    session.cancel();
+    expect(session.getSnapshot().isCancelling).toBe(true);
+    await rejection;
+    await vi.waitFor(() => expect(session.getSnapshot().isCancelling).toBe(false));
+    await agent.requestCompaction();
+    expect(signals[1]!.aborted).toBe(false);
+  });
+
+  it('stops being cancelled when a turn started outside the session ends', async () => {
+    let finish!: () => void;
+    vi.spyOn(agent as any, 'executeMessageTurn').mockImplementation(() =>
+      new Promise<string>(resolve => { finish = () => resolve('done'); }));
+    const session = agent.getSession();
+    const turn = agent.sendMessage('Work');
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const seen: boolean[] = [];
+    session.subscribe(() => seen.push(session.getSnapshot().isCancelling));
+    session.cancel();
+    finish();
+    await turn;
+    expect(seen[0]).toBe(true);
+    expect(seen.at(-1)).toBe(false);
+  });
+
   it('drains standalone compaction before releasing runtime resources', async () => {
     let finish!: () => void;
     const compact = vi.spyOn(agent, 'compactCurrentConversation').mockImplementation(() =>

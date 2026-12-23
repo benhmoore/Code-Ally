@@ -8,6 +8,7 @@ import { ActivityEventType } from '../../types/index.js';
 import { ExitPlanModeTool } from '../ExitPlanModeTool.js';
 
 const clearDefinitionsCache = vi.fn();
+const requestCompaction = vi.fn(async () => ({}));
 let stream: ActivityStream;
 let manager: PlanModeManager;
 let tool: ExitPlanModeTool;
@@ -17,8 +18,9 @@ beforeEach(() => {
   manager = new PlanModeManager(stream);
   tool = new ExitPlanModeTool(stream);
   clearDefinitionsCache.mockClear();
+  requestCompaction.mockClear();
   vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(name =>
-    (name === 'plan_mode_manager' ? manager : name === 'tool_manager' ? { clearDefinitionsCache } : null) as never);
+    ({ plan_mode_manager: manager, tool_manager: { clearDefinitionsCache }, agent: { requestCompaction } }[name as string] ?? null) as never);
   manager.enterPlanMode();
   manager.setPlan('/plans/one.md', '# One');
 });
@@ -33,10 +35,14 @@ function present(answer: Record<string, unknown>) {
 }
 
 describe('exit-plan-mode', () => {
-  it.each(['approve', 'approve_clear_context'])('ends plan mode on %s', async choice => {
+  it.each([['approve', 0], ['approve_clear_context', 1]])('ends plan mode on %s, compacting %i times', async (choice, compactions) => {
     await expect(present({ choice })).resolves.toMatchObject({ success: true });
     expect(manager.isActive()).toBe(false);
     expect(clearDefinitionsCache).toHaveBeenCalledOnce();
+    expect(requestCompaction).toHaveBeenCalledTimes(compactions);
+    if (compactions) {
+      expect(requestCompaction).toHaveBeenCalledWith({ customInstructions: expect.stringContaining('/plans/one.md') });
+    }
   });
 
   it('gives feedback to the model and stays in plan mode', async () => {

@@ -10,23 +10,18 @@ import { useProjectActivity } from './activity/useProjectActivity.js';
 import { useHistoryActivity } from './activity/useHistoryActivity.js';
 import { useLibraryActivity } from './activity/useLibraryActivity.js';
 
-export interface ActivitySubscriptionsState {
-  isCancelling: boolean;
-}
-
 export function useActivitySubscriptions(
   state: AppState,
   actions: AppActions,
   modal: ModalState,
   agent: Agent,
   activityStream: ActivityStream
-): ActivitySubscriptionsState {
+): void {
   const lifetime = useActivityRequestScope(agent, modal.activeModal, state.activeAgentId);
   const context = { state, actions, modal, agent, activityStream, lifetime };
-  const conversation = useConversationActivity(context);
+  useConversationActivity(context);
   useConfigurationActivity(context);
   useProjectActivity(context);
   useHistoryActivity(context);
   useLibraryActivity(context);
-  return conversation;
 }

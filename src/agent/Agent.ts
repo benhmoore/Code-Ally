@@ -1111,6 +1111,7 @@ export class Agent {
       } finally {
         this.turnAdmissionActive = false;
         finishTurn();
+        this.sessionRuntime?.refresh();
         this.inputQueue.drain();
       }
     }
@@ -1430,7 +1431,7 @@ export class Agent {
    */
   interrupt(cause: UserInterruptionCause = { kind: 'user_cancel' }): void {
     if (cause.kind === 'user_cancel' && !this.closing) this.inputQueue.cancel();
-    if (this.turnAdmissionActive || this.conversationOperations.active) {
+    if (this.isInterruptible()) {
       // Set interruption state and abort this agent's request signal. Because the
       // signal handed to ModelClient.send() is owned by this agent's
       // InterruptionManager, this cancels the in-flight LLM request immediately
@@ -1457,6 +1458,11 @@ export class Agent {
 
   isProcessing(): boolean {
     return this.turnAdmissionActive;
+  }
+
+  /** Whether interrupt() has something to stop. A compaction can run between turns. */
+  isInterruptible(): boolean {
+    return this.turnAdmissionActive || this.conversationOperations.active;
   }
 
   /**
@@ -2610,6 +2616,7 @@ export class Agent {
       view: this.conversationView,
       input: this.inputQueue,
       isProcessing: () => this.isProcessing(),
+      isInterruptible: () => this.isInterruptible(),
       steer: text => {
         if (!this.canAcceptSteering()) return false;
         this.addUserInterjection(text);
@@ -2850,8 +2857,10 @@ export class Agent {
   requestCompaction(options: CompactionOptions = {}): Promise<AppliedCompactionResult> {
     if (this.closing) return Promise.reject(new Error('Agent is closing and cannot admit compaction'));
     const snapshot = structuredClone(options);
+    // Between turns nothing else retires the interruption of an earlier compaction.
+    if (!this.isInterruptible()) this.interruptionManager.reset();
     const operation = this.conversationOperations.enqueue(() => this.compactCurrentConversation(snapshot));
-    if (!this.turnAdmissionActive) void this.conversationOperations.drain();
+    if (!this.turnAdmissionActive) void this.conversationOperations.drain().finally(() => this.sessionRuntime?.refresh());
     return operation;
   }
 

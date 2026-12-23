@@ -14,26 +14,30 @@ export const ARMING_PAUSE_MS = 500;
 const DELIBERATE: ReadonlySet<Action<'request'> | undefined> = new Set(['up', 'down', 'left', 'right', 'next', 'previous']);
 
 export function useArmed(requestId: string | undefined, behind: Extract<Scope, 'surface' | 'composer'>): boolean {
-  const [armed, setArmed] = useState(false);
+  const [front, setFront] = useState({ requestId, armed: false });
+  // During the render that brings a request forward, so that no key finds the
+  // request before it still armed.
+  if (front.requestId !== requestId) setFront({ requestId, armed: false });
+  const armed = front.requestId === requestId && front.armed;
   const send = useSendKey();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const arm = useCallback(() => {
+    clearTimeout(timer.current);
+    setFront(current => current.requestId === requestId ? { requestId, armed: true } : current);
+  }, [requestId]);
   const armAfterPause = useCallback(() => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setArmed(true), ARMING_PAUSE_MS);
-  }, []);
+    timer.current = setTimeout(arm, ARMING_PAUSE_MS);
+  }, [arm]);
   useEffect(() => {
     if (requestId === undefined) return undefined;
     armAfterPause();
-    return () => {
-      clearTimeout(timer.current);
-      setArmed(false);
-    };
+    return () => clearTimeout(timer.current);
   }, [requestId, armAfterPause]);
 
   useKeyGuard('request', (action, press) => {
     if (DELIBERATE.has(action)) {
-      clearTimeout(timer.current);
-      setArmed(true);
+      arm();
       return false;
     }
     armAfterPause();

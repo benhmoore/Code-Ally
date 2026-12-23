@@ -6,6 +6,7 @@ import type { Agent } from '@agent/Agent.js';
 import { ConversationManager } from '@agent/ConversationManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ConversationInputQueue } from '@services/ConversationInputQueue.js';
+import { PlanModeManager } from '@services/PlanModeManager.js';
 import { ConversationViewStore } from '@services/ConversationViewStore.js';
 import { SessionRuntime } from '@services/SessionRuntime.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -29,6 +30,7 @@ afterEach(async () => {
     'idle_message_generator',
     'project_context_detector',
     'additional_dirs_manager',
+    'plan_mode_manager',
   ] as const)
     registry['_services'].delete(name);
   vi.restoreAllMocks();
@@ -54,7 +56,7 @@ function setup(target: string | null = 'B') {
   const runtime = new SessionRuntime({
     view,
     input: new ConversationInputQueue(() => false),
-    isProcessing: () => false,
+    isProcessing: () => false, isInterruptible: () => false,
     steer: () => false,
     execute: async () => '',
     cancel: () => {},
@@ -139,6 +141,17 @@ describe('startup session transaction', () => {
     expect(f.manager.getSessionData).toHaveBeenCalledOnce();
     expect(f.resume).toHaveBeenCalledOnce();
     expect(f.pair()).toBe('B:B');
+  });
+
+  it('does not bring the plan mode of another conversation along', async () => {
+    const planMode = new PlanModeManager(new ActivityStream());
+    planMode.enterPlanMode();
+    ServiceRegistry.getInstance().registerInstance('plan_mode_manager', planMode);
+    const f = setup();
+    await vi.waitFor(() => expect(f.manager.getSessionData).toHaveBeenCalledOnce());
+    f.finish({ messages: [{ id: 'b', role: 'user', content: 'B' }] });
+    await vi.waitFor(() => expect(f.ready()).toBe(true));
+    expect(planMode.isActive()).toBe(false);
   });
 
   it('discards a delayed startup read after unmount without changing the original session owner', async () => {

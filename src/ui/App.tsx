@@ -24,7 +24,7 @@ import { useDialogController } from './dialogs/DialogController.js';
 import { isWaiting } from './dialogs/requestInbox.js';
 import { KeyRouter, useKeys } from './keys/KeyRouter.js';
 import { useInterruptKey } from './hooks/useInterruptKey.js';
-import { interruptTurn, isTurnRunning } from './utils/interruptTurn.js';
+import { interruptTurn } from './utils/interruptTurn.js';
 import { InputPrompt } from './components/InputPrompt.js';
 import { EMPTY_DRAFT, type PromptDraft } from './hooks/usePromptDraft.js';
 import { AgentFleetView, agentFleetLabel } from './components/AgentFleetView.js';
@@ -226,7 +226,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   ]);
 
   // Subscribe to all activity events
-  const { isCancelling } = useActivitySubscriptions(state, actions, modal, primaryAgent, activityStream);
+  useActivitySubscriptions(state, actions, modal, primaryAgent, activityStream);
 
   const conversationRoute = useMemo(() => ({
     id: foregroundAgentId,
@@ -259,15 +259,14 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const primaryThinking = useConversationSelector(primaryAgent.getSession(), selectThinking);
   useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: handleTaskWake });
 
-  const { isThinking: displayedIsThinking, isCompacting: displayedIsCompacting } =
-    useConversationSelector(conversationSource, selectActivity, shallowEqual);
+  const displayed = useConversationSelector(conversationSource, selectActivity, shallowEqual);
 
   const exitArmed = useInterruptKey({
     request: dialogs.requests.length > 0,
     surface: modal.hasOpenModal,
     draft: inputDraft.text.length > 0,
-    settling: isCancelling,
-    isRunning: () => isTurnRunning(foregroundAgent),
+    settling: displayed.isCancelling,
+    isRunning: () => foregroundAgent.getSession().isRunning(),
     interrupt: () => interruptTurn(foregroundAgent, activityStream),
     clearDraft: () => {
       setInputDraft(EMPTY_DRAFT);
@@ -349,7 +348,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     <ConversationStatus
       ownerId={`${foregroundAgentId}:${foregroundAgent.getInstanceId()}`}
       source={conversationSource}
-      isCancelling={isCancelling}
       hidden={dialogs.requests[0] !== undefined && isWaiting(dialogs.requests[0])}
       activityStream={isChildSelected ? foregroundAgent.getActivityStream() : undefined}
       hideTodos={isChildSelected}
@@ -408,7 +406,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         </Box>
       )}
 
-          {!displayedIsThinking && !displayedIsCompacting && !isCancelling && (
+          {!displayed.isThinking && !displayed.isCompacting && !displayed.isCancelling && (
             <IdleStatus source={conversationSource} completed={!!completedChild}
               agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined} compact={terminalRows < 14}/>
           )}

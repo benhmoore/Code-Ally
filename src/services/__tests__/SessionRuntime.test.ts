@@ -10,6 +10,7 @@ afterEach(() => { cleanup.splice(0).forEach(fn => fn()); });
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 function setup() {
   let busy = false;
+  let compacting = false;
   const messages: Message[] = [];
   const view = new ConversationViewStore(new ActivityStream(), () => messages, () => []);
   const input = new ConversationInputQueue(() => busy);
@@ -22,9 +23,9 @@ function setup() {
   const close = vi.fn(async () => { input.close(); await input.whenIdle(); view.close(); });
   const steer = vi.fn(() => busy);
   const runtime = new SessionRuntime({ view, input, execute, resume, cancel, close,
-    isProcessing: () => busy, steer });
+    isProcessing: () => busy, isInterruptible: () => busy || compacting, steer });
   cleanup.push(() => { input.close(); runtime.dispose(); view.close(); });
-  return { runtime, execute, input, resume, cancel, close, steer, setBusy: (value: boolean) => { busy = value; } };
+  return { runtime, execute, input, resume, cancel, close, steer, setBusy: (value: boolean) => { busy = value; }, setCompacting: (value: boolean) => { compacting = value; } };
 }
 
 describe('SessionRuntime', () => {
@@ -130,6 +131,56 @@ describe('SessionRuntime', () => {
     two.runtime.cancel();
     expect(two.cancel).toHaveBeenCalledOnce();
     await other;
+  });
+
+  it('is cancelling from the cancel until the work has stopped, and only where it was cancelled', async () => {
+    const one = setup();
+    const two = setup();
+    let stop!: () => void;
+    const stopped = new Promise<void>(resolve => { stop = resolve; });
+    const turn = one.runtime.submit('one', { execute: () => stopped });
+    await tick();
+    const listener = vi.fn();
+    one.runtime.subscribe(listener);
+    one.runtime.cancel();
+    expect(listener).toHaveBeenCalled();
+    expect(one.runtime.getSnapshot().isCancelling).toBe(true);
+    expect(two.runtime.getSnapshot().isCancelling).toBe(false);
+    stop();
+    await turn;
+    await one.runtime.whenIdle();
+    expect(one.runtime.getSnapshot().isCancelling).toBe(false);
+    one.runtime.cancel();
+    expect(one.runtime.getSnapshot().isCancelling).toBe(false);
+  });
+
+  it('does not carry a cancellation over to the submission after it', async () => {
+    const { runtime } = setup();
+    let stop!: () => void;
+    let finish!: () => void;
+    const first = runtime.submit('first', { execute: () => new Promise<void>(resolve => { stop = resolve; }) });
+    await tick();
+    runtime.cancel();
+    const next = runtime.submit('next', { execute: () => new Promise<void>(resolve => { finish = resolve; }) });
+    stop();
+    await first;
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    expect(runtime.isRunning()).toBe(true);
+    expect(runtime.getSnapshot().isCancelling).toBe(false);
+    finish();
+    await next;
+  });
+
+  it('cancels a compaction that runs between turns', () => {
+    const { runtime, cancel, setCompacting } = setup();
+    setCompacting(true);
+    expect(runtime.isRunning()).toBe(true);
+    runtime.cancel();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(runtime.getSnapshot().isCancelling).toBe(true);
+    setCompacting(false);
+    runtime.refresh();
+    expect(runtime.getSnapshot().isCancelling).toBe(false);
   });
 
   it('restores isolated state, guards active work, and closes idempotently', async () => {

@@ -12,12 +12,16 @@ export interface SessionResumeState {
 }
 export interface SessionSnapshot extends ConversationViewSnapshot {
   pendingInputs: readonly PendingConversationInput[];
+  /** Work was cancelled and has not stopped yet. */
+  isCancelling: boolean;
 }
 export type SubmissionResult<T> = { kind: 'steered' } | { kind: 'completed'; value: T } | { kind: 'not_sent' };
 export interface SessionRuntimeDependencies {
   view: ConversationViewStore;
   input: ConversationInputQueue;
   isProcessing: () => boolean;
+  /** Whether `cancel` has something to stop: a turn, or a compaction between turns. */
+  isInterruptible: () => boolean;
   steer: (text: string) => boolean;
   execute: (text: string, images?: string[]) => Promise<string>;
   cancel: () => void;
@@ -30,6 +34,7 @@ export class SessionRuntime {
   private snapshot: SessionSnapshot;
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribes: Array<() => void>;
+  private cancelling = false;
   private closed = false;
   private disposed = false;
   private viewVersion?: ConversationViewSnapshot;
@@ -45,9 +50,11 @@ export class SessionRuntime {
   private readSnapshot(): SessionSnapshot {
     this.viewVersion = this.deps.view.getSnapshot();
     this.inputVersion = this.deps.input.getSnapshot();
-    return { ...this.viewVersion, pendingInputs: this.inputVersion };
+    this.cancelling &&= this.isRunning();
+    return { ...this.viewVersion, pendingInputs: this.inputVersion, isCancelling: this.cancelling };
   }
-  private refresh = (): void => {
+  /** Publish the current state. The owner calls it when work ends without a view or queue change. */
+  refresh = (): void => {
     if (this.disposed) return;
     this.snapshot = this.readSnapshot();
     this.listeners.forEach(listener => listener());
@@ -91,10 +98,15 @@ export class SessionRuntime {
     return result;
   }
 
+  /** Whether there is work to cancel, including a submission that is about to start. */
+  isRunning(): boolean { return this.deps.isInterruptible() || this.deps.input.isExecuting(); }
+
   cancel(): void {
     if (this.closed) return;
+    this.cancelling = this.isRunning();
     this.deps.input.cancel();
-    if (this.deps.isProcessing()) this.deps.cancel();
+    if (this.deps.isInterruptible()) this.deps.cancel();
+    this.refresh();
   }
   editPending(id: string, text: string): boolean { return this.deps.input.edit(id, text); }
   removePending(id: string): PendingConversationInput | undefined { return this.deps.input.remove(id); }

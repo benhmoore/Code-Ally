@@ -1,10 +1,14 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
+import type { SessionSnapshot } from '@services/SessionRuntime.js';
+
+/** Only a live session can be stopping. */
+export type ConversationSnapshot = ConversationViewSnapshot & Partial<Pick<SessionSnapshot, 'isCancelling'>>;
 
 /** Read-only boundary shared by live sessions and frozen completed conversations. */
 export interface ConversationSource {
   subscribe: (listener: () => void) => () => void;
-  getSnapshot: () => ConversationViewSnapshot;
+  getSnapshot: () => ConversationSnapshot;
 }
 
 export const EMPTY_CONVERSATION: ConversationViewSnapshot = {
@@ -19,11 +23,11 @@ export function frozenConversation(snapshot = EMPTY_CONVERSATION): ConversationS
 /** Subscribe only to the values a surface renders, preserving unchanged selections. */
 export function useConversationSelector<T>(
   source: ConversationSource,
-  select: (snapshot: ConversationViewSnapshot) => T,
+  select: (snapshot: ConversationSnapshot) => T,
   equal: (previous: T, next: T) => boolean = Object.is,
 ): T {
   const getSelection = useMemo(() => {
-    let previousSnapshot: ConversationViewSnapshot | undefined;
+    let previousSnapshot: ConversationSnapshot | undefined;
     let selection: T;
     return () => {
       const snapshot = source.getSnapshot();
@@ -44,6 +48,6 @@ export function shallowEqual<T extends object>(previous: T, next: T): boolean {
 }
 
 export const selectThinking = (view: ConversationViewSnapshot): boolean => view.isThinking;
-export const selectActivity = (view: ConversationViewSnapshot) => ({
-  isThinking: view.isThinking, isCompacting: view.isCompacting,
+export const selectActivity = (view: ConversationSnapshot) => ({
+  isThinking: view.isThinking, isCompacting: view.isCompacting, isCancelling: view.isCancelling === true,
 });

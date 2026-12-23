@@ -1,5 +1,5 @@
 /** The rows a permission or plan request is answered with. A row may take the text that goes with its answer. */
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { UI_SYMBOLS } from '@config/uiSymbols.js';
 import { truncateAnsiToWidth } from '@utils/terminalText.js';
 import { Clickable } from '../components/Clickable.js';
@@ -34,15 +34,10 @@ export function useRequestChoices<Id extends string>(
   answer: (id: Id, text: string) => void
 ): RequestChoicesState<Id> {
   const [selected, setSelected] = useState(0);
-  // Keys can arrive together, before the selection they changed is rendered.
-  const current = useRef(selected);
   const [{ text, cursor }, setDraft] = useState({ text: '', cursor: 0 });
-  const select = (index: number) => {
-    current.current = Math.max(0, Math.min(choices.length - 1, index));
-    setSelected(current.current);
-  };
-  const submit = (entered = text) => {
-    const choice = choices[current.current];
+  const select = (index: number) => setSelected(Math.max(0, Math.min(choices.length - 1, index)));
+  const submit = (entered = text, index = selected) => {
+    const choice = choices[index];
     if (choice && (!choice.takesText || entered.trim())) answer(choice.id, entered.trim());
   };
   /**
@@ -64,11 +59,11 @@ export function useRequestChoices<Id extends string>(
     setCursor: position => setDraft(draft => ({ ...draft, cursor: position })),
     press: index => {
       select(index);
-      submit();
+      submit(text, index);
     },
     handle: (action, press) => {
-      if (action === 'up') select(current.current - 1);
-      else if (action === 'down') select(current.current + 1);
+      if (action === 'up') select(selected - 1);
+      else if (action === 'down') select(selected + 1);
       else if (action === 'select') submit();
       else return startText(press);
       return true;

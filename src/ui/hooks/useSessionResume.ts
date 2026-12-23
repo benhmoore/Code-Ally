@@ -62,6 +62,9 @@ export async function loadSessionData(
     }
   }
 
+  // A plan belongs to the conversation it was made in.
+  serviceRegistry.get('plan_mode_manager')?.reset();
+
   // Initialize idle task coordinator from session metadata
   const coordinator = serviceRegistry.get('idle_task_coordinator');
   coordinator?.initializeFromSession(sessionData);

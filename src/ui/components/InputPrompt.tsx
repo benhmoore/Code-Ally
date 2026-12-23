@@ -32,7 +32,7 @@ import { Agent } from '@agent/Agent.js';
 import { IMAGE_PREVIEW, UI_DELAYS } from '@config/constants.js';
 import { UI_COLORS } from '../constants/colors.js';
 import { useKeyGuard, useKeys } from '../keys/KeyRouter.js';
-import { interruptTurn, isTurnRunning } from '../utils/interruptTurn.js';
+import { interruptTurn } from '../utils/interruptTurn.js';
 import { classifyPaths } from '@utils/pathUtils.js';
 import { applyCompletionToInput, type CompletionApplicationOptions } from '../utils/completionUtils.js';
 import {
@@ -548,7 +548,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
       return;
     }
 
-    if (currentAgentRef && isTurnRunning(currentAgentRef)) {
+    if (currentAgentRef?.getSession().isRunning()) {
       logger.debug('[INPUT] Escape - interrupting main agent');
       interruptTurn(currentAgentRef, currentActivityStream);
       return;

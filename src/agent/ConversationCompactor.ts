@@ -609,7 +609,7 @@ export class ConversationCompactor {
     signal: AbortSignal,
   ): Promise<boolean> {
     for (let attempt = 0; attempt < CHECKPOINT_COMMIT_DELAYS_MS.length; attempt++) {
-      if (signal.aborted) throw new Error('Compaction interrupted before checkpoint commit');
+      if (signal.aborted) throw new DOMException('Compaction interrupted before checkpoint commit', 'AbortError');
       const delay = CHECKPOINT_COMMIT_DELAYS_MS[attempt] ?? 0;
       if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
       try {
@@ -974,7 +974,7 @@ export class ConversationCompactor {
         clearTimeout(deadlineTimer);
         signal.removeEventListener('abort', onOwnerAbort);
       }
-      if (signal.aborted) throw new Error('Compaction interrupted during checkpoint reduction');
+      if (signal.aborted) throw new DOMException('Compaction interrupted during checkpoint reduction', 'AbortError');
       if (deadlineExpired) {
         throw new Error(
           `Structured checkpoint reducer request exceeded its ${STRUCTURED_REDUCTION_REQUEST_TIMEOUT_MS}ms deadline`

@@ -12,7 +12,7 @@ import { useKeys } from '../../keys/KeyRouter.js';
 import { useDialogController, type DialogController } from '../DialogController.js';
 import { DialogHost } from '../DialogHost.js';
 import type { AgentRequest } from '../requestInbox.js';
-import { ARMING_PAUSE_MS } from '../useArmed.js';
+import { ARMING_PAUSE_MS, useArmed } from '../useArmed.js';
 
 vi.mock('../../../utils/terminal.js', async original => ({
   ...await original<typeof import('../../../utils/terminal.js')>(), sendTerminalNotification: vi.fn(),
@@ -231,6 +231,30 @@ describe('arming', () => {
     ui.permission('one');
     await ui.press(KEY.down, KEY.enter);
     expect(ui.answers[0]!.data.choice).toBe(PermissionChoice.DENY);
+  });
+
+  it('never renders the next request armed, not even for one frame', async () => {
+    const frames: string[] = [];
+    function Head({ id }: { id: string }) {
+      frames.push(`${id} ${useArmed(id, 'composer')}`);
+      return null;
+    }
+    const press = mount(<Head id="one"/>);
+    await press(KEY.down);
+    expect(frames.at(-1)).toBe('one true');
+    press.rerender(<Head id="two"/>);
+    await settle();
+    press.rerender(<Head id="one"/>);
+    await settle();
+    expect(frames).not.toContain('two true');
+    expect(frames.at(-1)).toBe('one false');
+  });
+
+  it('answers with the row that keys arriving together lead to', async () => {
+    const ui = setup();
+    ui.permission('one');
+    await ui.press(KEY.down + KEY.enter);
+    expect(ui.answers.map(event => event.data.choice)).toEqual([PermissionChoice.DENY]);
   });
 
   it('starts over for the request that moves to the front', async () => {

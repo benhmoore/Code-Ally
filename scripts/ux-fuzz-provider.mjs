@@ -139,7 +139,9 @@ function response(body) {
       );
   }
   if (marker === 'plan') {
-    if (!used('enter-plan-mode')) return desired(call('enter-plan-mode', {}));
+    // A plan that was turned down leaves plan mode on, with its tools already loaded.
+    if (!used('enter-plan-mode') && !used('write-plan') && !names.includes('write-plan'))
+      return desired(call('enter-plan-mode', {}));
     if (!used('write-plan'))
       return desired(
         call('write-plan', {

@@ -48,6 +48,7 @@ export class CompactCommand extends Command {
         response: '',
       };
     } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return this.createConfirmation('Compaction interrupted');
       return {
         handled: true,
         response: `Error compacting conversation: ${error instanceof Error ? error.message : 'Unknown error'}`,

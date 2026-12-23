@@ -1,7 +1,7 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { render } from './helpers/keys.js';
+import { KEY, mount, render } from './helpers/keys.js';
 import { expect, test, vi } from 'vitest';
 import { ToolFormWizard } from '../ToolFormWizard.js';
 import type { FormRequest } from '../../../types/index.js';
@@ -32,4 +32,15 @@ test.each([80, 40])('single freeform question avoids duplicate labels at %i colu
     expect(frame).not.toContain('(string)');
     expect(frame).toContain('enter continue · esc cancel');
   } finally { view.unmount(); stdin.end(); }
+});
+
+test('keys that arrive together answer with the option they lead to', async () => {
+  const onComplete = vi.fn();
+  const request = { schema: { title: 'Colour', fields: [{
+    name: 'colour', label: 'Colour', type: 'choice', required: true,
+    choices: ['blue', 'green', 'red'].map(value => ({ value, label: value })),
+  }] } } as FormRequest;
+  const press = mount(<ToolFormWizard request={request} queueLength={1} onComplete={onComplete} onCancel={vi.fn()} />);
+  await press(KEY.down + KEY.down + KEY.enter);
+  expect(onComplete).toHaveBeenCalledExactlyOnceWith({ colour: 'red' });
 });

@@ -94,9 +94,15 @@ export class ExitPlanModeTool extends BaseTool {
       };
     }
 
+    const { planFilePath } = planModeManager.getState();
     planModeManager.exitPlanMode();
     // Restore full tool access for the next request.
     registry.get('tool_manager')?.clearDefinitionsCache();
+    if (response.choice === 'approve_clear_context') {
+      // Runs once this call's result is in the conversation, before the model is asked again.
+      registry.get('agent')?.requestCompaction({ customInstructions: `Keep the approved plan. It is saved in ${planFilePath}.` })
+        .catch(error => logger.warn('[ExitPlanModeTool] Compaction after approval failed:', formatError(error)));
+    }
     return response.choice === 'approve'
       ? {
           success: true,
@@ -109,7 +115,6 @@ export class ExitPlanModeTool extends BaseTool {
           error: '',
           content: 'Plan approved with context clearing. Proceed with implementation.',
           system_reminder: 'The user has approved your plan and requested context clearing. Proceed with implementation following the plan you wrote.',
-          _requestCompaction: true,
         };
   }
 }

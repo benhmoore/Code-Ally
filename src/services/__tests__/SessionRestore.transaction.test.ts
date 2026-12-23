@@ -27,7 +27,7 @@ function fixture() {
   const runtime = new SessionRuntime({
     view,
     input,
-    isProcessing: () => busy,
+    isProcessing: () => busy, isInterruptible: () => busy,
     steer: () => false,
     execute: async () => {
       executed.push(`${selected}:${owner}`);

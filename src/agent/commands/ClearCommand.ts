@@ -35,14 +35,16 @@ export class ClearCommand extends Command {
   async execute(
     _args: string[],
     _messages: Message[],
-    _serviceRegistry: ServiceRegistry,
+    serviceRegistry: ServiceRegistry,
     context: CommandExecutionContext,
   ): Promise<CommandResult> {
-    const { agent, activityStream } = context.route;
+    const { agent, activityStream, kind } = context.route;
 
     // The agent owns both the in-memory reset and its durable replacement. The
     // command must not emit a clear event until both have succeeded.
     await agent.clearConversation();
+    // The plan went with the conversation, and nothing else would end the mode.
+    if (kind === 'primary') serviceRegistry.get('plan_mode_manager')?.reset();
 
     // Emit event to reset the UI view completely
     activityStream.emit({

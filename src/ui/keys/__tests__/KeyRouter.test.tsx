@@ -111,6 +111,32 @@ describe('presses', () => {
     expect(presses).toEqual([[undefined, 'n'], ['create', 'n']]);
   });
 
+  it('renders each key before the next, however many arrive in one chunk', async () => {
+    const opened: number[] = [];
+    function Rows() {
+      const [selectedIndex, navigate] = useState(0);
+      useSelectionKeys({ count: 500, selectedIndex, navigate, activate: index => { opened.push(index); }, cancel: () => {} });
+      return null;
+    }
+    const press = mount(<Rows/>);
+    await press(KEY.down + KEY.down + KEY.enter);
+    expect(opened).toEqual([2]);
+    await press(KEY.down.repeat(200) + KEY.enter);
+    await vi.waitFor(() => expect(opened).toEqual([2, 202]));
+  });
+
+  it('gives a key to what the key before it opened', async () => {
+    const log: string[] = [];
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      useKeys('composer', () => { log.push('composer'); setOpen(true); return true; });
+      return open && <Listener scope="surface" log={log}/>;
+    }
+    const press = mount(<Opener/>);
+    await press(KEY.enter + KEY.up);
+    expect(log).toEqual(['composer', 'surface:up']);
+  });
+
   it('separates control keys that arrive in one chunk', async () => {
     const log: string[] = [];
     const press = mount(<Listener scope="app" log={log}/>);

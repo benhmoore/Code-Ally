@@ -1,6 +1,4 @@
 /** Terminal activity domain: conversation. */
-import { useEffect, useState } from 'react';
-import { useConversationSelector, selectThinking } from '../useConversationSelector.js';
 import { ActivityEventType } from '@shared/index.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { toolEndStatus } from '../../../utils/toolStatus.js';
@@ -8,12 +6,7 @@ import { resolveDisplayContent } from '../../../utils/toolResultContent.js';
 import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.js';
 import { useDomainActivityEvent } from './useDomainActivityEvent.js';
 
-export function useConversationActivity({ state, actions, agent, lifetime }: ActivitySubscriptionContext) {
-  const isThinking = useConversationSelector(agent.getSession(), selectThinking);
-  const [isCancelling, setIsCancelling] = useState(false);
-  useEffect(() => {
-    if (!isThinking && isCancelling) setIsCancelling(false);
-  }, [isThinking, isCancelling]);
+export function useConversationActivity({ state, actions, agent, lifetime }: ActivitySubscriptionContext): void {
   useDomainActivityEvent(
     ActivityEventType.TOOL_CALL_END,
     event => {
@@ -73,7 +66,6 @@ export function useConversationActivity({ state, actions, agent, lifetime }: Act
   useDomainActivityEvent(
     ActivityEventType.USER_INTERRUPT_INITIATED,
     () => {
-      setIsCancelling(true);
       state.activeSubAgents.forEach(agentName => actions.removeSubAgent(agentName));
     },
     lifetime
@@ -99,5 +91,4 @@ export function useConversationActivity({ state, actions, agent, lifetime }: Act
     },
     lifetime
   );
-  return { isCancelling };
 }

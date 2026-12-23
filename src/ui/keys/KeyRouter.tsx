@@ -1,5 +1,5 @@
 /** The one listener for terminal input. It hands each key to a single owner. */
-import React, { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useInput, usePaste, type Key } from 'ink';
 import {
   binds,
@@ -91,13 +91,40 @@ function presses(input: string, key: Key): KeyPress[] {
   return Array.from(input, byte => ({ input: String.fromCharCode(byte.charCodeAt(0) + 96), key: { ...key, ctrl: true } }));
 }
 
+/**
+ * Deal presses one at a time. Several can arrive in one read, before React
+ * renders any of them, and each must meet the screen the one before it left:
+ * Down then Enter opens the next row, not the row that was selected before.
+ */
+function usePressQueue(router: Router): (...arrived: KeyPress[]) => void {
+  const [dealt, setDealt] = useState(0);
+  const waiting = useRef<KeyPress[]>([]);
+  const rendering = useRef(false);
+  const deal = useCallback(() => {
+    const press = waiting.current.shift();
+    rendering.current = press !== undefined;
+    if (!press) return;
+    try {
+      router.dispatch(press);
+    } finally {
+      setDealt(count => count + 1);
+    }
+  }, [router]);
+  // Batched with what the press changed, so it runs once that is on screen.
+  useEffect(deal, [deal, dealt]);
+  return (...arrived) => {
+    waiting.current.push(...arrived);
+    if (!rendering.current) deal();
+  };
+}
+
 export function KeyRouter({ children }: { children: React.ReactNode }) {
   const [router] = useState(() => new Router());
+  const receive = usePressQueue(router);
   useInput((input, key) => {
-    if (key.eventType === 'release') return;
-    for (const press of presses(input, key)) router.dispatch(press);
+    if (key.eventType !== 'release') receive(...presses(input, key));
   });
-  usePaste(input => router.dispatch({ input, key: NO_KEY, pasted: true }));
+  usePaste(input => receive({ input, key: NO_KEY, pasted: true }));
   return <RouterContext.Provider value={router}>{children}</RouterContext.Provider>;
 }
 

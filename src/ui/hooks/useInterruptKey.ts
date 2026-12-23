@@ -19,23 +19,19 @@ export function useInterruptKey({ isRunning, clearDraft, interrupt, ...state }: 
   const send = useSendKey();
   const [armed, setArmed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // Presses can arrive together, before the effect of the first is rendered.
-  const current = useRef({ ...state, armed });
-  current.current = { ...state, armed };
 
   const disarm = useCallback(() => {
     clearTimeout(timer.current);
-    current.current.armed = false;
     setArmed(false);
   }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
   useKeyObserver(press => {
-    if (current.current.armed && chord(press) !== 'ctrl+c') disarm();
+    if (armed && chord(press) !== 'ctrl+c') disarm();
   });
 
   useKeys('app', action => {
     if (action !== 'interrupt') return false;
-    const step = nextInterruptStep({ ...current.current, running: isRunning() });
+    const step = nextInterruptStep({ ...state, armed, running: isRunning() });
     if (step === 'exit') {
       exit();
       return true;
@@ -47,15 +43,11 @@ export function useInterruptKey({ isRunning, clearDraft, interrupt, ...state }: 
         break;
       case 'clear':
         clearDraft();
-        current.current.draft = false;
         break;
       case 'interrupt':
         interrupt();
-        current.current.request = false;
-        current.current.settling = true;
         break;
       case 'arm':
-        current.current.armed = true;
         setArmed(true);
         timer.current = setTimeout(disarm, UI_DELAYS.CTRL_C_RESET);
     }
