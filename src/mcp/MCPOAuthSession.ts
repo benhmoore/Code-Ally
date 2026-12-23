@@ -33,6 +33,13 @@ function mergeScopes(...scopes: (string | null | undefined)[]): string {
   return [...new Set(scopes.flatMap(scope => scope?.split(' ') ?? []).filter(Boolean))].join(' ');
 }
 
+interface Refresh {
+  offered: string;
+  answer: Promise<Response>;
+  /** Known once the server has answered. */
+  issued?: StoredOAuthTokens;
+}
+
 export class MCPOAuthSession implements OAuthClientProvider {
   /** The SDK reached the authorization step, so the server does require OAuth. */
   challenged = false;
@@ -54,7 +61,7 @@ export class MCPOAuthSession implements OAuthClientProvider {
   private requestedScope?: string;
   /** Token set most recently offered to the SDK for a refresh. */
   private offeredRefreshToken?: string;
-  private readonly refreshes = new Map<string, Promise<Response>>();
+  private refresh: Refresh | undefined;
 
   constructor(
     private readonly name: string,
@@ -259,18 +266,39 @@ export class MCPOAuthSession implements OAuthClientProvider {
     }
   }
 
-  /** Share one in-flight refresh between parallel calls, since refresh tokens may be single use. */
-  coalesceRefreshes(fetch: FetchLike): FetchLike {
+  /**
+   * Refresh tokens may be single use, so calls that were refused together share
+   * one refresh. One that is late, and offers the used token or already its
+   * successor, gets the same answer for as long as the server takes what it gave.
+   */
+  shareRefreshes(fetch: FetchLike): FetchLike {
     return async (url, init) => {
       const body = init?.body instanceof URLSearchParams ? init.body : undefined;
-      const token = body?.get('grant_type') === 'refresh_token' ? body.get('refresh_token') : undefined;
-      if (!token) return fetch(url, init);
-      let refresh = this.refreshes.get(token);
-      if (!refresh) {
-        refresh = fetch(url, init).finally(() => this.refreshes.delete(token));
-        this.refreshes.set(token, refresh);
+      const offered = body?.get('grant_type') === 'refresh_token' ? body.get('refresh_token') : undefined;
+      if (!offered) {
+        const response = await fetch(url, init);
+        const used = new Headers(init?.headers).get('authorization')?.replace(/^bearer /i, '');
+        // It has expired, or allows too little.
+        if (used && used === this.refresh?.issued?.access_token && [401, 403].includes(response.status)) this.refresh = undefined;
+        return response;
       }
-      return (await refresh).clone();
+      if (!this.refresh || ![this.refresh.offered, this.refresh.issued?.refresh_token].includes(offered)) {
+        this.refresh = this.startRefresh(offered, fetch(url, init));
+      }
+      return (await this.refresh.answer).clone();
     };
+  }
+
+  private startRefresh(offered: string, request: Promise<Response>): Refresh {
+    const forget = () => { if (this.refresh === refresh) this.refresh = undefined; };
+    const refresh: Refresh = { offered, answer: request.then(async response => {
+      if (response.ok) refresh.issued = await response.clone().json() as StoredOAuthTokens;
+      else forget();
+      return response;
+    }).catch(error => {
+      forget();
+      throw error;
+    }) };
+    return refresh;
   }
 }

@@ -676,7 +676,7 @@ export class MCPServerManager implements IService {
       return fetch(input, { ...init, headers });
     };
     return new StreamableHTTPClientTransport(url, {
-      fetch: oauth ? oauth.coalesceRefreshes(fetchWithHeaders) : fetchWithHeaders,
+      fetch: oauth ? oauth.shareRefreshes(fetchWithHeaders) : fetchWithHeaders,
       authProvider: oauth,
     });
   }

@@ -273,6 +273,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `ally --config-set` says when a change of server deleted a key.
 - Installing the scheduler keeps a crontab that could not be read, instead of
   replacing it.
+- Parallel calls to an MCP server that uses OAuth could spend a refresh token
+  twice when one of them was late, which made some servers ask for a new sign-in.
 - The review of a new MCP server shows its whole command, and JSON copied from
   the documentation of a server is accepted for one server too.
 - The session kept by `/rewind` is named after its last message, and `/resume`
