@@ -18,7 +18,7 @@ import { action, service, type CommandContext, type CommandSpec } from './spec.j
 const SMALL_CONTEXT = 32768;
 
 const settingsOf = (context: CommandContext) => service(context, 'config_manager', 'The settings');
-/** The settings of web search are kept encrypted, apart from the profile. */
+/** The settings of web search are kept encrypted, apart from the others. */
 const searchStoreOf = (context: CommandContext) => service(context, 'integration_store', 'The web search settings');
 
 /** A value as JSON, or as the plain text it is. */
@@ -55,7 +55,7 @@ async function show(topic: string | undefined, context: CommandContext): Promise
   return content ? report(content) : failure(manager.unknownSetting(topic ?? '').message);
 }
 
-/** Change one setting of the profile, and everything that follows from it. */
+/** Change one setting, and everything that follows from it. */
 async function change(context: CommandContext, write: (manager: ConfigManager) => ReturnType<ConfigManager['resetField']>): Promise<CommandResult> {
   const manager = settingsOf(context);
   const before = manager.getConfig();

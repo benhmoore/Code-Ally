@@ -118,7 +118,7 @@ describe('ModelConfigCoordinator', () => {
         status: 'switched',
         configUpdate: { model: 'llama3' },
         confirmation: 'Primary model set to llama3',
-        messages: ['Primary model changed to: llama3\nSaved to profile and applied to subsequent requests.'],
+        messages: ['Primary model changed to: llama3\nSaved and applied to subsequent requests.'],
       });
     });
 
@@ -140,7 +140,7 @@ describe('ModelConfigCoordinator', () => {
       expect(configManager.setValues).toHaveBeenCalledWith({ service_model: 'small' });
       expect(applyRuntimeConfig).toHaveBeenCalledWith({ service_model: 'small' });
       expect(outcome.messages).toEqual([
-        'Background model changed to: small\nSaved to profile and applied to subsequent requests.',
+        'Background model changed to: small\nSaved and applied to subsequent requests.',
       ]);
     });
 
@@ -170,7 +170,7 @@ describe('ModelConfigCoordinator', () => {
       const outcome = await coordinator.switchModel('llama3', 'ally');
 
       expect(outcome.messages).toEqual([
-        'Primary model changed to: llama3 (cached) (no image support)\nSaved to profile and applied to subsequent requests.',
+        'Primary model changed to: llama3 (cached) (no image support)\nSaved and applied to subsequent requests.',
       ]);
     });
 

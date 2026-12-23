@@ -1,11 +1,9 @@
 /** From the command line to a conversation, an answer, or the upkeep of what is saved. */
 import chalk from 'chalk';
-import { setActiveProfile } from '../config/paths.js';
 import { isHeadlessRun } from '../headless/HeadlessSession.js';
 import { resolveStructuredOutputSchema } from '../headless/jsonSchemaOption.js';
 import { ConfigManager } from '../services/ConfigManager.js';
 import { logger } from '../services/Logger.js';
-import { ProfileManager } from '../services/ProfileManager.js';
 import { SessionManager } from '../services/SessionManager.js';
 import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
 import { UserError } from '../utils/UserError.js';
@@ -13,7 +11,6 @@ import { parseArguments, type CLIOptions } from './arguments.js';
 import { resolveColorSupport } from './colorSupport.js';
 import { fail, installErrorHandlers, installSignalHandlers } from './exit.js';
 import { runConfigMaintenance } from './maintenance/config.js';
-import { runProfileMaintenance } from './maintenance/profile.js';
 import { runSessionMaintenance } from './maintenance/session.js';
 import { confirm, guardOutput, hasTerminal } from './terminal.js';
 import { needsSetup } from './validation.js';
@@ -36,12 +33,6 @@ async function run(options: CLIOptions): Promise<void> {
   SyntaxHighlighter.setColorEnabled(color);
   // A schema that cannot be kept to is refused now, not halfway through a turn.
   const answerSchema = resolveStructuredOutputSchema(options);
-
-  const profiles = new ProfileManager();
-  await profiles.initialize();
-  if (await runProfileMaintenance(options, profiles, color)) return;
-  // The paths of every service depend on it.
-  const accent = await activateProfile(profiles, options.profile);
 
   const configManager = new ConfigManager();
   await configManager.initialize();
@@ -69,18 +60,8 @@ async function run(options: CLIOptions): Promise<void> {
     await runHeadless(application);
   } else {
     const { runInteractive } = await import('./interactive.js');
-    await runInteractive(application, { accent, color, setup: options.init || setupNeeded });
+    await runInteractive(application, { color, setup: options.init || setupNeeded });
   }
-}
-
-/** Returns the color of the profile. */
-async function activateProfile(profiles: ProfileManager, name = 'default'): Promise<string> {
-  if (!await profiles.profileExists(name)) {
-    const names = (await profiles.listProfiles()).map(profile => profile.name);
-    throw new UserError(`No profile "${name}". There is ${names.join(', ')}.`);
-  }
-  setActiveProfile(name);
-  return profiles.getProfileColor(name);
 }
 
 /** A session id, 'interactive' to have one chosen, or null for a new session. */

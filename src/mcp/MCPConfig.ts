@@ -2,8 +2,8 @@
  * MCP server configuration model
  *
  * Format matches Task Ally for cross-app portability.
- * Configuration is loaded from profile-level and project-level files,
- * with project config overriding profile config for same-named servers.
+ * The user's own servers are in the data folder, and a project can bring more.
+ * Of two with the same name, the project's is used.
  */
 
 export interface MCPConfig {

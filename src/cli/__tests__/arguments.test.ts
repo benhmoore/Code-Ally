@@ -42,7 +42,6 @@ describe('options', () => {
     [['--config-set', 'model=llama3.2'], { configSet: 'model=llama3.2' }],
     [['--config-reset', '--yes'], { configReset: true, yes: true }],
     [['--config-reset', 'model'], { configReset: 'model' }],
-    [['--profile', 'work', '--profile-create', 'new', '--profile-from', 'work'], { profile: 'work', profileCreate: 'new', profileFrom: 'work' }],
     [['-v', '--debug'], { verbose: true, debug: true }],
   ])('%j', (args, expected) => {
     expect(parse(...args)).toEqual(expected);
@@ -78,7 +77,7 @@ describe('what cannot be understood', () => {
 
 it('lists every option in the help of its group', () => {
   const help = printed('--help');
-  for (const heading of ['Sessions:', 'Model:', 'Permissions:', 'Scripts:', 'Settings:', 'Profiles:', 'Logging:']) expect(help).toContain(heading);
+  for (const heading of ['Sessions:', 'Model:', 'Permissions:', 'Scripts:', 'Settings:', 'Logging:']) expect(help).toContain(heading);
   expect(help).toContain('--context-size <tokens>');
 });
 

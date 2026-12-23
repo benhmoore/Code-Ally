@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import * as paths from '@config/paths.js';
 import { MCPServerManager } from '@mcp/MCPServerManager.js';
 import { MCPServerStatus } from '@mcp/types.js';
 import { ActivityStream } from '@services/ActivityStream.js';
@@ -17,8 +16,7 @@ const saved = async () => JSON.parse(await readFile(file, 'utf8')).servers;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'ally-mcp-'));
   file = join(dir, 'mcp-config.json');
-  vi.spyOn(paths, 'getMCPConfigFile').mockReturnValue(file);
-  manager = new MCPServerManager(new ActivityStream());
+  manager = new MCPServerManager(new ActivityStream(), { configPath: file });
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
@@ -72,7 +70,7 @@ it('cancels a connection that waits for someone', async () => {
   expect(manager.getServerStatus('slow').status).toBe('disconnected');
 });
 
-it('leaves the servers of a project to its file, refuses duplicates and keeps an unreadable profile', async () => {
+it('leaves the servers of a project to its file, refuses duplicates and keeps an unreadable file', async () => {
   await mkdir(join(dir, '.ally'));
   await writeFile(join(dir, '.ally', 'mcp-config.json'), '{"servers":{"demo":{"transport":"http","url":"https://example.test"}}}');
   await manager.loadConfig(dir);
@@ -85,11 +83,11 @@ it('leaves the servers of a project to its file, refuses duplicates and keeps an
   expect(await at.problem()).toContain('already exists');
   await at.type('{"servers":{"one":{"url":"https://one.test"},"two":{"url":"https://two.test"}}}');
   expect(await at.title()).toBe('Add 2 servers?');
-  await writeFile(file, 'invalid profile');
+  await writeFile(file, 'not JSON');
   await at.choose('save');
   expect(await at.problem()).toBeTruthy();
   expect(manager.getConfiguredServers()).toEqual(['demo']);
-  expect(await readFile(file, 'utf8')).toBe('invalid profile');
+  expect(await readFile(file, 'utf8')).toBe('not JSON');
   await writeFile(file, '{"servers":{}}');
   await at.choose('save');
   expect(Object.keys(await saved())).toEqual(['one', 'two']);
@@ -139,7 +137,7 @@ it.each([
   [{ transport: 'http', url: 5 }, 'This type of server needs a URL'],
   [{ transport: 'stdio' }, 'Enter a URL or the command that starts the server'],
   [{ transport: 'sse', url: 'https://old.test' }, 'A server of type "sse" cannot be used. The types are stdio and http'],
-])('says what a server of the profile lacks: %j', async (config, reason) => {
+])('says what a saved server lacks: %j', async (config, reason) => {
   await writeFile(file, JSON.stringify({ servers: { odd: config } }));
   await manager.loadConfig();
   const at = open();

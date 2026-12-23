@@ -1,8 +1,8 @@
-/** The instruction files that Ally reads: ALLY.md in the project, and the one of the profile. */
+/** The instruction files that Ally reads: ALLY.md in the project, and the user's own. */
 import { existsSync } from 'node:fs';
 import { instructionsCommand } from '@agent/commands/InstructionsCommand.js';
 import { projectCommand } from '@agent/commands/ProjectCommand.js';
-import { getActiveProfile, getProfileInstructionsFile, getProjectInstructionsFile } from '@config/paths.js';
+import { getProjectInstructionsFile, INSTRUCTIONS_FILE } from '@config/paths.js';
 import { nested, page, type PageSource } from '../pages/page.js';
 import { readTextIfExists } from '@utils/fileUtils.js';
 import { displayPath } from '@utils/pathUtils.js';
@@ -26,15 +26,14 @@ export const projectInstructionsPage = ({ registry }: Pick<SurfaceContext, 'regi
   };
 });
 
-export const profileInstructionsPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('profile instructions', async () => ({
+export const instructionsPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('instructions', async () => ({
   kind: 'list',
-  title: 'Profile instructions',
-  meta: getActiveProfile(),
-  text: 'They apply to every project in this profile.',
+  title: 'Your instructions',
+  text: 'Ally reads them at the start of every conversation, in every project.',
   rows: [
-    { id: 'view', label: 'Read instructions', unavailable: (await readTextIfExists(getProfileInstructionsFile()))?.trim() ? undefined : 'not written yet',
+    { id: 'view', label: 'Read instructions', unavailable: (await readTextIfExists(INSTRUCTIONS_FILE))?.trim() ? undefined : 'not written yet',
       run: { label: 'read', run: () => runCommand(registry, instructionsCommand, 'view') } },
-    { id: 'edit', label: 'Open instructions in the default app', detail: `${displayPath(getProfileInstructionsFile())} is created if needed.`,
+    { id: 'edit', label: 'Open instructions in the default app', detail: `${displayPath(INSTRUCTIONS_FILE)} is created if needed.`,
       run: { label: 'open', run: () => runCommand(registry, instructionsCommand, 'edit') } },
   ],
 }));

@@ -78,7 +78,7 @@ export interface ServiceMap {
   service_model_client: ModelClient;
   model_prices: ModelPriceService;
 
-  // --- Configuration & profiles ---
+  // --- Configuration ---
   config_manager: ConfigManager;
   integration_store: IntegrationStore;
 

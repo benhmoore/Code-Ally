@@ -1,15 +1,15 @@
 /**
- * Encrypted per-profile storage for MCP secrets: OAuth tokens and clients, and
+ * Encrypted storage for MCP secrets: OAuth tokens and clients, and
  * header or environment values entered in a private form.
  *
  * Entries are bound to the server's destination as well as its name. A project
- * config that reuses a profile server's name therefore cannot receive that
- * server's credentials.
+ * config that reuses the name of one of the user's servers therefore cannot
+ * receive that server's credentials.
  */
 
 import { dirname, join } from 'node:path';
 import type { StoredOAuthClientInformation, StoredOAuthTokens } from '@modelcontextprotocol/client';
-import { getMCPConfigFile } from '@config/paths.js';
+import { MCP_CREDENTIALS_FILE } from '@config/paths.js';
 import { CryptoService, CRYPTO_SALTS } from '@services/CryptoService.js';
 import { logger } from '@services/Logger.js';
 import { JsonFile, objectWith } from '../utils/jsonFile.js';
@@ -48,14 +48,11 @@ function targetOf(config: MCPServerConfig): string {
 export class MCPCredentialStore {
   private writes: Promise<unknown> = Promise.resolve();
   private readonly crypto: CryptoService;
+  private readonly file: JsonFile<{ credentials: string }>;
 
-  constructor(keyPath?: string) {
-    this.crypto = new CryptoService({ salt: CRYPTO_SALTS.MCP, keyPath });
-  }
-
-  /** By now the profile is known. */
-  private get file(): JsonFile<{ credentials: string }> {
-    return new JsonFile(join(dirname(getMCPConfigFile()), 'mcp-credentials.json'), contents => {
+  constructor(path: string = MCP_CREDENTIALS_FILE) {
+    this.crypto = new CryptoService({ salt: CRYPTO_SALTS.MCP, keyPath: join(dirname(path), '.secret-key') });
+    this.file = new JsonFile(path, contents => {
       const stored = objectWith<{ credentials: string }>()(contents);
       this.decrypt(stored.credentials);
       return stored;

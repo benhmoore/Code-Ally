@@ -1,5 +1,5 @@
 /**
- * McpSetupTool - Connect a new MCP server and save it to the user's profile
+ * McpSetupTool - Connect a new MCP server and save it for every project
  *
  * Secrets never pass through the model: it names the headers or environment
  * variables a server needs, and the user enters the values in a private form.
@@ -73,7 +73,7 @@ export class McpSetupTool extends BaseTool {
   readonly name = 'mcp-setup';
   readonly displayName = 'Set up MCP server';
   readonly description =
-    "Connect an MCP server from its URL or launch command and save it to the user's profile. " +
+    "Connect an MCP server from its URL or launch command and save it for every project. " +
     'Use when the user asks to add or connect one. OAuth servers open the browser to sign in. ' +
     'If given a documentation or repository page, read it with web-fetch first and pass the endpoint or command it documents. ' +
     'Never ask for or pass secret values: name them in secret_headers or secret_env and the user is prompted privately.';
@@ -173,7 +173,7 @@ export class McpSetupTool extends BaseTool {
       return this.formatSuccessResponse({
         display_content: joined(`Connected '${name}'`, plural(tools.length, 'tool')),
         content: [
-          `Connected '${name}' and saved it to the user's profile. ${plural(tools.length, 'tool')} available from the next step:`,
+          `Connected '${name}' and saved it for every project. ${plural(tools.length, 'tool')} available from the next step:`,
           ...listed.map(tool => `- ${tool}`),
           ...(omitted > 0 ? [`- ...and ${omitted} more`] : []),
           'If a tool definition is not loaded, load it with tool-search. Tool calls ask for confirmation.',
@@ -225,7 +225,7 @@ export class McpSetupTool extends BaseTool {
     if (fields.length === 0) return {};
     const values = await this.requestForm({
       title: `Credentials for ${name}`,
-      description: 'Stored encrypted in your profile. Not shared with the model.',
+      description: 'Stored encrypted on this computer. Not shared with the model.',
       fields,
     });
     const value = (key: string) => String(values[key] ?? '').trim();

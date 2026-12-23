@@ -8,16 +8,11 @@ import { CompletionProvider } from '../CompletionProvider.js';
 import { DEFAULT_CONFIG, CONFIG_TYPES, validateConfigValue } from '../../config/defaults.js';
 import { MODEL_PROVIDERS, getModelProvider } from '../../config/providers.js';
 import { createModelClient } from '../../llm/createModelClient.js';
+import { JsonFile } from '../../utils/jsonFile.js';
 import { SetupWizard } from '../SetupWizard.js';
 import { applyRuntimeConfigUpdates } from '../RuntimeConfigSync.js';
 import { commandSession } from '@agent/commands/__tests__/helpers/commandSession.js';
 import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
-
-vi.mock('../../config/paths.js', async importOriginal => ({
-  ...(await importOriginal<object>()),
-  getBaseConfigFile: () => '/nonexistent/ally-test-config.json',
-  ensureDirectories: async () => {},
-}));
 
 describe('provider configuration across user entry points', () => {
   let directory: string;
@@ -159,8 +154,9 @@ describe('provider configuration across user entry points', () => {
   });
 
   it('rolls back changes when saving fails', async () => {
-    vi.spyOn(manager, 'saveConfig').mockRejectedValue(new Error('disk full'));
+    const write = vi.spyOn(JsonFile.prototype, 'write').mockRejectedValue(new Error('disk full'));
     await expect(manager.setValue('provider', 'rapid-mlx')).rejects.toThrow('disk full');
+    write.mockRestore();
     expect(manager.getConfig()).toEqual(DEFAULT_CONFIG);
   });
 

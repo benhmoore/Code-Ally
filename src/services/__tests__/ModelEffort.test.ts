@@ -22,12 +22,6 @@ import type { Config } from '../../types/index.js';
 import { commandSession } from '@agent/commands/__tests__/helpers/commandSession.js';
 import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
 
-vi.mock('../../config/paths.js', async original => ({
-  ...(await original<object>()),
-  getBaseConfigFile: () => '/nonexistent/ally-test-config.json',
-  ensureDirectories: async () => {},
-}));
-
 const small = { connection: 'default', model: 'gpt-oss:20b' };
 const large = { connection: 'default', model: 'gpt-oss:120b' };
 const b: Connection = { name: 'B', endpoint: 'http://b', api_key: null, provider: 'openai-compat' };

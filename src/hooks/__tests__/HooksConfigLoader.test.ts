@@ -29,21 +29,21 @@ function fakeConfigManager(hooks: unknown) {
 }
 
 describe('loadHooksConfig', () => {
-  it('concatenates profile and settings groups in that order', async () => {
+  it('concatenates the groups of config.json and --settings in that order', async () => {
     const settingsFile = join(workDir, 'settings.json');
     await fs.writeFile(settingsFile, JSON.stringify({ hooks: commandGroup('from-settings') }));
 
     const config = await loadHooksConfig({
-      configManager: fakeConfigManager(commandGroup('from-profile')),
+      configManager: fakeConfigManager(commandGroup('from-config')),
       settingsFile,
     });
 
     expect(config.PreToolUse?.map(group => group.hooks[0].command)).toEqual([
-      'from-profile',
+      'from-config',
       'from-settings',
     ]);
     expect(config.PreToolUse?.map(group => group.source)).toEqual([
-      'profile',
+      'config',
       'settings',
     ]);
   });
@@ -104,7 +104,7 @@ describe('normalizeHooksConfig', () => {
   });
 
   it('ignores a hooks value that is not an object', () => {
-    expect(normalizeHooksConfig(['nope'], 'profile')).toEqual({});
-    expect(normalizeHooksConfig(undefined, 'profile')).toEqual({});
+    expect(normalizeHooksConfig(['nope'], 'config')).toEqual({});
+    expect(normalizeHooksConfig(undefined, 'config')).toEqual({});
   });
 });

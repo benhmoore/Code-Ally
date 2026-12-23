@@ -31,10 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Limit which files a delegated agent may edit (`write_paths`). Two running
   agents cannot be given the same files. Shell commands are not checked.
 - Give Ally an MCP server's URL or documentation link and it connects the server
-  and saves it to your profile (`mcp-setup`). `/mcp add <url>` does the same for
+  and saves it for every project (`mcp-setup`). `/mcp add <url>` does the same for
   a direct endpoint.
 - Sign in to MCP servers that use OAuth. Tokens refresh automatically and are
-  encrypted in your profile, as are API keys entered in the setup form.
+  saved encrypted, as are API keys entered in the setup form.
 - Shift+Enter adds a line to the prompt in terminals that support the kitty
   keyboard protocol. Ctrl+J does the same in any terminal.
 - Drop an image into the prompt to attach it, shown inline as `[Image #n]`. The
@@ -110,7 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detected, such as through tmux or ssh.
 - Hooks: external commands run at fixed points in a session. `SessionStart`,
   `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` and `SessionEnd`,
-  configured from the profile config or `--settings <file>`. A hook decides policy before any permission prompt.
+  configured in `config.json` or with `--settings <file>`. A hook decides policy before any permission prompt.
   The payload and exit code contract matches Claude Code, so a hook script
   written for either host runs unmodified. See `docs/hooks.md`.
 - Headless protocol: `--output-format text|json|stream-json` and
@@ -166,9 +166,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/remove-dir` and `/list-dirs` are `/dirs add`, `/dirs remove` and `/dirs`. `/model service` is `/model background`. One thing
   is always taken away with `remove`, and a list is emptied with `clear`.
   `/history` is gone; scroll the conversation instead.
-- `ally --configs`, `--sessions` and `--profiles` are now a part of `--help`, and
-  `--config-reset` asks before it resets every setting (`--yes` answers it).
-- An unknown option, profile or session, a missing model or a missing terminal is
+- `ally --configs` and `--sessions` are now a part of `--help`, and `--config-reset`
+  asks before it resets every setting (`--yes` answers it).
+- An unknown option or session, a missing model or a missing terminal is
   one line on stderr and exit code 2.
 - `--no-session` saves nothing, `--resume <id>` works with `--once`, and
   `--session <name>` works in a conversation.
@@ -264,6 +264,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formulas between single dollar signs are drawn like the others. Prices are left alone.
 
 ### Removed
+- Profiles, with every `--profile` option. There is one setup, whose files are
+  directly in `~/.ally`: `config.json`, `instructions.md`, `mcp-config.json` and
+  `mcp-credentials.json`. `/instructions` edits what applies to every project. The
+  folder `~/.ally/profiles` is neither read nor changed, so Ally starts with setup.
 - `/focus` and `/defocus`, which limited file access to one folder.
 - Plugins and `/marketplace`. Skills, hooks and MCP servers of your own work as
   before. To keep what a plugin gave you, copy its skills to `~/.ally/skills`, add its
@@ -277,13 +281,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `systemctl --user disable --now` or the line marked `code-ally-scheduler` in your
   crontab on Linux, and the task `CodeAllyScheduler` on Windows.
 - The prompt library with `/prompt`. The prompts you saved stay where they are, in
-  `~/.ally/profiles/<profile>/prompts/library.json`.
+  `~/.ally/profiles`.
 - Idle messages, which were written in the background and never shown, with their
   two settings.
 - Eight settings that did nothing: `dir_tree_enable`, `dir_tree_max_depth`,
   `dir_tree_max_files`, `read_max_tokens`, `tool_call_max_retries`,
   `tool_call_repair_attempts`, `tool_call_retry_enabled` and
-  `tool_call_verbose_errors`. A saved profile that has them still loads.
+  `tool_call_verbose_errors`.
 
 ### Fixed
 - While Ally looked something up in earlier sessions, its other work could not read or

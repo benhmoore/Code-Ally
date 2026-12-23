@@ -139,7 +139,7 @@ function connectionPage(endpoints: Endpoints, initialName: string, selected?: st
           settingName('api_key'), { secret: true, hint: key ? 'It replaces the saved key' : undefined },
           { label: 'save', run: text => change({ api_key: text }) }) } },
         ...(key ? [{ id: 'forget', label: 'Remove the API key…', danger: true, unavailable: locked, open: { verb: 'review', page: confirm({
-          question: `Remove the API key of "${name}"?`, effect: 'It is deleted from your profile.', verb: 'Remove',
+          question: `Remove the API key of "${name}"?`, effect: 'It is deleted from your settings.', verb: 'Remove',
           run: () => change({ api_key: null }),
         }) } }] : []),
         { id: 'toggle', label: entry.disabled ? 'Enable' : 'Disable', unavailable: needed, detail: entry.disabled ? undefined : 'It is also taken off the lists of backups.',
@@ -147,7 +147,7 @@ function connectionPage(endpoints: Endpoints, initialName: string, selected?: st
             ({ to: 'stay', notice: await save(endpoints, name, { ...entry, disabled: !entry.disabled }) }) } },
         { id: 'remove', label: 'Remove…', danger: true, unavailable: needed, open: { verb: 'review', page: confirm({
           question: `Remove connection "${name}"?`,
-          effect: 'Its address and key are deleted from your profile.',
+          effect: 'Its address and key are deleted from your settings.',
           verb: 'Remove',
           run: async () => ({ to: 'root', notice: await save(endpoints, name) }),
         }) } },

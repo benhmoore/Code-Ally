@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce task/modal UX against loopback fixture using an isolated tmux socket/profile."""
+"""Reproduce task/modal UX against loopback fixture using an isolated tmux socket and data folder."""
 
 import argparse
 import json
@@ -44,19 +44,8 @@ def start():
     data = BASE / "data"
     work = pathlib.Path("/tmp/ally-ux-conversation/workspace")
     work.mkdir(parents=True, exist_ok=True)
-    config = data / "profiles/default/config.json"
+    config = data / "config.json"
     config.parent.mkdir(parents=True, exist_ok=True)
-    (config.parent / "profile.json").write_text(
-        json.dumps(
-            dict(
-                name="default",
-                description="Isolated UX fixture",
-                created_at="2026-01-01T00:00:00Z",
-                updated_at="2026-01-01T00:00:00Z",
-                metadata=dict(color="yellow"),
-            )
-        )
-    )
     config.write_text(
         json.dumps(
             dict(

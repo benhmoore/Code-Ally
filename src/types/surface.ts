@@ -19,7 +19,7 @@ export type SurfaceRequest =
   | { kind: 'setup' }
   | { kind: 'project' }
   | { kind: 'projectInstructions' }
-  | { kind: 'profileInstructions' }
+  | { kind: 'instructions' }
   | { kind: 'diagnostics' }
   | { kind: 'help' };
 

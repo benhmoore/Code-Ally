@@ -16,7 +16,7 @@ import { CONTEXT_THRESHOLDS } from '../config/toolDefaults.js';
 import { logger } from '../services/Logger.js';
 import { getGitBranch } from '../utils/gitUtils.js';
 import { TEXT_LIMITS } from '../config/constants.js';
-import { getProfileInstructionsFile, resolveProjectInstructionFiles } from '../config/paths.js';
+import { INSTRUCTIONS_FILE, resolveProjectInstructionFiles } from '../config/paths.js';
 import type { TokenManager } from '../agent/TokenManager.js';
 import { getEmptyTodoGuidance } from '../utils/messageUtils.js';
 
@@ -80,21 +80,14 @@ export async function getContextSections(options: ContextOptions = {}): Promise<
   const nodeVersion = process.version;
   const gitBranch = getGitBranch();
 
-  // Check for profile instructions file and include its contents
-  let profileInstructionsContent = '';
+  // The user's own instructions, which apply to every project.
+  let userInstructions = '';
   if (includeProjectInstructions) {
     try {
-      const profileInstructionsPath = getProfileInstructionsFile();
-      if (fs.existsSync(profileInstructionsPath)) {
-        const profileContent = fs.readFileSync(profileInstructionsPath, 'utf-8').trim();
-        if (profileContent) {
-          profileInstructionsContent = `
-- Profile Instructions:
-${profileContent}`;
-        }
-      }
+      const content = fs.existsSync(INSTRUCTIONS_FILE) ? fs.readFileSync(INSTRUCTIONS_FILE, 'utf-8').trim() : '';
+      if (content) userInstructions = `\n- User Instructions:\n${content}`;
     } catch (error) {
-      logger.warn('Failed to read profile instructions:', formatError(error));
+      logger.warn('Failed to read the user instructions:', formatError(error));
     }
   }
 
@@ -228,7 +221,7 @@ ${skillsSection}`;
     { name: 'environment', text: `\n- Operating System: ${osInfo}\n- Node Version: ${nodeVersion}` },
     { name: 'reasoning effort', text: reasoningInfo },
     { name: 'project', text: projectInfo },
-    { name: 'profile instructions', text: profileInstructionsContent },
+    { name: 'user instructions', text: userInstructions },
     { name: 'project instructions', text: allyMdContent },
     { name: 'memory index', text: memoryIndexContent },
     { name: 'skills', text: skillsInfo },

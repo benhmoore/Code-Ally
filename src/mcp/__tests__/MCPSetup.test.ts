@@ -4,7 +4,6 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as paths from '@config/paths.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { FormManager } from '@services/FormManager.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -153,7 +152,7 @@ describe('MCP setup', () => {
   const run = (args: object, signal?: AbortSignal) =>
     setup.execute(args, 'call', signal, false, false, { registryScope: registry } as any);
   const restart = () => {
-    manager = new MCPServerManager(stream, { credentials: store, openUrl });
+    manager = new MCPServerManager(stream, { configPath: configFile(), credentials: store, openUrl });
     return manager.loadConfig();
   };
 
@@ -161,12 +160,11 @@ describe('MCP setup', () => {
     Object.assign(server, new FakeServer());
     await server.start();
     dir = await mkdtemp(join(tmpdir(), 'ally-mcp-setup-'));
-    vi.spyOn(paths, 'getMCPConfigFile').mockImplementation(configFile);
     stream = new ActivityStream();
-    store = new MCPCredentialStore(join(dir, 'key'));
+    store = new MCPCredentialStore(join(dir, 'mcp-credentials.json'));
     openUrl = vi.fn(async (url: string) => void (await fetch(url)));
     interactive = true;
-    manager = new MCPServerManager(stream, { credentials: store, openUrl });
+    manager = new MCPServerManager(stream, { configPath: configFile(), credentials: store, openUrl });
     tools = new ToolManager([]);
     setup = new McpSetupTool(stream);
     setup.setFormManager(new FormManager(stream));

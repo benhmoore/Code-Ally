@@ -8,7 +8,7 @@
  *     left byte-identical on disk - never emptied, quarantined or overwritten.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -16,14 +16,6 @@ import { SessionManager } from '../SessionManager.js';
 import { ConfigManager } from '../ConfigManager.js';
 import { SchemaTooNewError, SCHEMA_VERSION_KEY } from '../../utils/versionedStore.js';
 import { CONFIG_SCHEMA, SESSION_SCHEMA } from '../../config/schemas.js';
-
-vi.mock('@config/paths.js', async () => {
-  const actual = await vi.importActual('@config/paths.js');
-  return {
-    ...actual,
-    getBaseConfigFile: () => '/nonexistent/base/config.json',
-  };
-});
 
 let dir: string;
 

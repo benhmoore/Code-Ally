@@ -1,7 +1,6 @@
 /** The last line: how freely the agent may act, and beside it what just happened or what it is running on. */
 import React, { useSyncExternalStore } from 'react';
 import { Box, Text } from 'ink';
-import { getActiveProfile } from '@config/paths.js';
 import { runningWork } from '@services/runningWork.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { PermissionMode } from '../../security/PermissionMode.js';
@@ -96,7 +95,6 @@ Pick<FooterProps, 'source' | 'model' | 'child' | 'diagnostics'> & { wide: boolea
   const theme = useTheme();
   const processes = useBackgroundProcesses();
   const usage = ServiceRegistry.getInstance().get('session_manager')?.usage;
-  const profile = getActiveProfile();
   const { heapMB, tokensUsed, tokensTotal } = debugStats;
   return (
     <Box flexShrink={1} paddingRight={1}>
@@ -109,7 +107,6 @@ Pick<FooterProps, 'source' | 'model' | 'child' | 'diagnostics'> & { wide: boolea
         {isDebugMode && `${SEPARATOR}${heapMB} MB${SEPARATOR}${tokensUsed.toLocaleString()}${tokensTotal ? `/${tokensTotal.toLocaleString()}` : ''} tokens`}
         <ConversationMetrics source={source} kind="context"/>
         {wide && usage && <SessionCostMetric usage={usage}/>}
-        {profile !== 'default' && <>{SEPARATOR}<Text {...theme.accent}>{profile}</Text></>}
       </Text>
     </Box>
   );

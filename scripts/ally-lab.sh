@@ -2,7 +2,7 @@
 #
 # ally-lab — run a real, shared, observable ally session in tmux.
 #
-# The session runs the same `ally` binary and profile as a normal terminal
+# The session runs the same `ally` binary and settings as a normal terminal
 # run (npm link), inside a tmux session that a human and an agent can watch
 # and drive at the same time.
 #

@@ -91,16 +91,6 @@ const SETTING_OPTIONS = {
   yes: flag('Do not ask before --config-reset'),
 };
 
-const PROFILE_OPTIONS = {
-  profile: value('<name>', 'Use this profile. Each has settings of its own'),
-  profileList: flag('List the profiles'),
-  profileInfo: value('<name>', 'Show a profile'),
-  profileCreate: value('<name>', 'Create a profile'),
-  profileFrom: value('<name>', 'With --profile-create: start as a copy of this one'),
-  profileDelete: value('<name>', 'Delete a profile'),
-  profileDeleteForce: flag('With --profile-delete: also when it has settings'),
-};
-
 const LOG_OPTIONS = {
   verbose: flag('Say more about what happens', { short: '-v' }),
   debug: flag('Print every log message, and details of an error'),
@@ -112,12 +102,11 @@ const OPTION_GROUPS: Record<string, Record<string, OptionSpec<unknown>>> = {
   'Permissions:': PERMISSION_OPTIONS,
   'Scripts:': SCRIPT_OPTIONS,
   'Settings:': SETTING_OPTIONS,
-  'Profiles:': PROFILE_OPTIONS,
   'Logging:': LOG_OPTIONS,
 };
 
 type Specs = typeof SESSION_OPTIONS & typeof MODEL_OPTIONS & typeof PERMISSION_OPTIONS & typeof SCRIPT_OPTIONS
-  & typeof SETTING_OPTIONS & typeof PROFILE_OPTIONS & typeof LOG_OPTIONS;
+  & typeof SETTING_OPTIONS & typeof LOG_OPTIONS;
 
 export type CLIOptions = { [K in keyof Specs]?: Specs[K] extends OptionSpec<infer T> ? T : never };
 
@@ -127,13 +116,12 @@ Examples:
   ally --resume                             Choose a session to go on with
   ally --once "explain src/cli.ts"          Answer one message and exit
   ally --config-set context_size=65536      Change a setting
-  ally --profile-create work --profile-from default
 
-Settings are kept in ~/.ally/profiles/<profile>, sessions in ~/.ally/projects/<project>.
+Settings are kept in ~/.ally/config.json, sessions in ~/.ally/projects/<project>.
 In a conversation, /help lists the commands.`;
 
 /** Each listed the options of one group, which `--help` now does for all. */
-const FOLDED_INTO_HELP = /'(--(?:configs|sessions|profiles))'/;
+const FOLDED_INTO_HELP = /'(--(?:configs|sessions))'/;
 
 function addOptions(program: Command): void {
   for (const [heading, options] of Object.entries(OPTION_GROUPS)) {

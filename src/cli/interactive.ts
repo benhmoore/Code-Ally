@@ -13,14 +13,12 @@ import { endProcess } from './exit.js';
 import { claimScreen, writeTerminal } from './terminal.js';
 
 export interface Appearance {
-  /** The color of the profile. */
-  accent: string;
   color: boolean;
   /** Open setup first. */
   setup: boolean;
 }
 
-export async function runInteractive(application: Application, { accent, color, setup }: Appearance): Promise<void> {
+export async function runInteractive(application: Application, { color, setup }: Appearance): Promise<void> {
   const { config, activityStream, agent, options, resumed, notices, mcpServers } = application;
   setTerminalTitle('New Session');
 
@@ -44,7 +42,6 @@ export async function runInteractive(application: Application, { accent, color, 
       agent,
       terminalInput: input,
       terminalImages: images,
-      accent,
       color,
       resumeSession: resumed,
       showSetupWizard: setup,

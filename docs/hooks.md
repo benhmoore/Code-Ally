@@ -28,7 +28,7 @@ leave the turn retrying a call it can never complete.
 Merged per event in this order, with nothing overriding anything. A block from
 any source blocks.
 
-1. The `hooks` key of the profile `config.json`.
+1. The `hooks` key of `~/.ally/config.json`.
 2. The `hooks` key of the file passed to `--settings <file>`.
 
 A malformed group is dropped with a warning. A `--settings` file that is

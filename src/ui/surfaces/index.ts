@@ -6,7 +6,7 @@ import { addConnectionPage, connectionsPage, modelPage } from './connections.js'
 import type { SurfaceContext } from './context.js';
 import { diagnosticsPage } from './diagnostics.js';
 import { helpPage } from './help.js';
-import { profileInstructionsPage, projectInstructionsPage } from './instructions.js';
+import { instructionsPage, projectInstructionsPage } from './instructions.js';
 import { addServerPage, mcpPage } from './mcp.js';
 import { memoryPage } from './memory.js';
 import { objectivesPage } from './objectives.js';
@@ -36,7 +36,7 @@ export function surfacePages(request: OpenRequest, context: SurfaceContext): rea
     case 'setup': return [setupPage(context)];
     case 'project': return [projectPage(context)];
     case 'projectInstructions': return [projectInstructionsPage(context)];
-    case 'profileInstructions': return [profileInstructionsPage(context)];
+    case 'instructions': return [instructionsPage(context)];
     case 'diagnostics': return [diagnosticsPage(context)];
     case 'help': return [helpPage(context)];
     case 'confirm': return [confirm(request.confirmation)];

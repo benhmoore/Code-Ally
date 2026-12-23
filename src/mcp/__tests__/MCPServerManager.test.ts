@@ -2,7 +2,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import * as paths from '@config/paths.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ToolManager } from '@tools/ToolManager.js';
 import { runServerAction } from '@mcp/serverActions.js';
@@ -21,12 +20,12 @@ const discoverResult = {
 };
 
 describe('MCP protocol', () => {
-  const manager = new MCPServerManager(new ActivityStream());
+  let manager: MCPServerManager;
   let dir: string;
 
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'ally-mcp-'));
-    vi.spyOn(paths, 'getMCPConfigFile').mockReturnValue(join(dir, 'mcp-config.json'));
+    manager = new MCPServerManager(new ActivityStream(), { configPath: join(dir, 'mcp-config.json') });
   });
   afterAll(async () => {
     vi.restoreAllMocks();

@@ -224,7 +224,7 @@ export class ModelConfigCoordinator {
         confirmation: verificationNote ? undefined : `${typeName} set to ${modelName}${choice ? ' on ' + choice.target.connection : ''}${effortNote}${imageNote}`,
         configUpdate: updates,
         messages: [
-          `${typeName} changed to: ${modelName}${choice ? ' on ' + choice.target.connection : ''}${effortNote}${capInfo}${imageNote}\nSaved to profile and applied to subsequent requests.${verificationNote}`,
+          `${typeName} changed to: ${modelName}${choice ? ' on ' + choice.target.connection : ''}${effortNote}${capInfo}${imageNote}\nSaved and applied to subsequent requests.${verificationNote}`,
         ],
       };
     } catch (error) {

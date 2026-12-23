@@ -74,9 +74,6 @@ export interface AppProps {
   /** Session to resume (session ID, 'interactive' for selector, or null) */
   resumeSession?: string | 'interactive' | null;
 
-  /** Profile color */
-  accent?: string;
-
   /** False when the terminal or the user wants no color */
   color?: boolean;
 
@@ -108,7 +105,7 @@ const SESSIONS: SurfaceRequest = { kind: 'sessions' };
  * It subscribes to activity events and updates the app state accordingly.
  * Memoized to prevent unnecessary re-renders when children update.
  */
-type AppContentProps = Omit<AppProps, 'config' | 'activityStream' | 'agent' | 'accent' | 'color'> & AgentRouting;
+type AppContentProps = Omit<AppProps, 'config' | 'activityStream' | 'agent' | 'color'> & AgentRouting;
 
 const AppContentComponent: React.FC<AppContentProps> = ({
   foregroundAgent,
@@ -387,7 +384,7 @@ function ConfiguredTheme(props: Omit<React.ComponentProps<typeof ThemeProvider>,
  * Sets up all context providers and renders the main application.
  * This is the entry point for the Ink application.
  */
-export const App: React.FC<AppProps> = ({ config, activityStream, agent, accent, color, ...props }) => {
+export const App: React.FC<AppProps> = ({ config, activityStream, agent, color, ...props }) => {
   const [stream] = useState(() => activityStream ?? new ActivityStream());
   const routing = useAgentRouting(agent);
   return (
@@ -395,7 +392,7 @@ export const App: React.FC<AppProps> = ({ config, activityStream, agent, accent,
       <ActivityProvider activityStream={stream}>
         <AppProvider initialConfig={config} conversationStore={routing.primaryAgent.getSession()}>
           <KeyRouter>
-            <ConfiguredTheme accent={accent} color={color} input={props.terminalInput}>
+            <ConfiguredTheme color={color} input={props.terminalInput}>
               <AppContent {...props} {...routing}/>
             </ConfiguredTheme>
           </KeyRouter>

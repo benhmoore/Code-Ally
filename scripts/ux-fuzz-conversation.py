@@ -24,8 +24,7 @@ out.mkdir(parents=True, exist_ok=True)
 workspace = out / "workspace"
 data = out / "data"
 workspace.mkdir(exist_ok=True)
-profile = data / "profiles/default"
-profile.mkdir(parents=True, exist_ok=True)
+data.mkdir(exist_ok=True)
 config = dict(
     setup_completed=True,
     provider="ollama",
@@ -35,8 +34,8 @@ config = dict(
     permission_mode="manual",
     mouse_support="off",
 )
-if not (profile / "config.json").exists():
-    (profile / "config.json").write_text(json.dumps(config))
+if not (data / "config.json").exists():
+    (data / "config.json").write_text(json.dumps(config))
 (workspace / "README.md").write_text("# UX fixture\nTemporary test workspace.\n")
 repo = Path(__file__).resolve().parent.parent
 events = []

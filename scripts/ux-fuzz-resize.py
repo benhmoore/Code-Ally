@@ -84,15 +84,14 @@ def exercise(root, output):
 
     workspace = root / "workspace"
     data = root / "data"
-    profile = data / "profiles/default"
-    profile.mkdir(parents=True)
+    data.mkdir(parents=True)
     with subprocess.Popen([
         "node", REPO / "scripts/ux-fuzz-provider.mjs", "--port", "0",
         "--workdir", workspace, "--delay-ms", "58",
     ], stdout=subprocess.PIPE, text=True) as provider:
         try:
             fixture = json.loads(provider.stdout.readline())
-            (profile / "config.json").write_text(json.dumps(dict(
+            (data / "config.json").write_text(json.dumps(dict(
                 setup_completed=True, provider="ollama", endpoint=fixture["endpoint"],
                 model=fixture["model"], context_size=32768,
                 permission_mode="manual", mouse_support="off",
@@ -204,7 +203,7 @@ def exercise(root, output):
                 ("help", "Command help"), ("config", "Settings"), ("skill", "Skills"),
                 ("todo", "Todos"), ("task", "Background tasks"), ("memory", "Project memory"),
                 ("schedule", "Scheduled tasks"), ("marketplace", "Plugin marketplace"),
-                ("instructions", "Profile instructions"), ("run", "Resumable objectives"),
+                ("instructions", "Your instructions"), ("run", "Resumable objectives"),
                 ("project", "Project instructions"), ("debug", "Diagnostics"),
             ]:
                 submit("/" + command)

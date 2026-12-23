@@ -34,7 +34,7 @@ export interface HookGroup {
   hooks: CommandHook[];
 }
 
-/** The shape of a `hooks` key in the profile config or a --settings file. */
+/** The shape of a `hooks` key in config.json or a --settings file. */
 export type HooksConfig = Partial<Record<HookEvent, HookGroup[]>>;
 
 /**
@@ -48,7 +48,7 @@ export function isHooksConfigShape(value: unknown): value is HooksConfig {
 
 /** A group after loading, tagged with where it came from. */
 export interface ResolvedHookGroup extends HookGroup {
-  /** 'profile' | 'settings'. Diagnostics only. */
+  /** 'config' | 'settings'. Diagnostics only. */
   source: string;
 }
 

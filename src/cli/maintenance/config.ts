@@ -11,7 +11,7 @@ import { UserError } from '../../utils/UserError.js';
 import type { CLIOptions } from '../arguments.js';
 import { confirm, hasTerminal } from '../terminal.js';
 
-/** The settings of web search are kept apart from the profile. */
+/** The settings of web search are kept apart from the others, with their key. */
 async function searchStore(): Promise<IntegrationStore> {
   const store = new IntegrationStore();
   await store.initialize();

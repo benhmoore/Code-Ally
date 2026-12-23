@@ -43,21 +43,9 @@ def start(fresh=False):
     data = BASE / ("fresh-data" if fresh else "data")
     work = BASE / "work"
     work.mkdir(exist_ok=True)
-    p = data / "profiles/default"
-    p.mkdir(parents=True, exist_ok=True)
-    if not (p / "profile.json").exists():
-        (p / "profile.json").write_text(
-            json.dumps(
-                dict(
-                    name="default",
-                    created_at="2026-11-08T00:00:00.000Z",
-                    updated_at="2026-11-08T00:00:00.000Z",
-                    metadata=dict(color="yellow"),
-                )
-            )
-        )
-    if not (p / "config.json").exists():
-        (p / "config.json").write_text(
+    data.mkdir(parents=True, exist_ok=True)
+    if not (data / "config.json").exists():
+        (data / "config.json").write_text(
             json.dumps(
                 dict(
                     provider="ollama",

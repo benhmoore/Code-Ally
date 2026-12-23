@@ -127,7 +127,7 @@ const serverPage = (registry: ServiceRegistry, name: string): PageSource => ({
         kind: 'report', title: `Error details of ${name}`, body: { text: manager.getServerStatus(name).details ?? details },
       })) } });
     }
-    if (source === 'profile' && status !== MCPServerStatus.CONNECTING) {
+    if (source === 'user' && status !== MCPServerStatus.CONNECTING) {
       const autoStart = !(config.autoStart && config.enabled !== false);
       rows.push(
         { id: 'startup', label: autoStart ? 'Turn on auto-start' : 'Turn off auto-start', run: { label: 'save', run: async () => {
@@ -138,7 +138,7 @@ const serverPage = (registry: ServiceRegistry, name: string): PageSource => ({
           run: { label: 'review', run: () => runCommand(registry, mcpCommand, 'remove', { name }, 'root') } },
       );
     }
-    return { kind: 'list', title: name, meta: status, text: error, facts: [{ label: `From ${source}`, value: settings(config) }], rows: [], actions: rows };
+    return { kind: 'list', title: name, meta: status, text: error, facts: [{ label: source === 'user' ? 'For every project' : 'From this project', value: settings(config) }], rows: [], actions: rows };
   },
 });
 

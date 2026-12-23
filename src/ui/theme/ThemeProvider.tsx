@@ -8,9 +8,8 @@ export const useTheme = (): Theme => useContext(ThemeContext);
 
 const UNKNOWN = { subscribe: () => () => {}, get: () => undefined };
 
-export function ThemeProvider({ setting, accent, color, input, children }: {
+export function ThemeProvider({ setting, color, input, children }: {
   setting: Config['theme'];
-  accent?: string;
   color?: boolean;
   /** Reports the terminal's background, at any time after startup. */
   input?: TerminalInputStream;
@@ -21,6 +20,6 @@ export function ThemeProvider({ setting, accent, color, input, children }: {
     : UNKNOWN, [input]);
   const reported = useSyncExternalStore(source.subscribe, source.get);
   const background = setting === 'auto' ? reported : setting;
-  const theme = useMemo(() => createTheme({ accent, color, background }), [accent, color, background]);
+  const theme = useMemo(() => createTheme({ color, background }), [color, background]);
   return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
 }

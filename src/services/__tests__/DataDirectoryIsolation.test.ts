@@ -7,31 +7,24 @@ import { expect, it } from 'vitest';
 
 const run = promisify(execFile);
 
-it('keeps integration and profile initialization inside the configured data directory', async () => {
+it('keeps settings and integrations inside the configured data directory', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'ally data isolation '));
   try {
     const script = `
       import assert from 'node:assert/strict';
-      import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+      import { readdirSync } from 'node:fs';
       import path from 'node:path';
       import { IntegrationStore } from './src/services/IntegrationStore.ts';
-      import { ProfileManager } from './src/services/ProfileManager.ts';
+      import { ConfigManager } from './src/services/ConfigManager.ts';
       const integrations = new IntegrationStore();
-      const profiles = new ProfileManager();
+      const settings = new ConfigManager();
       const root = path.resolve(process.env.ALLY_DATA_DIR);
       assert.equal(path.dirname(integrations.file.path), root);
-      assert.equal(profiles.profilesDir, path.join(root, 'profiles'));
-      const configFile = path.join(root, 'profiles/default/config.json');
-      mkdirSync(path.dirname(configFile), { recursive: true });
-      writeFileSync(configFile, '{"model":"preserve-fixture"}');
+      await settings.initialize();
+      await settings.setValue('api_key', 'fixture');
       await integrations.initialize();
       await integrations.saveSettings();
-      await profiles.initialize();
-      await profiles.initialize();
-      assert.equal(JSON.parse(readFileSync(configFile, 'utf8')).model, 'preserve-fixture');
-      assert.ok(existsSync(path.join(root, 'profiles/default/profile.json')));
-      assert.ok(existsSync(integrations.file.path));
-      assert.ok(existsSync(path.join(root, 'profiles', 'default')));
+      assert.deepEqual(readdirSync(root).sort(), ['.secret-key', 'config.json', 'integrations.json']);
       console.log('isolated');
     `;
     const result = await run(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {

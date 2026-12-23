@@ -55,7 +55,7 @@ export const SESSION_SCHEMA: StoreSchema = defineStoreSchema({
   ],
 });
 
-/** ~/.ally/profiles/<profile>/config.json */
+/** ~/.ally/config.json */
 export const CONFIG_SCHEMA: StoreSchema = defineStoreSchema({
   kind: 'config',
   current: 7,

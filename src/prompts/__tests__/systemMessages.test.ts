@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import * as paths from '../../config/paths.js';
 import { getAgentSystemPrompt, getDynamicContextBlock, getMainSystemPrompt } from '../systemMessages.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 
@@ -29,6 +33,21 @@ describe('systemMessages', () => {
     expect(unattended).not.toContain('Use ask-user-question when available');
     expect(unattended).toContain('Single Response Run');
     expect(unattended).toContain('- Reasoning: high');
+  });
+
+  it('puts what the user wants in every project before what the project says', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ally-instructions-'));
+    const file = join(dir, 'instructions.md');
+    writeFileSync(file, 'Answer in American English.\n');
+    vi.spyOn(paths, 'INSTRUCTIONS_FILE', 'get').mockReturnValue(file);
+    vi.spyOn(paths, 'resolveProjectInstructionFiles').mockReturnValue([file]);
+    try {
+      const prompt = await getMainSystemPrompt();
+      expect(prompt).toContain('- User Instructions:\nAnswer in American English.\n- Project Instructions');
+    } finally {
+      vi.restoreAllMocks();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('keeps specialized identity, task, and reasoning in their own fields', async () => {

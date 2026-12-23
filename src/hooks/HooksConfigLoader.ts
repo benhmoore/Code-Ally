@@ -1,7 +1,7 @@
 /**
  * HooksConfigLoader - the one place hook configuration is read.
  *
- * Two sources are concatenated per event, the profile config and then the
+ * Two sources are concatenated per event, config.json and then the
  * --settings file. Nothing overrides anything:
  * a block from any source blocks. Every group carries the source it came from
  * so a denial can name the file that caused it.
@@ -35,8 +35,8 @@ export async function loadHooksConfig(
 ): Promise<ResolvedHooksConfig> {
   const merged: ResolvedHooksConfig = {};
 
-  const profile = options.configManager?.getValue('hooks');
-  if (profile) mergeInto(merged, normalizeHooksConfig(profile, 'profile'));
+  const saved = options.configManager?.getValue('hooks');
+  if (saved) mergeInto(merged, normalizeHooksConfig(saved, 'config'));
 
   if (options.settingsFile) {
     mergeInto(merged, normalizeHooksConfig(await readSettingsHooks(options.settingsFile), 'settings'));
@@ -67,7 +67,7 @@ async function readSettingsHooks(path: string): Promise<unknown> {
 
 /**
  * Validate one source's hook config and tag every group with its origin.
- * Exported because the profile config validator and the tests need the same
+ * Exported because the settings validator and the tests need the same
  * definition of a well-formed entry.
  */
 export function normalizeHooksConfig(

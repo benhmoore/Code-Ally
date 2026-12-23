@@ -19,7 +19,7 @@ import { configPage } from '../config.js';
 import { diagnosticsPage } from '../diagnostics.js';
 import { helpPage } from '../help.js';
 import { surfacePages } from '../index.js';
-import { profileInstructionsPage, projectInstructionsPage } from '../instructions.js';
+import { instructionsPage, projectInstructionsPage } from '../instructions.js';
 import { skillsPage } from '../skills.js';
 import { contextOf } from './context.js';
 
@@ -49,11 +49,11 @@ describe('instructions', () => {
   beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'ally-instructions-')); });
   afterEach(() => rm(dir, { recursive: true, force: true }));
 
-  it('reads and opens profile instructions without truncating the file', async () => {
+  it('reads and opens your instructions without truncating the file', async () => {
     const file = join(dir, 'instructions.md');
-    vi.spyOn(paths, 'getProfileInstructionsFile').mockReturnValue(file);
+    vi.spyOn(paths, 'INSTRUCTIONS_FILE', 'get').mockReturnValue(file);
     vi.mocked(openExternal).mockClear();
-    const at = walk(profileInstructionsPage(contextOf({})));
+    const at = walk(instructionsPage(contextOf({})));
     expect((await at.row('view')).unavailable).toBe('not written yet');
     await at.choose('edit');
     expect(openExternal).toHaveBeenCalledWith(file);
@@ -230,7 +230,7 @@ it('has a page for every surface', () => {
     { kind: 'sessions' }, { kind: 'model', role: 'ally' }, { kind: 'connections' }, { kind: 'config' }, { kind: 'mcp' },
     { kind: 'skills' }, { kind: 'memory' }, { kind: 'todos' }, { kind: 'processes' },
     { kind: 'objectives' }, { kind: 'rewind' }, { kind: 'undo' },
-    { kind: 'projectInstructions' }, { kind: 'profileInstructions' }, { kind: 'diagnostics' }, { kind: 'help' },
+    { kind: 'projectInstructions' }, { kind: 'instructions' }, { kind: 'diagnostics' }, { kind: 'help' },
     { kind: 'setup' }, { kind: 'project' },
     { kind: 'confirm', confirmation: { question: 'Sure?', effect: '', verb: 'Go', run: async () => ({ to: 'close' }) } },
   ] satisfies OpenRequest[];

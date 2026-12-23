@@ -68,7 +68,7 @@ describe('ally', { timeout: 60_000 }, () => {
 
   it.each([
     [['--modle', 'x'], "Unknown option '--modle' (Did you mean --model?)"],
-    [['--profile', 'nosuch'], 'No profile "nosuch". There is default.'],
+    [['--profile', 'work'], "Unknown option '--profile' (Did you mean --provider?)"],
     [[], 'Ally needs a terminal. Use --once for scripts.'],
     [['--config-reset'], 'Nobody can be asked here. Add --yes to reset all settings.'],
     [['--once', 'hi'], 'No model is set. Run ally --init in a terminal first, or name one with --model.'],
@@ -80,13 +80,13 @@ describe('ally', { timeout: 60_000 }, () => {
   it('says in one line that it failed, and keeps the details in a file, both without keys', async () => {
     const data = join(home, 'token=hunter2hunter2');
     await mkdir(data);
-    await writeFile(join(data, 'profiles'), 'not a folder');
-    const { code, stdout, stderr } = await allyIn(data, '--profile-list');
+    await writeFile(join(data, 'projects'), 'not a folder');
+    const { code, stdout, stderr } = await allyIn(data, '--session-list');
     expect({ code, stdout }).toEqual({ code: 1, stdout: '' });
-    expect(stderr).toMatch(/^Ally stopped: EEXIST: [^\n]*token=\[REDACTED\][^\n]*\. Details: [^\n]*error-[^\n]*\.txt\n$/);
+    expect(stderr).toMatch(/^Ally stopped: ENOTDIR: [^\n]*token=\[REDACTED\][^\n]*\. Details: [^\n]*error-[^\n]*\.txt\n$/);
     const [file = ''] = await readdir(join(data, 'exports'));
     const details = await readFile(join(data, 'exports', file), 'utf8');
-    expect(details).toContain('ProfileManager');
+    expect(details).toContain('SessionManager');
     expect(details).not.toContain('hunter2');
   });
 

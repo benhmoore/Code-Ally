@@ -1,6 +1,5 @@
 /** Every way out of Ally: at the end of a run, on a signal, and after an error. */
 import { inspect } from 'node:util';
-import { getActiveProfile } from '../config/paths.js';
 import { logger } from '../services/Logger.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { shutdownApplication } from '../services/shutdownApplication.js';
@@ -66,8 +65,7 @@ function resumeHint(registry: ServiceRegistry): string | undefined {
   const session = registry.get('session_manager')?.getCurrentSession();
   const said = registry.get('agent')?.getMessages().some(({ role }) => role === 'user');
   if (!session || !said) return undefined;
-  const profile = getActiveProfile();
-  return `Resume with: ally ${profile === 'default' ? '' : `--profile ${profile} `}--resume ${session}`;
+  return `Resume with: ally --resume ${session}`;
 }
 
 /** Say in one line what went wrong. Returns the exit code for it. */

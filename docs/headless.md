@@ -21,7 +21,7 @@ dash and underscore. It is the id reported as `session_id` on every event.
 `text` writes the final response to stdout, then `[Session: <name>]` when the run
 used a session.
 
-A run needs a model. If the profile has none, set one with `ally --init` in a
+A run needs a model. If none is saved, set one with `ally --init` in a
 terminal or pass `--model`.
 
 ## Wire events
@@ -131,7 +131,7 @@ From the run outcome, the same mapping every automatic run uses.
 
 With stream-json input the exit code comes from the last turn.
 
-A command line that cannot be used, such as an unknown option, a profile or
+A command line that cannot be used, such as an unknown option, a
 session that does not exist, or a missing model, prints one line to stderr and
 exits with 2 before anything is sent. `ally` without a terminal and without
 `--once` or stream-json input does the same.

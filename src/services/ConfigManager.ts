@@ -1,28 +1,21 @@
-import { nearest } from '../utils/nearest.js';
-import { UserError } from '../utils/UserError.js';
-import { reconcileRoutes } from '../config/modelConnections.js';
-/**
- * ConfigManager - Configuration management service
- *
- * Manages application configuration with loading, saving, validation,
- * and runtime modification. Implements the IService interface for
- * proper lifecycle management within the service registry.
- */
+/** The settings: what is saved, what holds for this run only, and the changes to both. */
 
 import { dirname, join } from 'path';
 import type { Config, IService } from '../types/index.js';
+import { reconcileRoutes } from '../config/modelConnections.js';
 import { DEFAULT_CONFIG, isDefault, validateConfigValue } from '../config/defaults.js';
-import { getConfigFile, getBaseConfigFile, ensureDirectories } from '../config/paths.js';
+import { CONFIG_FILE } from '../config/paths.js';
 import { logger } from './Logger.js';
 import { CryptoService, CRYPTO_SALTS } from './CryptoService.js';
 import { JsonFile } from '../utils/jsonFile.js';
+import { nearest } from '../utils/nearest.js';
+import { UserError } from '../utils/UserError.js';
 import {
   migrateRecord,
   stampVersion,
   SCHEMA_VERSION_KEY,
 } from '../utils/versionedStore.js';
 import { CONFIG_SCHEMA } from '../config/schemas.js';
-
 import { SECRET_CONFIG_KEYS } from '../config/metadata.js';
 import { providerConfigUpdates } from '../config/providers.js';
 import { normalizePermissionConfig } from '../security/PermissionMode.js';
@@ -34,55 +27,30 @@ export class ConfigManager implements IService {
   private _config: Config;
   /** Process-local precedence layer (for CLI flags); never written to disk. */
   private _runtimeOverrides: Partial<Config> = {};
-  private readonly profileFile: JsonFile<Record<string, unknown>>;
+  private readonly file: JsonFile<Record<string, unknown>>;
   private readonly crypto: CryptoService;
-  /**
-   * Keys present in the profile config file that this build does not recognize.
-   *
-   * They are kept verbatim and written back on every save. A config written by
-   * a newer build must survive a run by an older one, and a key rename must
-   * never silently destroy the user's setting.
-   */
-  private _unknownProfileKeys: Record<string, unknown> = {};
+  /** Saved entries that this build cannot use. They are written back as they are, so that no save loses them. */
+  private kept: Record<string, unknown> = {};
 
-  constructor(configPath?: string) {
-    this.profileFile = new JsonFile(configPath || getConfigFile(), parseSettings, 0o600);
+  constructor(configPath: string = CONFIG_FILE) {
+    this.file = new JsonFile(configPath, parseSettings, 0o600);
     this._config = { ...DEFAULT_CONFIG };
-    this.crypto = new CryptoService({
-      salt: CRYPTO_SALTS.CONFIG,
-      keyPath: configPath ? join(dirname(configPath), '.secret-key') : undefined,
-    });
+    this.crypto = new CryptoService({ salt: CRYPTO_SALTS.CONFIG, keyPath: join(dirname(configPath), '.secret-key') });
   }
 
-  /**
-   * Initialize the service
-   * Loads configuration from disk and ensures directories exist
-   */
+  /** A file that cannot be read stops the launch. Going on without it would look like a new installation. */
   async initialize(): Promise<void> {
-    await ensureDirectories();
-    await this.loadConfig();
+    const { known, kept } = this.recognize(await this.file.read() ?? {});
+    this.kept = kept;
+    this._config = { ...DEFAULT_CONFIG, ...known };
+    if (Object.keys(kept).length) logger.debug(`[CONFIG] Keeping unused settings: ${Object.keys(kept).join(', ')}`);
   }
 
-  /**
-   * Cleanup the service
-   * No cleanup needed for ConfigManager
-   */
-  async cleanup(): Promise<void> {
-    // No-op: Configuration is persisted on save
-  }
-
-  /**
-   * Load base configuration (global defaults)
-   *
-   * @returns Base config object or empty object if not found
-   */
-  private async loadBaseConfig(): Promise<Partial<Config>> {
-    const stored = await new JsonFile(getBaseConfigFile(), parseSettings).read();
-    return stored ? this.recognize(stored, 'base').known : {};
-  }
+  /** Every change is saved as it is made. */
+  async cleanup(): Promise<void> {}
 
   /** Tell the settings this build has from what it must hand on as it is. */
-  private recognize(stored: Record<string, unknown>, file: string): { known: Partial<Config>; kept: Record<string, unknown> } {
+  private recognize(stored: Record<string, unknown>): { known: Partial<Config>; kept: Record<string, unknown> } {
     const known: Partial<Config> = {};
     const { plain, locked } = this.decryptSecrets(stored);
     // A secret that this installation cannot decrypt stays saved until there is another.
@@ -95,90 +63,17 @@ export class ConfigManager implements IService {
       }
       const { valid, coercedValue, error } = validateConfigValue(key as keyof Config, value);
       if (valid) known[key as keyof Config] = coercedValue;
-      else logger.warn(`[CONFIG] Invalid value for ${key} in ${file} config: ${error}. Using inherited value.`);
+      else logger.warn(`[CONFIG] Invalid value for ${key}: ${error}. Using the default.`);
     }
     return { known, kept };
   }
 
-  /**
-   * Load configuration from disk with 3-tier inheritance
-   *
-   * Priority (highest to lowest):
-   * 1. Profile config (~/.ally/profiles/{profile}/config.json)
-   * 2. Base config (~/.ally/config.json)
-   * 3. Default values (DEFAULT_CONFIG)
-   *
-   * Validates and coerces types during loading.
-   * Automatically removes unknown config keys from profile config and saves cleaned version.
-   */
-  private async loadConfig(): Promise<void> {
-    // A file that cannot be read stops the launch. Going on without it would
-    // look like a new installation, whose first save would replace the old one.
-    const base = await this.loadBaseConfig();
-    const stored = await this.profileFile.read();
-    const { known, kept } = this.recognize(stored ?? {}, 'profile');
-    this._unknownProfileKeys = kept;
-    this._config = { ...DEFAULT_CONFIG, ...base, ...known };
-    if (Object.keys(kept).length) logger.debug(`[CONFIG] Preserving profile config keys: ${Object.keys(kept).join(', ')}`);
-  }
-
-  /**
-   * Write the profile config file.
-   *
-   * Unrecognized keys read at load time are merged back in (known keys win, so
-   * a key this build understands is never shadowed by a stale copy), and the
-   * schema version is stamped on the way out.
-   *
-   * @param profileConfig The recognized profile overrides to persist
-   */
-  private async writeProfileConfig(profileConfig: Partial<Config>): Promise<void> {
-    await this.profileFile.write(stampVersion(
-      { ...this._unknownProfileKeys, ...this.encryptSecrets(profileConfig) },
-      CONFIG_SCHEMA
-    ));
-  }
-
-  /**
-   * Save configuration to disk (profile config only)
-   *
-   * Only saves values that differ from base config + defaults to keep
-   * profile config minimal. This ensures profile config only stores overrides.
-   */
-  async saveConfig(): Promise<void> {
-    try {
-      // Only save values that differ from base config + defaults
-      // This keeps profile config minimal
-      const baseConfig = await this.loadBaseConfig();
-      const configToSave: Partial<Config> = {};
-
-      for (const key in this._config) {
-        if (key in DEFAULT_CONFIG) {
-          const value = this._config[key as keyof Config];
-          const baseValue = baseConfig[key as keyof Config];
-          const defaultValue = DEFAULT_CONFIG[key as keyof Config];
-
-          // Save if different from both base and default
-          if (baseValue !== undefined) {
-            // Base config has this key, only save if different from base
-            if (JSON.stringify(value) !== JSON.stringify(baseValue)) {
-              (configToSave as any)[key] = value === undefined ? null : value;
-            }
-          } else {
-            // No base config, save if different from default
-            if (JSON.stringify(value) !== JSON.stringify(defaultValue)) {
-              (configToSave as any)[key] = value === undefined ? null : value;
-            }
-          }
-        }
-      }
-
-      await this.writeProfileConfig(configToSave);
-
-      logger.debug('[CONFIG] Saved profile config');
-    } catch (error) {
-      logger.error('[CONFIG] Error saving config:', error);
-      throw error;
-    }
+  /** Save what differs from the defaults. */
+  private async save(): Promise<void> {
+    const changed = Object.fromEntries(this.getKeys()
+      .filter(key => !isDefault(this._config, key))
+      .map(key => [key, this._config[key] ?? null]));
+    await this.file.write(stampVersion({ ...this.kept, ...this.encryptSecrets(changed) }, CONFIG_SCHEMA));
   }
 
   /**
@@ -301,7 +196,7 @@ export class ConfigManager implements IService {
 
     // Save to disk
     try {
-      await this.saveConfig();
+      await this.save();
     } catch (error) {
       this._config = previous;
       this._runtimeOverrides = previousOverrides;
@@ -310,7 +205,7 @@ export class ConfigManager implements IService {
   }
 
   /**
-   * Apply validated process-local configuration without changing the profile.
+   * Apply validated process-local configuration without saving it.
    * Explicit persistent updates later in the run take ownership of their keys
    * and remove the corresponding overlay entry.
    */
@@ -450,17 +345,6 @@ export class ConfigManager implements IService {
     }
 
     return null;
-  }
-
-  /**
-   * Get the source of a configuration value
-   *
-   * @param key - Config key
-   * @returns 'profile' | 'base' | 'default'
-   */
-  async getConfigSource(key: keyof Config): Promise<'profile' | 'base' | 'default'> {
-    if (key in (await this.profileFile.read() ?? {})) return 'profile';
-    return key in await this.loadBaseConfig() ? 'base' : 'default';
   }
 
   /** The settings that a name can have meant: those it is a part of, or else the one it is a slip of. */

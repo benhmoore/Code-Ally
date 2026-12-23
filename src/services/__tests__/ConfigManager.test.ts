@@ -4,23 +4,13 @@
  * Tests configuration loading, saving, validation, and runtime modification
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { ConfigManager } from '../ConfigManager.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { CONFIG_SCHEMA } from '@config/schemas.js';
-import * as paths from '@config/paths.js';
-
-// Mock getBaseConfigFile to prevent loading user's actual base config during tests
-vi.mock('@config/paths.js', async () => {
-  const actual = await vi.importActual('@config/paths.js');
-  return {
-    ...actual,
-    getBaseConfigFile: () => '/nonexistent/base/config.json',
-  };
-});
 
 describe('ConfigManager', () => {
   let tempDir: string;
@@ -44,24 +34,6 @@ describe('ConfigManager', () => {
   });
 
   describe('initialization', () => {
-    it('migrates each legacy permission layer before inheritance and saves only canonical mode', async () => {
-      const basePath = join(tempDir, 'base.json');
-      const base = vi.spyOn(paths, 'getBaseConfigFile').mockReturnValue(basePath);
-      try {
-        await fs.writeFile(basePath, JSON.stringify({ permission_mode: 'allow-all' }));
-        await fs.writeFile(configPath, JSON.stringify({ auto_confirm: false }));
-        configManager = new ConfigManager(configPath);
-        await configManager.initialize();
-        expect(configManager.getConfig().permission_mode).toBe('manual');
-        expect(await configManager.getConfigSource('permission_mode')).toBe('profile');
-        expect(configManager.getConfig()).not.toHaveProperty('auto_confirm');
-        await configManager.setValue('temperature', 0.4);
-        const saved = JSON.parse(await fs.readFile(configPath, 'utf8'));
-        expect(saved.permission_mode).toBe('manual');
-        expect(saved).not.toHaveProperty('auto_confirm');
-      } finally { base.mockRestore(); }
-    });
-
     it.each(['manual', 'auto', 'allow-all'] as const)('retains explicit %s over a conflicting legacy alias', async permission_mode => {
       await fs.writeFile(configPath, JSON.stringify({ auto_confirm: true, permission_mode }));
       configManager = new ConfigManager(configPath);
@@ -155,7 +127,7 @@ describe('ConfigManager', () => {
     });
 
     it('exposes runtime overrides without persisting them', async () => {
-      await configManager.setValue('model', 'profile-model');
+      await configManager.setValue('model', 'saved-model');
       configManager.applyRuntimeOverrides({ model: 'cli-model', context_size: 16_384 });
 
       expect(configManager.getValue('model')).toBe('cli-model');
@@ -165,7 +137,7 @@ describe('ConfigManager', () => {
       });
 
       const persisted = JSON.parse(await fs.readFile(configPath, 'utf8'));
-      expect(persisted.model).toBe('profile-model');
+      expect(persisted.model).toBe('saved-model');
       expect(persisted.context_size).toBeUndefined();
     });
 

@@ -18,7 +18,7 @@ export interface Target {
 }
 
 // The primary connection's settings live in the existing flat config fields.
-// Keep a single copy, so setup, profiles and CLI overrides have the same owner.
+// Keep a single copy, so setup, the settings file and CLI overrides have the same owner.
 export interface Connections {
   primary: string;
   others: Connection[];

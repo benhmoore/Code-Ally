@@ -289,7 +289,7 @@ export function validateConfigValue(
 
   // Hooks: the shape check here is the outer object only. Per-event and
   // per-command validation lives in the hook loader, which applies the same
-  // rules to the profile config and --settings.
+  // rules to the settings and to --settings.
   if (key === 'hooks') {
     if (value === null || value === undefined) {
       return { valid: true, coercedValue: undefined };

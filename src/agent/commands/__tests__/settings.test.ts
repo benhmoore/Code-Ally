@@ -1,4 +1,4 @@
-/** `/config` and `/model`, down to the profile on disk. */
+/** `/config` and `/model`, down to the file on disk. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,10 +9,6 @@ import { ActivityEventType } from '@shared/index.js';
 import { agree, commandSession } from './helpers/commandSession.js';
 import { resultText } from './helpers/resultText.js';
 
-vi.mock('@config/paths.js', async original => ({
-  ...(await original<object>()),
-  getBaseConfigFile: () => '/nonexistent/ally-config-ux-base.json',
-}));
 vi.mock('@llm/ProviderAdapter.js', async original => ({
   ...(await original<object>()), listProviderModels: vi.fn(), probeModelCapabilities: vi.fn(),
 }));

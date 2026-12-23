@@ -14,12 +14,6 @@ import { createModelClient } from '../../llm/createModelClient.js';
 import { ActivityStream } from '../ActivityStream.js';
 import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
 
-vi.mock('../../config/paths.js', async original => ({
-  ...(await original<object>()),
-  getBaseConfigFile: () => '/nonexistent/ally-test-config.json',
-  ensureDirectories: async () => {},
-}));
-
 let dir: string;
 let manager: ConfigManager;
 const registry = ServiceRegistry.getInstance();

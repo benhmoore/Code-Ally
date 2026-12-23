@@ -1,4 +1,4 @@
-/** What Ally remembers about this project. It is kept in the profile folder, apart from ALLY.md. */
+/** What Ally remembers about this project. It is kept in the data folder, apart from ALLY.md. */
 import { displayPath } from '@utils/pathUtils.js';
 import { ask, failure, notice, open, report } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';

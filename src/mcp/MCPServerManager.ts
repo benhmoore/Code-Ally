@@ -13,7 +13,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { basename, join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { logger } from '@services/Logger.js';
-import { getMCPConfigFile } from '@config/paths.js';
+import { MCP_CONFIG_FILE } from '@config/paths.js';
 import { JsonFile, objectWith } from '../utils/jsonFile.js';
 import { ToolCapability } from '@tools/ToolCapability.js';
 import type { IService } from '@shared/index.js';
@@ -39,7 +39,7 @@ const TOOL_CALL_TIMEOUT_MS = 120_000;
 const PRINTED_LIMIT = 4000;
 const MCP_PROTOCOL_VERSION = '2026-07-28';
 
-const configAt = (path: string) => new JsonFile(path, contents =>
+const configAt = (path: string): JsonFile<MCPConfig> => new JsonFile(path, contents =>
   objectWith<MCPConfig>('servers')({ servers: {}, ...objectWith()(contents) }));
 
 /**
@@ -91,6 +91,7 @@ export class MCPServerManager implements IService {
   private readonly attempts = new Map<string, AbortController>();
   /** The end of what each program wrote for people to read. It often says why it stopped. */
   private readonly printed = new Map<string, string>();
+  private readonly ownConfig: JsonFile<MCPConfig>;
   private readonly credentials: MCPCredentialStore;
   private readonly openUrl: (url: string) => Promise<void>;
   private shuttingDown = false;
@@ -99,9 +100,10 @@ export class MCPServerManager implements IService {
 
   constructor(
     activityStream: ActivityStream,
-    options: { credentials?: MCPCredentialStore; openUrl?: (url: string) => Promise<void> } = {}
+    options: { configPath?: string; credentials?: MCPCredentialStore; openUrl?: (url: string) => Promise<void> } = {}
   ) {
     this.activityStream = activityStream;
+    this.ownConfig = configAt(options.configPath ?? MCP_CONFIG_FILE);
     this.credentials = options.credentials ?? new MCPCredentialStore();
     this.openUrl = options.openUrl ?? openExternal;
   }
@@ -114,18 +116,14 @@ export class MCPServerManager implements IService {
     await this.stopAllServers();
   }
 
-  /**
-   * Load MCP configuration from profile-level and optional project-level files.
-   * Project config overrides profile config for same-named servers.
-   */
+  /** Read the user's own servers and those of the project, which win over one of the same name. */
   async loadConfig(projectDir?: string): Promise<void> {
     this.projectRoot = projectDir ? resolve(projectDir) : undefined;
-    const profileConfig = await configAt(getMCPConfigFile()).read();
+    const own = await this.ownConfig.read();
     const projectConfig = projectDir ? await configAt(join(projectDir, '.ally', 'mcp-config.json')).read() : undefined;
 
-    // Merge: project overrides profile for same-named servers
     const merged: Record<string, MCPServerConfig> = {
-      ...(profileConfig?.servers ?? {}),
+      ...(own?.servers ?? {}),
       ...(projectConfig?.servers ?? {}),
     };
 
@@ -499,7 +497,7 @@ export class MCPServerManager implements IService {
   }
 
   /**
-   * Add or update a server configuration and save to profile config.
+   * Add or update a server configuration and save it for every project.
    *
    * Validation is enforced here so that no authoring path — the `/mcp` command,
    * the setup wizard, JSON import, or any future caller — can persist a config
@@ -509,46 +507,41 @@ export class MCPServerManager implements IService {
     await this.saveServers({ [name]: config });
   }
 
-  getServerSource(name: string): 'project' | 'profile' {
-    return this.projectServers.has(name) ? 'project' : 'profile';
+  getServerSource(name: string): 'project' | 'user' {
+    return this.projectServers.has(name) ? 'project' : 'user';
   }
 
-  private assertProfileServer(name: string): void {
-    const source = this.getServerSource(name);
-    if (source !== 'profile') throw new Error(`"${name}" is managed by its ${source}.`);
+  private assertOwnServer(name: string): void {
+    if (this.projectServers.has(name)) throw new Error(`"${name}" is managed by its project.`);
   }
 
-  /** Validate an entire import before publishing a single profile change. */
+  /** Validate an entire import before saving any of it. */
   async saveServers(servers: Record<string, MCPServerConfig>, options: { createOnly?: boolean } = {}): Promise<void> {
     for (const [name, config] of Object.entries(servers)) {
-      this.assertProfileServer(name);
+      this.assertOwnServer(name);
       const { errors } = validateConfig(config);
       if (errors.length > 0) {
         throw new MCPError('TRANSPORT_ERROR', `Invalid configuration for "${name}": ${errors.join('; ')}`, name);
       }
     }
-    // The servers of the profile alone, not merged with those of the project.
-    const file = configAt(getMCPConfigFile());
-    const profile = await file.read() ?? { servers: {} };
+    const saved = await this.ownConfig.read() ?? { servers: {} };
     if (options.createOnly) {
       for (const name of Object.keys(servers)) {
-        if (Object.hasOwn(profile.servers, name)) throw new Error(`Server "${name}" already exists`);
+        if (Object.hasOwn(saved.servers, name)) throw new Error(`Server "${name}" already exists`);
       }
     }
-    profile.servers = { ...profile.servers, ...servers };
-    await file.write(profile);
+    saved.servers = { ...saved.servers, ...servers };
+    await this.ownConfig.write(saved);
     for (const [name, config] of Object.entries(servers)) this.serverConfigs.set(name, config);
   }
 
   async removeServerConfig(name: string): Promise<void> {
-    this.assertProfileServer(name);
+    this.assertOwnServer(name);
     const config = this.serverConfigs.get(name);
-    // The servers of the profile alone, not merged with those of the project.
-    const file = configAt(getMCPConfigFile());
-    const profile = await file.read() ?? { servers: {} };
-    if (!Object.hasOwn(profile.servers, name)) throw new Error(`No profile server named "${name}"`);
-    delete profile.servers[name];
-    await file.write(profile);
+    const saved = await this.ownConfig.read() ?? { servers: {} };
+    if (!Object.hasOwn(saved.servers, name)) throw new Error(`No server of yours named "${name}"`);
+    delete saved.servers[name];
+    await this.ownConfig.write(saved);
     if (this.clients.has(name)) await this.stopServer(name);
     if (config) await this.credentials.delete(name, config);
     this.serverConfigs.delete(name);

@@ -12,7 +12,7 @@ function canSignIn(registry: Pick<ServiceRegistry, 'get'>): boolean {
   return registry.get('run_policy_manager')?.isPermissionPromptAvailable() ?? false;
 }
 
-/** Connect a new server, save it to the profile and return the names of its tools. */
+/** Connect a new server, save it and return the names of its tools. */
 export async function addAndConnectServer(
   registry: Pick<ServiceRegistry, 'get'>,
   name: string,

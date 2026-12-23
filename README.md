@@ -47,7 +47,6 @@ ally --model llama3.2       # Use specific model
 ally --once "explain this"  # Single message mode
 ally --resume               # Resume previous session
 ally --init                 # Initial setup
-ally --profile work         # Use profile
 ```
 
 ### Reading a conversation
@@ -198,7 +197,7 @@ Type to filter a long list: in `/config` that finds single settings, and in
 | `/connections [add]` | Manage model servers and their backups |
 | `/model [primary\|background\|vision] [model]` | Choose the primary, background or vision model. Takes `--connection <name>`, `--effort <level>` and `--reset` |
 | `/model effort [level\|default]` | Set the reasoning effort of the primary model |
-| `/instructions` | Read and edit the instructions of this profile |
+| `/instructions` | Read and edit your own instructions, which apply to every project |
 | `/debug` | Look into what Ally did: recent tool calls, errors, and files to attach to a report |
 
 ### Project
@@ -279,7 +278,7 @@ or modifyOtherKeys; otherwise use Ctrl+B followed by Enter.
 - `web-fetch` retrieves a URL without a search provider. In Auto mode, routine searches and public HTTPS fetches run without a prompt. Long inputs, suspected credentials, plain HTTP and unusual destinations still need review. Keep private information out of queries and URLs. Credential detection is heuristic.
 
 **Integrations**
-- `mcp-setup` connects an MCP server and saves it to your profile. See [MCP Servers](#mcp-servers).
+- `mcp-setup` connects an MCP server and saves it for every project. See [MCP Servers](#mcp-servers).
 
 ## Delegation
 
@@ -376,9 +375,10 @@ ally --resume            # Resume last session
 
 ## Configuration
 
-Run `ally --init` for interactive setup. Profile overrides live at
-`~/.ally/profiles/<profile>/config.json`; the optional global base configuration
-lives at `~/.ally/config.json`.
+Run `ally --init` for interactive setup. Your settings live in
+`~/.ally/config.json`, which holds only what differs from the defaults, and your
+instructions for every project in `~/.ally/instructions.md`. Without a saved model
+Ally starts with setup. Set `ALLY_DATA_DIR` to keep everything in another folder.
 
 Inside Ally, use `/config setup` to choose a provider, enter its endpoint and
 optional API key, select a model and context window, configure permissions, then
@@ -401,8 +401,7 @@ Your existing provider appears as `default`. Choose **Add a connection…** or r
 optional key. Ally tests the endpoint and asks before it adds one that does not
 answer. Open a connection to change one part of it. A saved key is deleted when
 its provider or address changes. Switch any models using a connection before
-disabling or removing it. Saved connections belong to the current profile.
-Launch without temporary endpoint or provider overrides when editing them.
+disabling or removing it. Launch without temporary endpoint or provider overrides when editing them.
 
 `/model` lists models across enabled connections as each server responds.
 With one connection, choosing a model uses it. With several, choose where it
@@ -533,7 +532,7 @@ ally --reasoning-effort high
 
 OpenAI-compatible servers use `/v1/chat/completions` and, when available,
 `/v1/models`. Servers without model discovery can be configured with a model
-name manually. API keys are encrypted in profile files and redacted from config
+name manually. API keys are encrypted in `config.json` and redacted from config
 and debug output.
 
 Rapid-MLX is a built-in provider using this protocol. Select **Rapid-MLX** in
@@ -636,8 +635,8 @@ its parent instructions.
 - Permission modes are `manual` (ask), `auto` (selective review), and
   `allow-all` (automatically allow ordinary non-shell work). Auto and Allow-all
   use the primary model for interactive shell review.
-- Auto is the default for new profiles. Shift+Tab cycles Manual → Auto →
-  Allow-all and saves the choice to the profile. Use `/config set permission_mode=auto`
+- Auto is the default. Shift+Tab cycles Manual → Auto →
+  Allow-all and saves the choice. Use `/config set permission_mode=auto`
   to select Auto directly.
 - Bash rows show a short summary of the command. Verified reads use their
   local execution plan. The status row changes from **Thinking** to
@@ -732,20 +731,6 @@ ally --config-reset             # Reset them all, once you agree
 ally --config-reset --yes       # The same from a script
 ```
 
-## Profiles
-
-Profiles provide isolated environments for different contexts:
-
-```bash
-ally --profile-create work    # Create profile
-ally --profile work           # Switch to profile
-ally --profile-list           # List the profiles
-```
-
-Each profile has separate:
-- Configuration (`~/.ally/profiles/<name>/config.json`)
-- Prompts
-
 ## Hooks
 
 A hook is a command of yours that Ally runs at a fixed point, such as before a tool
@@ -769,7 +754,7 @@ Ally connects first and saves the server only if that works. You can also give A
 - **API keys:** Ally asks for the value in a private form. The model never sees it. The form is unavailable in Allow-all mode.
 - **Pre-registered OAuth clients:** some servers need a client ID you create with the provider. Register `http://127.0.0.1:<port>/callback` as the redirect URI and give Ally the client ID and port.
 
-Sign-ins and values from the private form are encrypted in `mcp-credentials.json` in your profile, using a key stored under `~/.ally`. Removing the server deletes them. Values you write into `headers` or `env` yourself stay in plain text.
+Sign-ins and values from the private form are encrypted in `~/.ally/mcp-credentials.json`, using a key stored under `~/.ally`. Removing the server deletes them. Values you write into `headers` or `env` yourself stay in plain text.
 
 The browser must be able to reach the machine running Ally. Over SSH, set a callback port and forward it.
 
@@ -794,14 +779,14 @@ Add another compatible server by pasting the `mcpServers` block from its docs or
 
 Use `/mcp` to see connection status and tool counts. Move with ↑/↓, press Enter to open or apply, and press Esc to go back. Select **Add a server…** to choose a preset, enter a URL or the command that starts a server, or import JSON. Review the settings and choose **Add**. Select the saved server to connect now or enable auto-start for the next launch. When a server cannot be reached, its page says why, and **Error details** shows what it printed.
 
-Choose **Reconnect and refresh the tools** to discover changed tools. **Tools** lists them, and Enter shows the full description and arguments of one. Profile servers support removal with confirmation in the panel. Edit the servers of a project in its file.
+Choose **Reconnect and refresh the tools** to discover changed tools. **Tools** lists them, and Enter shows the full description and arguments of one. Your own servers can be removed in the panel, which asks first. Edit the servers of a project in its file.
 
 Other commands: `/mcp list`, `/mcp stop|restart <name>`, `/mcp remove <name>`.
 
 **Config files** use the same format as Task Ally:
 
-- Profile: `~/.ally/profiles/<profile>/mcp-config.json`
-- Project: `<project>/.ally/mcp-config.json` (overrides the profile for same-named servers)
+- Yours: `~/.ally/mcp-config.json`
+- Project: `<project>/.ally/mcp-config.json` (wins over one of yours with the same name)
 
 ```json
 {
