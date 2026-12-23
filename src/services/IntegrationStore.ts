@@ -11,20 +11,31 @@ import { ALLY_HOME } from '../config/paths.js';
 import { logger } from './Logger.js';
 import { CryptoService, CRYPTO_SALTS } from './CryptoService.js';
 import { formatError } from '../utils/errorUtils.js';
-import { JsonFile, objectWith } from '../utils/jsonFile.js';
+import { isObject, JsonFile } from '../utils/jsonFile.js';
 import type { IService } from '../types/index.js';
 import type { IntegrationSettings, SearchProviderType } from '../types/integration.js';
 import {
   DEFAULT_INTEGRATION_SETTINGS,
   INTEGRATION_FILES,
+  SEARCH_PROVIDER_INFO,
 } from '../types/integration.js';
+
+/** What is not saved has its default. What is not known here is kept as it is. */
+function parseSettings(contents: unknown): IntegrationSettings {
+  if (!isObject(contents)) throw new Error('it does not hold an object');
+  const { searchProvider, searchAPIKey, searchCount } = { ...DEFAULT_INTEGRATION_SETTINGS, ...contents };
+  if (!Object.hasOwn(SEARCH_PROVIDER_INFO, searchProvider)) throw new Error('"searchProvider" is not a search provider');
+  if (searchAPIKey !== null && typeof searchAPIKey !== 'string') throw new Error('"searchAPIKey" is not a text');
+  if (!Number.isFinite(searchCount)) throw new Error('"searchCount" is not a number');
+  return { ...contents, searchProvider, searchAPIKey, searchCount };
+}
 
 export class IntegrationStore implements IService {
   private settings: IntegrationSettings = { ...DEFAULT_INTEGRATION_SETTINGS };
   private crypto = new CryptoService({ salt: CRYPTO_SALTS.INTEGRATION });
   private initialized = false;
 
-  private readonly file = new JsonFile(join(ALLY_HOME, INTEGRATION_FILES.SETTINGS), objectWith<IntegrationSettings>(), 0o600);
+  private readonly file = new JsonFile(join(ALLY_HOME, INTEGRATION_FILES.SETTINGS), parseSettings, 0o600);
   /** A saved key that this installation cannot decrypt. It stays saved until there is another or another provider. */
   private lockedKey: string | null = null;
 
@@ -78,11 +89,7 @@ export class IntegrationStore implements IService {
 
     const stored = await this.file.read();
     if (stored) {
-      this.settings = {
-        searchProvider: stored.searchProvider ?? DEFAULT_INTEGRATION_SETTINGS.searchProvider,
-        searchAPIKey: this.decryptAPIKey(stored.searchAPIKey ?? null),
-        searchCount: stored.searchCount ?? DEFAULT_INTEGRATION_SETTINGS.searchCount,
-      };
+      this.settings = { ...stored, searchAPIKey: this.decryptAPIKey(stored.searchAPIKey) };
     }
     this.initialized = true;
   }
