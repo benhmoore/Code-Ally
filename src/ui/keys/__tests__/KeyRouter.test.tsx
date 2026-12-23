@@ -147,6 +147,15 @@ describe('presses', () => {
     expect(log).toEqual(['app:interrupt', 'app:interrupt', 'app:details']);
   });
 
+  it('takes Enter and Tab for keys too, but not beside text', async () => {
+    const log: string[] = [];
+    const press = mount(<Listener scope="surface" log={log}/>);
+    await press('\r\r', '\t\t', '\x05\r');
+    expect(log).toEqual(['surface:select', 'surface:select', 'surface:next', 'surface:next', 'surface:last', 'surface:select']);
+    await press('a\rb');
+    expect(log.slice(6)).toEqual(['surface:a\rb']);
+  });
+
   it('hands a press to one scope past the usual order', async () => {
     const log: string[] = [];
     function Forward() {

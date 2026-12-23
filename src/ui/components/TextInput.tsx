@@ -437,7 +437,9 @@ export const TextInput: React.FC<TextInputProps> = ({
   const insertText = (input: string) => {
     const currentValue = valueRef.current;
     const currentCursor = cursorRef.current;
-    const normalizedInput = editableText(input);
+    const text = editableText(input);
+    // A pasted line often brings its line break along, which one line has no place for.
+    const normalizedInput = multiline ? text : text.replace(/^\n+|\n+$/g, '').replace(/\n+/g, ' ');
     if (normalizedInput.length === 0) {
       return;
     }
@@ -558,7 +560,8 @@ export const TextInput: React.FC<TextInputProps> = ({
       // Handle empty logical lines
       if (logicalLine.length === 0) {
         const isPlaceholder = isEmpty && isFirstLogicalLine;
-        const displayText = isPlaceholder ? truncateAnsiToWidth(placeholder, lineWidth) : ' ';
+        // An empty text takes no row, and what is below would move once the cursor is here.
+        const displayText = (isPlaceholder && truncateAnsiToWidth(placeholder, lineWidth)) || ' ';
 
         result.push({
           text: displayText,

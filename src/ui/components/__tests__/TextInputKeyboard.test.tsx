@@ -33,6 +33,14 @@ it('applies all cursor/edit transactions in one raw stdin chunk before React com
   expect(ui.submitted).toHaveBeenLastCalledWith('next');
 });
 
+it('has no line breaks in a field of one line, however they arrive', async () => {
+  const ui = editor('');
+  await ui.raw('\x1b[200~sk-key\n\x1b[201~');
+  expect(ui.changed).toHaveBeenLastCalledWith('sk-key');
+  await ui.raw('\x1b[200~ first\r\n\r\nsecond\x1b[201~');
+  expect(ui.changed).toHaveBeenLastCalledWith('sk-key first second');
+});
+
 it('moves and deletes whole Unicode graphemes across batched keys', async () => {
   const ui = editor('abc👩‍💻🦊');
   await ui.raw('\x7f\x7f');

@@ -92,11 +92,18 @@ function useRouter(): Router {
 const NO_KEY = {} as Key;
 export const ESCAPE: KeyPress = { input: '', key: { escape: true } as Key };
 
-/** Control bytes that arrive together are separate keys. Tabs, newlines and erase are left as they came. */
-const CONTROL_BURST = /^[\x01-\x07\x0b\x0c\x0e-\x1a]{2,}$/;
+/**
+ * Control bytes that arrive together are separate keys, Enter and Tab included.
+ * Next to text those two can be part of a paste, and stay as they came.
+ */
+const CONTROL_BURST = /^[\x01-\x07\t\x0b-\x1a]{2,}$/;
 function presses(input: string, key: Key): KeyPress[] {
   if (!CONTROL_BURST.test(input)) return [{ input, key }];
-  return Array.from(input, byte => ({ input: String.fromCharCode(byte.charCodeAt(0) + 96), key: { ...key, ctrl: true } }));
+  return Array.from(input, (byte): KeyPress => {
+    if (byte === '\r') return { input: '', key: { ...key, return: true } };
+    if (byte === '\t') return { input: '', key: { ...key, tab: true } };
+    return { input: String.fromCharCode(byte.charCodeAt(0) + 96), key: { ...key, ctrl: true } };
+  });
 }
 
 /**
