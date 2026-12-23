@@ -170,7 +170,10 @@ moment it's satisfied; otherwise check it with wait or on your next turn.`;
     const check = this.buildCheck(condition, target);
     const description = `${condition}: ${target}`;
 
-    const task = taskRegistry.createWatcher({ description, intervalMs, timeoutMs, watched: wake, check });
+    const task = taskRegistry.createWatcher({
+      description, intervalMs, timeoutMs, watched: wake, check,
+      isConversationOpen: this.getExecutionRegistry().get('agent')?.watchConversation?.(),
+    });
 
     return this.formatSuccessResponse({
       content:

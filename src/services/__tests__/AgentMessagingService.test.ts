@@ -192,6 +192,22 @@ describe('agent message ownership', () => {
     await f.service.cleanup();
   });
 
+  it('keeps the report of an agent whose conversation is not open', async () => {
+    const f = fixture();
+    let open = true;
+    Object.assign(f.main.agent, { watchConversation: () => () => open });
+    const outcome = await f.launch({ publish: true });
+    open = false;
+    const task = f.manager.getTask(outcome.taskId)!;
+    await task.promise;
+    await tick();
+    expect(f.main.messages).toEqual([]);
+    expect(f.manager.drainCompletedResults('main-instance')).toEqual([]);
+    open = true;
+    expect(f.manager.drainCompletedResults('main-instance')).toEqual([task]);
+    await f.service.cleanup();
+  });
+
   describe('a joined run', () => {
     const start = async () => {
       const f = fixture();

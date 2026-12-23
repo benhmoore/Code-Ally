@@ -28,7 +28,7 @@ def checks(seed):
         yield "menus", size, menus.menus
     for size in SIZES:
         for check in [menus.settings, menus.questions, menus.setup, menus.project,
-                      work.questions, work.permissions, work.plans, work.commands, work.agents, work.failures]:
+                      work.questions, work.permissions, work.plans, work.commands, work.sessions, work.agents, work.failures]:
             yield f"{check.__module__.split('.')[-1]}-{check.__name__}", size, check
     for each in [seed, seed + 1]:
         yield f"keys-{each}", (80, 24), lambda ally, seed=each: keys.random_keys(ally, seed)

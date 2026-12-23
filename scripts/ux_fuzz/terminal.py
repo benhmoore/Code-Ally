@@ -222,6 +222,14 @@ class Ally:
         entries = map(json.loads, self.trace.read_text().splitlines())
         return [entry for entry in entries if entry["event"] == "request" and entry["url"] == "/api/chat"]
 
+    def saved(self, text):
+        """The files of the sessions with this text, once there are any. Ally saves a moment after a turn."""
+        def files():
+            return [path for path in self.data.glob("projects/*/sessions/*.json") if text in path.read_text()]
+
+        self.see(lambda _: files(), f"a saved session with {text!r}")
+        return files()
+
     def told(self, text):
         """The last result of a tool that reached the model."""
         results = [message["content"] for message in self.requests()[-1]["messages"] if message["role"] == "tool"]

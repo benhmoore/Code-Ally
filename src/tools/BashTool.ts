@@ -402,6 +402,7 @@ export class BashTool extends BaseTool {
     const shellId = `shell-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const startTime = Date.now();
     const callId = this.currentCallId;
+    const isConversationOpen = registry.get('agent')?.watchConversation?.();
 
     // Check for known interactive patterns
     const interactiveCheck = this.checkInteractiveCommand(command);
@@ -442,7 +443,7 @@ export class BashTool extends BaseTool {
         if (backgrounded || closed || !child.pid || child.exitCode !== null || child.signalCode !== null
           || cancellation.signal.aborted || abortSignal?.aborted || !processManager) return false;
         try {
-          processManager.addProcess({ id: shellId, ownerId, pid: child.pid, command, description, process: child,
+          processManager.addProcess({ id: shellId, ownerId, isConversationOpen, pid: child.pid, command, description, process: child,
             outputBuffer: backgroundOutput, startTime, status: 'running', exitCode: null,
             exitSignal: null, terminationSignal: null, blocksCompletion, exitTime: null });
         } catch (error) { admissionError = formatError(error); throw error; }

@@ -167,7 +167,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // Auto-wake the idle main agent when a watched task completes.
   const primaryThinking = useConversationSelector(primaryAgent.getSession(), selectThinking);
-  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: prompt.wake });
+  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, transcriptViewKey: state.transcriptViewKey, submit: prompt.wake });
 
   const displayed = useConversationSelector(conversationSource, selectActivity, shallowEqual);
 

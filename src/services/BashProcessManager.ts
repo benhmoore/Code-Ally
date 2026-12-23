@@ -110,6 +110,8 @@ export class CircularBuffer {
 export interface ProcessInfo {
   /** Conversation that admitted this command; completion stays with that owner. */
   ownerId?: string;
+  /** Whether that conversation is open. Until it is, the result waits. */
+  isConversationOpen?: () => boolean;
   /** Unique identifier: shell-{timestamp}-{random} */
   id: string;
   /** Process ID from operating system */
@@ -426,7 +428,7 @@ export class BashProcessManager {
     // Find the oldest completed process
     for (const info of this.processes.values()) {
       if (info.status === 'exited'
-        && (!info.blocksCompletion || this.acknowledgedResults.has(info.id))
+        && (!info.blocksCompletion || this.acknowledgedResults.has(info.id) || info.isConversationOpen?.() === false)
         && info.startTime < oldestTime) {
         oldestCompleted = info;
         oldestTime = info.startTime;
