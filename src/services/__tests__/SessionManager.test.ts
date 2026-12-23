@@ -66,20 +66,20 @@ describe('SessionManager', () => {
   });
 
   it.each(['', '.', '..', '../outside', 'nested/name', 'nested\\name', 'bad\0name'])('rejects non-component session identity %j', async name => {
-    expect(() => sessionManager.setCurrentSession(name)).toThrow('Invalid session identifier');
-    await expect(sessionManager.loadSession(name)).rejects.toThrow('Invalid session identifier');
-    await expect(sessionManager.createSession(name)).rejects.toThrow('Invalid session identifier');
-    await expect(sessionManager.deleteSession(name)).rejects.toThrow('Invalid session identifier');
+    expect(() => sessionManager.setCurrentSession(name)).toThrow('cannot be the name of a session');
+    await expect(sessionManager.loadSession(name)).rejects.toThrow('cannot be the name of a session');
+    await expect(sessionManager.createSession(name)).rejects.toThrow('cannot be the name of a session');
+    await expect(sessionManager.deleteSession(name)).rejects.toThrow('cannot be the name of a session');
   });
 
   it.each(['history', 'History', 'HISTORY'])('reserves command history identity %s before file access', async name => {
     const file = join(tempDir, 'history.json');
     const bytes = JSON.stringify([{ command: '/help', timestamp: 1 }]);
     await fs.writeFile(file, bytes);
-    expect(() => sessionManager.setCurrentSession(name)).toThrow('Invalid session identifier');
-    await expect(sessionManager.createSession(name)).rejects.toThrow('Invalid session identifier');
-    await expect(sessionManager.loadSession(name)).rejects.toThrow('Invalid session identifier');
-    await expect(sessionManager.deleteSession(name)).rejects.toThrow('Invalid session identifier');
+    expect(() => sessionManager.setCurrentSession(name)).toThrow('cannot be the name of a session');
+    await expect(sessionManager.createSession(name)).rejects.toThrow('cannot be the name of a session');
+    await expect(sessionManager.loadSession(name)).rejects.toThrow('cannot be the name of a session');
+    await expect(sessionManager.deleteSession(name)).rejects.toThrow('cannot be the name of a session');
     expect(await fs.readFile(file, 'utf8')).toBe(bytes);
   });
 
@@ -792,7 +792,7 @@ describe('SessionManager', () => {
     sessionManager.setCurrentSession(sessionName);
     const messages = [{ role: 'user' as const, content: 'latest message' }];
 
-    await sessionManager.autoSave(messages, undefined, ['queued'], undefined, ['/extra']);
+    await sessionManager.autoSave(messages, undefined, undefined, ['/extra']);
     await Promise.all([
       sessionManager.updateMetadata(sessionName, { title: 'Concurrent title' }),
       sessionManager.updateSession(sessionName, { active_plugins: ['example'] }),
@@ -807,7 +807,6 @@ describe('SessionManager', () => {
     expect(saved?.metadata?.title).toBe('Concurrent title');
     expect(saved?.active_plugins).toEqual(['example']);
     expect(saved?.todos?.[0]?.content).toBe('Preserved todo');
-    expect(saved?.idle_messages).toEqual(['queued']);
     expect(saved?.additional_directories).toEqual(['/extra']);
   });
 
@@ -816,25 +815,18 @@ describe('SessionManager', () => {
     sessionManager.setCurrentSession(name);
     const messages: Message[] = [{ role: 'user', content: 'admitted message', metadata: { label: 'original' } }];
     const todos = [{ id: 't1', content: 'admitted todo', status: 'pending' as const }];
-    const idleMessages = ['admitted idle'];
     const directories = ['/admitted'];
-    expect(await sessionManager.autoSave(messages, todos, idleMessages, undefined, directories)).toBe(true);
+    expect(await sessionManager.autoSave(messages, todos, undefined, directories)).toBe(true);
     messages[0]!.content = 'later mutation';
     messages[0]!.metadata!.label = 'later metadata';
     todos[0]!.content = 'later todo';
-    idleMessages.push('later idle');
     directories.push('/later');
     await sessionManager.forceSave();
     const saved = await sessionManager.loadSession(name);
     expect(saved?.messages[0]?.content).toBe('admitted message');
     expect(saved?.messages[0]?.metadata?.label).toBe('original');
     expect(saved?.todos?.[0]?.content).toBe('admitted todo');
-    expect(saved?.idle_messages).toEqual(['admitted idle']);
     expect(saved?.additional_directories).toEqual(['/admitted']);
-
-    await sessionManager.autoSave(messages, undefined, []);
-    await sessionManager.forceSave();
-    expect((await sessionManager.loadSession(name))?.idle_messages).toEqual([]);
   });
 
   it('appends a bounded live tail to immutable transcript segments without duplication', async () => {
@@ -847,7 +839,7 @@ describe('SessionManager', () => {
     const additions: Message[] = Array.from({ length: 10 }, (_, i) => ({
       id: `m-${150 + i}`, role: 'assistant', content: `message ${150 + i}`, timestamp: 151 + i,
     }));
-    await sessionManager.autoSave(additions, undefined, undefined, undefined, undefined,
+    await sessionManager.autoSave(additions, undefined, undefined, undefined,
       [...initial.slice(-100), ...additions]);
     await sessionManager.forceSave();
 

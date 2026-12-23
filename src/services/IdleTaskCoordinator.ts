@@ -1,16 +1,4 @@
-/**
- * IdleTaskCoordinator - Manages priority-based idle task execution
- *
- * Coordinates three background idle tasks with different priorities:
- * 1. Priority 1: Session title regeneration (when title needs updating)
- * 2. Priority 2: Idle message generation (when queue is low)
- * 3. Priority 3: Tool cleanup analysis (when tool results accumulate)
- *
- * Only runs idle tasks when Ollama is not actively processing requests.
- */
-
 import { SessionTitleGenerator } from './SessionTitleGenerator.js';
-import { IdleMessageGenerator, IdleContext } from './IdleMessageGenerator.js';
 import { AutoToolCleanupService } from './AutoToolCleanupService.js';
 import { SessionManager } from './SessionManager.js';
 import { Message, IService } from '../types/index.js';
@@ -20,7 +8,8 @@ import { setTerminalTitle } from '../utils/terminal.js';
 import { POLLING_INTERVALS } from '../config/constants.js';
 
 /**
- * IdleTaskCoordinator manages priority-based execution of background tasks
+ * Runs one piece of housekeeping at a time while no model is answering: the
+ * session title first, then the cleanup of tool results that no longer matter.
  */
 export class IdleTaskCoordinator implements IService {
   private lastUserMessageTimestamp: number = 0;
@@ -35,7 +24,6 @@ export class IdleTaskCoordinator implements IService {
 
   constructor(
     private sessionTitleGenerator: SessionTitleGenerator | null,
-    private idleMessageGenerator: IdleMessageGenerator | null,
     private autoToolCleanup: AutoToolCleanupService | null,
     private sessionManager: SessionManager
   ) {}
@@ -57,13 +45,7 @@ export class IdleTaskCoordinator implements IService {
     }
   }
 
-  /** Replace live optional owners without retaining detached generators. */
-  setIdleMessageGenerator(generator: IdleMessageGenerator | null): void {
-    this.generation++;
-    this.idleMessageGenerator?.cancel();
-    this.idleMessageGenerator = generator;
-  }
-
+  /** Replace the live optional owner without retaining the detached one. */
   setSessionTitleGenerator(generator: SessionTitleGenerator | null): void {
     this.generation++;
     this.sessionTitleGenerator = generator;
@@ -143,27 +125,18 @@ export class IdleTaskCoordinator implements IService {
     }
   }
 
-  /**
-   * Check and run idle tasks based on priority
-   *
-   * Priority 1: Session title regeneration (if needed)
-   * Priority 2: Idle message generation (if queue low)
-   * Priority 3: Tool cleanup analysis (if tool results accumulate)
-   *
-   * @param messages - Current conversation messages
-   * @param context - Additional context for idle message generation
-   */
-  async checkAndRunIdleTasks(messages: Message[], context?: IdleContext): Promise<void> {
+  /** Run the most pressing idle task for this conversation, if there is one. */
+  async checkAndRunIdleTasks(messages: Message[]): Promise<void> {
     if (this.closed || this.admission) return;
     const generation = this.generation;
     const admitted = () => !this.closed && !this.isOllamaActive && this.generation === generation;
-    const operation = this.runIdleAdmission(messages, context, admitted);
+    const operation = this.runIdleAdmission(messages, admitted);
     this.admission = operation;
     try { await operation; }
     finally { if (this.admission === operation) this.admission = undefined; }
   }
 
-  private async runIdleAdmission(messages: Message[], context: IdleContext | undefined, admitted: () => boolean): Promise<void> {
+  private async runIdleAdmission(messages: Message[], admitted: () => boolean): Promise<void> {
     logger.debug('[IDLE_COORD] checkAndRunIdleTasks called');
 
     // Return immediately if Ollama is active
@@ -189,7 +162,7 @@ export class IdleTaskCoordinator implements IService {
       this.retryTimeoutId = setTimeout(() => {
         logger.debug('[IDLE_COORD] Cooldown expired, retrying idle tasks');
         this.retryTimeoutId = null;
-        this.checkAndRunIdleTasks(messages, context).catch((error: Error) => {
+        this.checkAndRunIdleTasks(messages).catch((error: Error) => {
           logger.debug('[IDLE_COORD] Error during retry:', error);
         });
       }, timeLeft);
@@ -198,12 +171,12 @@ export class IdleTaskCoordinator implements IService {
     }
 
     // Check if generators are initialized
-    if (!this.sessionTitleGenerator && !this.idleMessageGenerator && !this.autoToolCleanup) {
+    if (!this.sessionTitleGenerator && !this.autoToolCleanup) {
       logger.debug('[IDLE_COORD] No generators initialized, skipping idle tasks');
       return;
     }
 
-    // Priority 1: Check if title needs generation or regeneration
+    // Check if title needs generation or regeneration
     logger.debug('[IDLE_COORD] Checking if title work needed...');
     if (await this.needsTitleWork()) {
       if (!admitted()) return;
@@ -212,14 +185,8 @@ export class IdleTaskCoordinator implements IService {
       return; // Only run one task at a time
     }
 
-    // Priority 2: Check if idle messages needed
     if (!admitted()) return;
-    if (this.needsIdleMessages()) {
-      this.runIdleMessageGeneration(messages, context);
-      return;
-    }
-
-    // Priority 3: Check if tool cleanup needed
+    // Check if tool cleanup needed
     if (await this.needsToolCleanup(messages)) {
       if (!admitted()) return;
       this.runToolCleanup(messages);
@@ -273,36 +240,6 @@ export class IdleTaskCoordinator implements IService {
     }
 
     return hasNoTitle || needsRegen;
-  }
-
-  /**
-   * Check if idle message generation is needed
-   *
-   * Idle messages needed if:
-   * - Idle message generator exists and is not currently generating
-   * - Queue is below refill threshold (handled by generator)
-   */
-  private needsIdleMessages(): boolean {
-    if (!this.idleMessageGenerator) {
-      return false;
-    }
-
-    // Check if generator is already running
-    if (this.idleMessageGenerator.isActive) {
-      logger.debug('[IDLE_COORD] Idle message generator already running');
-      return false;
-    }
-
-    // Check queue size - if below threshold, generation is needed
-    const queueSize = this.idleMessageGenerator.getQueueSize();
-    const threshold = 5; // Match BUFFER_SIZES.IDLE_MESSAGE_REFILL_THRESHOLD
-    const needsMessages = queueSize < threshold;
-
-    if (needsMessages) {
-      logger.debug(`[IDLE_COORD] Idle message generation needed - queue size ${queueSize} below threshold ${threshold}`);
-    }
-
-    return needsMessages;
   }
 
   /**
@@ -374,28 +311,6 @@ export class IdleTaskCoordinator implements IService {
 
     // Update timestamp to prevent immediate re-triggering
     this.lastTitleGenerationTimestamp = Date.now();
-  }
-
-  /**
-   * Run idle message generation
-   *
-   * @param messages - Current conversation messages
-   * @param context - Additional context for generation
-   */
-  private runIdleMessageGeneration(messages: Message[], context?: IdleContext): void {
-    if (!this.idleMessageGenerator) {
-      logger.warn('[IDLE_COORD] Idle message generator not initialized');
-      return;
-    }
-
-    logger.debug('[IDLE_COORD] Starting idle message generation');
-
-    // Get recent messages for context (last 5 exchanges)
-    const recentMessages = sessionDiscussion(messages).slice(-10);
-
-    // Trigger background idle message generation
-    // Pass force=false to respect time interval
-    this.idleMessageGenerator.generateMessageBackground(recentMessages, context, false);
   }
 
   /**
@@ -479,10 +394,6 @@ export class IdleTaskCoordinator implements IService {
 
     if (this.sessionTitleGenerator && this.sessionTitleGenerator.isActive) {
       this.sessionTitleGenerator.cancel();
-    }
-
-    if (this.idleMessageGenerator && this.idleMessageGenerator.isActive) {
-      this.idleMessageGenerator.cancel();
     }
 
     if (this.autoToolCleanup && this.autoToolCleanup.isActive) {

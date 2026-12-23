@@ -5,13 +5,15 @@
  * three writers over one loop rather than three code paths.
  */
 
+import { UserError } from '../utils/UserError.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
 import { generateShortId } from '../utils/id.js';
+import { logger } from '../services/Logger.js';
 import type { Agent } from '../agent/Agent.js';
 import type { SessionManager } from '../services/SessionManager.js';
 import type { RunOutcome } from '../services/RunSupervisor.js';
-import type { CLIOptions } from '../cli/ArgumentParser.js';
+import type { CLIOptions } from '../cli/arguments.js';
 import { JsonlEventWriter } from './JsonlEventWriter.js';
 import { StreamJsonInput } from './StreamJsonInput.js';
 import { resultSubtype } from './wire.js';
@@ -23,13 +25,13 @@ const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** A session id becomes a file name, so it must be a single safe path component. */
 export function assertSafeSessionId(id: string): void {
   if (!SAFE_SESSION_ID.test(id) || id === '.' || id === '..') {
-    throw new Error(`Invalid --session-id '${id}'; use letters, digits, dot, dash or underscore`);
+    throw new UserError(`Invalid --session-id '${id}'; use letters, digits, dot, dash or underscore`);
   }
 }
 
 /** True when this process runs without a terminal user driving it. */
 export function isHeadlessRun(options: CLIOptions): boolean {
-  return Boolean(options.once) || options.inputFormat === 'stream-json';
+  return options.once !== undefined || options.inputFormat === 'stream-json';
 }
 
 /** The session a run writes to, and whether it already held messages. */
@@ -40,12 +42,10 @@ export interface HeadlessSessionHandle {
 
 /** The session name this run writes to, or null when it keeps no session. */
 export function resolveHeadlessSessionName(options: CLIOptions): string | null {
-  if (options.noSession) return null;
-  if (options.sessionId) {
-    assertSafeSessionId(options.sessionId);
-    return options.sessionId;
-  }
-  return options.session ?? null;
+  const { session, sessionId, resume } = options;
+  if (session === false) return null;
+  if (sessionId) assertSafeSessionId(sessionId);
+  return sessionId ?? session ?? (resume === true ? null : resume ?? null);
 }
 
 /**
@@ -66,10 +66,7 @@ export async function openHeadlessSession(
   sessionManager.setCurrentSession(name);
   if (existed) sessionManager.restoreUsage(await sessionManager.readSessionUsage(name));
 
-  const patchManager = ServiceRegistry.getInstance().get('patch_manager');
-  if (patchManager && typeof (patchManager as any).onSessionChange === 'function') {
-    await (patchManager as any).onSessionChange();
-  }
+  await ServiceRegistry.getInstance().get('patch_manager')?.onSessionChange();
 
   return { name, existed };
 }
@@ -124,7 +121,7 @@ export class HeadlessSession {
   async run(): Promise<RunOutcome> {
     const streamedInput = this.options.inputFormat === 'stream-json';
     if (!streamedInput && !this.options.once) {
-      throw new Error('Headless mode needs --once <message> unless --input-format stream-json');
+      throw new UserError('--once needs a message');
     }
 
     const opened = this.deps.session;
@@ -249,7 +246,8 @@ export class HeadlessSession {
       const blocked = this.deps.agent.takePromptBlockReason();
       outcome = blocked ? { kind: 'blocked', reason: blocked } : this.readOutcome();
     } catch (error) {
-      console.error('Error:', error);
+      console.error(`Error: ${formatError(error)}`);
+      logger.debug('[HEADLESS] The turn failed:', error);
       outcome = { kind: 'failed', error: formatError(error) };
     }
 

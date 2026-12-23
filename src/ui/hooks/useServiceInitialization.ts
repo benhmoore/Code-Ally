@@ -6,7 +6,6 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Agent } from '@agent/Agent.js';
 import { CommandHistory } from '@services/CommandHistory.js';
 import { CompletionProvider } from '@services/CompletionProvider.js';
 import { CommandHandler } from '@agent/CommandHandler.js';
@@ -31,7 +30,6 @@ export interface ServiceInitializationResult {
 /**
  * Initialize application services and check for first-run setup
  *
- * @param agent - The agent instance
  * @param actions - App context actions
  * @param showSetupWizard - Force show setup wizard (from --init flag)
  * @returns Service instances and setup wizard state
@@ -39,7 +37,7 @@ export interface ServiceInitializationResult {
  * @example
  * ```tsx
  * const { commandHistory, completionProvider, commandHandler, shouldShowSetupWizard } =
- *   useServiceInitialization(agent, actions, props.showSetupWizard);
+ *   useServiceInitialization(actions, props.showSetupWizard);
  *
  * if (shouldShowSetupWizard) {
  *   setSetupWizardOpen(true);
@@ -47,7 +45,6 @@ export interface ServiceInitializationResult {
  * ```
  */
 export const useServiceInitialization = (
-  agent: Agent,
   actions: AppActions,
   showSetupWizard?: boolean
 ): ServiceInitializationResult => {
@@ -75,11 +72,7 @@ export const useServiceInitialization = (
         await history.load();
         commandHistory.current = history;
 
-        // Create command handler with service registry
-        if (configManager) {
-          const handler = new CommandHandler(agent, serviceRegistry, true);
-          commandHandler.current = handler;
-        }
+        commandHandler.current = new CommandHandler(serviceRegistry);
 
         // Initialize context usage from TokenManager
         const tokenManager = serviceRegistry.get('token_manager');
@@ -91,14 +84,14 @@ export const useServiceInitialization = (
         // Publish readiness only after every input dependency exists. Ink can
         // render a state update synchronously; assigning the handler ref after
         // this update leaves input waiting for an unrelated future render.
-        setCompletionProvider(new CompletionProvider(configManager || undefined, commandHandler.current?.registry));
+        setCompletionProvider(new CompletionProvider(serviceRegistry));
       } catch (error) {
         // Continue without services - initialization is optional
       }
     };
 
     initializeServices();
-  }, [agent, actions, showSetupWizard]);
+  }, [actions, showSetupWizard]);
 
   return {
     commandHistory: commandHistory.current,

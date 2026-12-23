@@ -20,7 +20,7 @@ function fixture(stream = false) {
   const client = new OllamaClient({ endpoint: 'http://fixture.invalid', modelName: 'fixture', contextSize: 8192, maxTokens: 1000, activityStream });
   const subAgent = new Agent(client, new ToolManager([]), activityStream, {
     config: { ...DEFAULT_CONFIG, model: 'fixture', stream_responses: stream, context_size: 8192 },
-    isDelegatedAgent: true, agentType: 'task',
+    isDelegatedAgent: true, agentType: 'agent',
   });
   agents.push(subAgent);
   const manager = new BackgroundAgentManager();
@@ -32,7 +32,7 @@ function fixture(stream = false) {
     const result = await runFleetDelegation({ manager, activityStream: parentStream,
       subAgent, parentAgent: { getInstanceId: () => 'main' } as Agent,
       messaging: { register: () => 1, publishCompletion: published } as any,
-      agentType: 'task', taskPrompt: prompt, callId: 'child-call', pooledAgent: null,
+      agentType: 'agent', taskPrompt: prompt, callId: 'child-call', pooledAgent: null,
       run: () => subAgent.sendMessage(prompt, { parentCallId: 'child-call' }), cleanup: () => {},
     });
     const task = manager.getTask(result.taskId)!;

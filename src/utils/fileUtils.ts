@@ -2,7 +2,19 @@
  * File content utilities
  */
 
+import { readFile } from 'node:fs/promises';
 import { BUFFER_SIZES } from '../config/constants.js';
+import { isFileNotFoundError } from './errorUtils.js';
+
+/** The text of a file that does not have to be there. */
+export async function readTextIfExists(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
+    if (isFileNotFoundError(error)) return undefined;
+    throw error;
+  }
+}
 
 /**
  * Detect if file content is binary by checking control character ratio

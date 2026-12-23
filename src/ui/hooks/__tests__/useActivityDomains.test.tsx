@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Agent } from '@agent/Agent.js';
-import { ConfigCommand } from '@agent/commands/ConfigCommand.js';
+import { commandSession } from '@agent/commands/__tests__/helpers/commandSession.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -54,7 +54,7 @@ it('applies a setting once while the frontend adopts its notification', async ()
     },
     agent: { applyConfigUpdates: applied },
   });
-  await new ConfigCommand().execute(['set', 'temperature=0.5'], [], registry);
+  await commandSession({}, {}, registry).run('/config set temperature=0.5');
   expect(applied).toHaveBeenCalledExactlyOnceWith({ temperature: 0.5 });
   expect(actions.updateConfig).toHaveBeenCalledExactlyOnceWith({ temperature: 0.5 });
 });

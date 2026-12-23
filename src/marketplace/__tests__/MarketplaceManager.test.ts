@@ -7,13 +7,10 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import type { MarketplaceManifest } from '@marketplace/types.js';
 
-const { TEST_BASE } = vi.hoisted(() => {
-  const { join } = require('path');
-  return { TEST_BASE: join('/tmp', `marketplace-mgr-test-${process.pid}-${Date.now()}`) };
-});
+const { TEST_BASE } = vi.hoisted(() => ({ TEST_BASE: `/tmp/marketplace-mgr-test-${process.pid}-${Date.now()}` }));
 
-vi.mock('@marketplace/constants.js', () => {
-  const { join } = require('path');
+vi.mock('@marketplace/constants.js', async () => {
+  const { join } = await import('path');
   const dir = join(TEST_BASE, 'plugins');
   return {
     MARKETPLACE_DIR: dir,

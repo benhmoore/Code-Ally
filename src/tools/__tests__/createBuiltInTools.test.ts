@@ -37,9 +37,9 @@ describe('createBuiltInTools', () => {
     expect(bashDescription).toContain('Do not create, delete, overwrite, or rewrite project source files');
   });
 
-  it('lets the main assistant and task delegates reach search validation directly', async () => {
+  it('lets the main assistant and delegates reach search validation directly', async () => {
     const manager = new ToolManager(createBuiltInTools(new ActivityStream(), DEFAULT_CONFIG));
-    for (const name of ['ally', 'task']) {
+    for (const name of ['ally', 'agent']) {
       const result = await manager.executeTool('web-search', { query: '' }, 'search-' + name, false, undefined, false, false, name);
       expect(result.error).toContain('query parameter');
     }

@@ -20,10 +20,13 @@ import { normalizePermissionConfig } from '../security/PermissionMode.js';
 /** v0 and v1 are structurally identical for this store. */
 const identity = (data: StoreRecord): StoreRecord => data;
 
+/** Generated idle messages are gone, with the setting for them and their saved queue. */
+const withoutIdleMessages = ({ enable_idle_messages: _setting, idle_messages: _queue, ...rest }: StoreRecord): StoreRecord => rest;
+
 /** ~/.ally/projects/<key>/sessions/<name>.json */
 export const SESSION_SCHEMA: StoreSchema = defineStoreSchema({
   kind: 'session',
-  current: 3,
+  current: 4,
   migrations: [
     identity,
     (data: StoreRecord): StoreRecord => {
@@ -39,13 +42,14 @@ export const SESSION_SCHEMA: StoreSchema = defineStoreSchema({
       };
     },
     identity,
+    withoutIdleMessages,
   ],
 });
 
 /** ~/.ally/profiles/<profile>/config.json */
 export const CONFIG_SCHEMA: StoreSchema = defineStoreSchema({
   kind: 'config',
-  current: 5,
+  current: 6,
   migrations: [
     identity,
     (data: StoreRecord): StoreRecord => {
@@ -60,6 +64,7 @@ export const CONFIG_SCHEMA: StoreSchema = defineStoreSchema({
       const { theme, ...rest } = data;
       return theme === 'dark' || theme === 'light' ? data : rest;
     },
+    withoutIdleMessages,
   ],
 });
 

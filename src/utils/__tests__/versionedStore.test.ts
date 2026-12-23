@@ -171,6 +171,13 @@ describe('versionedStore', () => {
       expect(theme('default')).not.toHaveProperty('theme');
     });
 
+    it('drops the setting for generated idle messages and their saved queue', () => {
+      expect(migrateRecord({ [SCHEMA_VERSION_KEY]: 5, model: 'kept', enable_idle_messages: true }, CONFIG_SCHEMA))
+        .toEqual({ [SCHEMA_VERSION_KEY]: 6, model: 'kept' });
+      expect(migrateRecord({ [SCHEMA_VERSION_KEY]: 3, id: 'kept', idle_messages: ['Thinking'] }, SESSION_SCHEMA))
+        .toEqual({ [SCHEMA_VERSION_KEY]: 4, id: 'kept' });
+    });
+
     it('scheduled-task v0 -> v1 replaces the legacy `version` field with schema_version', () => {
       const legacy = { version: 1, tasks: [{ id: 'one' }, { id: 'two' }] };
 

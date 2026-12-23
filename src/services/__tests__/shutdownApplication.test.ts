@@ -31,7 +31,7 @@ describe('application shutdown coordination', () => {
     const unowned = { close: vi.fn().mockResolvedValue(undefined) };
     const original = registry.get.bind(registry);
     vi.spyOn(registry, 'get').mockImplementation(name => {
-      if (name === 'idle_message_generator') return auxiliary as any;
+      if (name === 'session_title_generator') return auxiliary as any;
       if (name === 'model_client' || name === 'service_model_client') return unowned as any;
       if (name === 'agent') return { stopAndDrain: vi.fn(), getModelClient: () => owned } as any;
       return original(name);

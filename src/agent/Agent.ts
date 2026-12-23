@@ -65,6 +65,7 @@ import { ToolResultManager } from '../services/ToolResultManager.js';
 import { ConfigManager } from '../services/ConfigManager.js';
 import { PermissionManager } from '../security/PermissionManager.js';
 import type { WriteScope } from '../security/WriteScope.js';
+import { policyFromToolList } from '../security/RunAuthorizationPolicy.js';
 import { permissionTask } from '../security/permissionTask.js';
 import { isPermissionDeniedError } from '../security/PathSecurity.js';
 import { ResponseProcessor, ResponseContext } from './ResponseProcessor.js';
@@ -127,6 +128,10 @@ export interface AgentExecutionContext {
   agentMessage?: AgentMessageSource;
   taskWake?: boolean;
   onMessageAdmitted?: () => void;
+  /** What the user typed, which the conversation shows, where the message says more than that. */
+  submittedContent?: string;
+  /** Tools this turn can use without asking. */
+  allowedTools?: readonly string[];
   /** Add to the conversation what the message refers to, once it is recorded and before the model reads it. */
   attach?: () => Promise<void>;
   parentCallId?: string;
@@ -181,7 +186,7 @@ export interface AgentConfig {
   writeScope?: WriteScope;
   /** Initial messages to add to agent's conversation history (optional) */
   initialMessages?: Message[];
-  /** Agent type identifier (e.g., 'ally', 'task', 'sessions') */
+  /** Agent type identifier (e.g., 'ally', 'agent', 'sessions') */
   agentType?: string;
   /** Nesting depth (0=root, 1=delegated agent) */
   agentDepth?: number;
@@ -1069,7 +1074,7 @@ export class Agent {
     executionContext?: AgentExecutionContext,
     images?: string[]
   ): Promise<string> {
-    const submittedContent = message;
+    const submittedContent = executionContext?.submittedContent ?? message;
     if (this.closing) throw new Error('Agent is closing and cannot admit a new turn');
     if (this.turnAdmissionActive) {
       throw new Error('Agent is already processing a turn; submit this message as an interjection instead.');
@@ -1148,6 +1153,10 @@ export class Agent {
         const run = await supervisor.startRun(message, policy);
         objectiveReminder = createActiveObjectiveReminder(run, true);
       }
+    }
+
+    if (!this.config.isDelegatedAgent && executionContext?.allowedTools?.length) {
+      ServiceRegistry.getInstance().get('trust_manager')?.allowForTask(policyFromToolList(executionContext.allowedTools));
     }
 
     // Reset all invocation-scoped state when a pooled agent is reused.
@@ -1782,7 +1791,7 @@ export class Agent {
           const body = task.status === 'done'
             ? task.result ?? '(no output)'
             : `[${task.status}] ${task.error ?? task.result ?? 'no output'}`;
-          return `Background agent ${task.id} (${task.agentType}) ${task.status}. Result:\n${body}`;
+          return `Background agent ${task.id} ${task.status}. Result:\n${body}`;
         }).join('\n\n');
         this.conversationManager.addMessage({
           role: 'system',

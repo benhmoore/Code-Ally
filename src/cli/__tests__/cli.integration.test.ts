@@ -1,0 +1,94 @@
+/** The program as a shell starts it: what it prints, where, and the exit code. */
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const root = resolve(import.meta.dirname, '../../..');
+let home: string;
+let server: Server;
+let endpoint: string;
+/** What the model was sent, by request. */
+const asked: string[] = [];
+
+beforeAll(async () => {
+  home = await mkdtemp(join(tmpdir(), 'ally-cli-'));
+  server = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    if (request.method === 'GET') {
+      response.end(JSON.stringify({ data: [{ id: 'fixture' }] }));
+      return;
+    }
+    const { messages, stream } = JSON.parse(body) as { messages: { role: string; content: unknown }[]; stream?: boolean };
+    asked.push(JSON.stringify(messages.filter(({ role }) => role === 'user')));
+    // A run without a person goes on until the model reports that it is done, and what it says then is the answer.
+    const answer = { tool_calls: [{
+      index: 0, id: 'done', type: 'function', function: { name: 'complete-objective', arguments: '{"summary":"Fixture answer"}' },
+    }] };
+    if (stream) {
+      response.setHeader('content-type', 'text/event-stream');
+      response.end(`data: ${JSON.stringify({ choices: [{ delta: answer, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    } else {
+      response.end(JSON.stringify({ choices: [{ message: answer, finish_reason: 'stop' }] }));
+    }
+  });
+  await new Promise<void>(done => { server.listen(0, '127.0.0.1', done); });
+  endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise(done => { server.close(done); });
+  await rm(home, { recursive: true, force: true });
+});
+
+function ally(...args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((done, reject) => {
+    const child = spawn(process.execPath, ['--import', 'tsx', join(root, 'src/cli.ts'), ...args], {
+      cwd: root, env: { ...process.env, HOME: home, ALLY_DATA_DIR: join(home, 'data'), NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', code => { done({ code, stdout, stderr }); });
+  });
+}
+const provider = () => ['--provider', 'openai-compat', '--endpoint', endpoint, '--model', 'fixture'];
+
+describe('ally', { timeout: 60_000 }, () => {
+  it('says its version', async () => {
+    const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { version: string };
+    expect(await ally('--version')).toEqual({ code: 0, stdout: `${version}\n`, stderr: '' });
+  });
+
+  it.each([
+    [['--modle', 'x'], "Unknown option '--modle' (Did you mean --model?)"],
+    [['--profile', 'nosuch'], 'No profile "nosuch". There is default.'],
+    [[], 'Ally needs a terminal. Use --once for scripts.'],
+    [['--config-reset'], 'Nobody can be asked here. Add --yes to reset all settings.'],
+    [['--once', 'hi'], 'No model is set. Run ally --init in a terminal first, or name one with --model.'],
+    [['--resume', 'nosuch', '--once', 'hi'], 'No session "nosuch". Use --session nosuch to start it.'],
+  ])('%j is refused in one line', async (args, message) => {
+    expect(await ally(...args)).toEqual({ code: 2, stdout: '', stderr: `${message}\n` });
+  });
+
+  it('sends the word scheduler to the model when it is a message', async () => {
+    const { code, stdout } = await ally(...provider(), '--once', 'scheduler', '--no-session');
+    expect({ code, stdout }).toEqual({ code: 0, stdout: 'Fixture answer\n' });
+    expect(asked.at(-1)).toContain('scheduler');
+    // Which is what --no-session is for.
+    expect((await ally('--session-list')).stdout).toBe('No sessions in this project\n');
+  });
+
+  it('goes on with a session by its id', async () => {
+    await ally(...provider(), '--once', 'the first message', '--session-id', 'mine');
+    expect((await ally('--session-list')).stdout).toContain('mine');
+    expect(await ally(...provider(), '--once', 'the second message', '--resume', 'mine')).toMatchObject({ code: 0 });
+    expect(asked.at(-1)).toContain('the first message');
+    expect(asked.at(-1)).toContain('the second message');
+  });
+});

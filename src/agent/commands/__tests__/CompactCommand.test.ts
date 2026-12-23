@@ -1,17 +1,17 @@
 import { expect, it, vi } from 'vitest';
-import { CompactCommand } from '../CompactCommand.js';
+import { commandSession } from './helpers/commandSession.js';
 
-const run = (requestCompaction: () => Promise<unknown>) =>
-  new CompactCommand().execute(['keep', 'the', 'plan'], [], {} as never, { route: { agent: { requestCompaction } } } as never);
+const compact = (requestCompaction: () => Promise<unknown>) =>
+  commandSession({}, { requestCompaction }).run('/compact keep  the "plan"', 'child');
 
-it('compacts the conversation it was typed in, with the instructions', async () => {
+it('compacts the conversation it was typed in, with the instructions as they were typed', async () => {
   const requestCompaction = vi.fn(async () => ({}));
-  expect(await run(requestCompaction)).toEqual({ kind: 'none' });
-  expect(requestCompaction).toHaveBeenCalledExactlyOnceWith({ customInstructions: 'keep the plan' });
+  expect(await compact(requestCompaction)).toEqual({ kind: 'none' });
+  expect(requestCompaction).toHaveBeenCalledExactlyOnceWith({ customInstructions: 'keep  the "plan"' });
 });
 
 it('reports a failure as an error and an interruption as what the user did', async () => {
-  expect(await run(async () => { throw new Error('no room'); })).toEqual({ kind: 'error', message: expect.stringContaining('no room') });
-  const interrupted = await run(async () => { throw new DOMException('stopped', 'AbortError'); });
-  expect(interrupted).toEqual({ kind: 'notice', text: 'Compaction interrupted' });
+  expect(await compact(async () => { throw new Error('no room'); })).toEqual({ kind: 'error', message: 'no room' });
+  expect(await compact(async () => { throw new DOMException('stopped', 'AbortError'); }))
+    .toEqual({ kind: 'notice', text: 'Compaction interrupted' });
 });

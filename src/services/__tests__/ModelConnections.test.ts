@@ -7,7 +7,7 @@ import { ConfigManager } from '../ConfigManager.js';
 import { CompletionProvider } from '../CompletionProvider.js';
 import { choose, saveConnection } from '../ModelConnections.js';
 import { discover, groupModels } from '../modelCatalog.js';
-import { ModelCommand } from '../../agent/commands/ModelCommand.js';
+import { commandSession } from '../../agent/commands/__tests__/helpers/commandSession.js';
 import { providerPinsConversation } from '../../config/providers.js';
 import { connections, selection, route, type Connection } from '../../config/modelConnections.js';
 import { createModelClient } from '../../llm/createModelClient.js';
@@ -75,17 +75,17 @@ it('imports the flat connection, encrypts both credentials and restores independ
 });
 
 it('combines live catalogs and resolves unique names, requiring disambiguation for duplicates', async () => {
-  const command = new ModelCommand();
+  const { run } = commandSession({}, {}, registry);
   expect(groupModels(await discover(manager.getConfig()))).toEqual([
     ['alias', ['B']],
     ['shared', ['default', 'B']],
   ]);
-  const completion = new CompletionProvider(manager);
+  const completion = new CompletionProvider(registry);
   expect((await completion.getCompletions('/model al', 9)).map(c => c.value)).toContain('alias');
-  expect(resultText(await command.execute(['shared'], [], registry))).toContain('--connection');
-  await command.execute(['alias'], [], registry);
+  expect(resultText(await run('/model shared'))).toContain('--connection');
+  await run('/model alias');
   expect(manager.getConfig().endpoint).toBe(b.endpoint);
-  await command.execute(['service', 'shared', '--connection', 'default'], [], registry);
+  await run('/model background shared --connection default');
   expect(route(manager.getConfig(), 'service').preferred.endpoint).toBe('http://a');
 });
 
@@ -241,8 +241,9 @@ it('keeps live requests on their original route during a configuration change', 
 });
 
 it('pins vision independently and protects its destination across edits and restarts', async () => {
-  const command = new ModelCommand();
-  await command.execute(['vision', 'observer', '--connection', 'B'], [], registry);
+  const { run, confirm } = commandSession({}, {}, registry);
+  // It is asked about, because no connection lists it.
+  await confirm('/model vision observer --connection B');
   expect(manager.getConfig().model_connections?.vision).toEqual({connection:'B',model:'observer'});
   expect(manager.getConfig().model).toBe('shared');
   await expect(saveConnection(registry,'B',{ ...b, endpoint:'http://other' })).rejects.toThrow(/vision/);
@@ -251,7 +252,7 @@ it('pins vision independently and protects its destination across edits and rest
   const reloaded = new ConfigManager(join(dir, 'config.json'));
   await reloaded.initialize();
   expect(reloaded.getConfig().model_connections?.vision?.connection).toBe('studio');
-  await command.execute(['vision','--reset'], [], registry);
+  await run('/model vision --reset');
   expect(manager.getConfig().model_connections?.vision).toBeUndefined();
   await saveConnection(registry,'studio');
 });

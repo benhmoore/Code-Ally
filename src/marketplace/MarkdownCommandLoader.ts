@@ -1,136 +1,58 @@
 /**
- * MarkdownCommandLoader - Discovers and loads commands/*.md files from installed plugins
- * as dynamic slash commands.
- *
- * Each .md file becomes a DynamicPluginCommand:
- * - Command name = filename without .md (e.g., rt.md -> /rt)
- * - YAML frontmatter parsed for allowed-tools
- * - Body = markdown template with $ARGUMENTS placeholder
+ * Slash commands of a plugin. Each `commands/<name>.md` is one: its text is the
+ * prompt, with `$ARGUMENTS` where the arguments go.
  */
-
-import { readdir, readFile } from 'fs/promises';
-import { join, basename } from 'path';
+import { readdir, readFile } from 'node:fs/promises';
+import { join, basename } from 'node:path';
+import type { CommandSpec } from '@agent/commands/spec.js';
+import { action } from '@agent/commands/spec.js';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
 import { parseFrontmatterYAML, extractFrontmatter } from '../utils/yamlUtils.js';
-import { Command } from '../agent/commands/Command.js';
-import { report, type CommandResult } from '@agent/commands/CommandResult.js';
-import type { Message } from '../types/index.js';
-import type { ServiceRegistry } from '../services/ServiceRegistry.js';
-import type { PluginManager } from './PluginManager.js';
 
-/**
- * A dynamic slash command loaded from a plugin's commands/*.md file.
- */
-export class DynamicPluginCommand extends Command {
-  readonly name: string;
-  readonly description: string;
-  readonly pluginName: string;
-  private readonly body: string;
-  readonly allowedTools: string[];
+const ARGUMENTS = 'arguments';
 
-  constructor(
-    commandName: string,
-    pluginName: string,
-    description: string,
-    body: string,
-    allowedTools: string[]
-  ) {
-    super();
-    this.name = `/${commandName}`;
-    this.pluginName = pluginName;
-    this.description = description || `Plugin command from ${pluginName}`;
-    this.body = body;
-    this.allowedTools = allowedTools;
-  }
-
-  async execute(
-    args: string[],
-    _messages: Message[],
-    _serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    return report(this.body.replace(/\$ARGUMENTS/g, args.join(' ')));
-  }
+/** A list, or names with commas between them. A comma inside parentheses belongs to the name. */
+function toolList(value: unknown): string[] {
+  const names = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/,(?![^(]*\))/) : [];
+  return names.flatMap(name => typeof name === 'string' && name.trim() ? [name.trim()] : []);
 }
 
-export class MarkdownCommandLoader {
-  /**
-   * Load all commands from a single plugin's commands/ directory.
-   */
-  async loadCommandsFromPlugin(
-    installPath: string,
-    pluginName: string
-  ): Promise<DynamicPluginCommand[]> {
-    const commandsDir = join(installPath, 'commands');
-    const commands: DynamicPluginCommand[] = [];
+export function markdownCommand(name: string, pluginName: string, content: string): CommandSpec {
+  const parsed = extractFrontmatter(content);
+  const { description, 'allowed-tools': tools } = parsed ? parseFrontmatterYAML(parsed.frontmatter) : {} as Record<string, unknown>;
+  const template = (parsed?.body ?? content).trim();
+  const allowedTools = toolList(tools);
+  return {
+    name: name.toLowerCase(),
+    description: typeof description === 'string' && description ? description : `Command of the plugin ${pluginName}`,
+    category: 'Plugins',
+    scope: 'primary-conversation',
+    actions: [action({
+      args: [{ name: ARGUMENTS, optional: true, rest: true }],
+      // A function, as `$&` in what was typed is text and not a pattern.
+      run: ({ arguments: typed = '' }) => ({ kind: 'submit', prompt: template.replace(/\$ARGUMENTS/g, () => typed), allowedTools }),
+    })],
+  };
+}
 
-    let files: string[];
+/** The commands in the folder of a plugin. A file that cannot be read is left out. */
+export async function loadPluginCommands(installPath: string, pluginName: string): Promise<CommandSpec[]> {
+  const folder = join(installPath, 'commands');
+  // Most plugins have none.
+  const files = await readdir(folder).catch(() => []);
+  const commands = await Promise.all(files.filter(file => file.endsWith('.md')).sort().map(async file => {
+    const name = basename(file, '.md');
+    if (/[\s/\p{Cc}]/u.test(name)) {
+      logger.warn(`[PLUGINS] "${file}" of ${pluginName} cannot be the name of a command`);
+      return undefined;
+    }
     try {
-      files = await readdir(commandsDir);
-    } catch {
-      // No commands/ directory -- that's fine
-      return [];
+      return markdownCommand(name, pluginName, await readFile(join(folder, file), 'utf-8'));
+    } catch (error) {
+      logger.warn(`[PLUGINS] Could not read the command "${file}" of ${pluginName}: ${formatError(error)}`);
+      return undefined;
     }
-
-    for (const file of files) {
-      if (!file.endsWith('.md')) continue;
-
-      const commandName = basename(file, '.md');
-      const filePath = join(commandsDir, file);
-
-      try {
-        const content = await readFile(filePath, 'utf-8');
-        const parsed = extractFrontmatter(content);
-
-        let body: string;
-        let allowedTools: string[] = [];
-        let description = '';
-
-        if (parsed) {
-          body = parsed.body;
-          const frontmatter = parseFrontmatterYAML(parsed.frontmatter);
-          if (frontmatter['allowed-tools'] && Array.isArray(frontmatter['allowed-tools'])) {
-            allowedTools = frontmatter['allowed-tools'];
-          }
-          if (frontmatter.description) {
-            description = frontmatter.description;
-          }
-        } else {
-          body = content;
-        }
-
-        commands.push(
-          new DynamicPluginCommand(commandName, pluginName, description, body, allowedTools)
-        );
-
-        logger.debug(`[MarkdownCommandLoader] Loaded command '/${commandName}' from plugin '${pluginName}'`);
-      } catch (error) {
-        logger.warn(
-          `[MarkdownCommandLoader] Failed to load command '${file}' from '${pluginName}': ${formatError(error)}`
-        );
-      }
-    }
-
-    return commands;
-  }
-
-  /**
-   * Load all commands from all enabled installed plugins.
-   */
-  async loadAllPluginCommands(
-    pluginManager: PluginManager
-  ): Promise<DynamicPluginCommand[]> {
-    const allCommands: DynamicPluginCommand[] = [];
-
-    for (const plugin of pluginManager.getEnabledPlugins()) {
-      const commands = await this.loadCommandsFromPlugin(
-        plugin.installPath,
-        plugin.pluginName
-      );
-      allCommands.push(...commands);
-    }
-
-    logger.debug(`[MarkdownCommandLoader] Loaded ${allCommands.length} total plugin command(s)`);
-    return allCommands;
-  }
+  }));
+  return commands.filter(command => command !== undefined);
 }

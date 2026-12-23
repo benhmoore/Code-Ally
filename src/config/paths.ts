@@ -62,6 +62,9 @@ export const ALLY_HOME = process.env.ALLY_DATA_DIR
  */
 export const COMMAND_HISTORY_FILE = join(ALLY_HOME, 'command_history');
 
+/** What `/debug` saves to files (shared across profiles). */
+export const EXPORTS_DIR = join(ALLY_HOME, 'exports');
+
 /** Downloaded model prices (shared across profiles). */
 export const MODEL_PRICES_FILE = join(ALLY_HOME, 'model-prices.json');
 

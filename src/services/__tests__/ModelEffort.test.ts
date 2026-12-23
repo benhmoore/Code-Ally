@@ -6,8 +6,6 @@ import { ServiceRegistry } from '../ServiceRegistry.js';
 import { ConfigManager } from '../ConfigManager.js';
 import { applyRuntimeConfigUpdates } from '../RuntimeConfigSync.js';
 import { choose, saveConnection, setEffort } from '../ModelConnections.js';
-import { ModelCommand, parseModelArgs } from '../../agent/commands/ModelCommand.js';
-import { CompletionProvider } from '../CompletionProvider.js';
 import {
   modelEffort,
   route,
@@ -21,6 +19,7 @@ import { validateConfigValue, DEFAULT_CONFIG } from '../../config/defaults.js';
 import { offeredEfforts } from '../../llm/ProviderAdapter.js';
 import { createModelClient } from '../../llm/createModelClient.js';
 import type { Config } from '../../types/index.js';
+import { commandSession } from '@agent/commands/__tests__/helpers/commandSession.js';
 import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
 
 vi.mock('../../config/paths.js', async original => ({
@@ -210,66 +209,38 @@ describe('live model switching', () => {
   });
 
   describe('/model effort commands', () => {
-    const run = (...args: string[]) => new ModelCommand().execute(args, [], registry);
+    let run: (args: string) => Promise<string>;
+    beforeEach(() => {
+      const session = commandSession({}, {}, registry);
+      run = async args => resultText(await session.run(`/model ${args}`));
+    });
 
     it('sets an effort with a model and connection and validates it against the offered levels', async () => {
-      const bad = await run(large.model, '--connection', 'default', '--effort', 'max');
-      expect(resultText(bad)).toMatch(/offers low, medium, high/);
+      expect(await run(`${large.model} --connection default --effort max`)).toMatch(/offers low, medium, high/);
       expect(manager.getConfig().model).toBe(small.model);
-      expect(resultText(await run(large.model, '--connection', 'default', '--effort', 'turbo'))).toMatch(/Unknown reasoning effort/);
-      const ok = await run(large.model, '--effort', 'high', '--connection', 'default');
-      expect(resultText(ok)).toContain('effort high');
+      expect(await run(`${large.model} --connection default --effort turbo`)).toMatch(/Unknown reasoning effort "turbo"/);
+      expect(await run(`${large.model} --effort High --connection default`)).toContain('effort high');
       expect(manager.getConfig().model).toBe(large.model);
       expect(modelEffort(manager.getConfig(), large)).toBe('high');
     });
 
     it('works without --connection on a configuration with a single endpoint', async () => {
       await manager.setValues({ model_connections: null });
-      const ok = await run(large.model, '--effort', 'medium');
-      expect(resultText(ok)).toContain('effort medium');
+      expect(await run(`${large.model} --effort medium`)).toContain('effort medium');
       expect(modelEffort(manager.getConfig(), large)).toBe('medium');
     });
 
     it('changes only the current model with /model effort and clears with default', async () => {
-      expect(resultText(await run('effort', 'high'))).toContain('Reasoning effort · high');
+      expect(await run('effort high')).toContain('Reasoning effort · high');
       expect(modelEffort(manager.getConfig(), small)).toBe('high');
-      expect(resultText(await run('effort', 'xhigh'))).toMatch(/offers low, medium, high/);
-      expect(resultText(await run('effort', 'default'))).toContain('Model default');
+      expect(await run('effort xhigh')).toMatch(/offers low, medium, high/);
+      expect(await run('effort huge')).toMatch(/Unknown reasoning effort/);
+      expect(await run('effort default')).toContain('Model default');
       expect(modelEffort(manager.getConfig(), small)).toBeUndefined();
-      expect(resultText(await run('effort'))).toMatch(/Offered: default, low, medium, high/);
-      expect(resultText(await run('--effort', 'low'))).toContain('low');
+      expect(await run('effort')).toMatch(/Offered: default, low, medium, high/);
+      expect(await run('--effort low')).toContain('low');
       expect(modelEffort(manager.getConfig(), small)).toBe('low');
     });
-
-    it('completes effort levels', async () => {
-      const completion = new CompletionProvider(manager);
-      const values = (input: string) => completion.getCompletions(input, input.length).then(list => list.map(c => c.value));
-      expect(await values('/model effort ')).toEqual(['default', 'low', 'medium', 'high', 'xhigh', 'max']);
-      expect(await values('/model foo --effort x')).toEqual(['xhigh']);
-    });
-  });
-});
-
-describe('parseModelArgs', () => {
-  it('extracts flags anywhere and the role and model name', () => {
-    expect(parseModelArgs(['service', 'a', 'b', '--effort', 'High', '--connection', 'X'])).toEqual({
-      role: 'service', model: 'a b', connection: 'X', effort: 'high', effortOnly: false,
-    });
-    expect(parseModelArgs(['--connection', 'X', 'm'])).toMatchObject({ role: 'ally', model: 'm', connection: 'X' });
-  });
-
-  it('recognizes the effort subcommand, optionally with a role', () => {
-    expect(parseModelArgs(['effort', 'max'])).toMatchObject({ effortOnly: true, effort: 'max', model: '' });
-    expect(parseModelArgs(['vision', 'effort', 'default'])).toMatchObject({ role: 'vision', effortOnly: true, effort: 'default' });
-    expect(parseModelArgs(['effort']).effortOnly).toBe(true);
-    expect(parseModelArgs(['effort']).effort).toBeUndefined();
-  });
-
-  it('rejects missing flag values and unknown levels', () => {
-    expect(parseModelArgs(['m', '--effort']).error).toMatch(/Usage/);
-    expect(parseModelArgs(['m', '--effort', '--connection', 'x']).error).toMatch(/Usage/);
-    expect(parseModelArgs(['m', '--effort', 'huge']).error).toMatch(/Unknown reasoning effort/);
-    expect(parseModelArgs(['effort', 'huge']).error).toMatch(/Unknown reasoning effort/);
   });
 });
 

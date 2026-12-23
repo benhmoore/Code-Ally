@@ -1,4 +1,4 @@
-import { TaskCommand } from '@agent/commands/TaskCommand.js';
+import { processesCommand } from '@agent/commands/ProcessesCommand.js';
 import { ActivityEventType } from '@shared/index.js';
 import type { PageSource } from '../pages/page.js';
 import { formatDuration } from '../utils/timeUtils.js';
@@ -17,7 +17,7 @@ export const processesPage = ({ registry }: SurfaceContext): PageSource => ({
       rows: manager.listProcesses().filter(process => process.status !== 'exited').map(({ id, command, startTime, status }) => ({
         id, label: command, meta: `running ${formatDuration(Date.now() - startTime)}`, detail: id,
         unavailable: status === 'stopping' ? 'stopping' : undefined,
-        run: { label: 'stop', run: () => runCommand(new TaskCommand(), registry, ['kill', id], 'root') },
+        run: { label: 'stop', run: () => runCommand(registry, processesCommand, 'stop', { id }, 'root') },
       })),
     };
   },

@@ -1,184 +1,77 @@
-/**
- * TodoCommand - Manage session todo list
- *
- * Provides subcommands for adding, completing, and clearing todos.
- * Interactive sessions open the manager. /todo list prints the numbered list.
- */
-
-import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
-import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
-import type { TodoManager } from '@services/TodoManager.js';
-import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata, Interaction } from './types.js';
+import type { TodoItem, TodoManager } from '@services/TodoManager.js';
 import { plural } from '@ui/theme/format.js';
-import { GLYPHS, SPINNERS } from '@ui/theme/glyphs.js';
+import { GLYPHS } from '@ui/theme/glyphs.js';
+import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
+import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 
-export class TodoCommand extends Command {
-  static readonly metadata: CommandMetadata = {
-    name: '/todo',
-    description: 'Manage todo list',
-    helpCategory: 'Todos',
-    subcommands: [
-      { name: 'list', description: 'List todos with their completion numbers' },
-      { name: 'add', description: 'Add a todo', args: '<task>' },
-      { name: 'complete', description: 'Complete a todo', args: '<n>' },
-      { name: 'clear', destructive: true, description: 'Clear completed todos' },
-      { name: 'clear all', destructive: true, description: 'Clear all todos' },
-    ],
-  };
+const todosOf = (context: CommandContext) => service(context, 'todo_manager', 'The todo list');
 
-  static {
-    CommandRegistry.register(TodoCommand.metadata);
-  }
-
-  readonly name = TodoCommand.metadata.name;
-  readonly description = TodoCommand.metadata.description;
-
-  async execute(
-    args: string[],
-    _messages: Message[],
-    serviceRegistry: ServiceRegistry,
-    context?: Interaction,
-  ): Promise<CommandResult> {
-    if (!args.length && context?.interactive) {
-      return open({ kind: 'todos' });
-    }
-    const argString = args.join(' ').trim();
-
-    if (!argString || argString.toLowerCase() === 'list') {
-      return await this.handleTodoShow(serviceRegistry);
-    }
-
-    // Parse subcommand
-    const parts = argString.split(/\s+/);
-    const subcommand = parts[0];
-
-    if (!subcommand) {
-      return failure('Invalid todo command');
-    }
-
-    // Get TodoManager
-    const todoManager = serviceRegistry.get('todo_manager');
-
-    if (!todoManager) {
-      return failure('Todo manager not available.');
-    }
-
-    // Route to subcommand handlers
-    switch (subcommand.toLowerCase()) {
-      case 'add':
-        return this.handleTodoAdd(todoManager, parts.slice(1).join(' '));
-
-      case 'complete':
-        if (parts.length !== 2) return failure('Usage: /todo complete <index>');
-        return this.handleTodoComplete(todoManager, parts.length > 1 ? parts[1] : undefined);
-
-      case 'clear': {
-        if (parts.length > 2 || (parts[1] && parts[1].toLowerCase() !== 'all')) return failure('Usage: /todo clear [all]');
-        const clearAll = parts.length > 1 && parts[1]?.toLowerCase() === 'all';
-        return this.handleTodoClear(todoManager, clearAll, context);
-      }
-
-      default:
-        return failure(`Unknown todo subcommand: ${subcommand}. Type /help for usage.`);
-    }
-  }
-
-  /**
-   * Show the todo list with in-progress, pending, and completed sections
-   */
-  private async handleTodoShow(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
-    const todoManager = serviceRegistry.get('todo_manager');
-
-    if (!todoManager) {
-      return failure('Todo manager not available.');
-    }
-
-    const todos = todoManager.getTodos();
-
-    if (todos.length === 0) {
-      return report('No todos. Use `/todo add <task>` to add one.');
-    }
-
-    // Use the same ordering as completeTodoByIndex, including in-progress items.
-    const unfinished = todos.filter(todo => todo.status !== 'completed');
-    const completed = todoManager.getCompletedTodos();
-    let output = '**Todos**\n\n';
-    unfinished.forEach((todo, index) => {
-      output += "`" + index + "` " + (todo.status === 'in_progress' ? SPINNERS.arc[0] : GLYPHS.todo) + ' ' + todo.task + '\n';
-    });
-
-    // Show completed tasks
-    if (completed.length > 0) {
-      output += '**Completed**\n';
-      completed.forEach(todo => {
-        output += `${GLYPHS.todoDone} ${todo.task}\n`;
-      });
-    }
-
-    return report(output);
-  }
-
-  /**
-   * Add a new todo to the list
-   */
-  private async handleTodoAdd(todoManager: TodoManager, task: string): Promise<CommandResult> {
-    if (!task || task.trim() === '') {
-      return failure('Task description required. Usage: /todo add <task>');
-    }
-
-    const newTodo = todoManager.createTodoItem(task.trim(), 'pending');
-    const todos = todoManager.getTodos();
-    todos.push(newTodo);
-    todoManager.setTodos(todos);
-
-    return notice(`Todo added: ${task.trim()}`);
-  }
-
-  /**
-   * Complete a todo by index
-   */
-  private async handleTodoComplete(
-    todoManager: TodoManager,
-    indexStr: string | undefined
-  ): Promise<CommandResult> {
-    if (!indexStr) {
-      return failure('Index required. Usage: /todo complete <index>');
-    }
-
-    const index = Number(indexStr);
-
-    if (!/^\d+$/.test(indexStr) || !Number.isSafeInteger(index)) {
-      return failure('Invalid index. Use /todo list to see indices.');
-    }
-
-    const completedTodo = todoManager.completeTodoByIndex(index);
-
-    if (!completedTodo) {
-      return failure(`No unfinished todo at index ${index}. Use /todo to see current list.`);
-    }
-
-    return notice(`Completed: ${completedTodo.task}`);
-  }
-
-  /**
-   * Clear completed or all todos
-   */
-  private async handleTodoClear(
-    todoManager: TodoManager,
-    clearAll: boolean,
-    context?: Interaction,
-  ): Promise<CommandResult> {
-    const todos = clearAll ? todoManager.getTodos() : todoManager.getCompletedTodos();
-    if (!todos.length) return notice(clearAll ? 'No todos to clear' : 'No completed todos to clear');
-    const unfinished = todos.filter(todo => todo.status !== 'completed').length;
-    return this.askFirst(context, {
-      question: clearAll ? 'Clear all todos?' : 'Clear completed todos?',
-      effect: `${plural(todos.length, 'todo')} will be removed from the list${unfinished ? `, ${unfinished} of them unfinished` : ''}.`,
-      verb: 'Clear',
-      details: { text: todos.map(todo => `${todo.status === 'completed' ? GLYPHS.todoDone : GLYPHS.todo} ${todo.task}`).join('\n') },
-    }, async () => notice(`Cleared ${plural(todoManager.clearTodos(clearAll), 'todo')}`));
-  }
+/** By what it is and not by where it stands, because Ally changes the list too. */
+export function completeTodo(todos: TodoManager, { id }: TodoItem): CommandResult {
+  const completed = todos.completeTodoById(id);
+  return completed ? notice(`Completed ${completed.task}`) : failure('This todo is no longer in the list');
 }
+
+export const todoCommand: CommandSpec = {
+  name: 'todo',
+  description: 'See and change the todo list',
+  category: 'Todos',
+  scope: 'primary-conversation',
+  actions: [
+    action({ run: () => open({ kind: 'todos' }) }),
+    action({
+      name: 'list',
+      description: 'List the todos with their numbers',
+      run(_, context) {
+        const todos = todosOf(context);
+        const unfinished = todos.getIncompleteTodos();
+        const completed = todos.getCompletedTodos();
+        if (!unfinished.length && !completed.length) return report('No todos yet. Use `/todo add <task>` to add one.');
+        return report([
+          '**Todos**', '',
+          ...unfinished.map(({ task, status }, index) => `${index + 1}. ${task}${status === 'in_progress' ? ' (in progress)' : ''}`),
+          ...(completed.length ? ['', '**Completed**', '', ...completed.map(({ task }) => `- ${GLYPHS.todoDone} ${task}`)] : []),
+        ].join('\n'));
+      },
+    }),
+    action({
+      name: 'add',
+      description: 'Add a todo',
+      args: [{ name: 'task', rest: true }],
+      run({ task }, context) {
+        todosOf(context).addTodos([task]);
+        return notice(`Added ${task}`);
+      },
+    }),
+    action({
+      name: 'complete',
+      description: 'Complete a todo by its number in the list',
+      args: [{ name: 'number' }],
+      run({ number }, context) {
+        const todos = todosOf(context);
+        const unfinished = todos.getIncompleteTodos();
+        const chosen = /^\d+$/.test(number) ? unfinished[Number(number) - 1] : undefined;
+        if (chosen) return completeTodo(todos, chosen);
+        return failure(unfinished.length ? `No open todo ${number}. Use a number from 1 to ${unfinished.length}.` : 'There are no open todos');
+      },
+    }),
+    action({
+      name: 'clear',
+      description: 'Clear the completed todos, or all of them',
+      args: [{ name: 'all', optional: true, complete: ['all'] }],
+      run({ all }, context) {
+        if (all && all.toLowerCase() !== 'all') return failure(`Unexpected "${all}"`, '/todo clear [all]');
+        const todos = todosOf(context);
+        const cleared = all ? todos.getTodos() : todos.getCompletedTodos();
+        if (!cleared.length) return notice(all ? 'There are no todos' : 'There are no completed todos');
+        const unfinished = cleared.filter(({ status }) => status !== 'completed').length;
+        return ask({
+          question: all ? 'Clear all todos?' : 'Clear completed todos?',
+          effect: `${plural(cleared.length, 'todo')} will be removed from the list${unfinished ? `, ${unfinished} of them unfinished` : ''}.`,
+          verb: 'Clear',
+          details: { text: cleared.map(({ status, task }) => `${status === 'completed' ? GLYPHS.todoDone : GLYPHS.todo} ${task}`).join('\n') },
+        }, async () => notice(`Cleared ${plural(todos.clearTodos(!!all), 'todo')}`));
+      },
+    }),
+  ],
+};

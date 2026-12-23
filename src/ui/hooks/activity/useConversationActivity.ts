@@ -18,7 +18,7 @@ export function useConversationActivity(state: AppState, actions: AppActions, ag
         .activeToolCalls.find(item => item.id === event.id);
       if (call)
         ServiceRegistry.getInstance()
-          .getToolCallHistory()
+          .get('tool_call_history')
           ?.addCall({
             ...call,
             status: toolEndStatus(event.data.success, event.data.result?.error_type),

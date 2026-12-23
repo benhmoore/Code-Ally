@@ -1,60 +1,33 @@
-/**
- * FocusCommand - Set focus to a specific path or directory
- *
- * Restricts file operations to a specific directory or path.
- */
+import { failure, notice, report } from './CommandResult.js';
+import { unquote } from './parseArgs.js';
+import { action, service, type CommandSpec } from './spec.js';
 
-import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
-import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { failure, notice, report, type CommandResult } from './CommandResult.js';
-import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
-
-export class FocusCommand extends Command {
-  static readonly metadata: CommandMetadata = {
-    name: '/focus',
-    description: 'Set focus to a specific path',
-    helpCategory: 'Project',
-    completion: { enterBehavior: 'insert', path: 'directory' },
-    subcommands: [
-      { name: '<path>', description: 'Set focus to directory' },
-    ],
-  };
-
-  static {
-    CommandRegistry.register(FocusCommand.metadata);
-  }
-
-  readonly name = FocusCommand.metadata.name;
-  readonly description = FocusCommand.metadata.description;
-
-  async execute(
-    args: string[],
-    _messages: Message[],
-    serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    const focusManager = serviceRegistry.get('focus_manager');
-    if (!focusManager) {
-      return failure('Focus feature not available');
-    }
-
-    const path = args.join(' ').trim();
-
-    if (!path) {
-      const focused = focusManager.isFocused();
-
-      if (focused) {
-        const display = focusManager.getFocusDisplay();
-        return report(
-          `Currently focused on: ${display}\n\nUsage:\n  /focus <path>  - Set focus\n  /defocus       - Clear focus`
-        );
-      } else {
-        return report('No focus is currently set.\n\nUsage: /focus <path>');
-      }
-    }
-
-    const result = await focusManager.setFocus(path);
-    return result.success ? notice(result.message) : failure(result.message);
-  }
-}
+export const focusCommand: CommandSpec = {
+  name: 'focus',
+  description: 'Limit file access to one directory',
+  category: 'Project',
+  scope: 'primary-conversation',
+  actions: [
+    action({
+      args: [{ name: 'path', optional: true, rest: true, complete: 'directory' }],
+      async run({ path }, context) {
+        const focus = service(context, 'focus_manager', 'Focus');
+        if (!path) {
+          return report(focus.isFocused()
+            ? `Focused on ${focus.getFocusDisplay()}. Use \`/focus clear\` to work in the whole project again.`
+            : 'No focus is set. Use `/focus <path>` to set one.');
+        }
+        const { success, message } = await focus.setFocus(unquote(path));
+        return success ? notice(message) : failure(message);
+      },
+    }),
+    action({
+      name: 'clear',
+      description: 'Work in the whole project again',
+      run(_, context) {
+        const { success, message } = service(context, 'focus_manager', 'Focus').clearFocus();
+        return success ? notice(message) : failure(message);
+      },
+    }),
+  ],
+};

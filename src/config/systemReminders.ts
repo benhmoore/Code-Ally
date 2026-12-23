@@ -282,22 +282,6 @@ otherwise continue directly.`,
       persist: false,
     },
 
-    /** Agent task context - explains delegated agent's purpose (PERSISTENT) */
-    // PERSIST: true - Persistent: Explains delegated agent's purpose and constraints
-    // Kept throughout agent's entire lifecycle to maintain role clarity
-    AGENT_TASK_CONTEXT: {
-      text: (agentType: string, taskPrompt: string, maxDuration: string | null, thoroughness: string) => {
-        let context = `This is a delegated ${agentType} agent created for:\n\n"${taskPrompt}"`;
-        if (maxDuration) {
-          context += `\n\nTime budget: ${maxDuration}`;
-        }
-        context += `\nThoroughness: ${thoroughness}`;
-        context += '\n\nStay focused on this task. Provide findings and recommendations.';
-        return context;
-      },
-      persist: true,
-    },
-
     /** Plan acceptance notification */
     // PERSIST: false - Ephemeral: One-time notification about plan activation
     // Cleaned up after turn since agent should acknowledge and move on

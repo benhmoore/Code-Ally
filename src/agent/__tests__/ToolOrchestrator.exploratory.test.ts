@@ -454,7 +454,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       const delegated = new ToolOrchestrator(tm, activityStream, mockAgent, {
         ...agentConfig,
         isDelegatedAgent: true,
-        agentType: 'task',
+        agentType: 'agent',
       });
 
       const result = await (delegated as any).executeSingleTool(createToolCall('memory'));

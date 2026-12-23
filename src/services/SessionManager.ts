@@ -11,6 +11,7 @@
  * - Current session tracking
  */
 
+import { UserError } from '../utils/UserError.js';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { createHash } from 'crypto';
@@ -39,6 +40,8 @@ export interface SessionManagerConfig {
   maxSessions?: number;
   /** Override the sessions storage directory (primarily for tests) */
   sessionsDir?: string;
+  /** False leaves a conversation unsaved until it is given a session. */
+  createsSessions?: boolean;
 }
 
 /**
@@ -58,6 +61,7 @@ export class SessionManager implements IService {
   private sessionCreationInFlight: Promise<string> | null = null;
   private sessionsDir: string;
   private maxSessions: number;
+  readonly createsSessions: boolean;
 
   // Write queue to serialize file operations and prevent race conditions
   // Uses pure promise chaining - each new write waits for the previous one to complete
@@ -86,6 +90,7 @@ export class SessionManager implements IService {
     // by project path, so conversation history stays out of the working tree.
     this.sessionsDir = config.sessionsDir ?? getProjectSessionsDir();
     this.maxSessions = config.maxSessions ?? BUFFER_SIZES.MAX_SESSIONS_DEFAULT;
+    this.createsSessions = config.createsSessions ?? true;
   }
 
   /**
@@ -250,7 +255,7 @@ export class SessionManager implements IService {
   /** Session identities are single path components, never caller-supplied paths. */
   private getSessionDirectory(sessionName: string): string {
     if (!sessionName || sessionName.toLowerCase() === 'history' || sessionName === '.' || sessionName === '..' || /[/\\\0]/.test(sessionName)) {
-      throw new Error('Invalid session identifier');
+      throw new UserError(`"${sessionName}" cannot be the name of a session`);
     }
     return join(this.sessionsDir, sessionName);
   }
@@ -933,7 +938,7 @@ export class SessionManager implements IService {
    * avoiding multiple file reads during session resume.
    *
    * @param sessionName - Name of the session
-   * @returns Object containing messages, todos, idle messages, project context, and additional directories
+   * @returns Object containing messages, todos, project context, and additional directories
    */
   async getSessionData(sessionName: string): Promise<{
     messages: Message[];
@@ -942,7 +947,6 @@ export class SessionManager implements IService {
     checkpoint: ConversationCheckpointV1 | null;
     providerState: ProviderCheckpointState;
     todos: TodoItem[];
-    idleMessages: string[];
     projectContext: Session['project_context'] | null;
     metadata: Session['metadata'] | null;
     additional_directories: string[];
@@ -980,7 +984,6 @@ export class SessionManager implements IService {
         ? session.provider_state ?? checkpoint.providerState
         : { kind: 'chat' },
       todos: session.todos ?? [],
-      idleMessages: session.idle_messages ?? [],
       projectContext: session.project_context ?? null,
       metadata: session.metadata ?? null,
       additional_directories: session.additional_directories ?? [],
@@ -1204,22 +1207,6 @@ export class SessionManager implements IService {
   }
 
   /**
-   * Get idle messages from a session
-   *
-   * @param sessionName - Name of the session (defaults to current session)
-   * @returns Array of idle messages
-   */
-  async getIdleMessages(sessionName?: string): Promise<string[]> {
-    const name = sessionName ?? this.currentSession;
-    if (!name) return [];
-
-    const session = await this.loadSessionManifest(name);
-    const messages = session?.idle_messages ?? [];
-    logger.debug(`[SESSION] getIdleMessages for ${name}: ${messages.length} messages - ${JSON.stringify(messages.slice(0, 3))}...`);
-    return messages;
-  }
-
-  /**
    * Get project context from a session
    *
    * @param sessionName - Name of the session (defaults to current session)
@@ -1413,14 +1400,13 @@ export class SessionManager implements IService {
   async autoSaveFromOwner(
     readMessages: () => readonly Message[],
     todos?: TodoItem[],
-    idleMessages?: string[],
     projectContext?: Session['project_context'],
     additionalDirectories?: string[],
     transcript: readonly Message[] = [],
     checkpoint?: ConversationCheckpointV1,
     providerState?: ProviderCheckpointState,
   ): Promise<boolean> {
-    return this.autoSave([], todos, idleMessages, projectContext, additionalDirectories,
+    return this.autoSave([], todos, projectContext, additionalDirectories,
       transcript, checkpoint, providerState, readMessages);
   }
 
@@ -1433,7 +1419,6 @@ export class SessionManager implements IService {
    *
    * @param messages - Current conversation messages
    * @param todos - Current todos
-   * @param idleMessages - Idle message queue
    * @param projectContext - Project context
    * @param additionalDirectories - Additional directories added to accessible scope
    * @returns True if save was queued/completed successfully
@@ -1441,7 +1426,6 @@ export class SessionManager implements IService {
   async autoSave(
     messages: readonly Message[],
     todos?: TodoItem[],
-    idleMessages?: string[],
     projectContext?: Session['project_context'],
     additionalDirectories?: string[],
     transcript: readonly Message[] = messages,
@@ -1473,10 +1457,6 @@ export class SessionManager implements IService {
       }
       if (todos !== undefined) {
         updates.todos = todos;
-      }
-      if (idleMessages !== undefined) {
-        logger.debug(`[SESSION] Saving ${idleMessages.length} idle messages: ${JSON.stringify(idleMessages.slice(0, 3))}...`);
-        updates.idle_messages = idleMessages;
       }
       if (projectContext !== undefined) {
         updates.project_context = projectContext;

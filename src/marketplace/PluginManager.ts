@@ -5,9 +5,8 @@
  * is tracked in installed_plugins.json with version, path, and enabled state.
  */
 
-import { readFile, mkdir, rm, cp, access } from 'fs/promises';
+import { readFile, mkdir, rm, cp } from 'fs/promises';
 import { join } from 'path';
-import { constants } from 'fs';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
@@ -23,7 +22,6 @@ import type {
   InstalledPluginEntry,
   BlocklistFile,
   PluginManifest,
-  PluginMCPConfig,
   PluginInstallResult,
   PluginUninstallResult,
 } from './types.js';
@@ -135,14 +133,13 @@ export class PluginManager implements IService {
     const existing = this.getInstalledEntry(pluginKey);
     if (existing && existing.version === version) {
       logger.info(`[PluginManager] Plugin '${pluginKey}' v${version} already installed`);
-      const mcpConfig = await this.getPluginMCPConfig(existing.installPath);
       return {
         success: true,
+        changed: false,
         pluginName,
         marketplace,
         version,
         installPath: existing.installPath,
-        mcpConfig: mcpConfig || undefined,
       };
     }
 
@@ -170,27 +167,25 @@ export class PluginManager implements IService {
       version,
       installPath,
       marketplace,
-      installedAt: new Date().toISOString(),
+      installedAt: existing?.installedAt ?? new Date().toISOString(),
       lastUpdated: new Date().toISOString(),
-      enabled: true,
+      // A new version does not turn on a plugin that was turned off.
+      enabled: existing?.enabled ?? true,
     };
 
     // Replace any existing entries for this key
     this.installedPlugins.plugins[pluginKey] = [entry];
     await this.saveInstalledPlugins();
 
-    // Read MCP config from installed copy
-    const mcpConfig = await this.getPluginMCPConfig(installPath);
-
     logger.info(`[PluginManager] Installed '${pluginKey}' v${version} to ${installPath}`);
 
     return {
       success: true,
+      changed: true,
       pluginName,
       marketplace,
       version,
       installPath,
-      mcpConfig: mcpConfig || undefined,
     };
   }
 
@@ -347,29 +342,14 @@ export class PluginManager implements IService {
   }
 
   /**
-   * Read .mcp.json from a plugin directory and perform variable substitution.
+   * The servers in .mcp.json by name, with variables filled in, for the caller
+   * to validate. As for hooks, a file written for Claude Code nests them.
    */
-  async getPluginMCPConfig(pluginPath: string): Promise<PluginMCPConfig | null> {
-    const config = await this.readPluginJson<PluginMCPConfig>(join(pluginPath, '.mcp.json'));
-    if (!config) return null;
-
-    for (const serverConfig of Object.values(config)) {
-      if (serverConfig.args) {
-        serverConfig.args = serverConfig.args.map(arg => this.substituteVars(arg, pluginPath));
-      }
-
-      serverConfig.command = this.substituteVars(serverConfig.command, pluginPath);
-
-      if (serverConfig.env) {
-        const substitutedEnv: Record<string, string> = {};
-        for (const [envKey, envVal] of Object.entries(serverConfig.env)) {
-          substitutedEnv[envKey] = this.substituteVars(envVal, pluginPath);
-        }
-        serverConfig.env = substitutedEnv;
-      }
-    }
-
-    return config;
+  async getPluginMCPConfig(pluginPath: string): Promise<Record<string, unknown>> {
+    const file = await this.readPluginJson<Record<string, unknown>>(join(pluginPath, '.mcp.json'),
+      (_key, value) => typeof value === 'string' ? this.substituteVars(value, pluginPath) : value);
+    const servers = file?.mcpServers ?? file;
+    return servers && typeof servers === 'object' && !Array.isArray(servers) ? servers as Record<string, unknown> : {};
   }
 
   /**
@@ -394,30 +374,6 @@ export class PluginManager implements IService {
     }
 
     return config;
-  }
-
-  /**
-   * Check if a plugin has commands (commands/ directory).
-   */
-  async hasCommands(pluginPath: string): Promise<boolean> {
-    try {
-      await access(join(pluginPath, 'commands'), constants.R_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Check if a plugin has skills (skills/ directory).
-   */
-  async hasSkills(pluginPath: string): Promise<boolean> {
-    try {
-      await access(join(pluginPath, 'skills'), constants.R_OK);
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   // ===========================================================================
@@ -455,9 +411,9 @@ export class PluginManager implements IService {
    * ship the file is the normal case and reads as null; anything else is
    * reported and also reads as null, so one bad plugin cannot fail startup.
    */
-  private async readPluginJson<T>(configPath: string): Promise<T | null> {
+  private async readPluginJson<T>(configPath: string, reviver?: (key: string, value: unknown) => unknown): Promise<T | null> {
     try {
-      return JSON.parse(await readFile(configPath, 'utf-8')) as T;
+      return JSON.parse(await readFile(configPath, 'utf-8'), reviver) as T;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       logger.warn(`[PluginManager] Error reading ${configPath}: ${formatError(error)}`);

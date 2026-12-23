@@ -20,12 +20,13 @@ import type { PermissionPolicyService } from './PermissionPolicyService.js';
 
 import type { Agent } from '../agent/Agent.js';
 import type { HookRunner } from '../hooks/HookRunner.js';
-import type { Command } from '../agent/commands/Command.js';
+import type { CommandRegistry } from '../agent/commands/CommandRegistry.js';
 import type { TokenManager } from '../agent/TokenManager.js';
 import type { TrustManager } from '../agent/TrustManager.js';
 import type { MessageHistory } from '../llm/MessageHistory.js';
 import type { ModelClient } from '../llm/ModelClient.js';
 import type { MarketplaceManager } from '../marketplace/MarketplaceManager.js';
+import type { PluginLifecycle } from '../marketplace/PluginLifecycle.js';
 import type { PluginManager } from '../marketplace/PluginManager.js';
 import type { MCPServerManager } from '../mcp/MCPServerManager.js';
 import type { PermissionManager } from '../security/PermissionManager.js';
@@ -43,7 +44,6 @@ import type { ConfigManager } from './ConfigManager.js';
 import type { FileInteractionTracker } from './FileInteractionTracker.js';
 import type { FocusManager } from './FocusManager.js';
 import type { FormManager } from './FormManager.js';
-import type { IdleMessageGenerator } from './IdleMessageGenerator.js';
 import type { IdleTaskCoordinator } from './IdleTaskCoordinator.js';
 import type { IntegrationStore } from './IntegrationStore.js';
 import type { MemoryService } from './MemoryService.js';
@@ -82,7 +82,7 @@ export interface ServiceMap {
   // --- Model clients ---
   /** Main conversation model. */
   model_client: ModelClient;
-  /** Cheaper/background model for titles, idle messages, cleanup. */
+  /** Cheaper/background model for titles and cleanup. */
   service_model_client: ModelClient;
   message_history: MessageHistory;
   model_prices: ModelPriceService;
@@ -124,8 +124,6 @@ export interface ServiceMap {
   terminal_sessions: TerminalSessions;
 
   // --- Idle-time work ---
-  /** Null when idle messages are disabled in config; RuntimeConfigSync re-registers on toggle. */
-  idle_message_generator: IdleMessageGenerator | null;
   idle_task_coordinator: IdleTaskCoordinator;
   auto_tool_cleanup: AutoToolCleanupService;
 
@@ -140,8 +138,9 @@ export interface ServiceMap {
   // --- Extensions ---
   marketplace_manager: MarketplaceManager;
   plugin_manager: PluginManager;
-  /** Slash commands loaded from plugin markdown files. */
-  plugin_commands: Command[];
+  plugin_lifecycle: PluginLifecycle;
+  /** The slash commands of this session, those of plugins included. */
+  command_registry: CommandRegistry;
   mcp_server_manager: MCPServerManager;
   skill_manager: SkillManager;
   prompt_library_manager: PromptLibraryManager;

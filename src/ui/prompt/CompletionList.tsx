@@ -65,7 +65,7 @@ export function CompletionList({ items, index: selectedIndex, chosen, maxHeight 
           <Box key={above + offset} paddingLeft={1}>
             <Text {...theme.focus}>{isSelected ? GLYPHS.selected : ' '} </Text>
             <Box width="30%">
-              <Text {...(completion.destructive ? theme.danger : isSelected ? theme.focus : undefined)} bold={isSelected} wrap="truncate">
+              <Text {...(isSelected ? theme.focus : undefined)} bold={isSelected} wrap="truncate">
                 {completion.label ?? completion.value}
               </Text>
             </Box>

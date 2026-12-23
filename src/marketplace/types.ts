@@ -4,8 +4,6 @@
  * Defines all types for the Claude-style marketplace plugin system.
  */
 
-import type { BaseTool } from '../tools/BaseTool.js';
-
 // ============================================================================
 // Marketplace Manifest (.claude-plugin/marketplace.json)
 // ============================================================================
@@ -44,24 +42,6 @@ export interface PluginManifest {
   description: string;
   author?: { name: string };
 }
-
-// ============================================================================
-// MCP Server Config (.mcp.json)
-// ============================================================================
-
-/**
- * Single MCP server entry within .mcp.json
- */
-export interface PluginMCPServerEntry {
-  command: string;
-  args?: string[];
-  env?: Record<string, string>;
-}
-
-/**
- * Full .mcp.json file -- keys are server names
- */
-export type PluginMCPConfig = Record<string, PluginMCPServerEntry>;
 
 // ============================================================================
 // Installed Plugins State (~/.ally/plugins/installed_plugins.json)
@@ -129,29 +109,17 @@ export interface BlocklistFile {
 }
 
 // ============================================================================
-// Service Interfaces
-// ============================================================================
-
-/**
- * Tool manager service interface (used by MCPCommand and MarketplaceCommand)
- */
-export interface ToolManagerService {
-  registerTools(tools: BaseTool[]): void;
-  registerTool(tool: BaseTool): void;
-  unregisterTool(toolName: string): void;
-}
-
-// ============================================================================
 // Result Types
 // ============================================================================
 
 export interface PluginInstallResult {
   success: boolean;
+  /** False when this version was installed already. */
+  changed?: boolean;
   pluginName: string;
   marketplace: string;
   version: string;
   installPath: string;
-  mcpConfig?: PluginMCPConfig;
   error?: string;
 }
 

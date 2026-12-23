@@ -1,13 +1,15 @@
 /** The surfaces of what Ally is made of: skills, plugins, instructions, diagnostics, help and settings. */
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConfigCommand } from '@agent/commands/ConfigCommand.js';
-import { OpenCommand } from '@agent/commands/OpenCommand.js';
 import { failure, notice } from '@agent/commands/CommandResult.js';
+import { configCommand } from '@agent/commands/ConfigCommand.js';
+import { actionNamed } from '@agent/commands/parseArgs.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import * as paths from '@config/paths.js';
+import { writeDebugExport } from '@utils/debugExport.js';
+import { openExternal } from '@utils/openExternal.js';
 import type { SurfaceRequest } from '../../pages/page.js';
 import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { configPage } from '../config.js';
@@ -18,6 +20,9 @@ import { profileInstructionsPage, projectInstructionsPage } from '../instruction
 import { marketplacePage } from '../marketplace.js';
 import { skillsPage } from '../skills.js';
 import { contextOf } from './context.js';
+
+vi.mock('@utils/openExternal.js', () => ({ openExternal: vi.fn(async () => {}) }));
+vi.mock('@utils/debugExport.js', () => ({ writeDebugExport: vi.fn(() => '/exports/file.json') }));
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -40,22 +45,21 @@ it('reads a skill in place and refreshes the list after a reload', async () => {
 describe('marketplace', () => {
   const plugin = { pluginKey: 'example@demo', pluginName: 'example', marketplace: 'demo', version: '1', enabled: true };
 
-  it('uninstalls the plugin of the chosen marketplace, after asking', async () => {
+  it('removes the plugin of the chosen marketplace, after asking', async () => {
     let installed = [plugin];
-    const uninstall = vi.fn(async () => { installed = []; return { success: true, pluginName: 'example' }; });
-    const removePluginSkills = vi.fn();
+    const remove = vi.fn(async () => { installed = []; });
     const at = walk(marketplacePage(contextOf({
-      plugin_manager: { getInstalledPlugins: () => installed, uninstall },
+      plugin_manager: { getInstalledPlugins: () => installed },
+      plugin_lifecycle: { find: (key: string) => installed.find(({ pluginKey }) => pluginKey === key), remove },
       marketplace_manager: { listMarketplaces: async () => [] },
-      skill_manager: { removePluginSkills },
     })));
     await at.choose('installed', 'example@demo', 'remove');
-    expect(await at.title()).toBe('Uninstall "example@demo"?');
+    expect(await at.title()).toBe('Remove plugin "example"?');
     await at.choose('cancel');
-    expect(uninstall).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
     await at.choose('remove', 'confirm');
-    expect(uninstall).toHaveBeenCalledWith('example@demo');
-    expect(removePluginSkills).toHaveBeenCalledWith('example');
+    expect(remove).toHaveBeenCalledWith(plugin);
+    expect(at.notices).toEqual(['Removed example']);
   });
 
   it('warns before it installs and opens what is installed already', async () => {
@@ -64,12 +68,15 @@ describe('marketplace', () => {
     ] };
     const at = walk(marketplacePage(contextOf({
       plugin_manager: { getInstalledPlugins: () => [plugin] },
-      marketplace_manager: { listMarketplaces: async () => [source] },
+      marketplace_manager: {
+        listMarketplaces: async () => [source],
+        listAvailablePlugins: async () => source.plugins.map(entry => ({ ...entry, marketplace: 'demo' })),
+      },
     })));
     await at.choose('source:demo');
     expect((await at.row('plugin:example')).meta).toBe('v1 · installed');
     await at.choose('plugin:other');
-    expect(await at.page()).toMatchObject({ title: 'Install "demo/other"?', text: expect.stringContaining('trust') });
+    expect(await at.page()).toMatchObject({ title: 'Install "other" from demo?', text: expect.stringContaining('trust') });
     at.back();
     await at.choose('plugin:example');
     expect(await at.title()).toBe('example');
@@ -84,14 +91,14 @@ describe('instructions', () => {
   it('reads and opens profile instructions without truncating the file', async () => {
     const file = join(dir, 'instructions.md');
     vi.spyOn(paths, 'getProfileInstructionsFile').mockReturnValue(file);
-    const open = vi.spyOn(OpenCommand.prototype, 'execute').mockResolvedValue(notice('Opened'));
+    vi.mocked(openExternal).mockClear();
     const at = walk(profileInstructionsPage(contextOf({})));
     await at.choose('edit');
-    expect(open).toHaveBeenCalledWith([file], [], expect.anything());
+    expect(openExternal).toHaveBeenCalledWith(file);
     expect(await readFile(file, 'utf8')).toBe('');
     await writeFile(file, 'Use American English.');
     await at.choose('edit');
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(openExternal).toHaveBeenCalledTimes(2);
     await at.choose('view');
     expect(JSON.stringify(await at.page())).toContain('Use American English.');
   });
@@ -105,47 +112,44 @@ describe('instructions', () => {
     expect(await before.title()).toBe('Describe this project');
     await writeFile(file, '# Rules');
     const after = walk(projectInstructionsPage(contextOf({})));
-    await after.choose('clear', 'cancel');
+    await after.choose('remove', 'cancel');
     expect(await readFile(file, 'utf8')).toBe('# Rules');
   });
 });
 
 it('says what a diagnostics file can contain before it is written', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'ally-home-'));
-  vi.stubEnv('HOME', home);
-  try {
-    const agent = { getLastRequestPreview: () => ({ provider: 'openai', url: 'http://localhost', payload: { messages: ['Hi'] } }) };
-    const at = walk(diagnosticsPage(contextOf({ agent, activity_stream: {} })));
-    for (const id of ['dump', 'request']) {
-      await at.choose(id);
-      expect(await at.page()).toMatchObject({ text: expect.stringContaining('private prompts') });
-      await at.choose('cancel');
-    }
-    expect(await readdir(home)).toEqual([]);
-    await at.choose('request', 'confirm');
-    expect(await readdir(home)).toEqual([expect.stringMatching(/^codeally-request-.*\.json$/)]);
-    expect(await at.page()).toMatchObject({ title: 'Result', body: { markdown: expect.stringContaining('written to') } });
-    at.back();
-    expect(await at.title()).toBe('Diagnostics');
-  } finally {
-    vi.unstubAllEnvs();
-    await rm(home, { recursive: true, force: true });
+  const agent = { getLastRequestPreview: () => ({ provider: 'openai', url: 'http://localhost', payload: { messages: ['Hi'] } }) };
+  const at = walk(diagnosticsPage(contextOf({ tool_call_history: { getAll: () => [] } }, { agent })));
+  for (const id of ['dump', 'request']) {
+    await at.choose(id);
+    expect(await at.page()).toMatchObject({ text: expect.stringContaining('private prompts') });
+    await at.choose('cancel');
   }
+  expect(writeDebugExport).not.toHaveBeenCalled();
+  await at.choose('request', 'confirm');
+  expect(writeDebugExport).toHaveBeenCalledExactlyOnceWith('request', expect.objectContaining({ payload: { messages: ['Hi'] } }));
+  expect(await at.page()).toMatchObject({ title: 'Result', body: { markdown: expect.stringContaining('`/exports/file.json`') } });
+  at.back();
+  expect(await at.title()).toBe('Diagnostics');
 });
 
 it('lists the commands of the conversation in front and the keys, and runs none of them', async () => {
-  const main = walk(helpPage({ child: false }));
-  expect(await main.ids()).toEqual(expect.arrayContaining(['keys', '/model', '/todo list']));
+  const main = walk(helpPage(contextOf({})));
+  expect(await main.ids()).toEqual(expect.arrayContaining(['keys', '/config', '/todo list']));
   expect((await main.rows()).filter(row => row.run)).toEqual([]);
   await main.choose('keys');
   expect(JSON.stringify(await main.page())).toContain('shift+tab');
-  const child = walk(helpPage({ child: true }));
+  const child = walk(helpPage({ ...contextOf({}), child: true }));
   expect(await child.title()).toBe('Help for this agent');
   expect(await child.ids()).not.toContain('/config');
 });
 
 describe('settings', () => {
-  const settingsOf = (changes = {}) => contextOf({ config_manager: { getConfig: () => ({ ...DEFAULT_CONFIG, ...changes }) } });
+  const set = actionNamed(configCommand, 'set')!;
+  const settingsOf = (changes = {}) => contextOf(
+    { config_manager: { getConfig: () => ({ ...DEFAULT_CONFIG, ...changes }) } },
+    { agent: { getModelIdentityChangeBlock: () => null } },
+  );
   const categoryOf = async (at: ReturnType<typeof walk>, key: string) => {
     for (const id of await at.ids()) {
       if (['connections', 'setup', 'reset', 'changed'].includes(id)) continue;
@@ -157,7 +161,7 @@ describe('settings', () => {
   };
 
   it('never shows a key, and does not repeat it when saving fails', async () => {
-    const execute = vi.spyOn(ConfigCommand.prototype, 'execute').mockResolvedValueOnce(failure('Bad value "private-token"')).mockResolvedValue(notice('Saved'));
+    const run = vi.spyOn(set, 'run').mockResolvedValueOnce(failure('Bad value "private-token"')).mockResolvedValue(notice('Saved'));
     const at = walk(configPage(settingsOf({ api_key: 'old-credential' })));
     await categoryOf(at, 'api_key');
     expect(JSON.stringify(await at.row('api_key'))).not.toContain('old-credential');
@@ -168,7 +172,7 @@ describe('settings', () => {
     await at.type('private-token');
     expect(await at.problem()).toBe('The key was not saved. Check it and try again.');
     await at.type('private-token');
-    expect(execute).toHaveBeenLastCalledWith(['set', 'api_key="private-token"'], [], expect.anything(), { interactive: true });
+    expect(run).toHaveBeenLastCalledWith({ 'setting=value': 'api_key="private-token"' }, expect.anything());
     expect(at.notices).toEqual(['Saved']);
   });
 
@@ -179,14 +183,14 @@ describe('settings', () => {
   });
 
   it('offers the values of a setting that has a fixed set, with the one in use marked', async () => {
-    const execute = vi.spyOn(ConfigCommand.prototype, 'execute').mockResolvedValueOnce(notice('Saved'));
+    const run = vi.spyOn(set, 'run').mockResolvedValueOnce(notice('Saved'));
     const at = walk(configPage(settingsOf({ theme: 'dark' })));
     await at.choose('changed', 'theme');
     expect((await at.rows()).map(({ id, current }) => [id, current ?? false])).toEqual([
       ['auto', false], ['dark', true], ['light', false], ['reset', false],
     ]);
     await at.choose('light');
-    expect(execute).toHaveBeenCalledWith(['set', 'theme=light'], [], expect.anything(), { interactive: true });
+    expect(run).toHaveBeenCalledWith({ 'setting=value': 'theme=light' }, expect.anything());
     await at.choose('reset');
     expect(await at.page()).toMatchObject({ title: 'Reset "Theme"?', text: 'It goes from dark back to auto.' });
   });
@@ -212,16 +216,16 @@ describe('settings', () => {
   });
 
   it('says what is wrong with a value where it is typed, and edits it as it is', async () => {
-    const execute = vi.spyOn(ConfigCommand.prototype, 'execute').mockResolvedValue(notice('Saved'));
+    const run = vi.spyOn(set, 'run').mockResolvedValue(notice('Saved'));
     const at = walk(configPage(settingsOf({ context_size: 32768 })));
     await categoryOf(at, 'context_size');
     await at.choose('context_size', 'edit');
     expect(await at.page()).toMatchObject({ fields: [{ initial: '32768' }] });
     await at.type('lots');
     expect((await at.draft())?.fields.value?.error).toBe('Context size must be a number');
-    expect(execute).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
     await at.type('65536');
-    expect(execute).toHaveBeenCalledWith(['set', 'context_size=65536'], [], expect.anything(), { interactive: true });
+    expect(run).toHaveBeenCalledWith({ 'setting=value': 'context_size=65536' }, expect.anything());
   });
 
   it('starts an unset setting empty instead of with the word for that', async () => {

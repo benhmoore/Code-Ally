@@ -1,388 +1,182 @@
-/**
- * ConfigCommand - Manage configuration
- *
- * Handles configuration viewing, setting, and resetting with subcommand routing.
- */
-
-import { Command } from './Command.js';
-import type { Config, Message } from '@shared/index.js';
-import { ActivityEventType } from '@shared/index.js';
-import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
-import type { IntegrationStore } from '@services/IntegrationStore.js';
-import { formatError } from '@utils/errorUtils.js';
-import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata, Interaction } from './types.js';
-import { formatConfigValue, publicConfigPatch, settingName } from '@config/metadata.js';
 import { DEFAULT_CONFIG, validateConfigValue } from '@config/defaults.js';
 import { presentConfiguration } from '@config/configPresentation.js';
-import { SEARCH_PROVIDER_INFO } from '../../types/integration.js';
-import { readSearchConfiguration, updateSearchConfiguration } from '@services/SearchConfiguration.js';
+import { formatConfigValue, publicConfigPatch, settingName } from '@config/metadata.js';
+import type { ConfigManager } from '@services/ConfigManager.js';
 import { identityChangeBlock } from '@services/modelIdentity.js';
 import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
+import { isSearchConfigField, readSearchConfiguration, updateSearchConfiguration, type SearchConfigField } from '@services/SearchConfiguration.js';
+import type { ServiceRegistry } from '@services/ServiceRegistry.js';
+import { ActivityEventType, type Config } from '@shared/index.js';
+import { plural } from '@ui/theme/format.js';
+import { formatError } from '@utils/errorUtils.js';
+import { SEARCH_PROVIDER_INFO } from '../../types/integration.js';
+import { ask, failure, notice, open, report, type CommandResult } from './CommandResult.js';
+import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 
-// Fields stored in IntegrationStore instead of ConfigManager
-const INTEGRATION_STORE_FIELDS = ['search_provider', 'search_api_key'] as const;
-type IntegrationStoreField = (typeof INTEGRATION_STORE_FIELDS)[number];
+const SMALL_CONTEXT = 32768;
 
-export class ConfigCommand extends Command {
-  static readonly metadata: CommandMetadata = {
-    name: '/config',
-    description: 'View or modify configuration',
-    helpCategory: 'Core',
-    subcommands: [
-      {
-        name: 'show',
-        description: 'Inspect a setting, category, changed values, or all settings',
-        args: '[key|category|changed|all]',
-      },
-      { name: 'setup', description: 'Configure provider, endpoint, credentials, and model' },
-      { name: 'set', description: 'Set a config value', args: '<key>=<value>' },
-      {
-        name: 'reset', destructive: true, description: 'Reset app settings or one named setting to defaults', args: '[key]',
-      },
-    ],
-  };
+const settingsOf = (context: CommandContext) => service(context, 'config_manager', 'The settings');
+/** The settings of web search are kept encrypted, apart from the profile. */
+const searchStoreOf = (context: CommandContext) => service(context, 'integration_store', 'The web search settings');
 
-  static {
-    CommandRegistry.register(ConfigCommand.metadata);
-  }
-
-  readonly name = ConfigCommand.metadata.name;
-  readonly description = ConfigCommand.metadata.description;
-
-  async execute(args: string[], _messages: Message[], serviceRegistry: ServiceRegistry, context?: Interaction): Promise<CommandResult> {
-    if (!args.length && context?.interactive) {
-      return open({ kind: 'config' });
-    }
-    const argString = args.join(' ').trim();
-
-    // Parse subcommands
-    const parts = argString.split(/\s+/);
-    const subcommand = parts[0];
-
-    // No args or "show" - show interactive config viewer
-    if (!argString || subcommand?.toLowerCase() === 'show') {
-      return this.handleConfigView(serviceRegistry, argString ? parts.slice(1).join(' ') || 'all' : undefined);
-    }
-
-    if (!subcommand) {
-      return failure('Invalid config command');
-    }
-
-    if (subcommand.toLowerCase() === 'setup') {
-      return open({ kind: 'setup' });
-    }
-
-    if (subcommand.toLowerCase() === 'reset') {
-      if (parts.length > 2) return failure('Use /config reset [key]');
-      const key = parts[1];
-      if (key === 'model_connections') return failure('Manage endpoints with /connections.');
-      const askToReset = (setting: keyof Config, current: unknown, reset: () => Promise<CommandResult>) => this.askFirst(context, {
-        question: `Reset "${settingName(setting)}"?`,
-        effect: `It goes from ${formatConfigValue(setting, current)} back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}.`,
-        verb: 'Reset',
-      }, reset);
-      if (key) {
-        if (!Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG, key))
-          return failure(`Unknown config key '${key}'`);
-        const setting = key as keyof Config;
-        if (INTEGRATION_STORE_FIELDS.includes(setting as IntegrationStoreField)) {
-          const { provider, apiKey } = await this.getSearchConfig(serviceRegistry.get('integration_store') ?? undefined);
-          return askToReset(setting, setting === 'search_provider' ? provider : apiKey, () => this.handleIntegrationStoreSet(
-            setting as IntegrationStoreField,
-            JSON.stringify(DEFAULT_CONFIG[setting]),
-            serviceRegistry
-          ));
-        }
-        const block = identityChangeBlock(serviceRegistry, { [setting]: DEFAULT_CONFIG[setting] });
-        if (block) return failure(block);
-        const manager = serviceRegistry.get('config_manager');
-        if (!manager) return failure('Configuration manager not available');
-        return askToReset(setting, manager.getConfig()[setting], () => this.persistConfigChange(serviceRegistry, () => manager.resetField(setting)));
-      }
-      return this.askFirst(context, {
-        question: 'Reset all settings?',
-        effect: 'They go back to the defaults, and saved model connections and their keys are deleted. Web search settings are kept.',
-        verb: 'Reset',
-      }, () => this.handleConfigReset(serviceRegistry));
-    }
-
-    if (subcommand.toLowerCase() === 'set') {
-      // /config set key=value
-      const kvString = parts.slice(1).join(' ');
-      return this.handleConfigSet(kvString, serviceRegistry);
-    }
-
-    return failure(
-      'Invalid format. Use /config, /config setup, /config set key=value, or /config reset [key]'
-    );
-  }
-
-  private async handleConfigView(serviceRegistry: ServiceRegistry, query?: string): Promise<CommandResult> {
-    const manager = serviceRegistry.get('config_manager');
-    if (!manager) return failure('Configuration manager not available');
-    const search = await this.getSearchConfig(serviceRegistry.get('integration_store') ?? undefined);
-    const config = { ...manager.getConfig(), search_provider: search.provider, search_api_key: search.apiKey };
-    const content = presentConfiguration(config, query);
-    return content
-      ? report(content)
-      : failure(
-          `No setting or category matches '${query}'. Use /config show all or /config show context_size.`
-        );
-  }
-
-  /** Persist once, refresh runtime once, then notify the frontend of committed settings. */
-  private async persistConfigChange(
-    registry: ServiceRegistry,
-    write: () => Promise<{ key: string; oldValue: unknown; newValue: unknown }>
-  ): Promise<CommandResult> {
-    const manager = registry.get('config_manager');
-    if (!manager) return failure('Configuration manager not available');
-    let committed: Partial<Config> | undefined;
-    try {
-      const before = manager.getConfig();
-      const { key, oldValue, newValue } = await write();
-      const after = manager.getConfig();
-      const updates = Object.fromEntries(
-        (Object.keys(after) as (keyof Config)[])
-          .filter(field => !Object.is(before[field], after[field]))
-          .map(field => [field, after[field]])
-      ) as Partial<Config>;
-      // Retrying a saved-but-unapplied value must reapply the requested key.
-      Object.assign(updates, { [key]: after[key as keyof Config] });
-      if (key === 'provider') Object.assign(updates, { endpoint: after.endpoint, api_key: after.api_key });
-      committed = updates;
-      applyRuntimeConfigUpdates(registry, updates);
-      registry.get('activity_stream')?.emit({
-        id: `config_updated_${Date.now()}`,
-        type: ActivityEventType.CONFIG_UPDATED,
-        timestamp: Date.now(),
-        data: publicConfigPatch(updates),
-      });
-      const smallWindow = key === 'context_size' && Number(newValue) < 32768;
-      const phase =
-        key === 'setup_completed'
-          ? 'Saved to profile. Takes effect at the next launch.'
-          : 'Saved to profile and applied to subsequent work.';
-      if (updates.provider === undefined && !smallWindow && key !== 'setup_completed') return notice(`Saved ${key}`);
-      return report(
-        `Configuration updated: ${key}\n${phase}\n  Previous: ${formatConfigValue(key as keyof Config, oldValue)}\n  Current: ${formatConfigValue(key as keyof Config, newValue)}` +
-          (updates.provider !== undefined
-            ? `\nEndpoint: ${after.endpoint}\nChoose a model with /model. Configure credentials with /config setup.`
-            : '') +
-          (smallWindow
-            ? '\nFor everyday coding, use context_size=32768 or larger. This smaller window is useful for stress testing.'
-            : '')
-      );
-    } catch (error) {
-      if (committed) {
-        registry.get('activity_stream')?.emit({
-          id: `config_updated_${Date.now()}`,
-          type: ActivityEventType.CONFIG_UPDATED,
-          timestamp: Date.now(),
-          data: publicConfigPatch(committed),
-        });
-        return failure(
-          `Settings saved, but could not be applied: ${formatError(error)}\nRestart Ally to use the saved settings, or retry the change.`
-        );
-      }
-      return failure(formatError(error));
-    }
-  }
-
-  /**
-   * Handle /config set key=value command
-   *
-   * Uses ConfigManager.setFromString() to parse input, validate key,
-   * parse value, and update configuration.
-   *
-   * Special handling:
-   * - search_provider: shows available providers if no value, routes to IntegrationStore
-   * - search_api_key: routes to IntegrationStore with encryption
-   */
-  private async handleConfigSet(kvString: string, serviceRegistry: ServiceRegistry): Promise<CommandResult> {
-    const configManager = serviceRegistry.get('config_manager');
-
-    if (!configManager) {
-      return failure('Configuration manager not available');
-    }
-
-    const trimmed = kvString.trim();
-
-    // Special handling for search_provider - show available providers if no value
-    if (trimmed === 'search_provider' || trimmed === 'search_provider=') {
-      return this.showAvailableSearchProviders();
-    }
-
-    // Parse key=value to check if it's an IntegrationStore field
-    const parsed = configManager.parseKeyValue(kvString);
-    if (parsed && INTEGRATION_STORE_FIELDS.includes(parsed.key as IntegrationStoreField)) {
-      return this.handleIntegrationStoreSet(parsed.key as IntegrationStoreField, parsed.valueString, serviceRegistry);
-    }
-
-    if (parsed && (parsed.key === 'provider' || parsed.key === 'model' || parsed.key === 'endpoint')) {
-      let parsedValue: unknown = parsed.valueString;
-      try {
-        parsedValue = JSON.parse(parsed.valueString);
-      } catch {
-        /* plain string */
-      }
-      const validation = validateConfigValue(parsed.key, parsedValue);
-      if (validation.valid) {
-        const block = identityChangeBlock(serviceRegistry, { [parsed.key]: validation.coercedValue });
-        if (block) return failure(block);
-      }
-    }
-
-    if (!parsed && configManager.hasKey(trimmed)) return this.handleConfigView(serviceRegistry, trimmed);
-    return this.persistConfigChange(serviceRegistry, () => configManager.setFromString(kvString));
-  }
-
-  /**
-   * Get search configuration from IntegrationStore
-   */
-  private async getSearchConfig(
-    integrationStore: IntegrationStore | undefined
-  ): Promise<{ provider: Config['search_provider']; apiKey: string | null }> {
-    if (!integrationStore) {
-      return { provider: 'none', apiKey: null };
-    }
-
-    try {
-      const settings = await readSearchConfiguration(integrationStore);
-      return { provider: settings.search_provider, apiKey: settings.search_api_key };
-    } catch {
-      return { provider: 'none', apiKey: null };
-    }
-  }
-
-  /**
-   * Show available search providers
-   */
-  private showAvailableSearchProviders(): CommandResult {
-    const lines: string[] = [];
-    lines.push('**Available search providers:**');
-    lines.push('');
-
-    for (const [type, info] of Object.entries(SEARCH_PROVIDER_INFO)) {
-      const apiNote = info.requiresAPIKey ? ' (requires API key)' : '';
-      lines.push(`\`${type}\` - ${info.displayName}: ${info.description}${apiNote}`);
-      if (info.signupURL) {
-        lines.push(`        Get API key: ${info.signupURL}`);
-      }
-    }
-
-    lines.push('');
-    lines.push('Usage: `/config set search_provider=<provider>`');
-    lines.push('Then:  `/config set search_api_key=<your-key>`');
-
-    return report(lines.join('\n'));
-  }
-
-  /**
-   * Handle setting IntegrationStore fields (search_provider, search_api_key)
-   */
-  private async handleIntegrationStoreSet(
-    key: IntegrationStoreField,
-    value: string,
-    serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    const integrationStore = serviceRegistry.get('integration_store');
-
-    if (!integrationStore) {
-      return failure('Integration store not available');
-    }
-
-    try {
-      const currentSettings = await integrationStore.getSettings();
-      let parsedValue: unknown = value;
-      try {
-        parsedValue = JSON.parse(value);
-      } catch {
-        /* Plain text value. */
-      }
-
-      if (key === 'search_provider') {
-        // Validate provider value
-        const validation = validateConfigValue('search_provider', parsedValue);
-        if (!validation.valid) {
-          return failure(validation.error || 'Invalid search provider');
-        }
-
-        const oldValue = currentSettings.searchProvider;
-        await updateSearchConfiguration(integrationStore, 'search_provider', validation.coercedValue);
-
-        const providerInfo = SEARCH_PROVIDER_INFO[validation.coercedValue as keyof typeof SEARCH_PROVIDER_INFO];
-        if (!providerInfo?.requiresAPIKey || currentSettings.searchAPIKey) return notice(`Search provider set to ${validation.coercedValue}`);
-        return report(
-          `Configuration updated: search_provider\nSaved securely and applied to subsequent searches.\n  Old value: "${oldValue}"\n  New value: "${validation.coercedValue}"` +
-          `\n\nNote: ${providerInfo.displayName} requires an API key.\nUse: /config set search_api_key=<your-key>` +
-          (providerInfo.signupURL ? `\nGet one at: ${providerInfo.signupURL}` : '')
-        );
-      } else if (key === 'search_api_key') {
-        // Handle API key - validate it's a string
-        const validation = validateConfigValue('search_api_key', parsedValue);
-        if (!validation.valid) {
-          return failure(validation.error || 'Invalid API key');
-        }
-
-        await updateSearchConfiguration(integrationStore, 'search_api_key', validation.coercedValue);
-
-        return notice(validation.coercedValue ? 'Search API key saved' : 'Search API key cleared');
-      }
-
-      return failure(`Unknown integration field: ${key}`);
-    } catch (error) {
-      return failure(`Failed to update ${key}: ${formatError(error)}`);
-    }
-  }
-
-  private async handleConfigReset(serviceRegistry: ServiceRegistry): Promise<CommandResult> {
-    const configManager = serviceRegistry.get('config_manager');
-
-    if (!configManager) {
-      return failure('Configuration manager not available');
-    }
-
-    let committed: Partial<Config> | undefined;
-    try {
-      const block = identityChangeBlock(serviceRegistry, DEFAULT_CONFIG);
-      if (block) return failure(block);
-      const changes = await configManager.reset();
-      const changedKeys = Object.keys(changes);
-
-      const currentConfig = configManager.getConfig();
-      // Reset is also an activation retry when defaults were saved earlier.
-      const updates: Partial<Config> = { ...currentConfig };
-
-      committed = updates;
-      applyRuntimeConfigUpdates(serviceRegistry, updates);
-
-      // Notify UI of all config changes for immediate effect
-      serviceRegistry.get('activity_stream')?.emit({
-        id: `config_updated_${Date.now()}`,
-        type: ActivityEventType.CONFIG_UPDATED,
-        timestamp: Date.now(),
-        data: publicConfigPatch(updates),
-      });
-
-      return report(
-        `Configuration reset to defaults. ${changedKeys.length} settings changed. Saved to profile; live settings refreshed.\nSearch integration settings are retained; reset them by name with /config reset search_provider or /config reset search_api_key.\nUse /config to review.`
-      );
-    } catch (error) {
-      if (committed) {
-        serviceRegistry.get('activity_stream')?.emit({
-          id: `config_updated_${Date.now()}`,
-          type: ActivityEventType.CONFIG_UPDATED,
-          timestamp: Date.now(),
-          data: publicConfigPatch(committed),
-        });
-        return failure(
-          `Defaults saved, but could not be applied: ${formatError(error)}\nRestart Ally to use the saved defaults.`
-        );
-      }
-      return failure(`Error resetting configuration: ${formatError(error)}`);
-    }
+/** A value as JSON, or as the plain text it is. */
+function parseValue(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
   }
 }
+
+/** Use settings that were just saved in this session, and tell the terminal. It is told even when they cannot be used yet. */
+function apply(registry: ServiceRegistry, updates: Partial<Config>, saved: string): void {
+  try {
+    applyRuntimeConfigUpdates(registry, updates);
+  } catch (error) {
+    throw new Error(`${saved}, but could not be applied: ${formatError(error)}. Restart Ally to use them.`, { cause: error });
+  } finally {
+    registry.get('activity_stream')?.emit({
+      id: `config_updated_${Date.now()}`,
+      type: ActivityEventType.CONFIG_UPDATED,
+      timestamp: Date.now(),
+      data: publicConfigPatch(updates),
+    });
+  }
+}
+
+async function show(topic: string | undefined, context: CommandContext): Promise<CommandResult> {
+  const store = context.registry.get('integration_store');
+  // They cannot always be decrypted, which is no reason to show nothing else.
+  const search = store && await readSearchConfiguration(store).catch(() => undefined);
+  const content = presentConfiguration({ ...settingsOf(context).getConfig(), ...search }, topic);
+  return content ? report(content) : failure(`No setting or group "${topic}". Use /config show all to see every one.`);
+}
+
+/** Change one setting of the profile, and everything that follows from it. */
+async function change(context: CommandContext, write: (manager: ConfigManager) => ReturnType<ConfigManager['resetField']>): Promise<CommandResult> {
+  const manager = settingsOf(context);
+  const before = manager.getConfig();
+  const { key, oldValue, newValue } = await write(manager);
+  const after = manager.getConfig();
+  const setting = key as keyof Config;
+  const updates: Partial<Config> = {
+    ...Object.fromEntries(Object.entries(after).filter(([field, value]) => !Object.is(before[field as keyof Config], value))),
+    // Saving the same value again is how someone tries again to have it applied.
+    [setting]: after[setting],
+    ...(key === 'provider' && { endpoint: after.endpoint, api_key: after.api_key }),
+  };
+  apply(context.registry, updates, 'Settings saved');
+
+  const advice = [
+    key === 'setup_completed' && 'It takes effect at the next launch.',
+    updates.provider !== undefined && `The endpoint is ${after.endpoint}. Choose a model with /model, and set a key with /config setup.`,
+    key === 'context_size' && Number(newValue) < SMALL_CONTEXT
+      && `For everyday coding use context_size=${SMALL_CONTEXT} or more. A smaller one is for stress testing.`,
+  ].filter(Boolean);
+  if (!advice.length) return notice(`Saved ${key}`);
+  return report([
+    `Saved ${key}: ${formatConfigValue(setting, oldValue)} is now ${formatConfigValue(setting, newValue)}`, ...advice,
+  ].join('\n\n'));
+}
+
+async function changeSearch(key: SearchConfigField, value: unknown, context: CommandContext): Promise<CommandResult> {
+  const store = searchStoreOf(context);
+  const { valid, error, coercedValue } = validateConfigValue(key, value);
+  if (!valid) return failure(error ?? `This is not a value of ${key}`);
+  const { search_api_key: savedKey } = await readSearchConfiguration(store);
+  await updateSearchConfiguration(store, key, coercedValue);
+  if (key === 'search_api_key') return notice(coercedValue ? 'Search API key saved' : 'Search API key cleared');
+  const provider = SEARCH_PROVIDER_INFO[coercedValue as keyof typeof SEARCH_PROVIDER_INFO];
+  if (!provider?.requiresAPIKey || savedKey) return notice(`Search provider set to ${coercedValue}`);
+  return report([
+    `Search provider set to ${coercedValue}. It needs an API key: \`/config set search_api_key=<your-key>\``,
+    provider.signupURL && `Get one at ${provider.signupURL}`,
+  ].filter(Boolean).join('\n\n'));
+}
+
+const searchProviders = (): CommandResult => report([
+  '**Search providers**', '',
+  ...Object.entries(SEARCH_PROVIDER_INFO).map(([id, { displayName, description, requiresAPIKey, signupURL }]) =>
+    `- \`${id}\` ${displayName}: ${description}${requiresAPIKey ? `. Needs an API key${signupURL ? ` from ${signupURL}` : ''}` : ''}`),
+  '', 'Choose one with `/config set search_provider=<provider>`',
+].join('\n'));
+
+async function set(assignment: string, context: CommandContext): Promise<CommandResult> {
+  const manager = settingsOf(context);
+  if (/^search_provider\s*=?$/.test(assignment)) return searchProviders();
+  const parsed = manager.parseKeyValue(assignment);
+  if (!parsed && manager.hasKey(assignment)) return show(assignment, context);
+  if (parsed) {
+    const value = parseValue(parsed.valueString);
+    if (isSearchConfigField(parsed.key)) return changeSearch(parsed.key, value, context);
+    if (['provider', 'model', 'endpoint'].includes(parsed.key)) {
+      const { valid, coercedValue } = validateConfigValue(parsed.key as keyof Config, value);
+      const block = valid && identityChangeBlock(context.registry, { [parsed.key]: coercedValue });
+      if (block) return failure(block);
+    }
+  }
+  return change(context, settings => settings.setFromString(assignment));
+}
+
+async function reset(key: string | undefined, context: CommandContext): Promise<CommandResult> {
+  if (!key) return ask({
+    question: 'Reset all settings?',
+    effect: 'They go back to the defaults, and saved model connections and their keys are deleted. Web search settings are kept.',
+    verb: 'Reset',
+  }, () => resetAll(context));
+  if (key === 'model_connections') return failure('Manage model servers with /connections');
+  if (!Object.hasOwn(DEFAULT_CONFIG, key)) return failure(`No setting "${key}". Use /config show all to see every one.`);
+
+  const setting = key as keyof Config;
+  const askToReset = (current: unknown, act: () => Promise<CommandResult>) => ask({
+    question: `Reset "${settingName(setting)}"?`,
+    effect: `It goes from ${formatConfigValue(setting, current)} back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}.`,
+    verb: 'Reset',
+  }, act);
+  if (isSearchConfigField(setting)) {
+    const current = await readSearchConfiguration(searchStoreOf(context));
+    return askToReset(current[setting], () => changeSearch(setting, DEFAULT_CONFIG[setting], context));
+  }
+  const block = identityChangeBlock(context.registry, { [setting]: DEFAULT_CONFIG[setting] });
+  if (block) return failure(block);
+  return askToReset(settingsOf(context).getConfig()[setting], () => change(context, manager => manager.resetField(setting)));
+}
+
+async function resetAll(context: CommandContext): Promise<CommandResult> {
+  const manager = settingsOf(context);
+  const block = identityChangeBlock(context.registry, DEFAULT_CONFIG);
+  if (block) return failure(block);
+  const changes = await manager.reset();
+  // All of them, because defaults that were saved earlier may not have been applied.
+  apply(context.registry, { ...manager.getConfig() }, 'Defaults saved');
+  return notice(`Reset ${plural(Object.keys(changes).length, 'setting')}`);
+}
+
+export const configCommand: CommandSpec = {
+  name: 'config',
+  description: 'See and change settings',
+  category: 'Core',
+  scope: 'primary-conversation',
+  actions: [
+    action({ run: () => open({ kind: 'config' }) }),
+    action({
+      name: 'show',
+      description: 'Show the settings: one, a group, the changed ones or all',
+      args: [{ name: 'setting', optional: true, rest: true, complete: 'setting' }],
+      run: ({ setting }, context) => show(setting, context),
+    }),
+    action({
+      name: 'set',
+      description: 'Change a setting',
+      args: [{ name: 'setting=value', rest: true, complete: 'setting-assignment' }],
+      run: ({ 'setting=value': assignment }, context) => set(assignment, context),
+    }),
+    action({
+      name: 'reset',
+      description: 'Put one setting or all of them back to the default',
+      args: [{ name: 'setting', optional: true, complete: 'setting' }],
+      run: ({ setting }, context) => reset(setting, context),
+    }),
+    action({ name: 'setup', description: 'Set up a model server, key and model', run: () => open({ kind: 'setup' }) }),
+  ],
+};

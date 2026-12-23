@@ -1,14 +1,11 @@
 /** What the saved connections serve. The one source for listing, matching and locating models. */
 import { connections, type Connection, type ConnectionConfig, type Target } from '../config/modelConnections.js';
-import { listProviderModels, type ProviderModel } from '../llm/ProviderAdapter.js';
+import { connectionReport, listProviderModels, type ProviderDiscovery, type ProviderModel } from '../llm/ProviderAdapter.js';
 
 const DISCOVERY_TIMEOUT_MS = 5000;
 
-export interface Discovery {
+export interface Discovery extends ProviderDiscovery {
   entry: Connection;
-  models: ProviderModel[];
-  supported: boolean;
-  error?: string;
 }
 
 export interface CatalogModel extends Target {
@@ -48,8 +45,8 @@ export function groupModels(results: Discovery[]) {
 }
 
 /** Why a connection could not say which models it has, with the address that was asked. */
-export const problemOf = ({ entry, error }: Discovery): string | undefined =>
-  error && `Could not reach ${entry.endpoint}: ${error}`;
+export const problemOf = (result: Discovery): string | undefined =>
+  result.error && connectionReport(result.entry.endpoint, result);
 
 /** Why a model may not be there. A server that never lists its models leaves no doubt. */
 export function doubtAbout(result: Discovery, model: string): string | undefined {

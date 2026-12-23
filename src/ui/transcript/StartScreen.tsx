@@ -1,20 +1,18 @@
 /** Where a new conversation starts: the project, the model that will answer, and three ways to go on. */
 import React, { useState } from 'react';
 import { Box, Text } from 'ink';
-import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Config } from '@shared/index.js';
 import { settings } from '@config/modelConnections.js';
 import { getGitBranch } from '@utils/gitUtils.js';
 import { visibleLength } from '@utils/terminalText.js';
+import { VERSION } from '@utils/version.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import type { ConnectionState } from '../hooks/useProviderDiagnostics.js';
 import { homePath, truncateMiddle } from '../theme/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-
-const { version } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string };
 
 const SEPARATOR = ` ${GLYPHS.separator} `;
 /** Fewer rows are needed for the prompt and what opens above it. */
@@ -23,6 +21,7 @@ const ROOMY_ROWS = 18;
 const STATES: Record<ConnectionState, { text: string; role: Role }> = {
   checking: { text: 'connecting…', role: 'muted' },
   connected: { text: 'connected', role: 'success' },
+  refused: { text: 'answers with an error', role: 'danger' },
   unreachable: { text: 'cannot connect', role: 'danger' },
 };
 const COMMANDS = [['/resume', 'open a session'], ['/model', 'switch models'], ['/help', 'all commands']] as const;
@@ -56,7 +55,7 @@ export function StartScreen({ width, config, connectionState, plugins, mcpServer
   const explained = commands.reduce((sum, [command, what]) => sum + visibleLength(`${command} ${what}`), 4 * (commands.length - 1)) <= width - 1;
   return (
     <Box flexDirection="column" paddingLeft={1} width={width} marginTop={roomy ? 1 : 0}>
-      <Text wrap="truncate-end"><Text {...theme.accent} bold>( o)&gt;  Ally</Text><Text {...theme.muted}> {version}</Text></Text>
+      <Text wrap="truncate-end"><Text {...theme.accent} bold>( o)&gt;  Ally</Text><Text {...theme.muted}> {VERSION}</Text></Text>
       <Box marginTop={roomy ? 1 : 0}>
         <Text wrap="truncate-end">
           <Text bold>{basename(cwd) || cwd}</Text>{branch && <Text {...theme.muted}>{SEPARATOR}{branch}</Text>}

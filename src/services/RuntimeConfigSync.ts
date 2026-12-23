@@ -1,7 +1,6 @@
 import { route, credentials, slotEffort } from '../config/modelConnections.js';
 import type { Config } from '../types/index.js';
 import { ServiceRegistry } from './ServiceRegistry.js';
-import { IdleMessageGenerator } from './IdleMessageGenerator.js';
 import { SessionTitleGenerator } from './SessionTitleGenerator.js';
 import { logger } from './Logger.js';
 import { ModelCapabilitiesIndex } from './ModelCapabilitiesIndex.js';
@@ -140,23 +139,6 @@ export function applyRuntimeConfigUpdates(
 
   const toolManager = serviceRegistry.get('tool_manager');
   setIfAvailable(toolManager?.getTool('bash'), 'setConfig', fullConfig);
-
-  if (hasUpdate(updates, 'enable_idle_messages')) {
-    const idleMessageGenerator = serviceRegistry.get('idle_message_generator');
-    if (fullConfig.enable_idle_messages) {
-      if (!idleMessageGenerator) {
-        if (serviceModelClient) {
-          serviceRegistry.registerInstance('idle_message_generator', new IdleMessageGenerator(serviceModelClient));
-        } else {
-          logger.warn('[RUNTIME_CONFIG] Cannot enable idle messages: service model client unavailable');
-        }
-      }
-    } else {
-      idleMessageGenerator?.cancel?.();
-      serviceRegistry.registerInstance('idle_message_generator', null);
-    }
-    serviceRegistry.get('idle_task_coordinator')?.setIdleMessageGenerator(serviceRegistry.get('idle_message_generator'));
-  }
 
   if (hasUpdate(updates, 'enable_session_title_generation')) {
     let sessionTitleGenerator = serviceRegistry.get('session_title_generator');

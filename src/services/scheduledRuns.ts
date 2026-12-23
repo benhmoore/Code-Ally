@@ -1,0 +1,66 @@
+/** What the user, Ally and the command line all do with scheduled tasks, in the same words. */
+import { spawn } from 'node:child_process';
+import { formatError } from '../utils/errorUtils.js';
+import type { ScheduledTask, ScheduledTaskManager } from './ScheduledTaskManager.js';
+import { SchedulerInstaller, type SchedulerInstallStatus } from './SchedulerInstaller.js';
+
+const MAX_OUTPUT_CHARS = 80_000;
+
+export function formatSchedule({ schedule }: ScheduledTask): string {
+  if (schedule.type === 'daily') return `daily ${schedule.time} ${schedule.timezone}`;
+  return `once ${new Intl.DateTimeFormat('en-US', {
+    timeZone: schedule.timezone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  }).format(new Date(schedule.run_at))}`;
+}
+
+export function formatLastRun(task: ScheduledTask): string {
+  const status = task.last_status.replaceAll('_', ' ');
+  return task.last_run_at ? `${status} ${new Date(task.last_run_at).toLocaleString()}` : status;
+}
+
+export function describeScheduledTasks(tasks: ScheduledTask[]): string {
+  return [`**Scheduled tasks** (${tasks.length})`, ...tasks.map(task => [
+    `**${task.title}**`,
+    `ID: \`${task.id}\``,
+    `State: ${task.enabled ? 'enabled' : 'disabled'}`,
+    `Schedule: ${formatSchedule(task)}`,
+    `Next: ${new Date(task.next_run_at).toLocaleString()}`,
+    `Last: ${formatLastRun(task)}`,
+  ].join('\n'))].join('\n\n');
+}
+
+export const describeScheduler = ({ installed, platform, detail }: SchedulerInstallStatus): string =>
+  `Scheduler ${installed ? 'installed' : 'not installed'} (${platform}): ${detail}`;
+
+/** The scheduler wakes up every minute, which is for nothing once no project has a task for it. Returns what was done, if anything. */
+export async function uninstallIdleScheduler(manager: ScheduledTaskManager): Promise<string | undefined> {
+  if (await manager.countEnabledAll() !== 0) return undefined;
+  try {
+    const { platform, detail } = await new SchedulerInstaller().uninstall();
+    return `Scheduler uninstalled, as no task is left (${platform}): ${detail}`;
+  } catch (error) {
+    return `Scheduler could not be uninstalled: ${formatError(error)}`;
+  }
+}
+
+/** Keep the end of what a program prints. */
+export function collectOutput(streams: readonly (NodeJS.ReadableStream | null)[]): () => string {
+  const texts = streams.map(() => '');
+  streams.forEach((stream, index) => stream?.on('data', (chunk: Buffer | string) => {
+    texts[index] = (texts[index] + chunk.toString()).slice(-MAX_OUTPUT_CHARS);
+  }));
+  return () => texts.map(text => text.trim()).filter(Boolean).join('\n\n');
+}
+
+/** Run a task the way the scheduler does: in a process, session and with permissions of its own. */
+export async function runScheduledTaskNow(taskId: string): Promise<{ exitCode: number | null; output: string }> {
+  const scriptPath = process.argv[1];
+  if (!scriptPath) throw new Error('The Ally program to run it with could not be found');
+  const child = spawn(process.execPath, [scriptPath, 'scheduler', 'run', taskId], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const output = collectOutput([child.stdout, child.stderr]);
+  const exitCode = await new Promise<number | null>(resolve => {
+    child.on('close', resolve);
+    child.on('error', () => resolve(1));
+  });
+  return { exitCode, output: output() };
+}

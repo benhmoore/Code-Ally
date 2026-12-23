@@ -44,6 +44,7 @@ export interface CommandTerminal {
   insert(text: string): void;
   /** Continue a saved session. Rejects with the reason when that fails. */
   resume(sessionId: string): Promise<void>;
+  exit(): void;
 }
 
 export interface SubmitterDependencies {
@@ -72,12 +73,21 @@ const FINISHED = 'This agent has finished: press esc to go back to main';
 
 type Execute = (text: string, signal: AbortSignal) => Promise<void>;
 
+/** What sets a message apart from one that the user wrote as it is. */
+interface MessageOrigin {
+  taskWake?: boolean;
+  /** The command it comes from, which the conversation shows in its place. */
+  command?: string;
+  allowedTools?: readonly string[];
+}
+
 export function createSubmitter({ registry, commands, history, terminal, notify }: SubmitterDependencies): Submitter {
   const show = (route: ConversationRoute, message: Message) => route.agent.getSession().addDisplayMessage(message);
   const showError = (route: ConversationRoute, content: string) =>
     show(route, { role: 'assistant', content, metadata: { isError: true } });
 
-  async function runCommand(text: string, route: ConversationRoute): Promise<void> {
+  /** Without a signal it runs at once, and a prompt that it sends has to wait for its turn. */
+  async function runCommand(text: string, route: ConversationRoute, signal?: AbortSignal): Promise<void> {
     // A command that answers in the conversation is shown above its answer.
     const answer = (content: string, metadata: Message['metadata']) => {
       show(route, { role: 'user', content: redactSensitiveConfigCommand(text) });
@@ -85,17 +95,27 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
     };
     try {
       if (!commands) throw new Error('Commands are not ready yet');
-      const messages = route.agent.getMessages().filter(message => message.role !== 'system');
-      const run = () => commands.handleCommand(text, messages, { route });
+      const run = () => commands.handleCommand(text, route);
       const result = await run();
-      switch (result?.kind) {
+      switch (result.kind) {
         case 'notice': confirmActivity(route.activityStream, result.text); break;
         case 'report': answer(result.markdown, { isCommandResponse: true }); break;
-        case 'error': answer(result.message, { isError: true }); break;
+        case 'error': answer([result.message, result.usage && `Usage: ${result.usage}`].filter(Boolean).join('\n'), { isError: true }); break;
         case 'open': terminal.open(result.surface); break;
         case 'confirm': terminal.open({ kind: 'confirm', confirmation: confirmationOf(result, run, 'close') }); break;
         case 'insert': terminal.insert(result.text); break;
         case 'resume': await terminal.resume(result.sessionId); break;
+        case 'exit': terminal.exit(); break;
+        case 'submit':
+          if (!route.agent.getModelClient().modelName) {
+            notify(NO_MODEL, { failed: true });
+            terminal.insert(text);
+          } else if (signal) {
+            await converse(result.prompt, [], route, signal, { command: text, allowedTools: result.allowedTools });
+          } else {
+            await deliver(text, route, false, perform(route));
+          }
+          break;
       }
     } catch (error) {
       answer(formatError(error), { isError: true });
@@ -113,19 +133,20 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
   const runShell = (prompt: ParsedPrompt, route: ConversationRoute, signal: AbortSignal): Promise<void> =>
     new UserToolRunner(route).runCommand(prompt.body, prompt.text.trim(), signal);
 
-  /** Send a message and see its turn through. The text is one the user wrote, unless `taskWake`. */
+  /** Send a message and see its turn through. */
   async function converse(text: string, mentions: readonly Mention[], route: ConversationRoute, signal: AbortSignal,
-    { taskWake = false } = {}): Promise<void> {
+    { taskWake = false, command, allowedTools }: MessageOrigin = {}): Promise<void> {
     if (signal.aborted) return;
     if (!route.isAvailable()) {
       notify(FINISHED, { failed: true });
       return;
     }
     const { agent } = route;
-    if (!taskWake) grantUserReferencedPaths(text);
+    const typed = command ?? text;
+    if (!taskWake) grantUserReferencedPaths(typed);
 
     const showUnsent = (reason: string) => {
-      show(route, { role: 'user', content: text });
+      show(route, { role: 'user', content: typed });
       showError(route, `Not sent, because ${reason}. Press ↑ to edit the message.`);
     };
     // A model that cannot see an image can still be told about its file.
@@ -150,8 +171,7 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
       return;
     }
 
-    // They would compete with this turn for the model.
-    registry.get('idle_message_generator')?.cancel();
+    // It would compete with this turn for the model.
     registry.get('session_title_generator')?.cancel();
 
     // A failed turn records its own explanation, which is not to be repeated.
@@ -166,6 +186,7 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
       const runner = new UserToolRunner(route);
       const response = await agent.sendMessage(text, {
         ...(taskWake && { taskWake }),
+        ...(command && { submittedContent: command, allowedTools }),
         ...(attached.length && { attach: async () => {
           if (route.kind === 'primary') promoteNextTodo();
           await runner.attach(attached, signal);
@@ -224,7 +245,7 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
     // The text can have been edited in the queue.
     const prompt = parsePrompt(text);
     switch (prompt.mode) {
-      case 'command': return runCommand(prompt.text.trim(), route);
+      case 'command': return runCommand(prompt.text.trim(), route, signal);
       case 'shell': return runShell(prompt, route, signal);
       case 'memory': return remember(prompt.body, route);
       case 'chat': return converse(prompt.body, prompt.mentions, route, signal);

@@ -1,13 +1,6 @@
-/**
- * CommandRegistry - Central registry for command metadata
- *
- * Aggregates metadata from all registered commands to provide:
- * - Unified help content generation
- * - Completion data for CompletionProvider
- * - Command discovery
- */
-
-import type { CommandMetadata, HelpCategory, SubcommandEntry } from './types.js';
+/** The commands of one session, for running, completing and explaining them. */
+import { usageOf } from './parseArgs.js';
+import type { CommandSpec, HelpCategory } from './spec.js';
 
 export interface HelpEntry {
   usage: string;
@@ -15,112 +8,78 @@ export interface HelpEntry {
 }
 
 export interface HelpSection {
-  name: HelpCategory;
+  name: HelpCategory | 'Input modes';
   entries: HelpEntry[];
 }
 
-export class CommandRegistryClass {
-  private metadata: Map<string, CommandMetadata> = new Map();
+const INPUT_MODES: HelpSection = {
+  name: 'Input modes',
+  entries: [
+    { usage: '!', description: 'Run a shell command' },
+    { usage: '#', description: 'Save a memory to ALLY.md' },
+    { usage: '@', description: 'Mention a file or directory' },
+  ],
+};
 
-  /**
-   * Register command metadata
-   * Called automatically when commands are instantiated
-   */
-  register(meta: CommandMetadata): void {
-    // Normalize name (ensure leading slash)
-    const name = meta.name.startsWith('/') ? meta.name : `/${meta.name}`;
-    this.metadata.set(name, { ...meta, name });
+export class CommandRegistry {
+  private readonly commands: Map<string, CommandSpec>;
+  private readonly builtIn: ReadonlySet<string>;
+
+  constructor(commands: readonly CommandSpec[]) {
+    this.commands = new Map(commands.map(command => [command.name, command]));
+    this.builtIn = new Set(this.commands.keys());
   }
 
-  /**
-   * Get metadata for a specific command
-   */
-  get(commandName: string): CommandMetadata | undefined {
-    const name = commandName.startsWith('/') ? commandName : `/${commandName}`;
-    return this.metadata.get(name);
+  get(name: string): CommandSpec | undefined {
+    return this.commands.get(name.toLowerCase());
   }
 
-  /**
-   * Get all registered command metadata
-   */
-  getAll(child = false): CommandMetadata[] {
-    return Array.from(this.metadata.values()).filter(meta =>
-      !child || meta.scope === 'application' || meta.scope === 'foreground-conversation');
+  /** By name. In the conversation of an agent, only what applies there. */
+  list(child = false): CommandSpec[] {
+    return [...this.commands.values()]
+      .filter(({ scope }) => !child || scope !== 'primary-conversation')
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  unregister(name: string): boolean {
-    return this.metadata.delete(name.startsWith('/') ? name : '/' + name);
+  /** Add a command of a plugin. False when the name is taken, which another plugin or Ally itself came first with. */
+  add(command: CommandSpec): boolean {
+    if (this.commands.has(command.name)) return false;
+    this.commands.set(command.name, command);
+    return true;
   }
 
-  /**
-   * Get commands grouped by help category
-   */
-  getByCategory(child = false): Map<HelpCategory, CommandMetadata[]> {
-    const byCategory = new Map<HelpCategory, CommandMetadata[]>();
-
-    for (const meta of this.getAll(child)) {
-      const existing = byCategory.get(meta.helpCategory) || [];
-      existing.push(meta);
-      byCategory.set(meta.helpCategory, existing);
-    }
-
-    return byCategory;
+  /** Take back a command that was added. The ones of Ally itself stay. */
+  remove(name: string): boolean {
+    return !this.builtIn.has(name) && this.commands.delete(name);
   }
 
-  /**
-   * Get subcommands for a specific command (for completion)
-   */
-  getSubcommands(commandName: string): SubcommandEntry[] {
-    const meta = this.get(commandName);
-    return meta?.subcommands || [];
-  }
-
-  /** A single source of usage text for the menu, direct help and completion. */
   helpSections(child = false): HelpSection[] {
-    const sections: HelpSection[] = [{
-      name: 'Input Modes',
-      entries: [
-        { usage: '!', description: 'Run a shell command' },
-        { usage: '#', description: 'Save a memory to ALLY.md' },
-        { usage: '@', description: 'Mention a file or directory' },
-      ],
-    }];
-    const categories = [...this.getByCategory(child)].sort(([a], [b]) => a.localeCompare(b));
-    for (const [name, commands] of categories) {
-      const entries: HelpEntry[] = [];
-      for (const meta of commands.sort((a, b) => a.name.localeCompare(b.name))) {
-        entries.push({ usage: meta.name, description: meta.description });
-        for (const sub of meta.subcommands ?? []) {
-          entries.push({ usage: [meta.name, sub.name, sub.args].filter(Boolean).join(' '), description: sub.description });
-        }
-      }
-      sections.push({ name, entries });
+    const sections = new Map<HelpCategory, HelpEntry[]>();
+    for (const command of this.list(child)) {
+      const entries = command.actions.map(action => ({
+        usage: usageOf(command, action), description: action.description ?? command.description,
+      }));
+      sections.set(command.category, [...sections.get(command.category) ?? [], ...entries]);
     }
-    return sections;
+    return [
+      INPUT_MODES,
+      ...[...sections].map(([name, entries]) => ({ name, entries })).sort((a, b) => a.name.localeCompare(b.name)),
+    ];
   }
 
+  /** Help about one command, or everything that mentions some words. */
   searchHelp(query: string, child = false): HelpSection[] {
     const sections = this.helpSections(child);
     const term = query.toLowerCase().trim().replace(/^\//, '');
     if (!term) return sections;
     for (const { name, entries } of sections) {
-      const matched = entries.filter(entry => entry.usage === '/' + term || entry.usage.startsWith('/' + term + ' '));
+      const matched = entries.filter(({ usage }) => usage === `/${term}` || usage.startsWith(`/${term} `));
       if (matched.length) return [{ name, entries: matched }];
     }
-    return sections.map(section => ({
-      name: section.name,
-      entries: section.name.toLowerCase().includes(term) ? section.entries :
-        section.entries.filter(entry => (entry.usage + ' ' + entry.description).toLowerCase().includes(term)),
-    })).filter(section => section.entries.length);
-  }
-
-  /**
-   * Clear all registered metadata (useful for testing)
-   */
-  clear(): void {
-    this.metadata.clear();
+    return sections.map(({ name, entries }) => ({
+      name,
+      entries: name.toLowerCase().includes(term) ? entries
+        : entries.filter(({ usage, description }) => `${usage} ${description}`.toLowerCase().includes(term)),
+    })).filter(({ entries }) => entries.length);
   }
 }
-
-// Singleton instance
-export const CommandRegistry = new CommandRegistryClass();

@@ -180,7 +180,7 @@ Continue independent work after launching an agent; use wait only when you need 
   protected async executeImpl(args: any): Promise<ToolResult> {
     this.captureParams(args);
 
-    const agentType = 'task';
+    const agentType = 'agent';
     const properties = this.getFunctionDefinition().function.parameters.properties;
     const unknown = Object.keys(args).find(key => !Object.hasOwn(properties, key));
     if (unknown) return this.formatErrorResponse('Unknown agent parameter: ' + unknown, 'validation_error');
@@ -291,7 +291,7 @@ Continue independent work after launching an agent; use wait only when you need 
     // Validate depth limit
     if (newDepth > AGENT_CONFIG.MAX_AGENT_DEPTH) {
       return this.formatErrorResponse(
-        `Cannot delegate to agent '${agentType}': maximum nesting depth (${AGENT_CONFIG.MAX_AGENT_DEPTH}) exceeded. Current depth: ${currentDepth}, attempted depth: ${newDepth}.`,
+        `Cannot delegate any further: maximum nesting depth (${AGENT_CONFIG.MAX_AGENT_DEPTH}) exceeded. Current depth: ${currentDepth}, attempted depth: ${newDepth}.`,
         'depth_limit_exceeded'
       );
     }
@@ -542,14 +542,13 @@ Continue independent work after launching an agent; use wait only when you need 
    */
   private async executeAgent(params: {
     agent: Agent;
-    agentType: string;
     taskPrompt: string;
     callId: string;
     maxDuration: number | undefined;
     thoroughness: string;
     images?: string[];
   }): Promise<string> {
-    const { agent, agentType, taskPrompt, callId, maxDuration, thoroughness, images } = params;
+    const { agent, taskPrompt, callId, maxDuration, thoroughness, images } = params;
 
     logger.debug('[AGENT_TOOL] Sending message to sub-agent...');
     const response = await agent.sendMessage(
@@ -570,7 +569,7 @@ Continue independent work after launching an agent; use wait only when you need 
       const summary = extractSummaryFromConversation(
         agent,
         '[AGENT_TOOL]',
-        `Agent '${agentType}' work summary:`,
+        'What the agent did:',
         BUFFER_SIZES.AGENT_RECENT_MESSAGES
       );
       if (summary) {
@@ -595,7 +594,7 @@ Continue independent work after launching an agent; use wait only when you need 
       } catch (summaryError) {
         logger.debug('[AGENT_TOOL] Failed to get explicit summary:', summaryError);
       }
-      return `Agent '${agentType}' completed the task but did not provide a summary.`;
+      return 'The agent finished without a report.';
     }
 
     // Check if response is just an interruption or error message
@@ -611,7 +610,7 @@ Continue independent work after launching an agent; use wait only when you need 
       const summary = extractSummaryFromConversation(
         agent,
         '[AGENT_TOOL]',
-        `Agent '${agentType}' work summary:`,
+        'What the agent did:',
         BUFFER_SIZES.AGENT_RECENT_MESSAGES
       );
       if (summary && summary.length > response.length) {
@@ -794,14 +793,14 @@ Continue independent work after launching an agent; use wait only when you need 
       agentId,
       messaging: registry.get('agent_messaging') ?? undefined,
       pooledAgent: pooledAgent ?? null,
-      run: () => this.executeAgent({ agent: subAgent, agentType, taskPrompt, callId, maxDuration, thoroughness, images: processedImages }),
+      run: () => this.executeAgent({ agent: subAgent, taskPrompt, callId, maxDuration, thoroughness, images: processedImages }),
       cleanup,
       buildEndData: () => ({ toolUseCount: subAgent.getToolUseCount() }),
     });
 
     if (notifyWhenDone) registry.get('background_task_registry')?.markWatched(outcome.taskId);
     return {
-      result: backgroundedMessage(outcome.taskId, agentType, 'started'),
+      result: backgroundedMessage(outcome.taskId, 'started'),
       agent_id: agentId ?? undefined,
     };
   }

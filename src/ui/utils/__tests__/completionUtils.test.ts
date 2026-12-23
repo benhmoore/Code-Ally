@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Completion } from '@services/CompletionProvider.js';
+import type { Completion } from '@services/completion.js';
 import { applyCompletion, completionEffect } from '../completionUtils.js';
 
 const completion = (overrides: Partial<Completion> = {}): Completion =>
@@ -7,16 +7,15 @@ const completion = (overrides: Partial<Completion> = {}): Completion =>
 
 describe('what a key does with a suggestion', () => {
   it('runs a complete slash command with Enter', () => {
-    expect(completionEffect(completion({ type: 'command', enterBehavior: 'submit' }), 'enter', false)).toBe('run');
+    expect(completionEffect(completion({ type: 'command', complete: true }), 'enter', false)).toBe('run');
   });
 
-  it('keeps a command that needs an argument, and one that destroys something, in the editor', () => {
-    expect(completionEffect(completion({ type: 'command', enterBehavior: 'insert' }), 'enter', false)).toBe('insert');
-    expect(completionEffect(completion({ type: 'command', destructive: true }), 'enter', true)).toBe('insert');
+  it('keeps a command that needs an argument in the editor', () => {
+    expect(completionEffect(completion({ type: 'command', complete: false }), 'enter', true)).toBe('insert');
   });
 
   it('never submits from Tab', () => {
-    expect(completionEffect(completion({ type: 'command', enterBehavior: 'submit' }), 'tab', true)).toBe('insert');
+    expect(completionEffect(completion({ type: 'command', complete: true }), 'tab', true)).toBe('insert');
     expect(completionEffect(completion({ type: 'directory', settled: true }), 'tab', false)).toBe('insert');
   });
 
@@ -28,15 +27,15 @@ describe('what a key does with a suggestion', () => {
 });
 
 describe('putting a suggestion in the text', () => {
-  const task = completion({ type: 'command', value: 'task', insertText: '/task', replaceEnd: 3 });
+  const todo = completion({ type: 'command', value: 'todo', insertText: '/todo', replaceEnd: 3 });
 
   it('is ready for the next word when asked', () => {
-    expect(applyCompletion('/ta', task, true)).toEqual({ text: '/task ', cursor: 6 });
-    expect(applyCompletion('/ta', task, false)).toEqual({ text: '/task', cursor: 5 });
+    expect(applyCompletion('/to', todo, true)).toEqual({ text: '/todo ', cursor: 6 });
+    expect(applyCompletion('/to', todo, false)).toEqual({ text: '/todo', cursor: 5 });
   });
 
   it('does not add a second space', () => {
-    expect(applyCompletion('/ta now', task, true)).toEqual({ text: '/task now', cursor: 5 });
+    expect(applyCompletion('/to now', todo, true)).toEqual({ text: '/todo now', cursor: 5 });
   });
 
   it('does not separate what goes on', () => {

@@ -1,11 +1,11 @@
-import { DebugCommand } from '@agent/commands/DebugCommand.js';
+import { debugCommand } from '@agent/commands/DebugCommand.js';
 import { logger, LogLevel } from '@services/Logger.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
 import { runCommand, type SurfaceContext } from './context.js';
 
 export const diagnosticsPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('diagnostics', () => {
   const logging = logger.getLevel() === LogLevel.DEBUG;
-  const run = (action: string, to?: 'back') => runCommand(new DebugCommand(), registry, [action], to);
+  const run = (action: string, to?: 'back') => runCommand(registry, debugCommand, action, {}, to);
   const saved = (id: string, label: string): Row => ({
     id, label: `${label}…`, run: { label: 'review', run: () => run(id, 'back') },
   });

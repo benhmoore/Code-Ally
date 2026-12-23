@@ -1,4 +1,4 @@
-import type { Completion } from '@services/CompletionProvider.js';
+import type { Completion } from '@services/completion.js';
 
 export type CompletionKey = 'enter' | 'tab';
 
@@ -11,7 +11,7 @@ export type CompletionKey = 'enter' | 'tab';
 export function completionEffect(completion: Completion, key: CompletionKey, chosen: boolean): 'send' | 'run' | 'insert' {
   if (key === 'tab') return 'insert';
   if (completion.settled && !chosen) return 'send';
-  return completion.type === 'command' && !completion.destructive && completion.enterBehavior !== 'insert' ? 'run' : 'insert';
+  return completion.complete ? 'run' : 'insert';
 }
 
 /** The text with a suggestion in place of what it completes, ready for the next word unless there is more to add. */

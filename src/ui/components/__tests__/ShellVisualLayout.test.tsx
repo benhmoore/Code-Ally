@@ -31,7 +31,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
   });
 
   it('keeps the compact fleet summary below input with the footer gutter and singular count', () => {
-    const agents = [{ id: 'agent-one', agentType: 'task', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
+    const agents = [{ id: 'agent-one', agentType: 'agent', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
     const lines = frame(<>
       <Text>prompt input</Text>
       <AgentFleetView agents={agents} focused={false} selectedIndex={0} activeAgentId="main" />
@@ -46,7 +46,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
   });
 
   it('keeps focused fleet names and complete metadata together on single rows', () => {
-    const agents = [{ id: 'agent-one', agentType: 'task',
+    const agents = [{ id: 'agent-one', agentType: 'agent',
       taskPrompt: 'Investigate authentication session serialization and recovery across multiple services',
       status: 'done', startTime: Date.now() - 12000, endTime: Date.now(), tokens: 8400,
     }] as BackgroundAgentInfo[];
@@ -66,7 +66,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
   });
 
   it('shows the model and current activity of the selected agent within the width', () => {
-    const running = { id: 'agent-one', agentType: 'task', taskPrompt: 'Investigate session recovery', status: 'running',
+    const running = { id: 'agent-one', agentType: 'agent', taskPrompt: 'Investigate session recovery', status: 'running',
       startTime: Date.now(), tokens: 8400, model: 'claude-opus-5', activity: 'Bash npm test\n-- --run' } as BackgroundAgentInfo;
     const view = (agent: BackgroundAgentInfo, focused = true) =>
       frame(<AgentFleetView agents={[agent]} focused={focused} selectedIndex={1} activeAgentId="main"/>, columns, rows);
@@ -109,7 +109,7 @@ describe('terminal presentation', () => {
   });
 
   it('offers the list of agents only while Down opens it', () => {
-    const agents = [{ id: 'agent-one', agentType: 'task', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
+    const agents = [{ id: 'agent-one', agentType: 'agent', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
     const summary = (props: { manageable?: boolean }, keys: Scope) =>
       frame(<AgentFleetView agents={agents} focused={false} selectedIndex={0} activeAgentId="main" {...props}/>, 80, 24, keys)[0];
     expect(summary({}, 'composer')).toContain('↓ manage');
@@ -119,7 +119,7 @@ describe('terminal presentation', () => {
 
   it('leaves the way to the list of agents out where it does not fit', () => {
     const agents = (['running', 'error', 'cancelled'] as const).map((status, index) =>
-      ({ id: `agent-${index}`, agentType: 'task', taskPrompt: 'Review code', status, startTime: 0, tokens: 0 })) as BackgroundAgentInfo[];
+      ({ id: `agent-${index}`, agentType: 'agent', taskPrompt: 'Review code', status, startTime: 0, tokens: 0 })) as BackgroundAgentInfo[];
     const summary = (columns: number) =>
       frame(<AgentFleetView agents={agents} focused={false} selectedIndex={0} activeAgentId="main"/>, columns, 24, 'composer')[0]!.trim();
     expect(summary(80)).toBe('3 agents · 1 running · 1 failed · 1 canceled · ↓ manage');

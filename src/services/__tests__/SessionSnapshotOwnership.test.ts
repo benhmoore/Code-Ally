@@ -87,20 +87,18 @@ describe('explicit session snapshot ownership', () => {
       scale: 'small' as const, detectedAt: new Date().toISOString(),
     };
     await manager.updateSession('owned', {
-      todos, idle_messages: ['waiting'], project_context: projectContext,
+      todos, project_context: projectContext,
     });
     const reader = new SessionManager({ sessionsDir: dir });
     reader.setCurrentSession('owned');
     const readSegment = vi.spyOn(reader as any, 'readTranscriptSegment');
     const loadedTodos = await reader.getTodos();
     expect(loadedTodos).toEqual(todos);
-    expect(await reader.getIdleMessages()).toEqual(['waiting']);
     expect(await reader.getProjectContext()).toEqual(projectContext);
     expect(readSegment).not.toHaveBeenCalled();
     loadedTodos[0]!.task = 'caller mutation';
     expect(await reader.getTodos()).toEqual(todos);
     expect(await reader.getTodos('absent')).toEqual([]);
-    expect(await reader.getIdleMessages('absent')).toEqual([]);
     expect(await reader.getProjectContext('absent')).toBeNull();
   });
 

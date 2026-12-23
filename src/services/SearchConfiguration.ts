@@ -1,3 +1,4 @@
+import { UserError } from '../utils/UserError.js';
 import type { Config } from '../types/index.js';
 import { validateConfigValue } from '../config/defaults.js';
 import type { IntegrationStore } from './IntegrationStore.js';
@@ -15,7 +16,7 @@ export async function readSearchConfiguration(store: IntegrationStore): Promise<
 /** One durable transaction for every public configuration entry point. */
 export async function updateSearchConfiguration(store: IntegrationStore, key: SearchConfigField, value: unknown) {
   const validation = validateConfigValue(key, value);
-  if (!validation.valid) throw new Error(validation.error || `Invalid ${key}`);
+  if (!validation.valid) throw new UserError(validation.error || `Invalid ${key}`);
   const previous = await store.getSettings();
   const oldValue = key === 'search_provider' ? previous.searchProvider : previous.searchAPIKey;
   if (key === 'search_provider') await store.setSearchProvider(validation.coercedValue);

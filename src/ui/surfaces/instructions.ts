@@ -1,7 +1,7 @@
 /** The instruction files that Ally reads: ALLY.md in the project, and the one of the profile. */
 import { existsSync } from 'node:fs';
-import { InstructionsCommand } from '@agent/commands/InstructionsCommand.js';
-import { ProjectCommand } from '@agent/commands/ProjectCommand.js';
+import { instructionsCommand } from '@agent/commands/InstructionsCommand.js';
+import { projectCommand } from '@agent/commands/ProjectCommand.js';
 import { getActiveProfile, getProfileInstructionsFile, getProjectInstructionsFile } from '@config/paths.js';
 import { nested, page, type PageSource } from '../pages/page.js';
 import { displayPath } from '../theme/format.js';
@@ -10,7 +10,7 @@ import { projectPage } from './project.js';
 
 export const projectInstructionsPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('project instructions', () => {
   const file = getProjectInstructionsFile();
-  const run = (action: string, to?: 'root') => runCommand(new ProjectCommand(), registry, [action], to);
+  const run = (action: string, to?: 'root') => runCommand(registry, projectCommand, action, {}, to);
   const unavailable = existsSync(file) ? undefined : 'not created yet';
   return {
     kind: 'list',
@@ -20,7 +20,7 @@ export const projectInstructionsPage = ({ registry }: Pick<SurfaceContext, 'regi
       { id: 'view', label: 'Read ALLY.md', unavailable, run: { label: 'read', run: () => run('view') } },
       { id: 'edit', label: 'Open ALLY.md in the default app', unavailable, run: { label: 'open', run: () => run('edit') } },
       { id: 'init', label: unavailable ? 'Create ALLY.md from this project…' : 'Add to or replace ALLY.md…', open: { verb: 'start', page: nested(projectPage({ registry })) } },
-      { id: 'clear', label: 'Delete ALLY.md…', danger: true, unavailable, run: { label: 'review', run: () => run('clear', 'root') } },
+      { id: 'remove', label: 'Remove ALLY.md…', danger: true, unavailable, run: { label: 'review', run: () => run('remove', 'root') } },
     ],
   };
 });
@@ -31,8 +31,8 @@ export const profileInstructionsPage = ({ registry }: Pick<SurfaceContext, 'regi
   meta: getActiveProfile(),
   text: 'They apply to every project in this profile.',
   rows: [
-    { id: 'view', label: 'Read instructions', run: { label: 'read', run: () => runCommand(new InstructionsCommand(), registry, ['view']) } },
+    { id: 'view', label: 'Read instructions', run: { label: 'read', run: () => runCommand(registry, instructionsCommand, 'view') } },
     { id: 'edit', label: 'Open instructions in the default app', detail: `${displayPath(getProfileInstructionsFile())} is created if needed.`,
-      run: { label: 'open', run: () => runCommand(new InstructionsCommand(), registry, ['edit']) } },
+      run: { label: 'open', run: () => runCommand(registry, instructionsCommand, 'edit') } },
   ],
 }));

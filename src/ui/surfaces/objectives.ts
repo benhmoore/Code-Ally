@@ -1,4 +1,4 @@
-import { RunCommand } from '@agent/commands/RunCommand.js';
+import { runCommand as objectivesCommand } from '@agent/commands/RunCommand.js';
 import { page, type PageSource } from '../pages/page.js';
 import { formatRelativeTime } from '../utils/timeUtils.js';
 import { runCommand, type SurfaceContext } from './context.js';
@@ -12,7 +12,7 @@ export const objectivesPage = ({ registry }: SurfaceContext): PageSource => page
     empty: 'No objectives were interrupted or blocked.',
     rows: (await supervisor.listResumableRuns()).map(({ runId, objective, status, updatedAt }) => ({
       id: runId, label: objective, meta: `${status} · ${formatRelativeTime(updatedAt)}`, detail: runId,
-      run: { label: 'review', run: () => runCommand(new RunCommand(), registry, ['resume', runId], 'root') },
+      run: { label: 'review', run: () => runCommand(registry, objectivesCommand, 'resume', { id: runId }, 'root') },
     })),
   };
 });

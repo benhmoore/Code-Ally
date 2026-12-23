@@ -1,10 +1,10 @@
-import { SkillCommand } from '@agent/commands/SkillCommand.js';
+import { skillCommand } from '@agent/commands/SkillCommand.js';
 import { page, type PageSource } from '../pages/page.js';
 import { displayPath } from '../theme/format.js';
 import { runCommand, type SurfaceContext } from './context.js';
 
 export const skillsPage = ({ registry }: SurfaceContext): PageSource => page('skills', async () => {
-  const manager = registry.getSkillManager();
+  const manager = registry.get('skill_manager');
   if (!manager) throw new Error('Skills are unavailable');
   const skills = await manager.listSkills();
   return {
@@ -24,7 +24,7 @@ export const skillsPage = ({ registry }: SurfaceContext): PageSource => page('sk
           };
         }) },
       })),
-      { id: 'reload', label: 'Reload from disk', run: { label: 'reload', run: () => runCommand(new SkillCommand(), registry, ['reload']) } },
+      { id: 'reload', label: 'Reload from disk', run: { label: 'reload', run: () => runCommand(registry, skillCommand, 'reload') } },
     ],
   };
 });

@@ -27,12 +27,6 @@ export async function autoSaveTodos(todos: TodoItem[]): Promise<void> {
         ? (agent as any).getMessages()
         : [];
 
-    const idleMessageGenerator = registry.get('idle_message_generator');
-    const idleMessages =
-      idleMessageGenerator && typeof (idleMessageGenerator as any).getQueue === 'function'
-        ? (idleMessageGenerator as any).getQueue()
-        : undefined;
-
     const projectContextDetector = registry.get('project_context_detector');
     const projectContext =
       projectContextDetector && typeof (projectContextDetector as any).getCached === 'function'
@@ -45,7 +39,7 @@ export async function autoSaveTodos(todos: TodoItem[]): Promise<void> {
         ? (additionalDirsManager as any).getAdditionalDirectories()
         : undefined;
 
-    await (sessionManager as any).autoSave(messages, todos, idleMessages, projectContext, additionalDirectories);
+    await (sessionManager as any).autoSave(messages, todos, projectContext, additionalDirectories);
   } catch (error) {
     logger.error('[autoSaveTodos] Failed to auto-save session:', error);
   }

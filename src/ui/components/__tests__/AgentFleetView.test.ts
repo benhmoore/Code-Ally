@@ -6,7 +6,7 @@ import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 function agent(overrides: Partial<BackgroundAgentInfo> = {}): BackgroundAgentInfo {
   return {
     id: 'agent-100-one',
-    agentType: 'task',
+    agentType: 'agent',
     taskPrompt: 'Review the persistence layer for correctness',
     status: 'running',
     startTime: 1,
@@ -40,13 +40,13 @@ describe('AgentFleetView', () => {
 
   it('prefers an explicit model-supplied description', () => {
     expect(agentFleetLabel(agent({ description: 'CLI implementation' })))
-      .toBe('task · CLI implementation');
+      .toBe('Agent · CLI implementation');
   });
 
   it('falls back to a compact single-line task preview', () => {
     expect(agentFleetLabel(agent({ taskPrompt: '  Review the\n  persistence   layer  ' })))
-      .toBe('task · Review the persistence layer');
-    expect(agentFleetLabel(agent({ taskPrompt: 'x'.repeat(80) }))).toHaveLength(57);
+      .toBe('Agent · Review the persistence layer');
+    expect(agentFleetLabel(agent({ taskPrompt: 'x'.repeat(80) }))).toHaveLength(58);
   });
 
   it('adds stable id suffixes only when semantic labels collide', () => {
@@ -57,7 +57,7 @@ describe('AgentFleetView', () => {
     ]);
     expect(labels[0]).toMatch(/ · agent-100-alpha$/);
     expect(labels[1]).toMatch(/ · agent-101-bravo$/);
-    expect(labels[2]).toBe('task · Implement the CLI');
+    expect(labels[2]).toBe('Agent · Implement the CLI');
   });
 
   it('distinguishes opaque IDs sharing the same final component', () => {

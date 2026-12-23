@@ -77,13 +77,13 @@ it('treats a named connection as binding', async () => {
 it('does not reroute a task when the primary is unreachable', async () => {
   fetchMock.mockResolvedValueOnce(new Response('', { status: 500 }));
   await expect(resolveDelegateModel(config, { model: 'small' }))
-    .rejects.toThrow('Could not list models on A: HTTP 500. Closest models, with their connection: small (B).');
+    .rejects.toThrow('Could not list models on A: answered with HTTP 500. Closest models, with their connection: small (B).');
 });
 
 it('reports connections that could not be checked', async () => {
   fetchMock.mockImplementationOnce(async () => Response.json({ data: models['http://a'] }))
     .mockResolvedValueOnce(new Response('', { status: 503 }));
-  await expect(resolveDelegateModel(config, { model: 'small' })).rejects.toThrow('Not checked: B (HTTP 503).');
+  await expect(resolveDelegateModel(config, { model: 'small' })).rejects.toThrow('Not checked: B (answered with HTTP 503).');
 });
 
 it.each(['missing', 'off'])('rejects the unusable connection %s before any request', async connection => {

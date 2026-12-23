@@ -5,12 +5,12 @@ import { join } from 'node:path';
 import { ConfigManager } from '../ConfigManager.js';
 import { ServiceRegistry } from '../ServiceRegistry.js';
 import { CompletionProvider } from '../CompletionProvider.js';
-import { ConfigCommand } from '../../agent/commands/ConfigCommand.js';
 import { DEFAULT_CONFIG, CONFIG_TYPES, validateConfigValue } from '../../config/defaults.js';
 import { MODEL_PROVIDERS, getModelProvider } from '../../config/providers.js';
 import { createModelClient } from '../../llm/createModelClient.js';
 import { SetupWizard } from '../SetupWizard.js';
 import { applyRuntimeConfigUpdates } from '../RuntimeConfigSync.js';
+import { commandSession } from '@agent/commands/__tests__/helpers/commandSession.js';
 import { resultText } from '@agent/commands/__tests__/helpers/resultText.js';
 
 vi.mock('../../config/paths.js', async importOriginal => ({
@@ -24,7 +24,8 @@ describe('provider configuration across user entry points', () => {
   let manager: ConfigManager;
   let registry: ServiceRegistry;
   let completions: CompletionProvider;
-  const command = new ConfigCommand();
+  let run: ReturnType<typeof commandSession>['run'];
+  let confirm: ReturnType<typeof commandSession>['confirm'];
   const complete = (input: string) => completions.getCompletions(input, input.length);
 
   beforeEach(async () => {
@@ -33,7 +34,8 @@ describe('provider configuration across user entry points', () => {
     registry = ServiceRegistry.getInstance();
     await registry.shutdown();
     registry.registerInstance('config_manager', manager);
-    completions = new CompletionProvider(manager);
+    ({ run, confirm } = commandSession({}, {}, registry));
+    completions = new CompletionProvider(registry);
   });
 
   afterEach(async () => {
@@ -83,7 +85,7 @@ describe('provider configuration across user entry points', () => {
     registry.registerInstance('model_client', main);
     registry.registerInstance('service_model_client', service);
     await manager.setValue('api_key', 'old-provider-secret');
-    const result = await command.execute(['set', 'provider=rapid-mlx'], [], registry);
+    const result = await run('/config set provider=rapid-mlx');
     expect(result.kind).not.toBe('error');
     expect(manager.getConfig()).toMatchObject({
       provider: 'rapid-mlx',
@@ -99,7 +101,7 @@ describe('provider configuration across user entry points', () => {
     vi.stubGlobal('fetch', fetchMock);
     expect((await complete('/config set model=rapid')).map(c => c.value)).toEqual([model]);
     expect(fetchMock.mock.calls.every(([url]) => url === 'http://127.0.0.1:8000/v1/models')).toBe(true);
-    await command.execute(['set', `model=${model}`], [], registry);
+    await run(`/config set model=${model}`);
     for (const client of [main, service]) {
       expect(client.previewRequest([], { signal: new AbortController().signal })).toMatchObject({
         provider: 'openai-compat',
@@ -114,12 +116,12 @@ describe('provider configuration across user entry points', () => {
 
   it('preserves explicit endpoints and does not leak API keys in display or completions', async () => {
     await manager.setValues({ endpoint: 'http://127.0.0.1:9999', api_key: 'private-key' });
-    const shown = await command.execute(['show', 'api_key'], [], registry);
+    const shown = await run('/config show api_key');
     expect(resultText(shown)).toContain('api_key');
     expect(resultText(shown)).not.toContain('private-key');
     expect(JSON.stringify(await complete('/config set api'))).not.toContain('private-key');
     expect(await complete('/config set api_key=')).toEqual([]);
-    const changed = await command.execute(['set', 'api_key=new-private-key'], [], registry);
+    const changed = await run('/config set api_key=new-private-key');
     expect(resultText(changed)).not.toContain('private-key');
     expect(await readFile(join(directory, 'config.json'), 'utf8')).not.toContain('private-key');
     await manager.setValue('provider', 'rapid-mlx');
@@ -147,8 +149,8 @@ describe('provider configuration across user entry points', () => {
       temperature: 0.7,
       top_p: 0.9,
     });
-    await command.execute(['set', 'temperature=null'], [], registry);
-    await command.execute(['set', 'top_p=null'], [], registry);
+    await run('/config set temperature=null');
+    await run('/config set top_p=null');
     const payload = client.previewRequest([], { signal: new AbortController().signal })?.payload;
     expect(payload).not.toHaveProperty('temperature');
     expect(payload).not.toHaveProperty('top_p');
@@ -175,7 +177,7 @@ describe('provider configuration across user entry points', () => {
     registry.registerInstance('agent', {
       getModelIdentityChangeBlock: () => 'Provider-native state requires a new session',
     });
-    const result = await command.execute(['set', 'provider=rapid-mlx'], [], registry);
+    const result = await run('/config set provider=rapid-mlx');
     expect(resultText(result)).toContain('new session');
     expect(manager.getValue('provider')).toBe('ollama');
   });
@@ -183,13 +185,13 @@ describe('provider configuration across user entry points', () => {
   it('completes and resets an individual parameter without resetting the connection', async () => {
     await manager.setValues({ provider: 'rapid-mlx', temperature: 0.7 });
     expect(await complete('/config reset temper')).toEqual([
-      expect.objectContaining({ insertText: 'temperature', continueInput: false }),
+      expect.objectContaining({ value: 'temperature' }),
     ]);
-    await command.execute(['reset', 'temperature'], [], registry);
+    await confirm('/config reset temperature');
     expect(manager.getValue('temperature')).toBeUndefined();
     expect(manager.getValue('provider')).toBe('rapid-mlx');
-    const result = await command.execute(['reset', 'not-a-setting'], [], registry);
-    expect(resultText(result)).toContain('Unknown config key');
+    const result = await run('/config reset not-a-setting');
+    expect(resultText(result)).toContain('No setting "not-a-setting"');
     expect(manager.getValue('provider')).toBe('rapid-mlx');
   });
 });

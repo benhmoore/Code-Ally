@@ -111,7 +111,6 @@ async function main(): Promise<void> {
     permission_mode: 'allow-all' as const,
     stream_responses: true,
     tool_call_activity_timeout: 0,
-    enable_idle_messages: false,
   };
   const configManager = new ConfigManager(join(data, 'config.json'));
   await configManager.initialize();

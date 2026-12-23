@@ -15,6 +15,7 @@
  * means for the run it is authorizing.
  */
 
+import { UserError } from '../utils/UserError.js';
 import { matchesAnyToolGlob } from '../tools/toolNameAliases.js';
 
 export type CommandRule = {
@@ -108,7 +109,7 @@ export interface RunAuthorizationFlags {
 export function policyFromFlags(flags: RunAuthorizationFlags): RunAuthorizationPolicy | undefined {
   const hasLists = Boolean(flags.allowedTools?.length || flags.disallowedTools?.length);
   if (flags.scheduledTask && hasLists) {
-    throw new Error(
+    throw new UserError(
       '--scheduled-task cannot be combined with --allowed-tools or --disallowed-tools: a scheduled run is authorized by its policy preset alone'
     );
   }
@@ -117,6 +118,29 @@ export function policyFromFlags(flags: RunAuthorizationFlags): RunAuthorizationP
     allowed_tools: flags.allowedTools,
     disallowed_tools: flags.disallowedTools,
   };
+}
+
+/**
+ * The tools a command of a plugin may use without asking. `Bash(git diff:*)`
+ * names what a shell command begins with, as Claude Code writes it. Any other
+ * condition cannot be kept to, so such a tool is left out and asks as usual.
+ */
+export function policyFromToolList(tools: readonly string[]): RunAuthorizationPolicy {
+  const allowed: string[] = [];
+  const commands: CommandRule[] = [];
+  for (const tool of tools) {
+    const conditional = /^\s*([^()]+)\((.*)\)\s*$/s.exec(tool);
+    if (!conditional) {
+      if (tool.trim()) allowed.push(tool);
+      continue;
+    }
+    if (conditional[1]!.trim().toLowerCase() !== 'bash') continue;
+    const [, start, wildcard] = /^(.*?)(:?\*)?$/s.exec(conditional[2]!.trim())!;
+    if (start) commands.push(...(wildcard === ':*'
+      ? [{ match: 'exact' as const, value: start }, { match: 'prefix' as const, value: `${start} ` }]
+      : [{ match: wildcard ? 'prefix' as const : 'exact' as const, value: start }]));
+  }
+  return { allowed_tools: allowed, allowed_bash_commands: commands };
 }
 
 /**

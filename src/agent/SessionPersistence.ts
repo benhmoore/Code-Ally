@@ -37,7 +37,6 @@ export class SessionPersistence {
    * This is a non-blocking fire-and-forget operation that saves:
    * - Conversation messages
    * - Todo list (if available)
-   * - Idle message queue (if available)
    * - Project context (if available)
    *
    * Creates a new session if none exists and we have user messages.
@@ -77,6 +76,10 @@ export class SessionPersistence {
 
     // Create a new session if none exists and we have user messages
     if (!currentSession) {
+      if (!sessionManager.createsSessions) {
+        this.conversationManager.acknowledgeTranscriptAppends(appends);
+        return;
+      }
       const hasUserMessages = this.conversationManager.getMessages().some(m => m.role === 'user');
       if (hasUserMessages) {
         // Single-flighted in SessionManager: several auto-saves can reach here in
@@ -96,7 +99,6 @@ export class SessionPersistence {
     }
 
     const todos = todoManager?.getTodos();
-    const idleMessages = registry.get('idle_message_generator')?.getQueue();
     const projectContext = registry.get('project_context_detector')?.getCached() ?? undefined;
     const additionalDirectories = registry.get('additional_dirs_manager')?.getAdditionalDirectories();
 
@@ -105,7 +107,6 @@ export class SessionPersistence {
     const admitted = await sessionManager.autoSaveFromOwner(
       () => this.conversationManager.getMessages(),
       todos,
-      idleMessages,
       projectContext,
       additionalDirectories,
       appends.messages.length ? appends.messages : this.conversationManager.getTranscript(),

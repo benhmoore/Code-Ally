@@ -70,12 +70,12 @@ describe('prompts', () => {
   it('asks before it deletes one, with Cancel first', async () => {
     const manager = library();
     const at = walk(promptsPage(contextOf({ prompt_library_manager: manager })));
-    await at.choose('one', 'delete');
-    expect(await at.page()).toMatchObject({ title: 'Delete prompt "Release notes"?', text: 'It cannot be recovered.' });
+    await at.choose('one', 'remove');
+    expect(await at.page()).toMatchObject({ title: 'Remove prompt "Release notes"?', text: 'It cannot be recovered.' });
     expect((await at.ids())[0]).toBe('cancel');
     await at.choose('cancel');
     expect(manager.deletePrompt).not.toHaveBeenCalled();
-    await at.choose('delete', 'confirm');
+    await at.choose('remove', 'confirm');
     expect(manager.deletePrompt).toHaveBeenCalledExactlyOnceWith('one');
     expect(await at.ids()).toEqual(['two', 'new']);
     expect(at.notices).toHaveLength(1);
@@ -84,7 +84,7 @@ describe('prompts', () => {
   it('counts what clearing the library deletes', async () => {
     const at = walk(promptsPage(contextOf({ prompt_library_manager: library() })));
     await at.choose('clear');
-    expect(await at.title()).toBe('Delete all 2 saved prompts?');
+    expect(await at.title()).toBe('Remove all 2 saved prompts?');
     await at.choose('confirm');
     expect(await at.page()).toMatchObject({ title: 'Prompt library', text: 'No saved prompts yet.' });
   });

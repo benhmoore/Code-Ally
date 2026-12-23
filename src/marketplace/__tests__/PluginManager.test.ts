@@ -7,13 +7,10 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import type { MarketplaceManifest, PluginManifest } from '@marketplace/types.js';
 
-const { TEST_BASE } = vi.hoisted(() => {
-  const { join } = require('path');
-  return { TEST_BASE: join('/tmp', `plugin-mgr-test-${process.pid}-${Date.now()}`) };
-});
+const { TEST_BASE } = vi.hoisted(() => ({ TEST_BASE: `/tmp/plugin-mgr-test-${process.pid}-${Date.now()}` }));
 
-vi.mock('@marketplace/constants.js', () => {
-  const { join } = require('path');
+vi.mock('@marketplace/constants.js', async () => {
+  const { join } = await import('path');
   const dir = join(TEST_BASE, 'plugins');
   return {
     MARKETPLACE_DIR: dir,
@@ -91,20 +88,13 @@ describe('PluginManager', () => {
       expect(manifest!.name).toBe('test-plugin');
     });
 
-    it('reads and returns MCP config', async () => {
-      const result = await pluginManager.install('test-mkt', 'test-plugin');
-
-      expect(result.mcpConfig).toBeDefined();
-      expect(result.mcpConfig!['test']).toBeDefined();
-      expect(result.mcpConfig!['test'].command).toBe('node');
-    });
-
     it('is idempotent for same version', async () => {
       const result1 = await pluginManager.install('test-mkt', 'test-plugin');
       const result2 = await pluginManager.install('test-mkt', 'test-plugin');
 
       expect(result1.success).toBe(true);
       expect(result2.success).toBe(true);
+      expect([result1.changed, result2.changed]).toEqual([true, false]);
       expect(result1.version).toBe(result2.version);
     });
 
@@ -191,13 +181,15 @@ describe('PluginManager', () => {
       const result = await pluginManager.install('test-mkt', 'test-plugin');
       const mcpConfig = await pluginManager.getPluginMCPConfig(result.installPath);
 
-      expect(mcpConfig).not.toBeNull();
-      const args = mcpConfig!['test'].args!;
-      expect(args[0]).toBe(join(result.installPath, 'server', 'dist', 'index.js'));
-      expect(args[0]).not.toContain('${');
+      expect(mcpConfig.test).toMatchObject({ command: 'node', args: [join(result.installPath, 'server', 'dist', 'index.js')] });
     });
 
-    it('returns null for plugin without .mcp.json', async () => {
+    it('reads servers that are nested under mcpServers, as in the file of a project', async () => {
+      await fs.writeFile(join(TEST_BASE, '.mcp.json'), JSON.stringify({ mcpServers: { nested: { command: 'node' } } }));
+      expect(await pluginManager.getPluginMCPConfig(TEST_BASE)).toEqual({ nested: { command: 'node' } });
+    });
+
+    it('finds no servers in a plugin without .mcp.json', async () => {
       const pluginDir = join(TEST_BASE, 'no-mcp');
       await fs.mkdir(join(pluginDir, '.claude-plugin'), { recursive: true });
       await fs.writeFile(
@@ -206,7 +198,7 @@ describe('PluginManager', () => {
       );
 
       const config = await pluginManager.getPluginMCPConfig(pluginDir);
-      expect(config).toBeNull();
+      expect(config).toEqual({});
     });
   });
 

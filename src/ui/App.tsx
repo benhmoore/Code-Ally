@@ -7,7 +7,7 @@
  */
 
 import React, { useEffect, useRef, useMemo, useState } from 'react';
-import { Box } from 'ink';
+import { Box, useApp } from 'ink';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityProvider, useActivityStreamContext } from './contexts/ActivityContext.js';
 import { AppProvider, useAppContext } from './contexts/AppContext.js';
@@ -51,6 +51,7 @@ import { AmbientHints, hint } from './keys/KeyHints.js';
 import { Footer } from './shell/Footer.js';
 import { NoticeLine } from './shell/NoticeLine.js';
 import { useNotices } from './shell/notices.js';
+import { formatDisplayName } from './theme/format.js';
 import { ThemeProvider } from './theme/ThemeProvider.js';
 import { PointerProvider, shouldTrackPointer } from './contexts/PointerContext.js';
 import { TerminalImagesContext } from './contexts/TerminalImagesContext.js';
@@ -138,7 +139,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // Initialize services (command history, completion provider, command handler)
   const { commandHistory, completionProvider, commandHandler, shouldShowSetupWizard } = useServiceInitialization(
-    primaryAgent,
     actions,
     showSetupWizard
   );
@@ -183,26 +183,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     actions
   );
 
-  const interactiveReadySignalled = useRef(false);
-  useEffect(() => {
-    if (interactiveReadySignalled.current
-      || !onInteractiveReady
-      || !sessionLoaded
-      || !commandHandler
-      || !completionProvider
-      || shouldShowSetupWizard
-      || resumeSession === 'interactive') return;
-    interactiveReadySignalled.current = true;
-    onInteractiveReady();
-  }, [
-    commandHandler,
-    completionProvider,
-    onInteractiveReady,
-    resumeSession,
-    sessionLoaded,
-    shouldShowSetupWizard,
-  ]);
-
   useActivitySubscriptions(state, actions, primaryAgent);
 
   const agents = ServiceRegistry.getInstance().get('background_agent_manager');
@@ -222,7 +202,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const resume = React.useCallback((id: string) => resumeSavedSession(id, primaryAgent, actions), [primaryAgent, actions]);
   const report = React.useCallback((content: string) =>
     actions.addMessage({ role: 'assistant', content, metadata: { isCommandResponse: true } }), [actions]);
-  const terminal = useMemo(() => ({ open: openSurface, insert, resume }), [openSurface, insert, resume]);
+  const { exit } = useApp();
+  const terminal = useMemo(() => ({ open: openSurface, insert, resume, exit: () => exit() }), [openSurface, insert, resume, exit]);
 
   const submitter = useMemo(() => createSubmitter({
     registry: ServiceRegistry.getInstance(), commands: commandHandler, history: commandHistory ?? undefined, terminal, notify,
@@ -268,16 +249,28 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     clearDraft: () => changeDraft(state.activeAgentId, current => edit(current, { type: 'replace', text: '' })),
   });
 
+  const openingSurface = shouldShowSetupWizard ? 'setup' : resumeSession === 'interactive' ? 'sessions' : undefined;
+  const openingSurfaceShown = useRef(false);
+  const readySignalled = useRef(false);
+  const servicesReady = sessionLoaded && commandHandler !== null && completionProvider !== null;
+  // Whoever waits for it types a prompt next, which has to wait for what the
+  // session opens with. Before the effect that opens that, so it is not taken
+  // for closed while it is still to be drawn.
   useEffect(() => {
-    if (shouldShowSetupWizard) openSurface({ kind: 'setup' });
-    else if (resumeSession === 'interactive') openSurface({ kind: 'sessions' });
-  }, [shouldShowSetupWizard, resumeSession, openSurface]);
+    if (readySignalled.current || !servicesReady || (openingSurface && (!openingSurfaceShown.current || dialogs.surface))) return;
+    readySignalled.current = true;
+    onInteractiveReady?.();
+  }, [servicesReady, openingSurface, dialogs.surface, onInteractiveReady]);
+  useEffect(() => {
+    if (!openingSurface) return;
+    openSurface({ kind: openingSurface });
+    openingSurfaceShown.current = true;
+  }, [openingSurface, openSurface]);
 
   const surfaceContext: SurfaceContext = {
     registry: ServiceRegistry.getInstance(),
     agent: primaryAgent,
     actions,
-    commands: commandHandler?.registry,
     child: isChildSelected,
     insert,
     resume,
@@ -306,7 +299,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   }, [isDebugMode, state.config]);
 
   const displayedAgentName = isChildSelected
-    ? selectedTask?.agentType ?? state.activeAgentId : 'ally';
+    ? formatDisplayName(selectedTask?.agentType ?? 'agent') : 'ally';
   const displayedModel = isChildSelected
     ? selectedTask?.model
     : state.config.model;

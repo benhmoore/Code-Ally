@@ -573,7 +573,7 @@ export interface Config {
   // LLM Settings
   model_connections?: import("../config/modelConnections.js").Connections | null;
   model: string | null;
-  service_model?: string | null; // Model for background services (titles, idle messages). Defaults to main model.
+  service_model?: string | null; // Model for background services (titles, summaries). Defaults to main model.
   provider?: ModelProvider;
   endpoint: string;
   api_key?: string | null; // Bearer token for authenticated endpoints (cloud/remote). Stored separately with encryption like search_api_key.
@@ -611,7 +611,6 @@ export interface Config {
   show_system_prompt_in_chat: boolean;
   show_full_tool_output: boolean;
   show_tool_parameters_in_chat: boolean; // Show tool parameter lists in chat UI
-  enable_idle_messages: boolean; // Enable auto-generated idle status messages
   enable_session_title_generation: boolean; // Enable auto-generated session titles
   enable_terminal_hyperlinks: boolean; // Make file names and links clickable in terminals that support OSC 8
   show_image_previews: boolean; // Preview images in the prompt and conversation in terminals that can draw them
@@ -723,7 +722,6 @@ export interface Session {
     task: string;
     status: 'pending' | 'in_progress' | 'completed';
   }>;
-  idle_messages?: string[]; // Queue of generated idle messages
   project_context?: {
     languages: string[];
     frameworks: string[];

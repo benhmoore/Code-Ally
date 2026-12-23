@@ -323,7 +323,7 @@ export class BackgroundAgentManager {
     for (const task of this.tasks.values()) {
       if (ownerId !== undefined && task.ownerId !== ownerId) continue;
       const elapsed = formatDuration((task.endTime ?? now) - task.startTime);
-      const label = `${task.agentType} — "${summarizeTask(task)}"`;
+      const label = `"${summarizeTask(task)}"`;
       const state = `${task.id} ${task.status}`;
 
       if (task.status === 'running') {

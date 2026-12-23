@@ -6,11 +6,6 @@
  */
 
 import { ServiceLifecycle, IService } from '../types/index.js';
-import type { MarketplaceManager } from '../marketplace/MarketplaceManager.js';
-import type { PluginManager } from '../marketplace/PluginManager.js';
-import type { PromptLibraryManager } from './PromptLibraryManager.js';
-import type { ToolCallHistory } from './ToolCallHistory.js';
-import type { SkillManager } from './SkillManager.js';
 import type { ServiceMap, ServiceName } from './ServiceMap.js';
 import { logger } from './Logger.js';
 
@@ -366,83 +361,6 @@ export class ServiceRegistry {
     // A fully drained container may be explicitly populated again. Failed
     // cleanup remains latched: retrying arbitrary cleanup effects is unsafe.
     this.shutdownPromise = undefined;
-  }
-
-  /**
-   * Set the MarketplaceManager instance
-   */
-  setMarketplaceManager(manager: MarketplaceManager): void {
-    this.registerInstance('marketplace_manager', manager);
-  }
-
-  /**
-   * Get the MarketplaceManager instance
-   */
-  getMarketplaceManager(): MarketplaceManager | undefined {
-    return this.get('marketplace_manager') ?? undefined;
-  }
-
-  /**
-   * Set the PluginManager instance
-   */
-  setPluginManager(manager: PluginManager): void {
-    this.registerInstance('plugin_manager', manager);
-  }
-
-  /**
-   * Get the PluginManager instance
-   */
-  getPluginManager(): PluginManager | undefined {
-    return this.get('plugin_manager') ?? undefined;
-  }
-
-  /**
-   * Set the PromptLibraryManager instance
-   */
-  setPromptLibraryManager(manager: PromptLibraryManager): void {
-    this.registerInstance('prompt_library_manager', manager);
-  }
-
-  /**
-   * Get the PromptLibraryManager instance
-   * @throws Error if not registered
-   */
-  getPromptLibraryManager(): PromptLibraryManager {
-    const manager = this.get('prompt_library_manager');
-    if (!manager) {
-      throw new Error('PromptLibraryManager not registered in ServiceRegistry');
-    }
-    return manager;
-  }
-
-  /**
-   * Set the ToolCallHistory instance
-   */
-  setToolCallHistory(history: ToolCallHistory): void {
-    this.registerInstance('tool_call_history', history);
-  }
-
-  /**
-   * Get the ToolCallHistory instance
-   * @returns ToolCallHistory instance or undefined if not registered
-   */
-  getToolCallHistory(): ToolCallHistory | undefined {
-    return this.get('tool_call_history') ?? undefined;
-  }
-
-  /**
-   * Set the SkillManager instance
-   */
-  setSkillManager(manager: SkillManager): void {
-    this.registerInstance('skill_manager', manager);
-  }
-
-  /**
-   * Get the SkillManager instance
-   * @returns SkillManager instance or undefined if not registered
-   */
-  getSkillManager(): SkillManager | undefined {
-    return this.get('skill_manager') ?? undefined;
   }
 }
 

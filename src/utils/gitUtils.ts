@@ -1,23 +1,11 @@
-/**
- * Git utility functions
- */
+import { execFileSync } from 'node:child_process';
 
-import { execSync } from 'child_process';
-
-/**
- * Get the current git branch name
- *
- * @returns The current branch name, or null if not in a git repo
- */
+/** The branch checked out in the working directory, also before its first commit. Null outside a repository. */
 export function getGitBranch(): string | null {
   try {
-    const branch = execSync('git rev-parse --abbrev-ref HEAD', {
-      encoding: 'utf-8',
-      cwd: process.cwd(),
-      stdio: ['pipe', 'pipe', 'ignore']
-    }).trim();
-    return branch || null;
-  } catch (error) {
+    const branch = execFileSync('git', ['branch', '--show-current'], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return branch.trim() || 'detached HEAD';
+  } catch {
     return null;
   }
 }

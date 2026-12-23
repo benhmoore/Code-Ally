@@ -21,7 +21,7 @@ function fakeAgent(tokens = 0) {
 function makeTask(id: string, overrides: Partial<BackgroundAgentTask> = {}): BackgroundAgentTask {
   return {
     id,
-    agentType: 'task',
+    agentType: 'agent',
     taskPrompt: 'map the repo',
     acceptingMessages: true,
     status: 'running',
@@ -112,8 +112,8 @@ describe('BackgroundAgentManager', () => {
     manager.addTask(makeTask('one-line', { taskPrompt: 'x'.repeat(500), status: 'done', endTime: Date.now() }));
     const [labelled, unlabelled, oneLine] = manager.getStatusReminders().map(line => line.text) as [string, string, string];
 
-    expect(labelled).toContain('labelled [running]: task — "Audit parser"');
-    expect(unlabelled).toContain('— "Audit the parser module …"');
+    expect(labelled).toContain('labelled [running]: "Audit parser"');
+    expect(unlabelled).toContain('[running]: "Audit the parser module …"');
     expect(oneLine).toContain('[done]');
     for (const line of [labelled, unlabelled, oneLine]) {
       expect(line).not.toContain('\n');
@@ -140,7 +140,7 @@ describe('BackgroundAgentManager', () => {
   });
 
   it('creates asynchronous tasks with a message admission barrier', () => {
-    const task = manager.createTask({ agentType: 'task', taskPrompt: 'x', description: 'Map handlers', subAgent: fakeAgent(), pooledAgent: null, callId: 'c1' });
+    const task = manager.createTask({ agentType: 'agent', taskPrompt: 'x', description: 'Map handlers', subAgent: fakeAgent(), pooledAgent: null, callId: 'c1' });
     expect(task.description).toBe('Map handlers');
     expect(task.acceptingMessages).toBe(true);
     expect(task).not.toHaveProperty('mode');

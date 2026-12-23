@@ -1,4 +1,4 @@
-import { MemoryCommand } from '@agent/commands/MemoryCommand.js';
+import { memoryCommand } from '@agent/commands/MemoryCommand.js';
 import { page, type PageSource } from '../pages/page.js';
 import { runCommand, type SurfaceContext } from './context.js';
 
@@ -13,8 +13,8 @@ export const memoryPage = ({ registry }: SurfaceContext): PageSource => page('pr
       id: name, label: name, meta: type, detail: description,
       open: { verb: 'read', page: page('memory', () => ({
         kind: 'report', title: name, meta: type, body: { markdown: [description, body].filter(Boolean).join('\n\n') },
-        rows: [{ id: 'forget', label: 'Forget…', danger: true,
-          run: { label: 'review', run: () => runCommand(new MemoryCommand(), registry, ['forget', name], 'root') } }],
+        rows: [{ id: 'remove', label: 'Remove…', danger: true,
+          run: { label: 'review', run: () => runCommand(registry, memoryCommand, 'remove', { name }, 'root') } }],
       })) },
     })),
   };

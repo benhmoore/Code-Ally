@@ -115,7 +115,7 @@ export class ModelConfigCoordinator {
    *
    * The tool-support requirement applies to the ally slot only. A service model
    * is adopted even when the probe says it cannot call tools, since background
-   * work (titles, idle messages) never calls any; the probe still runs and its
+   * work (titles, summaries) never calls any; the probe still runs and its
    * cache/image notes are still reported.
    */
   async switchModel(

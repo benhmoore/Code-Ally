@@ -142,6 +142,9 @@ export class TrustManager {
   /** Tools the user approved for the rest of the current task. */
   private readonly taskTools = new Set<string>();
 
+  /** What the command that began the current task may do without asking. */
+  private taskPolicy?: RunAuthorizationPolicy;
+
   /**
    * Activity stream for event-based permission prompts
    */
@@ -215,6 +218,7 @@ export class TrustManager {
     if (this.isTrusted(toolName, path)) return true;
     const workspaceRoot = context?.workspaceRoot ?? process.cwd();
     if (this.taskTools.has(toolName) && await this.isCoveredByTask(toolName, args, path, workspaceRoot)) return true;
+    if (this.taskPolicy && await this.isAllowedByCommand(this.taskPolicy, toolName, args, path, workspaceRoot)) return true;
     if (context?.signal?.aborted) throw new PermissionInterruptedError();
     const mode = this.currentPermissionMode();
     const interactiveShell = toolName === 'bash' && Boolean(context && this.permissionPolicy && this.activityStream)
@@ -309,6 +313,25 @@ export class TrustManager {
     return true;
   }
 
+  /** The user agreed to it by typing the command. What a task-wide approval leaves out still asks. */
+  private async isAllowedByCommand(
+    policy: RunAuthorizationPolicy, toolName: string, args: Record<string, unknown>, path: CommandPath | undefined, workspaceRoot: string
+  ): Promise<boolean> {
+    const command = typeof path === 'object' && path?.command ? path.command : '';
+    const { verdict, reason } = evaluateRunAuthorization(policy, toolName, command);
+    if (verdict !== 'allow') return false;
+    // The rule is about the first of several commands only.
+    if (reason === 'policy.allowed_bash_commands' && /[;&|<>`\n]|\$\(/.test(command)) return false;
+    return command || editTargets(toolName, args).length
+      ? this.isCoveredByTask(toolName, args, path, workspaceRoot)
+      : this.getCommandSensitivity(toolName, path) === SensitivityTier.NORMAL;
+  }
+
+  /** Let the task that begins now use some tools without asking. */
+  allowForTask(policy: RunAuthorizationPolicy): void {
+    this.taskPolicy = policy;
+  }
+
   private async grantForTask(toolName: string): Promise<void> {
     this.taskTools.add(toolName);
     for (const entry of [...this.pendingPermissions.values()]) {
@@ -328,6 +351,7 @@ export class TrustManager {
   /** The task the user approved tools for is over; the next one asks again. */
   endTask(): void {
     this.taskTools.clear();
+    this.taskPolicy = undefined;
   }
 
   private currentPermissionMode(): PermissionMode {
@@ -623,7 +647,7 @@ export class TrustManager {
    */
   reset(): void {
     this.trustedTools.clear();
-    this.taskTools.clear();
+    this.endTask();
   }
 
   /**

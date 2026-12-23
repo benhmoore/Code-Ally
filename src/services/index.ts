@@ -38,7 +38,7 @@ export { IntegrationStore } from './IntegrationStore.js';
 
 // Re-export types
 export type { CommandHistoryEntry, CommandHistoryOptions } from './CommandHistory.js';
-export type { Completion, CompletionType, CompletionContext } from './CompletionProvider.js';
+export type { Completion, CompletionType } from './completion.js';
 export type { FuzzyMatchResult, FuzzyMatchOptions, MatchType } from './FuzzyFilePathMatcher.js';
 export type { PatchManagerConfig, PatchMetadata, UndoResult, UndoPreview, UndoFileEntry } from './PatchManager.js';
 export type { DiffStats } from '../utils/diffUtils.js';

@@ -151,49 +151,6 @@ export class TodoManager {
   }
 
   /**
-   * Mark a task as complete by index
-   *
-   * IMPORTANT: Index refers to INCOMPLETE tasks only, not absolute array position.
-   * This means index 0 refers to the first pending/in_progress task, regardless of
-   * how many completed tasks appear before it in the array.
-   *
-   * Example:
-   *   todos = [
-   *     {task: "A", status: "completed"},
-   *     {task: "B", status: "pending"},     // ← index 0 for completion
-   *     {task: "C", status: "in_progress"}  // ← index 1 for completion
-   *   ]
-   *
-   * @param index - Index of incomplete task to complete (0-based)
-   * @returns Completed todo item or null if index out of bounds
-   */
-  completeTodoByIndex(index: number): TodoItem | null {
-    const incompleteTodos = this.todos
-      .map((todo, i) => ({ todo, originalIndex: i }))
-      .filter(({ todo }) => todo.status !== 'completed');
-
-    if (index < 0 || index >= incompleteTodos.length) {
-      return null;
-    }
-
-    const item = incompleteTodos[index];
-    if (!item) {
-      return null;
-    }
-
-    const { todo, originalIndex } = item;
-    const todoToComplete = this.todos[originalIndex];
-    if (todoToComplete) {
-      todoToComplete.status = 'completed';
-      // Emit event for immediate UI update, then log
-      this.emitUpdate();
-      this.logTodosIfChanged();
-    }
-
-    return todo;
-  }
-
-  /**
    * Mark a task as complete by ID
    *
    * @param id - ID of todo to complete

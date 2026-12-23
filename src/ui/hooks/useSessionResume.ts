@@ -47,7 +47,6 @@ async function loadSessionData(
   // Totals belong to the session, so a resumed session shows what it already cost.
   serviceRegistry.get('session_manager')?.restoreUsage(sessionData.usage);
   serviceRegistry.get('todo_manager')?.setTodos(sessionData.todos ?? []);
-  serviceRegistry.get('idle_message_generator')?.setQueue(sessionData.idleMessages ?? []);
   serviceRegistry.get('project_context_detector')?.setCached(sessionData.projectContext ?? null);
 
   const additionalDirectories = serviceRegistry.get('additional_dirs_manager');
@@ -111,13 +110,11 @@ function captureSessionRollback(agent: Agent, actions: AppActions): (resume?: Se
       [],
   });
   const todos = structuredClone(registry.get('todo_manager')?.getTodos());
-  const idle = structuredClone(registry.get('idle_message_generator')?.getQueue());
   const project = structuredClone(registry.get('project_context_detector')?.getCached());
   const directories = registry.get('additional_dirs_manager')?.getAdditionalDirectories();
   return async resume => {
     (resume ?? (saved => agent.getSession().resume(saved)))(state);
     if (todos) registry.get('todo_manager')?.setTodos(todos);
-    if (idle) registry.get('idle_message_generator')?.setQueue(idle);
     if (project !== undefined) registry.get('project_context_detector')?.setCached(project);
     const manager = registry.get('additional_dirs_manager');
     if (manager && directories) {

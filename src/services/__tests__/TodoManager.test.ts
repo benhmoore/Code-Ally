@@ -139,49 +139,6 @@ describe('TodoManager', () => {
     });
   });
 
-  describe('completeTodoByIndex', () => {
-    it('should complete todo by incomplete index', () => {
-      const todos = [
-        todoManager.createTodoItem('Task 1', 'pending'),
-        todoManager.createTodoItem('Task 2', 'pending'),
-      ];
-      todoManager.setTodos(todos);
-
-      const completed = todoManager.completeTodoByIndex(0);
-
-      expect(completed).toBeDefined();
-      expect(completed?.task).toBe('Task 1');
-      expect(todoManager.getTodos()[0]?.status).toBe('completed');
-    });
-
-    it('should skip completed todos when counting index', () => {
-      const todos = [
-        todoManager.createTodoItem('Task 1', 'completed'),
-        todoManager.createTodoItem('Task 2', 'pending'),
-        todoManager.createTodoItem('Task 3', 'pending'),
-      ];
-      todoManager.setTodos(todos);
-
-      // Index 0 should refer to "Task 2" (first incomplete)
-      const completed = todoManager.completeTodoByIndex(0);
-
-      expect(completed?.task).toBe('Task 2');
-      expect(todoManager.getTodos()[1]?.status).toBe('completed');
-    });
-
-    it('should return null for invalid index', () => {
-      const todos = [todoManager.createTodoItem('Task 1', 'pending')];
-      todoManager.setTodos(todos);
-
-      expect(todoManager.completeTodoByIndex(5)).toBeNull();
-      expect(todoManager.completeTodoByIndex(-1)).toBeNull();
-    });
-
-    it('should return null for empty list', () => {
-      expect(todoManager.completeTodoByIndex(0)).toBeNull();
-    });
-  });
-
   describe('completeTodoById', () => {
     it('should complete todo by ID', () => {
       const todo = todoManager.createTodoItem('Task 1', 'pending');

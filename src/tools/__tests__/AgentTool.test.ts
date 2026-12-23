@@ -194,7 +194,7 @@ describe('AgentTool', () => {
       const mockSubAgent = {
         getInstanceId: () => 'parent-id',
         getAgentDepth: vi.fn().mockReturnValue(1),
-        getAgentName: vi.fn().mockReturnValue('task'),
+        getAgentName: vi.fn().mockReturnValue('agent'),
       };
 
       registry.registerInstance('agent', mockSubAgent);
@@ -224,7 +224,7 @@ describe('AgentTool', () => {
       try {
         await tool.execute({ task_prompt: 'Review', read_only: true }, 'review');
         const [, child] = vi.mocked(registry.get('agent_pool')!.acquire).mock.calls[0]!;
-        for (const [name, manager] of [['ally', root], ['task', child!]] as const) {
+        for (const [name, manager] of [['ally', root], ['agent', child!]] as const) {
           const result = await manager.executeTool('web-search', { query: 'docs' }, name, false, undefined, false, false, name);
           expect(result).toMatchObject({ success: true, results: [hit] });
         }
@@ -313,7 +313,7 @@ describe('AgentTool', () => {
       }, 'test-call-id');
 
       expect(result.success).toBe(true);
-      expect(result.agent_used).toBe('task');
+      expect(result.agent_used).toBe('agent');
     });
 
     it('preloads context files through one read call per path', async () => {
@@ -548,7 +548,7 @@ describe('AgentTool', () => {
 
       expect(result.success).toBe(true);
       await registry.get('background_agent_manager')!.listTasks()[0]!.promise;
-      expect(registry.get('background_agent_manager')!.listTasks()[0]!.result).toContain('did not provide a summary');
+      expect(registry.get('background_agent_manager')!.listTasks()[0]!.result).toContain('finished without a report');
     });
   });
 

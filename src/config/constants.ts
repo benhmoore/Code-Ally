@@ -119,9 +119,6 @@ export const POLLING_INTERVALS = {
   /** Standard status/idle polling interval (64 seconds) */
   STATUS_POLLING: 64000,
 
-  /** Idle message minimum interval (32 seconds) */
-  IDLE_MESSAGE_MIN: 32000,
-
   /** Cooldown after model response before idle tasks can run (10 seconds) */
   IDLE_TASK_COOLDOWN: 10000,
 
@@ -355,12 +352,6 @@ export const ANIMATION_TIMING = {
  * Buffer sizes and queue limits
  */
 export const BUFFER_SIZES = {
-  /** Idle message queue batch size */
-  IDLE_MESSAGE_BATCH_SIZE: 10,
-
-  /** Idle message queue refill threshold */
-  IDLE_MESSAGE_REFILL_THRESHOLD: 5,
-
   /** Maximum todo items to display */
   MAX_TODO_DISPLAY_ITEMS: 3,
 
@@ -575,46 +566,6 @@ export const SYSTEM_REMINDER = {
 } as const;
 
 // ===========================================
-// IDLE MESSAGE GENERATION
-// ===========================================
-
-/**
- * Parameters for idle message generation
- */
-export const IDLE_MESSAGE_GENERATION = {
-  /** Number of messages to generate per prompt */
-  GENERATION_COUNT: 10,
-
-  /** Maximum words per idle message */
-  MAX_WORDS: 6,
-
-  /** Probability (0-1) of injecting a command tip instead of LLM message */
-  TIP_INJECTION_PROBABILITY: 0.2,
-} as const;
-
-/**
- * Useful command tips shown occasionally in idle messages
- * These are injected randomly to help users discover features
- */
-export const COMMAND_TIPS = [
-  'Resume a conversation with `ally --resume`',
-  '`/marketplace status` to see all your plugins',
-  '`/config set field=value` to customize Ally',
-  '`ally --session-list` shows conversations',
-  '`/model` to switch AI models',
-  'Press `Esc` to interrupt Ally anytime',
-  '`/config show all` to view all settings',
-  '`ally --once "question"` for quick answers',
-  '`/help` shows all available commands',
-  '`+plugin-name` activates a tagged plugin',
-  '`/todo add <task>` to create a task',
-  '`ally --debug` for troubleshooting',
-  '`/project init` creates ALLY.md config',
-  '`/clear` clears conversation history',
-  '`/focus <path>` to set directory focus',
-] as const;
-
-// ===========================================
 // THOROUGHNESS LEVELS
 // ===========================================
 
@@ -722,9 +673,6 @@ export const TEXT_LIMITS = {
 
   /** Minimum viable agent response length */
   AGENT_RESPONSE_MIN: 20,
-
-  /** Maximum idle message length (60 chars) */
-  IDLE_MESSAGE_MAX: 60,
 
   /** Maximum words for question/answer display in tool output */
   QUESTION_ANSWER_MAX_WORDS: 12,

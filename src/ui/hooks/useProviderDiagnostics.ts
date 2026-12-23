@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { runStartupValidation } from '../../cli/validation.js';
 import type { ActivityStream } from '../../services/ActivityStream.js';
+import { formatError } from '../../utils/errorUtils.js';
 import { ActivityEventType, type Config } from '../../types/index.js';
 
-export type ConnectionState = 'checking' | 'connected' | 'unreachable';
+export type ConnectionState = 'checking' | 'connected' | 'refused' | 'unreachable';
 
 /** Advisory discovery runs after mount and never takes focus from active input. Returns what it found, once it looks. */
 export function useProviderDiagnostics(enabled: boolean, config: Config, stream: ActivityStream): ConnectionState | undefined {
@@ -21,16 +22,17 @@ export function useProviderDiagnostics(enabled: boolean, config: Config, stream:
     // not restart requests. Cleanup rejects stale results after a model switch.
     void runStartupValidation({ provider, endpoint, model, api_key } as Config, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      setState(result.providerConnected ? 'connected' : 'unreachable');
+      setState(result.providerConnected ? 'connected' : result.reached ? 'refused' : 'unreachable');
       if (!result.providerConnected) {
-        report(`Cannot connect to ${provider ?? 'ollama'} endpoint ${endpoint}: ${result.error ?? 'Connection failed'}. Use /config setup to configure the provider, or start the server and try again.`);
+        report(result.reached ? `${result.error}. Check it with /connections.`
+          : `${result.error}. Start the server, or choose another with /config setup.`);
       } else if (result.modelStatus === 'missing') {
-        report(`Model '${model}' was not reported by ${provider ?? 'ollama'}. Use /model to choose an available model.`);
+        report(`${endpoint} does not list the model ${model}. Choose one with /model.`);
       }
     }).catch(error => {
       if (controller.signal.aborted) return;
       setState('unreachable');
-      report(`Provider check failed: ${error instanceof Error ? error.message : String(error)}. Use /config setup to review your configuration.`);
+      report(`Could not check the connection: ${formatError(error)}. Look at it with /connections.`);
     });
     return () => controller.abort();
   }, [enabled, provider, endpoint, model, api_key, stream]);

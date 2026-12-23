@@ -170,9 +170,9 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
 }
 
 /** Standard message returned to the model when a run is backgrounded. */
-export function backgroundedMessage(taskId: string, agentType: string, verb: string): string {
+export function backgroundedMessage(taskId: string, verb: string): string {
   return (
-    `Agent ${verb}: ${taskId} (${agentType}). Running concurrently; its result ` +
+    `Agent ${verb}: ${taskId}. Running concurrently; its result ` +
     `will be delivered to you automatically when complete — continue with other work.`
   );
 }

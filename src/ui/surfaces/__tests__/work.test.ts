@@ -49,12 +49,12 @@ describe('todos', () => {
     const manager = {
       getTodos: () => todos,
       getCompletedTodos: () => todos.filter(({ status }) => status === 'completed'),
-      setTodos: vi.fn((next: typeof todos) => { todos = next; }),
-      completeTodoByIndex: vi.fn((index: number) => {
-        const todo = todos.filter(({ status }) => status !== 'completed')[index]!;
+      completeTodoById: vi.fn((id: string) => {
+        const todo = todos.find(todo => todo.id === id)!;
         todo.status = 'completed';
         return todo;
       }),
+      clearTodos: vi.fn(),
     };
     return { manager, change: (next: typeof todos) => { todos = next; }, at: walk(todosPage(contextOf({ todo_manager: manager }))) };
   };
@@ -65,7 +65,7 @@ describe('todos', () => {
     expect((await at.row('todo:3')).unavailable).toBe('done');
     change([...manager.getTodos()].reverse());
     await at.choose('todo:2');
-    expect(manager.completeTodoByIndex).toHaveBeenCalledWith(0);
+    expect(manager.completeTodoById).toHaveBeenCalledWith('2');
     expect((await at.row('todo:2')).unavailable).toBe('done');
   });
 
@@ -76,14 +76,14 @@ describe('todos', () => {
     change([{ id: '9', task: 'New', status: 'pending' }]);
     await at.choose('confirm');
     expect(await at.problem()).toContain('changed in the meantime');
-    expect(manager.setTodos).not.toHaveBeenCalled();
+    expect(manager.clearTodos).not.toHaveBeenCalled();
   });
 });
 
 describe('memory', () => {
   const record = { name: 'work', description: 'Project rules', type: 'project', body: 'Use the shared build' };
 
-  it('reads a memory and forgets it only as it was read', async () => {
+  it('reads a memory and removes it only as it was read', async () => {
     let body = record.body;
     const remove = vi.fn(async () => true);
     const at = walk(memoryPage(contextOf({ memory_service: {
@@ -91,7 +91,7 @@ describe('memory', () => {
     } })));
     await at.choose('work');
     expect(await at.page()).toMatchObject({ title: 'work', body: { markdown: expect.stringContaining(record.body) } });
-    await at.choose('forget');
+    await at.choose('remove');
     body = 'New rules';
     await at.choose('confirm');
     expect(await at.problem()).toContain('changed in the meantime');
@@ -108,7 +108,7 @@ describe('schedules', () => {
     run_prompt: 'Inspect tests', next_run_at: '2026-01-01T03:00:00Z', last_status: 'never_run', policy_preset: 'read-only',
   };
 
-  it('shows a task in full and asks before it runs or deletes it', async () => {
+  it('shows a task in full and asks before it runs or removes it', async () => {
     const remove = vi.fn(async () => true);
     const at = walk(schedulesPage(contextOf({ scheduled_task_manager: { listCurrentProject: async () => [task], delete: remove } })));
     await at.choose('t1');
@@ -117,7 +117,7 @@ describe('schedules', () => {
     await at.choose('run');
     expect(await at.title()).toBe('Run "Nightly check" now?');
     at.back();
-    await at.choose('delete', 'cancel');
+    await at.choose('remove', 'cancel');
     expect(remove).not.toHaveBeenCalled();
   });
 

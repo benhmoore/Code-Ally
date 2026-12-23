@@ -62,7 +62,7 @@ export function describeConfigSetting(config: Readonly<Config>, key: keyof Confi
   const exampleValue = example === undefined ? 'null' : JSON.stringify(example);
   lines.push('', `Change: /config set ${key}=${exampleValue}`, `Reset: /config reset ${key}`);
   if (key === 'model' || key === 'service_model')
-    lines.push(`Pick a model: /model${key === 'service_model' ? ' service' : ''}`);
+    lines.push(`Pick a model: /model${key === 'service_model' ? ' background' : ''}`);
   if (['provider', 'endpoint', 'api_key'].includes(key)) lines.push('Guided connection setup: /config setup');
   return lines.join('\n');
 }
@@ -98,7 +98,7 @@ export function presentConfiguration(config: Readonly<Config>, query?: string): 
     'Change a value: /config set context_size=32768',
     'Inspect a setting: /config show context_size',
     'All settings: /config show all · Changes: /config show changed',
-    'Choose a model: /model · Background model: /model service',
+    'Choose a model: /model · Background model: /model background',
     'Model connections: /connections · Connection setup: /config setup · Reset app settings: /config reset [key]'
   );
   return lines.join('\n');

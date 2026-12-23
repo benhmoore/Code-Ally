@@ -1,96 +1,32 @@
-/**
- * OpenCommand - Open files in the system default application
- *
- * Opens a file path or URL in the user's default application.
- * When called without arguments, opens the last file the agent touched.
- */
-
-import { existsSync } from 'fs';
-import path from 'path';
-import { openExternal } from '@utils/openExternal.js';
-import { Command } from './Command.js';
-import type { Message } from '@shared/index.js';
-import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { failure, notice, report, type CommandResult } from './CommandResult.js';
-import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandMetadata } from './types.js';
+import { existsSync } from 'node:fs';
 import { displayPath } from '@ui/theme/format.js';
+import { openExternal } from '@utils/openExternal.js';
+import { resolvePath } from '@utils/pathUtils.js';
+import { failure, notice, type CommandResult } from './CommandResult.js';
+import { unquote } from './parseArgs.js';
+import { action, type CommandSpec } from './spec.js';
 
-export class OpenCommand extends Command {
-  static readonly metadata: CommandMetadata = {
-    name: '/open',
-    description: 'Open a file or URL in your default application',
-    helpCategory: 'Core',
-    completion: { path: 'any' },
-    subcommands: [
-      { name: '<path>', description: 'Open file/URL (or last touched file if omitted)' },
-    ],
-  };
-
-  static {
-    CommandRegistry.register(OpenCommand.metadata);
-  }
-
-  readonly name = OpenCommand.metadata.name;
-  readonly description = OpenCommand.metadata.description;
-
-  async execute(
-    args: string[],
-    _messages: Message[],
-    serviceRegistry: ServiceRegistry
-  ): Promise<CommandResult> {
-    const inputPath = args.join(' ').trim();
-
-    // Determine target: explicit path or last touched file
-    let target: string;
-    if (inputPath) {
-      target = inputPath;
-    } else {
-      const tracker = serviceRegistry.get('file_interaction_tracker');
-      const lastTouched = tracker?.getLastTouched();
-
-      if (!lastTouched) {
-        return report(
-          'No file to open. Provide a path or let the agent interact with a file first.\n\n' +
-          'Usage: /open <path>'
-        );
-      }
-      target = lastTouched;
-    }
-
-    // Resolve path (handles relative paths)
-    const resolvedTarget = this.resolveTarget(target);
-
-    // Validate: URLs pass through, files must exist
-    if (!this.isUrl(resolvedTarget) && !existsSync(resolvedTarget)) {
-      return failure(`File not found: ${displayPath(resolvedTarget)}`);
-    }
-
-    // Launch in system application
-    try {
-      await openExternal(resolvedTarget);
-      return notice(`Opened ${this.isUrl(resolvedTarget) ? resolvedTarget : displayPath(resolvedTarget)}`);
-    } catch (error) {
-      return failure(
-        `Failed to open: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-
-  /**
-   * Resolve a target path to absolute (URLs pass through unchanged)
-   */
-  private resolveTarget(target: string): string {
-    if (this.isUrl(target)) {
-      return target;
-    }
-    return path.isAbsolute(target) ? target : path.resolve(process.cwd(), target);
-  }
-
-  /**
-   * Check if target is a URL
-   */
-  private isUrl(target: string): boolean {
-    return target.startsWith('http://') || target.startsWith('https://');
-  }
+/** Open a file or web address in the application that is set up for it. */
+export async function openInApp(target: string): Promise<CommandResult> {
+  const isUrl = /^https?:\/\//i.test(target);
+  const resolved = isUrl ? target : resolvePath(target);
+  const shown = isUrl ? target : displayPath(resolved);
+  if (!isUrl && !existsSync(resolved)) return failure(`File not found: ${shown}`);
+  await openExternal(resolved);
+  return notice(`Opened ${shown}`);
 }
+
+export const openCommand: CommandSpec = {
+  name: 'open',
+  description: 'Open a file or web address in its default app',
+  category: 'Core',
+  scope: 'primary-conversation',
+  actions: [action({
+    description: 'Open a file or web address, or else the last file Ally touched',
+    args: [{ name: 'path', optional: true, rest: true, complete: 'path' }],
+    run({ path }, { registry }) {
+      const target = path ? unquote(path) : registry.get('file_interaction_tracker')?.getLastTouched();
+      return target ? openInApp(target) : failure('Ally has not touched a file yet', '/open <path>');
+    },
+  })],
+};

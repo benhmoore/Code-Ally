@@ -44,7 +44,18 @@ describe('advisory provider diagnostics', () => {
     expect(emit).toHaveBeenCalledOnce();
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'status_message', data: {
       severity: 'error',
-      message: expect.stringContaining('Use /model'),
+      message: 'http://fixture.invalid does not list the model fixture. Choose one with /model.',
+    } }));
+  });
+
+  it('tells a server that refuses from one that is not there', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 401 })));
+    const { emit, states } = setup();
+    await settle();
+    expect(states.at(-1)).toBe('refused');
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ data: {
+      severity: 'error',
+      message: 'http://fixture.invalid refused the API key (HTTP 401). Check it with /connections.',
     } }));
   });
 
@@ -81,7 +92,7 @@ describe('advisory provider diagnostics', () => {
     expect(states.at(-1)).toBe('unreachable');
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'status_message', data: {
       severity: 'error',
-      message: expect.stringContaining('Cannot connect'),
+      message: 'Could not reach http://fixture.invalid: offline. Start the server, or choose another with /config setup.',
     } }));
   });
 });

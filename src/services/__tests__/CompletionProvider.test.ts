@@ -9,23 +9,8 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { CompletionProvider } from '../CompletionProvider.js';
+import { commandSession } from '../../agent/commands/__tests__/helpers/commandSession.js';
 import { applyCompletion } from '../../ui/utils/completionUtils.js';
-
-// Import commands to trigger their static initialization blocks
-// These register metadata with CommandRegistry
-import '../../agent/commands/ClearCommand.js';
-import '../../agent/commands/ConfigCommand.js';
-import '../../agent/commands/DebugCommand.js';
-import '../../agent/commands/DefocusCommand.js';
-import '../../agent/commands/FocusCommand.js';
-import '../../agent/commands/ModelCommand.js';
-import '../../agent/commands/MarketplaceCommand.js';
-import '../../agent/commands/ProjectCommand.js';
-import '../../agent/commands/PromptCommand.js';
-import '../../agent/commands/ResumeCommand.js';
-import '../../agent/commands/TaskCommand.js';
-import '../../agent/commands/TodoCommand.js';
-import '../../agent/commands/UndoCommand.js';
 
 describe('CompletionProvider', () => {
   let tempDir: string;
@@ -36,9 +21,7 @@ describe('CompletionProvider', () => {
     tempDir = join(tmpdir(), `code-ally-test-${Date.now()}-${Math.random().toString(36).substring(7)}`);
     await fs.mkdir(tempDir, { recursive: true });
 
-    provider = new CompletionProvider();
-    // Set working directory to tempDir for fuzzy file path matching tests
-    provider.setWorkingDirectory(tempDir);
+    provider = new CompletionProvider(commandSession().registry, tempDir);
   });
 
   afterEach(async () => {
@@ -51,84 +34,70 @@ describe('CompletionProvider', () => {
   });
 
   describe('slash command completions', () => {
-    it('should complete slash commands', async () => {
-      const completions = await provider.getCompletions('/ta', 3);
+    const complete = (input: string, services = {}) => {
+      const { registry } = commandSession(services);
+      return new CompletionProvider(registry, tempDir).getCompletions(input, input.length);
+    };
+    const values = async (input: string, services = {}) => (await complete(input, services)).map(({ value }) => value);
 
-      expect(completions.length).toBeGreaterThan(0);
-      const taskCommand = completions.find(c => c.value === 'task');
-      expect(taskCommand).toBeDefined();
-      expect(taskCommand?.type).toBe('command');
+    it('offers the commands that start with what is typed', async () => {
+      expect(await complete('/pro')).toEqual([expect.objectContaining({
+        value: 'processes', label: '/processes', type: 'command', description: 'See and stop background commands', replaceStart: 1, replaceEnd: 4,
+      }), expect.objectContaining({ value: 'project' }), expect.objectContaining({ value: 'prompt' })]);
+      expect((await values('/')).length).toBeGreaterThan(20);
+      // The whole word counts, wherever the cursor is in it.
+      expect(await provider.getCompletions('/project', 3)).toHaveLength(1);
     });
 
-    it('should return all commands for single slash', async () => {
-      const completions = await provider.getCompletions('/', 1);
-
-      expect(completions.length).toBeGreaterThan(5);
-      const commands = completions.map(c => c.value);
-      expect(commands).toContain('config');
-      expect(commands).not.toContain('agent');
-      expect(commands).toContain('model');
+    it('lets Enter send a command only when nothing has to follow it', async () => {
+      expect(await complete('/clea')).toMatchObject([{ value: 'clear', complete: true }]);
+      expect(await complete('/rena')).toMatchObject([{ value: 'rename', complete: false }]);
+      expect(await complete('/dirs a')).toMatchObject([{ value: 'add', complete: false }]);
+      expect(await complete('/dirs l')).toEqual([]);
     });
 
-    it('should filter commands by prefix', async () => {
-      const completions = await provider.getCompletions('/co', 3);
-
-      const values = completions.map(c => c.value);
-      expect(values).toContain('config');
-      expect(values).not.toContain('agent'); // Doesn't match
+    it('completes an action, then its options and their values', async () => {
+      expect(await values('/MODEL ')).toEqual(['primary', 'background', 'vision', 'effort']);
+      expect(await values('/model effort ')).toEqual(['default', 'low', 'medium', 'high', 'xhigh', 'max']);
+      expect(await values('/model foo --')).toEqual(['--connection', '--effort']);
+      expect(await values('/model foo --effort x')).toEqual(['xhigh']);
+      expect(await values('/todo clear ')).toEqual(['all']);
+      expect(await values('/exit ')).toEqual([]);
     });
 
-    it('keeps commands requiring a path open for editing', async () => {
-      const completions = await provider.getCompletions('/fo', 3);
-
-      const focusCommand = completions.find(c => c.value === 'focus');
-      expect(focusCommand?.enterBehavior).toBe('insert');
+    it('inserts the id of what is found by its name', async () => {
+      const services = { scheduled_task_manager: { listCurrentProject: async () => [{ id: 't-1', title: 'Nightly check', enabled: true }] } };
+      expect(await complete('/schedule run night', services)).toEqual([expect.objectContaining({
+        value: 'Nightly check', insertText: 't-1', replaceStart: 14, replaceEnd: 19,
+      })]);
     });
 
-    it('keeps destructive completions open for explicit submission', async () => {
-      const completions = await provider.getCompletions('/cl', 3);
-
-      const clearCommand = completions.find(c => c.value === 'clear');
-      expect(clearCommand).toMatchObject({ destructive: true, enterBehavior: 'insert' });
-      expect(await provider.getCompletions('/config r', 9)).toContainEqual(expect.objectContaining({
-        value: 'reset', destructive: true, enterBehavior: 'insert',
-      }));
+    it('quotes a name with a space, so that it stays one argument', async () => {
+      const services = { memory_service: { list: async () => [{ name: 'code style', description: 'Tabs' }] } };
+      const [found] = await complete('/memory show co', services);
+      expect(applyCompletion('/memory show co', found!, true).text.trim()).toBe('/memory show "code style"');
     });
 
-    it('should include descriptions', async () => {
-      const completions = await provider.getCompletions('/config', 7);
-
-      const configCommand = completions.find(c => c.value === 'config');
-      expect(configCommand?.description).toBeDefined();
-      expect(configCommand?.description).toBeTruthy();
+    it('goes without suggestions when their source fails', async () => {
+      expect(await values('/memory show ', { memory_service: { list: async () => { throw new Error('locked'); } } })).toEqual([]);
     });
 
-    it('should not complete when cursor not at end', async () => {
-      // Cursor in middle: "/ta|sk" (| = cursor)
-      const completions = await provider.getCompletions('/task', 3);
-      // Should still complete based on word at cursor
-      expect(completions.length).toBeGreaterThan(0);
-    });
-  });
+    describe('for a setting', () => {
+      const services = { config_manager: { getConfig: () => ({ context_size: 16384 }), getValue: (key: string) => key === 'context_size' ? 16384 : undefined } };
 
-  describe('/config set completions', () => {
-    beforeEach(() => {
-      provider.setConfigManager({ getValue: (key: string) => (key === 'context_size' ? 16384 : undefined) } as any);
-    });
+      it('completes its name with the value it has, then its values', async () => {
+        expect(await complete('/config set context_s', services)).toEqual([expect.objectContaining({
+          value: 'context_size', insertText: 'context_size=', continueInput: true, currentValue: expect.stringContaining('16') as string,
+        })]);
+        const suggestions = await complete('/config set context_size=', services);
+        expect(suggestions.find(({ value }) => value === '32768')?.insertText).toBe('context_size=32768');
+      });
 
-    it('suggests values while the cursor is on the key=value token', async () => {
-      const input = '/config set context_size=';
-      const completions = await provider.getCompletions(input, input.length);
-
-      expect(completions.map(c => c.value)).toContain('32768');
-      expect(completions.find(c => c.value === '32768')?.insertText).toBe('context_size=32768');
-    });
-
-    it('stops suggesting once the key=value token is finished', async () => {
-      const input = '/config set context_size=32768 ';
-      const completions = await provider.getCompletions(input, input.length);
-
-      expect(completions).toEqual([]);
+      it('never offers a stored key', async () => {
+        const secret = { config_manager: { getConfig: () => ({ api_key: 'canary' }), getValue: () => 'canary' } };
+        expect(JSON.stringify(await complete('/config set api_key', secret))).not.toContain('canary');
+        expect(await complete('/config set api_key=', secret)).toEqual([]);
+      });
     });
   });
 
@@ -317,9 +286,7 @@ describe('CompletionProvider', () => {
     it('should recognize paths with slashes as file paths', async () => {
       // Just verify path-like strings are handled
       const testPath = '/some/path/test';
-      const mockProvider = new CompletionProvider();
-
-      const result = await mockProvider.getCompletions(testPath, testPath.length);
+      const result = await provider.getCompletions(testPath, testPath.length);
       expect(Array.isArray(result)).toBe(true);
     });
 
@@ -422,16 +389,6 @@ describe('CompletionProvider', () => {
   });
 
 
-  describe('utility methods', () => {
-    it('should return slash commands', () => {
-      const commands = provider.getSlashCommands();
-      expect(commands.length).toBeGreaterThan(0);
-      expect(commands[0]).toHaveProperty('name');
-      expect(commands[0]).toHaveProperty('description');
-    });
-
-  });
-
   describe('edge cases', () => {
     it('should handle empty input', async () => {
       const completions = await provider.getCompletions('', 0);
@@ -445,9 +402,9 @@ describe('CompletionProvider', () => {
     });
 
     it('offers commands only where one would run', async () => {
-      const input = 'line 1\nline 2\n/ta';
+      const input = 'line 1\nline 2\n/to';
       expect(await provider.getCompletions(input, input.length)).toEqual([]);
-      expect(await provider.getCompletions('  /ta', 5)).not.toEqual([]);
+      expect(await provider.getCompletions('  /to', 5)).not.toEqual([]);
     });
 
     it('keeps the mark that selects a mode out of every replacement', async () => {
@@ -460,13 +417,6 @@ describe('CompletionProvider', () => {
       }
       // The cursor stands before the mark.
       expect(await provider.getCompletions('!l', 0)).toEqual([]);
-    });
-
-    it('should handle fuzzy file search without cwd', async () => {
-      const providerWithoutCwd = new CompletionProvider();
-      const completions = await providerWithoutCwd.getCompletions('@test', 5);
-      // Without a proper cwd, fuzzy file search should return empty or handle gracefully
-      expect(Array.isArray(completions)).toBe(true);
     });
 
     it('should handle non-existent directory for file completion', async () => {

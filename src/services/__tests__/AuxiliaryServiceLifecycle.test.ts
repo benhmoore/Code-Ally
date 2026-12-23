@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { IdleMessageGenerator } from '../IdleMessageGenerator.js';
 import { SessionTitleGenerator } from '../SessionTitleGenerator.js';
 import { AutoToolCleanupService } from '../AutoToolCleanupService.js';
 import type { ModelClient, LLMResponse, SendOptions } from '../../llm/ModelClient.js';
@@ -14,7 +13,7 @@ for (let index = 0; index < 10; index++) {
 messages.push({ role: 'user', content: 'continue' });
 
 describe('auxiliary background ownership', () => {
-  it.each(['idle', 'title', 'cleanup'] as const)('%s cancels, awaits actual settlement, and refuses new work after cleanup', async kind => {
+  it.each(['title', 'cleanup'] as const)('%s cancels, awaits actual settlement, and refuses new work after cleanup', async kind => {
     let finish!: (response: LLMResponse) => void;
     let signal!: AbortSignal;
     const send = vi.fn((_messages: readonly Message[], options: SendOptions) => {
@@ -24,13 +23,11 @@ describe('auxiliary background ownership', () => {
     const client = { send } as unknown as ModelClient;
     const save = vi.fn();
     const sessions = { updateMetadata: save, loadSession: vi.fn().mockResolvedValue({ metadata: {} }) } as unknown as SessionManager;
-    const idle = new IdleMessageGenerator(client);
     const title = new SessionTitleGenerator(client, sessions);
     const cleanup = new AutoToolCleanupService(client, sessions);
-    const owner = kind === 'idle' ? idle : kind === 'title' ? title : cleanup;
+    const owner = kind === 'title' ? title : cleanup;
     const start = () => {
-      if (kind === 'idle') idle.generateMessageBackground([], undefined, true);
-      else if (kind === 'title') title.generateTitleBackground('session', 'request');
+      if (kind === 'title') title.generateTitleBackground('session', 'request');
       else cleanup.cleanupBackground('session', messages);
     };
     start();

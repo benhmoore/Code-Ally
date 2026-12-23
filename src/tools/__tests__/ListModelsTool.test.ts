@@ -56,7 +56,7 @@ it('lists every enabled connection, keeps failures visible and hides secrets', a
   expect(result.connections).toEqual([
     { name: 'A', provider: 'openai-compat', primary: true, model_count: 2 },
     { name: 'ollama', provider: 'ollama', model_count: 2 },
-    { name: 'down', provider: 'openai-compat', error: 'HTTP 503' },
+    { name: 'down', provider: 'openai-compat', error: 'answered with HTTP 503' },
   ]);
   expect(JSON.stringify(result)).not.toMatch(/secret|http:\/\//);
 });

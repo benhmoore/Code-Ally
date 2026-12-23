@@ -27,7 +27,6 @@ afterEach(async () => {
   for (const name of [
     'session_manager',
     'todo_manager',
-    'idle_message_generator',
     'project_context_detector',
     'additional_dirs_manager',
     'plan_mode_manager',

@@ -1,5 +1,5 @@
 import { isSubmittedPrompt, withSubmittedContent } from '@services/conversationBounds.js';
-import { PromptCommand } from '@agent/commands/PromptCommand.js';
+import { promptCommand } from '@agent/commands/PromptCommand.js';
 import type { PromptInfo } from '@services/PromptLibraryManager.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
 import { formatMessageTime, formatRelativeTime } from '../utils/timeUtils.js';
@@ -7,7 +7,7 @@ import { runCommand, type SurfaceContext } from './context.js';
 import { promptEditorPage } from './promptEditor.js';
 
 export const promptsPage = (context: SurfaceContext): PageSource => page('saved prompts', async () => {
-  const manager = context.registry.getPromptLibraryManager();
+  const manager = context.registry.getRequired('prompt_library_manager');
   if (!manager) throw new Error('Prompt storage is unavailable');
   const prompts = await manager.getPrompts();
   const rows: Row[] = prompts.map(prompt => ({
@@ -19,8 +19,8 @@ export const promptsPage = (context: SurfaceContext): PageSource => page('saved 
   }));
   rows.push({ id: 'new', label: 'New prompt…', open: { verb: 'write', page: newPromptPage(context, 'root') } });
   if (prompts.length > 1) rows.push({
-    id: 'clear', label: 'Delete all prompts…', danger: true,
-    run: { label: 'review', run: () => runCommand(new PromptCommand(), context.registry, ['clear'], 'root') },
+    id: 'clear', label: 'Remove all prompts…', danger: true,
+    run: { label: 'review', run: () => runCommand(context.registry, promptCommand, 'clear', {}, 'root') },
   });
   return { kind: 'list', title: 'Prompt library', text: prompts.length ? undefined : 'No saved prompts yet.', rows };
 });
@@ -36,8 +36,8 @@ const promptPage = ({ registry, insert }: SurfaceContext, prompt: PromptInfo): P
       return { to: 'close' };
     } } },
     { id: 'edit', label: 'Edit', open: { verb: 'edit', page: promptEditorPage({ registry }, { id: prompt.id, done: 'root' }) } },
-    { id: 'delete', label: 'Delete…', danger: true,
-      run: { label: 'review', run: () => runCommand(new PromptCommand(), registry, ['delete', prompt.id], 'root') } },
+    { id: 'remove', label: 'Remove…', danger: true,
+      run: { label: 'review', run: () => runCommand(registry, promptCommand, 'remove', { id: prompt.id }, 'root') } },
   ],
 }));
 

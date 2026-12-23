@@ -20,7 +20,7 @@ import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
 import { hint, hintText, KeyHints } from '../keys/KeyHints.js';
 import { useLiveHints } from '../keys/KeyRouter.js';
-import { plural } from '../theme/format.js';
+import { formatDisplayName, plural } from '../theme/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { ProgressIndicator } from './ProgressIndicator.js';
@@ -59,8 +59,9 @@ function conciseTaskText(value: string): string {
 /** Semantic fleet label, derived from explicit metadata before task content. */
 export function agentFleetLabel(agent: BackgroundAgentInfo): string {
   if (agent.agentType === 'message') return 'Agent message';
+  const kind = formatDisplayName(agent.agentType);
   const detail = conciseTaskText(agent.description?.trim() || agent.taskPrompt);
-  return detail ? `${agent.agentType} · ${detail}` : agent.agentType;
+  return detail ? `${kind} · ${detail}` : kind;
 }
 
 /** Fleet labels remain semantic, with a stable id suffix only for collisions. */

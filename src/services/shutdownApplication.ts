@@ -27,7 +27,7 @@ export async function shutdownApplication(registry: ServiceRegistry): Promise<Er
     attempt('background shells', () => registry.get('bash_process_manager')?.shutdown()),
     attempt('background agents', () => registry.get('background_agent_manager')?.shutdown()),
     attempt('idle admission', () => registry.get('idle_task_coordinator')?.cleanup()),
-    ...(['session_title_generator', 'idle_message_generator', 'auto_tool_cleanup'] as const).map(name =>
+    ...(['session_title_generator', 'auto_tool_cleanup'] as const).map(name =>
       attempt(name, () => registry.get(name)?.cleanup())),
   ]);
   // Auxiliary persistence must settle before SessionManager cleanup. The

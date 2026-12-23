@@ -1,4 +1,5 @@
-import { MarketplaceCommand } from '@agent/commands/MarketplaceCommand.js';
+import { marketplaceCommand } from '@agent/commands/MarketplaceCommand.js';
+import type { ParsedArgs } from '@agent/commands/spec.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { MarketplaceInfo } from '../../marketplace/types.js';
 import { confirm } from '../pages/confirmation.js';
@@ -8,7 +9,7 @@ import { question, runCommand, type SurfaceContext } from './context.js';
 
 const installedPlugins = (registry: ServiceRegistry) => registry.get('plugin_manager')?.getInstalledPlugins() ?? [];
 type InstalledPlugin = ReturnType<typeof installedPlugins>[number];
-const act = (registry: ServiceRegistry, args: string[], to?: 'stay' | 'back' | 'root') => runCommand(new MarketplaceCommand(), registry, args, to);
+const act = (registry: ServiceRegistry, action: string, args?: ParsedArgs, to?: 'back' | 'root') => runCommand(registry, marketplaceCommand, action, args, to);
 
 async function marketplaces(registry: ServiceRegistry): Promise<MarketplaceInfo[]> {
   const manager = registry.get('marketplace_manager');
@@ -32,7 +33,7 @@ export const marketplacePage = ({ registry }: Pick<SurfaceContext, 'registry'>):
         question: 'Add this marketplace?',
         effect: `Plugins from ${source} become available to install.`,
         verb: 'Add',
-        run: () => act(registry, ['add', source], 'root'),
+        run: () => act(registry, 'add', { source }, 'root'),
       }) }) },
     ) } },
   ],
@@ -50,7 +51,7 @@ const installedPage = (registry: ServiceRegistry): PageSource => page('installed
         meta: `${plugin.enabled ? 'enabled' : 'disabled'} · v${plugin.version} · ${plugin.marketplace}`,
         open: { verb: 'open', page: pluginPage(registry, plugin.pluginKey) },
       })),
-      { id: 'status', label: 'Status of all plugins', run: { label: 'show', run: () => act(registry, ['status']) } },
+      { id: 'status', label: 'Status of all plugins', run: { label: 'show', run: () => act(registry, 'status') } },
     ] : [],
   };
 });
@@ -64,10 +65,9 @@ const pluginPage = (registry: ServiceRegistry, key: string): PageSource => page(
     meta: `v${plugin.version} · ${plugin.enabled ? 'enabled' : 'disabled'}`,
     facts: [{ label: 'Marketplace', value: plugin.marketplace }],
     rows: [
-      { id: 'toggle', label: plugin.enabled ? 'Disable' : 'Enable', detail: 'Takes effect after a restart',
-        run: { label: plugin.enabled ? 'disable' : 'enable', run: () => act(registry, [plugin.enabled ? 'disable' : 'enable', key]) } },
-      { id: 'update', label: 'Update…', run: { label: 'review', run: () => act(registry, ['update', key], 'back') } },
-      { id: 'remove', label: 'Uninstall…', danger: true, run: { label: 'review', run: () => act(registry, ['uninstall', key], 'root') } },
+      { id: 'toggle', label: plugin.enabled ? 'Disable' : 'Enable', run: { label: plugin.enabled ? 'disable' : 'enable', run: () => act(registry, plugin.enabled ? 'disable' : 'enable', { plugin: key }) } },
+      { id: 'update', label: 'Update…', run: { label: 'review', run: () => act(registry, 'update', { plugin: key }, 'back') } },
+      { id: 'remove', label: 'Remove…', danger: true, run: { label: 'review', run: () => act(registry, 'remove', { name: key }, 'root') } },
     ],
   };
 });
@@ -88,11 +88,11 @@ const sourcePage = (registry: ServiceRegistry, name: string): PageSource => page
           meta: `v${plugin.version}${existing ? ' · installed' : ''}`,
           ...(existing
             ? { open: { verb: 'open', page: pluginPage(registry, existing.pluginKey) } }
-            : { run: { label: 'install', run: () => act(registry, ['install', `${name}/${plugin.name}`], 'back') } }),
+            : { run: { label: 'install', run: () => act(registry, 'install', { plugin: `${name}/${plugin.name}` }, 'back') } }),
         };
       }),
-      { id: 'sync', label: 'Refresh', run: { label: 'refresh', run: () => act(registry, ['sync', name]) } },
-      { id: 'remove', label: 'Remove this marketplace…', danger: true, run: { label: 'review', run: () => act(registry, ['remove', name], 'root') } },
+      { id: 'sync', label: 'Refresh', run: { label: 'refresh', run: () => act(registry, 'sync', { marketplace: name }) } },
+      { id: 'remove', label: 'Remove this marketplace…', danger: true, run: { label: 'review', run: () => act(registry, 'remove', { name }, 'root') } },
     ],
   };
 });

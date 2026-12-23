@@ -1,4 +1,4 @@
-import { ConfigCommand } from '@agent/commands/ConfigCommand.js';
+import { configCommand } from '@agent/commands/ConfigCommand.js';
 import { configurationCategories, settingDetails } from '@config/configPresentation.js';
 import { DEFAULT_CONFIG, getConfigType, validateConfigValue } from '@config/defaults.js';
 import { CONFIG_CHOICES, CONFIG_DESCRIPTIONS, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
@@ -41,7 +41,7 @@ export const configPage = ({ registry }: Pick<SurfaceContext, 'registry'>): Page
       goTo('connections', 'Model connections', connectionsPage({ registry })),
       goTo('setup', 'Setup', setupPage({ registry })),
       { id: 'reset', label: 'Reset all settings…', danger: true, unavailable: changed.length ? undefined : 'nothing has changed',
-        run: { label: 'review', run: () => runCommand(new ConfigCommand(), registry, ['reset'], 'root') } },
+        run: { label: 'review', run: () => runCommand(registry, configCommand, 'reset', {}, 'root') } },
     ],
   };
 });
@@ -88,7 +88,7 @@ const settingPage = (registry: ServiceRegistry, key: keyof Config): PageSource =
   const choices = CONFIG_CHOICES[key] ?? (typeof DEFAULT_CONFIG[key] === 'boolean' ? ['true', 'false'] : []);
   const save = async (value: string, to: 'stay' | 'back'): Promise<Next> => {
     try {
-      return await runCommand(new ConfigCommand(), registry, ['set', `${key}=${value}`], to);
+      return await runCommand(registry, configCommand, 'set', { 'setting=value': `${key}=${value}` }, to);
     } catch (error) {
       // The reason can repeat what was typed.
       throw secret ? new Error('The key was not saved. Check it and try again.') : error;
@@ -114,6 +114,6 @@ const settingPage = (registry: ServiceRegistry, key: keyof Config): PageSource =
   }
   rows.push({ id: 'reset', label: 'Reset to the default…', danger: true,
     unavailable: JSON.stringify(config[key]) === JSON.stringify(DEFAULT_CONFIG[key]) ? 'it is the default' : undefined,
-    run: { label: 'review', run: () => runCommand(new ConfigCommand(), registry, ['reset', key], 'back') } });
+    run: { label: 'review', run: () => runCommand(registry, configCommand, 'reset', { setting: key }, 'back') } });
   return { kind: 'report', title: settingName(key), meta: key, body: { text: settingDetails(config, key) }, rows };
 });

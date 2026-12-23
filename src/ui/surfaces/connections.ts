@@ -120,8 +120,8 @@ function connectionPage(endpoints: Endpoints, initialName: string): PageSource {
         { id: 'key', label: 'API key', meta: key ? 'set' : 'none', open: { verb: key ? 'replace' : 'enter', page: question(
           'API key', { secret: true, hint: key ? 'It replaces the saved key' : undefined },
           { label: 'save', run: text => change({ api_key: text }) }) } },
-        ...(key ? [{ id: 'forget', label: 'Delete the API key…', danger: true, open: { verb: 'review', page: confirm({
-          question: `Delete the API key of "${name}"?`, effect: 'It is deleted from your profile.', verb: 'Delete',
+        ...(key ? [{ id: 'forget', label: 'Remove the API key…', danger: true, open: { verb: 'review', page: confirm({
+          question: `Remove the API key of "${name}"?`, effect: 'It is deleted from your profile.', verb: 'Remove',
           run: () => change({ api_key: null }),
         }) } }] : []),
         { id: 'toggle', label: entry.disabled ? 'Enable' : 'Disable', detail: entry.disabled ? undefined : 'It is also taken off the lists of backups.',

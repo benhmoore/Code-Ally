@@ -1,7 +1,7 @@
 /** Provider-aware startup validation. */
 
 import type { Config } from '../types/index.js';
-import { validateProvider, type ProviderModel } from '../llm/ProviderAdapter.js';
+import { connectionReport, validateProvider, type ProviderModel } from '../llm/ProviderAdapter.js';
 import { logger } from '../services/Logger.js';
 
 export function needsSetup(config: Pick<Config, 'model' | 'endpoint'>): boolean {
@@ -11,6 +11,8 @@ export function needsSetup(config: Pick<Config, 'model' | 'endpoint'>): boolean 
 export interface StartupValidationResult {
   ok: boolean;
   providerConnected: boolean;
+  /** It answered, though with an error. */
+  reached?: boolean;
   modelStatus: 'found' | 'missing' | 'unknown';
   discoverySupported: boolean;
   availableModels?: ProviderModel[];
@@ -24,13 +26,15 @@ export async function runStartupValidation(config: Config, signal?: AbortSignal)
   const providerName = config.provider ?? 'ollama';
 
   if (!result.connected) {
-    logger.warn(`Cannot connect to ${providerName} endpoint ${config.endpoint}: ${result.error}`);
+    const problem = connectionReport(config.endpoint, result);
+    logger.warn(problem);
     return {
       ok: false,
       providerConnected: false,
       modelStatus: 'unknown',
+      reached: result.reached,
       discoverySupported: result.discoverySupported,
-      error: result.error,
+      error: problem,
     };
   }
 

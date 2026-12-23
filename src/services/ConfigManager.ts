@@ -1,3 +1,4 @@
+import { UserError } from '../utils/UserError.js';
 import { reconcileRoutes } from '../config/modelConnections.js';
 /**
  * ConfigManager - Configuration management service
@@ -23,7 +24,7 @@ import {
 } from '../utils/versionedStore.js';
 import { CONFIG_SCHEMA } from '../config/schemas.js';
 
-import { SECRET_CONFIG_KEYS, formatConfigValue } from '../config/metadata.js';
+import { SECRET_CONFIG_KEYS } from '../config/metadata.js';
 import { providerConfigUpdates } from '../config/providers.js';
 import { normalizePermissionConfig } from '../security/PermissionMode.js';
 
@@ -373,11 +374,11 @@ export class ConfigManager implements IService {
       if (key in DEFAULT_CONFIG) {
         const validation = validateConfigValue(key as keyof Config, value);
 
-        if (!validation.valid) throw new Error(validation.error);
+        if (!validation.valid) throw new UserError(validation.error);
 
         validations.push([key as keyof Config, validation.coercedValue]);
       } else {
-        throw new Error(`Unknown config key '${key}'`);
+        throw new UserError(`No setting "${key}"`);
       }
     }
 
@@ -408,10 +409,10 @@ export class ConfigManager implements IService {
   applyRuntimeOverrides(values: Partial<Config> & { auto_confirm?: unknown }): void {
     const validated: Partial<Config> = {};
     for (const [key, value] of Object.entries(this.normalizePermissionUpdates(values))) {
-      if (!(key in DEFAULT_CONFIG)) throw new Error(`Unknown config key '${key}'`);
+      if (!(key in DEFAULT_CONFIG)) throw new UserError(`No setting "${key}"`);
       const result = validateConfigValue(key as keyof Config, value);
       if (!result.valid) {
-        throw new Error(`Cannot override config value '${key}': ${result.error}`);
+        throw new UserError(result.error);
       }
       (validated as any)[key] = result.coercedValue;
     }
@@ -425,7 +426,7 @@ export class ConfigManager implements IService {
   private normalizePermissionUpdates(values: Partial<Config> & { auto_confirm?: unknown }): Record<string, unknown> {
     if (Object.hasOwn(values, 'auto_confirm')) {
       const validation = validateConfigValue('parallel_tools', values.auto_confirm);
-      if (!validation.valid) throw new Error(`Invalid legacy auto_confirm value: ${validation.error}`);
+      if (!validation.valid) throw new UserError(`Invalid legacy auto_confirm value: ${validation.error}`);
       return normalizePermissionConfig({ ...values, auto_confirm: validation.coercedValue });
     }
     return values;
@@ -455,6 +456,13 @@ export class ConfigManager implements IService {
    */
   hasKey(key: string): key is keyof Config {
     return Object.hasOwn(DEFAULT_CONFIG, key);
+  }
+
+  /** Refuse a setting that does not exist, with those it could have been. */
+  requireKey(key: string): asserts key is keyof Config {
+    if (this.hasKey(key)) return;
+    const similar = this.getSimilarKeys(key);
+    throw new UserError(`No setting "${key}". ${similar.length ? `Did you mean ${similar.join(' or ')}?` : 'See them all with --config-show or /config show all.'}`);
   }
 
   /**
@@ -615,35 +623,20 @@ export class ConfigManager implements IService {
     const parsed = this.parseKeyValue(kvInput);
 
     if (!parsed) {
-      throw new Error('Invalid format. Use key=value, key = value, or key value');
+      throw new UserError('Name the setting and its value: setting=value');
     }
 
     const { key, valueString } = parsed;
-    if (key === 'model_connections') throw new Error('Manage endpoints with /connections.');
+    if (key === 'model_connections') throw new UserError('Manage endpoints with /connections.');
     if (key === 'auto_confirm') {
       let value: unknown = valueString;
       try { value = JSON.parse(valueString); } catch { /* Legacy boolean strings remain accepted. */ }
       const validation = validateConfigValue('parallel_tools', value);
-      if (!validation.valid) throw new Error(`Invalid legacy auto_confirm value: ${validation.error}`);
+      if (!validation.valid) throw new UserError(`Invalid legacy auto_confirm value: ${validation.error}`);
       return this.setFromString(`permission_mode=${validation.coercedValue ? 'allow-all' : 'manual'}`);
     }
 
-    // Validate key exists
-    if (!this.hasKey(key)) {
-      const suggestions = this.getSimilarKeys(key);
-
-      if (suggestions.length > 0) {
-        let errorMsg = `Unknown configuration key: ${key}.`;
-        errorMsg += '\n\nDid you mean one of these?';
-        for (const suggestedKey of suggestions) {
-          const currentValue = this.getValue(suggestedKey as keyof Config);
-          errorMsg += `\n  ${suggestedKey} (current: ${formatConfigValue(suggestedKey as keyof Config, currentValue)})`;
-        }
-        throw new Error(errorMsg);
-      }
-
-      throw new Error(`Unknown configuration key: ${key}. Use /config show all to see available settings.`);
-    }
+    this.requireKey(key);
 
     // Parse value (try JSON first, fallback to string)
     let value: any;
@@ -671,10 +664,8 @@ export class ConfigManager implements IService {
    * @throws Error if key doesn't exist
    */
   async resetField(key: keyof Config): Promise<{ key: string; oldValue: any; newValue: any }> {
-    if (key === 'model_connections') throw new Error('Manage endpoints with /connections.');
-    if (!this.hasKey(key as string)) {
-      throw new Error(`Unknown configuration key: ${key}`);
-    }
+    if (key === 'model_connections') throw new UserError('Manage endpoints with /connections.');
+    this.requireKey(key);
 
     const oldValue = this.getValue(key);
     const newValue = DEFAULT_CONFIG[key];

@@ -6,6 +6,7 @@
  * using the official MCP SDK.
  */
 
+import { VERSION } from '../utils/version.js';
 import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 import type { FetchLike, Transport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -337,7 +338,7 @@ export class MCPServerManager implements IService {
     const transport = this.createTransport(name, config, credentials, oauth);
     this.transports.set(name, transport);
     const client = new Client(
-      { name: 'code-ally', version: '0.3.0' },
+      { name: 'code-ally', version: VERSION },
       {
         versionNegotiation: {
           mode: { pin: MCP_PROTOCOL_VERSION },
@@ -550,9 +551,16 @@ export class MCPServerManager implements IService {
   /**
    * Add MCP server configs from a marketplace plugin.
    * Plugin servers always auto-start and are tracked by plugin ownership.
+   *
+   * @returns The servers whose name belongs to another one already, which are left out.
    */
-  addPluginServers(pluginName: string, configs: Record<string, MCPServerConfig>): void {
+  addPluginServers(pluginName: string, configs: Record<string, MCPServerConfig>): string[] {
+    const taken: string[] = [];
     for (const [serverKey, config] of Object.entries(configs)) {
+      if (this.serverConfigs.has(serverKey)) {
+        taken.push(serverKey);
+        continue;
+      }
       // Plugin servers are always enabled and auto-start
       const pluginConfig: MCPServerConfig = {
         ...config,
@@ -563,18 +571,19 @@ export class MCPServerManager implements IService {
       this.pluginServerOwnership.set(serverKey, pluginName);
       logger.debug(`[MCP] Added plugin server '${serverKey}' from plugin '${pluginName}'`);
     }
+    return taken;
   }
 
   /**
    * Stop and remove all MCP servers belonging to a plugin.
-   * Returns the server keys and their discovered tool definitions (captured before deletion).
+   *
+   * @returns Their names
    */
-  async removePluginServers(pluginName: string): Promise<Array<{serverKey: string, tools: MCPToolDefinition[]}>> {
-    const removed: Array<{serverKey: string, tools: MCPToolDefinition[]}> = [];
+  async removePluginServers(pluginName: string): Promise<string[]> {
+    const removed: string[] = [];
     for (const [serverKey, owner] of this.pluginServerOwnership.entries()) {
       if (owner === pluginName) {
-        // Capture tools before they are deleted
-        const tools = this.discoveredTools.get(serverKey) ?? [];
+        this.cancelConnect(serverKey);
         if (this.clients.has(serverKey)) {
           await this.stopServer(serverKey).catch(err =>
             logger.warn(`[MCP] Error stopping plugin server '${serverKey}': ${err}`)
@@ -583,12 +592,10 @@ export class MCPServerManager implements IService {
         this.serverConfigs.delete(serverKey);
         this.statuses.delete(serverKey);
         this.discoveredTools.delete(serverKey);
-        removed.push({ serverKey, tools });
+        removed.push(serverKey);
       }
     }
-    for (const entry of removed) {
-      this.pluginServerOwnership.delete(entry.serverKey);
-    }
+    for (const serverKey of removed) this.pluginServerOwnership.delete(serverKey);
     return removed;
   }
 

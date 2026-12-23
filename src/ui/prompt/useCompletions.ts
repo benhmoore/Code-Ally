@@ -1,6 +1,7 @@
 /** Suggestions for the word at the cursor, and the keys of their list. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Completion, CompletionProvider } from '@services/CompletionProvider.js';
+import type { Completion } from '@services/completion.js';
+import type { CompletionProvider } from '@services/CompletionProvider.js';
 import { logger } from '@services/Logger.js';
 import { UI_DELAYS } from '@config/constants.js';
 import { formatError } from '@utils/errorUtils.js';

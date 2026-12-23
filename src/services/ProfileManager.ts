@@ -10,6 +10,7 @@
  * - Profile statistics and validation
  */
 
+import { UserError } from '../utils/UserError.js';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { PROFILES_DIR } from '../config/paths.js';
@@ -248,11 +249,11 @@ export class ProfileManager implements IService {
       return profile;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new Error(`Profile '${name}' does not exist`, { cause: error });
+        throw new UserError(`Profile '${name}' does not exist`, { cause: error });
       }
 
       if (error instanceof SyntaxError) {
-        throw new Error(`Profile '${name}' has corrupted metadata: ${error.message}`, { cause: error });
+        throw new UserError(`Profile '${name}' has corrupted metadata: ${error.message}`, { cause: error });
       }
 
       logger.error(`Failed to load profile ${name}:`, error);
@@ -388,7 +389,7 @@ export class ProfileManager implements IService {
     // Validate profile name
     const validation = this.validateProfileName(name);
     if (!validation.valid) {
-      throw new Error(validation.error);
+      throw new UserError(validation.error);
     }
 
     // Check for case-insensitive uniqueness (lightweight check)
@@ -400,13 +401,13 @@ export class ProfileManager implements IService {
       entry.name.toLowerCase() === nameLower
     );
     if (duplicate) {
-      throw new Error(`Profile '${duplicate.name}' already exists (case-insensitive match)`);
+      throw new UserError(`Profile '${duplicate.name}' already exists (case-insensitive match)`);
     }
 
     // If cloning, verify source exists
     if (options.cloneFrom) {
       if (!(await this.profileExists(options.cloneFrom))) {
-        throw new Error(`Source profile '${options.cloneFrom}' does not exist`);
+        throw new UserError(`Source profile '${options.cloneFrom}' does not exist`);
       }
     }
 
@@ -449,12 +450,12 @@ export class ProfileManager implements IService {
   async deleteProfile(name: string, force: boolean = false): Promise<void> {
     // Prevent deletion of default profile
     if (ProfileManager.SPECIAL_PROFILES.includes(name)) {
-      throw new Error(`Cannot delete '${name}' profile`);
+      throw new UserError(`Cannot delete '${name}' profile`);
     }
 
     // Check if profile exists
     if (!(await this.profileExists(name))) {
-      throw new Error(`Profile '${name}' does not exist`);
+      throw new UserError(`Profile '${name}' does not exist`);
     }
 
     // If not forcing, check if profile has data
@@ -465,7 +466,7 @@ export class ProfileManager implements IService {
                       stats.config_overrides > 0;
 
       if (hasData) {
-        throw new Error(
+        throw new UserError(
           `Profile '${name}' contains data (${stats.plugin_count} plugins, ${stats.prompt_count} prompts). Use force=true to delete anyway.`
         );
       }

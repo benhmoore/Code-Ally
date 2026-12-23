@@ -450,8 +450,9 @@ export class SkillManager implements IService {
    *
    * @param installPath - Absolute path to the plugin's install directory
    * @param pluginName - Plugin name for tracking
+   * @returns How many there are
    */
-  async loadPluginSkills(installPath: string, pluginName: string): Promise<void> {
+  async loadPluginSkills(installPath: string, pluginName: string): Promise<number> {
     const skillsDir = join(installPath, 'skills');
     const skills = await this.loadSkillsFromDirectory(skillsDir, 'plugin');
 
@@ -460,6 +461,7 @@ export class SkillManager implements IService {
       this.pluginSkillOwnership.set(skill.name, pluginName);
       logger.debug(`[SkillManager] Loaded plugin skill '${skill.name}' from '${pluginName}'`);
     }
+    return skills.length;
   }
 
   /**

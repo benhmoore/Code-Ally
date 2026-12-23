@@ -206,7 +206,7 @@ describe('ModelConfigCoordinator', () => {
     });
 
     // The tool requirement applies to the ally slot only; background work
-    // (titles, idle messages) never calls tools.
+    // (titles, summaries) never calls tools.
     it('accepts a tool-less model for the service slot', async () => {
       const configManager = makeConfigManager();
       const { coordinator } = makeCoordinator(configManager, async () => makeCapabilities({ supportsTools: false }));

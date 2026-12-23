@@ -151,7 +151,7 @@ ${memoryContext.text}`;
   let skillsInfo = '';
   try {
     const serviceRegistry = ServiceRegistry.getInstance();
-    const skillManager = serviceRegistry.getSkillManager();
+    const skillManager = serviceRegistry.get('skill_manager');
 
     if (skillManager) {
       // Only include skills under the injection ceiling. Latched per compaction

@@ -333,26 +333,6 @@ export function createAgentPersistenceReminder(agentId: string): {
 }
 
 /**
- * Create agent task context reminder (persistent)
- * Returns object with both reminder text and persistence flag
- */
-export function createAgentTaskContextReminder(
-  agentType: string,
-  taskPrompt: string,
-  maxDuration: string | null,
-  thoroughness: string
-): {
-  system_reminder: string;
-  system_reminder_persist: boolean;
-} {
-  const config = SYSTEM_REMINDERS.TOOLS.AGENT_TASK_CONTEXT;
-  return {
-    system_reminder: resolveReminderText(config, agentType, taskPrompt, maxDuration, thoroughness),
-    system_reminder_persist: config.persist,
-  };
-}
-
-/**
  * Create plan accepted notification
  * Returns object with both reminder text and persistence flag
  */

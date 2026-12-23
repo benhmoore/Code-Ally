@@ -3,7 +3,7 @@
  */
 
 import type { ActivityStream } from '../services/ActivityStream.js';
-import type { OutputFormat } from '../cli/ArgumentParser.js';
+import type { OutputFormat } from '../cli/arguments.js';
 import { mapActivityEvent, type WireEvent } from './wire.js';
 
 export interface JsonlEventWriterOptions {

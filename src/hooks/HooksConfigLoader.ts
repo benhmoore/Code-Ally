@@ -12,6 +12,7 @@
  * run the session without the policy the caller asked for.
  */
 
+import { UserError } from '../utils/UserError.js';
 import { readFile } from 'fs/promises';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
@@ -62,16 +63,16 @@ async function readSettingsHooks(path: string): Promise<unknown> {
   try {
     raw = await readFile(path, 'utf-8');
   } catch (error) {
-    throw new Error(`Could not read settings file ${path}: ${formatError(error)}`, { cause: error });
+    throw new UserError(`Could not read settings file ${path}: ${formatError(error)}`, { cause: error });
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    throw new Error(`Settings file ${path} is not valid JSON: ${formatError(error)}`, { cause: error });
+    throw new UserError(`Settings file ${path} is not valid JSON: ${formatError(error)}`, { cause: error });
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`Settings file ${path} must contain a JSON object`);
+    throw new UserError(`Settings file ${path} must contain a JSON object`);
   }
   return (parsed as { hooks?: unknown }).hooks;
 }

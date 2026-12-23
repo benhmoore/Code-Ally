@@ -68,7 +68,7 @@ function fixture() {
   service.register(child.agent, 'child', main.agent, true);
   const launch = async (options: { cleanup?: () => Promise<void>; publish?: boolean } = {}) => {
     const lease = pool.reserveById('child');
-    return runFleetDelegation({ manager, activityStream: stream, agentType: 'task', taskPrompt: 'initial',
+    return runFleetDelegation({ manager, activityStream: stream, agentType: 'agent', taskPrompt: 'initial',
       callId: 'initial', subAgent: child.agent, pooledAgent: lease, parentAgent: main.agent,
       agentId: 'child', messaging: service, publishCompletion: options.publish ?? false,
       run: () => child.agent.sendMessage('initial'), cleanup: async () => { await options.cleanup?.(); lease.release(); } });

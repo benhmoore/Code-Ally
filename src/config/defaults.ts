@@ -68,7 +68,6 @@ export const DEFAULT_CONFIG: Config = {
   show_system_prompt_in_chat: false, // Show system prompts when agents are created
   show_full_tool_output: false, // Show full tool output without truncation in UI
   show_tool_parameters_in_chat: false, // Show tool parameters below their calls
-  enable_idle_messages: false, // Opt in to model-generated idle status messages; reserve local inference for work
   enable_session_title_generation: true, // Enable auto-generated session titles
   enable_terminal_hyperlinks: true, // Make file names and links clickable in terminals that support OSC 8
   show_image_previews: true, // Preview images in the prompt and conversation in terminals that can draw them
@@ -181,7 +180,6 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   show_system_prompt_in_chat: 'boolean',
   show_full_tool_output: 'boolean',
   show_tool_parameters_in_chat: 'boolean',
-  enable_idle_messages: 'boolean',
   enable_terminal_hyperlinks: 'boolean',
   show_image_previews: 'boolean',
   mouse_support: 'string',

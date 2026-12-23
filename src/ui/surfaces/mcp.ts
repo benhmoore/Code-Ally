@@ -1,4 +1,4 @@
-import { MCPCommand } from '@agent/commands/MCPCommand.js';
+import { mcpCommand } from '@agent/commands/MCPCommand.js';
 import { applyConfigDefaults, type MCPServerConfig } from '@mcp/MCPConfig.js';
 import { MCP_PRESETS, MCP_PRESET_ORDER, buildConfigFromPreset } from '@mcp/MCPPresets.js';
 import type { MCPServerManager } from '@mcp/MCPServerManager.js';
@@ -113,7 +113,7 @@ const serverPage = (registry: ServiceRegistry, name: string): PageSource => ({
           return { to: 'stay', notice: autoStart ? `${name} connects at the next launch` : `${name} no longer connects by itself` };
         } } },
         { id: 'remove', label: 'Remove…', danger: true,
-          run: { label: 'review', run: () => runCommand(new MCPCommand(), registry, ['remove', name], 'root') } },
+          run: { label: 'review', run: () => runCommand(registry, mcpCommand, 'remove', { name }, 'root') } },
       );
     }
     return { kind: 'list', title: name, meta: status, text: error, facts: [{ label: `From ${source}`, value: settings(config) }], rows };

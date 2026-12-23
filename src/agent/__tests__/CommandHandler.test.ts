@@ -1,227 +1,155 @@
-/**
- * CommandHandler tests
- */
-
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { CommandHandler } from '../CommandHandler.js';
-import { ConfigManager } from '@services/ConfigManager.js';
-import { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { FocusManager } from '@services/FocusManager.js';
-import type { Message } from '@shared/index.js';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
-import { ActivityStream } from '@services/ActivityStream.js';
-import type { CommandExecutionContext } from '../commands/types.js';
+import { describe, expect, it, vi } from 'vitest';
+import { markdownCommand } from '@marketplace/MarkdownCommandLoader.js';
+import { CompletionProvider } from '@services/CompletionProvider.js';
+import { agree, commandSession } from '../commands/__tests__/helpers/commandSession.js';
 import { resultText } from '../commands/__tests__/helpers/resultText.js';
 
-vi.mock('../../llm/ModelValidation.js', () => ({
-  testModelCapabilities: vi.fn(async () => ({ supportsTools: true, supportsImages: true, fromCache: false })),
-}));
-
-class TestCommandHandler extends CommandHandler {
-  constructor(agent: any, registry: ServiceRegistry, private readonly context: CommandExecutionContext) {
-    super(agent, registry);
-  }
-
-  override handleCommand(input: string, messages: Message[]) {
-    return super.handleCommand(input, messages, this.context);
-  }
-}
-
-describe('CommandHandler', () => {
-  let commandHandler: CommandHandler;
-  let configManager: ConfigManager;
-  let serviceRegistry: ServiceRegistry;
-  let mockAgent: any;
-  let tempDir: string;
-
-  beforeEach(async () => {
-    // Commands use deterministic offline model discovery and never the user's cache.
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline test endpoint')));
-    // Create service registry
-    serviceRegistry = new ServiceRegistry();
-
-    // Create and register services
-    tempDir = await mkdtemp(path.join(os.tmpdir(), 'ally-command-handler-'));
-    configManager = new ConfigManager(path.join(tempDir, 'config.json'));
-    await configManager.initialize();
-
-
-    const focusManager = new FocusManager();
-
-    // Register services with snake_case keys that CommandHandler expects
-    serviceRegistry.registerInstance('config_manager', configManager);
-    serviceRegistry.registerInstance('focus_manager', focusManager);
-
-    // Mock agent
-    mockAgent = {
-      sendMessage: vi.fn(),
-      getMessages: vi.fn(() => []),
-    };
-
-    // Create command handler
-    const activityStream = new ActivityStream();
-    commandHandler = new TestCommandHandler(mockAgent, serviceRegistry, {
-      route: { id: 'main', kind: 'primary', agent: mockAgent, activityStream, isAvailable: () => true },
-    });
+describe('running a command', () => {
+  it('is not particular about case and space', async () => {
+    const { run } = commandSession();
+    expect(await run('  /HELP  ')).toEqual({ kind: 'open', surface: { kind: 'help' } });
   });
 
-  afterEach(async () => {
-    vi.unstubAllGlobals();
-    await rm(tempDir, { recursive: true, force: true });
+  it.each([
+    ['/moddel', 'Unknown command /moddel. Did you mean /model?'],
+    ['/config sett x=1', '/config has no action "sett". Did you mean /config set?'],
+    ['/quux', 'Unknown command /quux. Use /help to see them all.'],
+    ['/exit now', '/exit takes no arguments'],
+  ])('answers %s with what was meant', async (input, message) => {
+    expect(await commandSession().run(input)).toEqual({ kind: 'error', message });
   });
 
-  describe('parseCommand', () => {
-    it('should parse simple commands', async () => {
-      const result = await commandHandler.handleCommand('/help', []);
-      expect(resultText(result)).toContain('/help');
-    });
-
-    it('should parse commands with arguments', async () => {
-      const result = await commandHandler.handleCommand('/model test-model', []);
-      expect(resultText(result)).toContain('test-model');
-    });
-
-    it('should ignore non-commands', async () => {
-      const result = await commandHandler.handleCommand('not a command', []);
-      expect(result).toBeUndefined();
-    });
+  it.each([
+    ['/task', '/task was renamed to /processes'],
+    ['/task kill 1', '/task kill was renamed to /processes stop'],
+    ['/init', '/init was renamed to /config setup'],
+    ['/add-dir ../x', '/add-dir was renamed to /dirs add'],
+    ['/memory forget idea', '/memory forget was renamed to /memory remove'],
+    ['/history', '/history was removed. Scroll the conversation to read it.'],
+  ])('says where %s went', async (input, message) => {
+    expect(await commandSession().run(input)).toEqual({ kind: 'error', message });
   });
 
-  describe('Core Commands', () => {
-    it('should handle /help', async () => {
-      const result = await commandHandler.handleCommand('/help', []);
-      expect(resultText(result)).toContain('**Core**');
-      expect(resultText(result)).not.toContain('/agent');
-    });
-
-    it('should handle /config-show', async () => {
-      const result = await commandHandler.handleCommand('/config', []);
-      expect(resultText(result)).toContain('/config show all');
-    });
-
-    it('should handle /config set', async () => {
-      const result = await commandHandler.handleCommand('/config set temperature=0.5', []);
-      expect(resultText(result)).toContain('Saved temperature');
-    });
-
-    it('should handle /config-reset', async () => {
-      // First change a value
-      await commandHandler.handleCommand('/config set temperature=0.9', []);
-
-      // Then reset
-      const result = await commandHandler.handleCommand('/config reset', []);
-      expect(resultText(result)).toContain('reset');
-    });
-
-    it('should handle /model', async () => {
-      const result = await commandHandler.handleCommand('/model', []);
-      expect(resultText(result)).toMatch(/Could not reach http|Current primary model/);
-    });
-
-    it('should handle /model <name>', async () => {
-      const result = await commandHandler.handleCommand('/model qwen2.5-coder', []);
-      expect(resultText(result)).toContain('Primary model set to qwen2.5-coder');
-    });
-
-    it('should handle /debug', async () => {
-      const result = await commandHandler.handleCommand('/debug', []);
-      expect(resultText(result)).toContain('Debug Commands');
-    });
+  it('gives an error of the command as its result', async () => {
+    const { run } = commandSession({ memory_service: { list: async () => { throw new Error('disk is gone'); } } });
+    expect(await run('/memory list')).toEqual({ kind: 'error', message: 'disk is gone' });
+    expect(await run('/todo add x')).toEqual({ kind: 'error', message: 'The todo list is unavailable' });
   });
 
-  describe('Focus Commands', () => {
-    it('should handle /focus without args', async () => {
-      const result = await commandHandler.handleCommand('/focus', []);
-      expect(resultText(result)).toContain('focus');
-    });
+  it('leaves the shutdown to the terminal', async () => {
+    expect(await commandSession().run('/exit')).toEqual({ kind: 'exit' });
+  });
+});
 
-    it('should handle /focus <path>', async () => {
-      const result = await commandHandler.handleCommand('/focus .', []);
-      expect(result?.kind).not.toBe('error');
+describe('in the conversation of an agent', () => {
+  it('runs what applies there and sends the rest to the main conversation', async () => {
+    const { run } = commandSession();
+    expect(await run('/debug', 'child')).toEqual({
+      kind: 'error', message: '/debug is about the main conversation. Go back to main to use it.',
     });
-
-    it('should handle /defocus', async () => {
-      const result = await commandHandler.handleCommand('/defocus', []);
-      expect(result?.kind).not.toBe('error');
-    });
+    expect(await run('/help', 'child')).toMatchObject({ kind: 'open' });
   });
 
-  describe('Project Commands', () => {
-    // /project view and /project clear operate on ALLY.md in the cwd, so run
-    // them against the temp dir rather than the repo checkout.
-    let originalCwd: string;
+  it('suggests, completes and explains only those', async () => {
+    const { run, registry, commands } = commandSession();
+    const provider = new CompletionProvider(registry);
+    const complete = async (input: string) => (await provider.getCompletions(input, input.length, true)).map(({ value }) => value);
+    expect(await complete('/')).toEqual(['clear', 'compact', 'exit', 'help']);
+    expect(await complete('/config ')).toEqual([]);
+    expect(await complete('/help ')).not.toContain('config');
+    expect(commands.searchHelp('config', true)).toEqual([]);
+    expect(await run('/moddel', 'child')).toMatchObject({ message: expect.stringContaining('Use /help') });
+  });
+});
 
-    beforeEach(() => {
-      originalCwd = process.cwd();
-      process.chdir(tempDir);
-    });
+describe('/help', () => {
+  it('explains one command by its name, and otherwise whatever mentions the words', async () => {
+    const { run } = commandSession();
+    const one = resultText(await run('/help /MODEL'));
+    expect(one).toContain('/model vision');
+    expect(one).not.toContain('/memory');
+    expect(resultText(await run('/help clipboard-nonsense'))).toContain('No help about');
+    expect(resultText(await run('/help web address'))).toContain('/open');
+  });
+});
 
-    afterEach(() => {
-      process.chdir(originalCwd);
-    });
+describe('a command of a plugin', () => {
+  const review = markdownCommand('ReviewFiles', 'fixture', '---\ndescription: Review files\nallowed-tools: Read, Bash(git diff:*)\n---\nReview $ARGUMENTS');
 
-    it('should report a missing ALLY.md for /project view', async () => {
-      const result = await commandHandler.handleCommand('/project view', []);
-      expect(resultText(result)).toContain('No ALLY.md found');
+  it('is sent as a prompt with the tools it may use', async () => {
+    const { commands, run } = commandSession();
+    expect(commands.add(review)).toBe(true);
+    expect(await run('/reviewfiles src/a.ts  and "b"')).toEqual({
+      kind: 'submit', prompt: 'Review src/a.ts  and "b"', allowedTools: ['Read', 'Bash(git diff:*)'],
     });
-
-    it('should show ALLY.md contents for /project view', async () => {
-      await writeFile(path.join(tempDir, 'ALLY.md'), '# ALLY.md\n\nhello project\n');
-      const result = await commandHandler.handleCommand('/project view', []);
-      expect(resultText(result)).toContain('hello project');
-    });
-
-    it('should delete ALLY.md for /project clear', async () => {
-      const allyPath = path.join(tempDir, 'ALLY.md');
-      await writeFile(allyPath, '# ALLY.md\n');
-      const result = await commandHandler.handleCommand('/project clear', []);
-      expect(resultText(result)).toContain('Deleted ALLY.md');
-      expect(existsSync(allyPath)).toBe(false);
-    });
-
-    it('should be a no-op for /project clear without ALLY.md', async () => {
-      const result = await commandHandler.handleCommand('/project clear', []);
-      expect(resultText(result)).toContain('There is no ALLY.md');
-    });
+    expect(resultText(await run('/help plugins'))).toContain('Review files');
   });
 
+  it('belongs to its session and cannot take or remove a name of Ally', async () => {
+    const { commands } = commandSession();
+    commands.add(review);
+    expect(commands.add(review)).toBe(false);
+    expect(commands.add({ ...review, name: 'help' })).toBe(false);
+    expect(commands.remove('help')).toBe(false);
+    expect(commandSession().commands.get('reviewfiles')).toBeUndefined();
+    expect(commands.remove('reviewfiles')).toBe(true);
+    expect(commands.get('reviewfiles')).toBeUndefined();
+  });
+});
 
-  describe('Error Handling', () => {
-    it('should handle unknown commands', async () => {
-      const result = await commandHandler.handleCommand('/unknown', []);
-      expect(resultText(result)).toContain('Unknown command');
-    });
+describe('what is hard to reverse', () => {
+  const change = vi.fn();
+  const task = { id: 't1', title: 'Nightly check', schedule: { type: 'daily', time: '03:00', timezone: 'UTC' }, run_prompt: 'Inspect tests' };
+  const todos = [{ id: '1', task: 'Write', status: 'completed' }];
+  const clearConversation = vi.fn();
+  const { run } = commandSession({
+    config_manager: { getConfig: () => ({}), resetField: change, reset: change },
+    todo_manager: { getTodos: () => todos, getCompletedTodos: () => todos, clearTodos: change },
+    memory_service: { recall: async ({ name }: { name: string }) => name === 'idea' ? [{ name }] : [], delete: change },
+    scheduled_task_manager: { listCurrentProject: async () => [task], delete: change, deleteAllCurrentProject: change },
+    mcp_server_manager: { getServerConfig: (name: string) => name === 'demo' ? {} : undefined, removeServerConfig: change },
+    prompt_library_manager: { getPrompt: async (id: string) => id === 'saved' ? { id, title: 'Saved' } : undefined, getPrompts: async () => [{}, {}], deletePrompt: change, clearAllPrompts: change },
+    bash_process_manager: { getProcess: (id: string) => id === 'p1' ? { status: 'running', command: 'sleep 100' } : undefined, killProcess: change },
+    run_supervisor: { listResumableRuns: async () => [{ runId: 'r1', objective: 'Ship it' }], resumeRun: change },
+    marketplace_manager: { listMarketplaces: async () => [{ name: 'shop' }], listAvailablePlugins: async () => [{ marketplace: 'shop', name: 'tool' }], removeMarketplace: change },
+    plugin_lifecycle: { find: (name: string) => name === 'tool' ? { pluginName: 'tool' } : undefined, install: change, remove: change },
+  }, { clearConversation });
 
-    it('should handle invalid config values', async () => {
-      const result = await commandHandler.handleCommand('/config invalid', []);
-      expect(resultText(result)).toMatch(/Invalid|format/);
-    });
+  it.each([
+    ['/config reset', 'Reset all settings?', 'Reset'],
+    ['/config reset temperature', 'Reset "Temperature"?', 'Reset'],
+    ['/todo clear all', 'Clear all todos?', 'Clear'],
+    ['/todo clear', 'Clear completed todos?', 'Clear'],
+    ['/memory REMOVE idea', 'Remove memory "idea"?', 'Remove'],
+    ['/schedule run t1', 'Run "Nightly check" now?', 'Run'],
+    ['/schedule remove t1', 'Remove "Nightly check"?', 'Remove'],
+    ['/schedule clear', 'Remove 1 scheduled task?', 'Remove'],
+    ['/schedule install', 'Install the scheduler?', 'Install'],
+    ['/schedule uninstall', 'Uninstall the scheduler?', 'Uninstall'],
+    ['/mcp remove demo', 'Remove server "demo"?', 'Remove'],
+    ['/prompt remove saved', 'Remove prompt "Saved"?', 'Remove'],
+    ['/prompt clear', 'Remove all 2 saved prompts?', 'Remove'],
+    ['/processes stop p1', 'Stop this command?', 'Stop'],
+    ['/run resume r1', 'Resume this objective?', 'Resume'],
+    ['/marketplace install tool', 'Install "tool" from shop?', 'Install'],
+    ['/marketplace remove tool', 'Remove plugin "tool"?', 'Remove'],
+    ['/marketplace remove shop', 'Remove marketplace "shop"?', 'Remove'],
+    ['/clear', 'Clear this conversation?', 'Clear'],
+  ])('%s asks first', async (input, question, verb) => {
+    expect(await run(input)).toMatchObject({ kind: 'confirm', question: { question, verb, effect: expect.stringMatching(/\.$/) } });
+    expect(change).not.toHaveBeenCalled();
+    expect(clearConversation).not.toHaveBeenCalled();
   });
 
-  describe('conversation scopes', () => {
-    it('rejects primary-only commands from a child route while allowing application commands', async () => {
-      const raw = new CommandHandler(mockAgent, serviceRegistry);
-      const childContext: CommandExecutionContext = {
-        route: {
-          id: 'child',
-          kind: 'child',
-          isAvailable: () => true,
-          agent: mockAgent,
-          activityStream: new ActivityStream('child'),
-        },
-      };
+  it.each([
+    '/config reset nosuch', '/memory remove nosuch', '/schedule remove nosuch', '/schedule run nosuch', '/mcp remove nosuch',
+    '/prompt remove nosuch', '/processes stop nosuch', '/run resume nosuch', '/marketplace install nosuch', '/marketplace remove nosuch',
+  ])('%s asks nothing about what is not there', async input => {
+    expect(await run(input)).toMatchObject({ kind: 'error', message: expect.stringContaining('"nosuch"') });
+  });
 
-      await expect(raw.handleCommand('/debug', [], childContext)).resolves.toMatchObject({
-        kind: 'error',
-        message: expect.stringContaining('primary conversation'),
-      });
-      await expect(raw.handleCommand('/help', [], childContext)).resolves.toMatchObject({
-        kind: 'report',
-        markdown: expect.stringContaining('/help'),
-      });
-    });
+  it('happens once someone agrees', async () => {
+    await agree(await run('/clear'));
+    expect(clearConversation).toHaveBeenCalledOnce();
   });
 });

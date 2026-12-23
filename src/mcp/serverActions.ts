@@ -21,7 +21,7 @@ export async function addAndConnectServer(
   signal?: AbortSignal
 ): Promise<string[]> {
   const manager = registry.get('mcp_server_manager');
-  if (!manager) throw new Error('MCP server management not available');
+  if (!manager) throw new Error('MCP servers are unavailable');
   const discovered = await manager.connectNewServer(name, config, secrets, {
     interactive: canSignIn(registry),
     signal,
@@ -31,33 +31,35 @@ export async function addAndConnectServer(
   return discovered.map(tool => tool.name);
 }
 
+/** By their owner, because a dropped connection forgets which tools it had. */
+export function unregisterServerTools(registry: Pick<ServiceRegistry, 'get'>, name: string): void {
+  const tools = registry.get('tool_manager');
+  for (const tool of tools?.getAllTools() ?? []) {
+    if (tool instanceof MCPTool && tool.serverName === name) tools?.unregisterTool(tool.name);
+  }
+}
+
 export async function runServerAction(registry: ServiceRegistry, action: ServerAction, name: string): Promise<string> {
   const manager = registry.get('mcp_server_manager');
-  if (!manager) throw new Error('MCP server management not available');
+  if (!manager) throw new Error('MCP servers are unavailable');
   const tools = registry.get('tool_manager');
   const { status } = manager.getServerStatus(name);
   if (status === MCPServerStatus.CONNECTING) {
-    if (action !== 'stop') throw new Error(`Already connecting to '${name}'`);
+    if (action !== 'stop') throw new Error(`Already connecting to ${name}`);
     manager.cancelConnect(name);
-    return `Canceled connection to '${name}'`;
+    return `Canceled the connection to ${name}`;
   }
 
   if (action === 'remove') await manager.removeServerConfig(name);
 
-  // A dropped transport clears discovery but can leave lazy wrappers registered.
-  // Match their actual owner, including plugin servers and overlapping names.
-  if (action !== 'start' || status === MCPServerStatus.ERROR) {
-    for (const tool of tools?.getAllTools() ?? []) {
-      if (tool instanceof MCPTool && tool.serverName === name) tools?.unregisterTool(tool.name);
-    }
-  }
-  if (action === 'remove') return `Removed MCP server '${name}'`;
+  if (action !== 'start' || status === MCPServerStatus.ERROR) unregisterServerTools(registry, name);
+  if (action === 'remove') return `Removed ${name}`;
   if (action === 'stop' || (action === 'restart' && status !== MCPServerStatus.DISCONNECTED)) {
     await manager.stopServer(name);
-    if (action === 'stop') return `Disconnected from '${name}'`;
+    if (action === 'stop') return `Disconnected from ${name}`;
   }
   const discovered = await manager.startServer(name, { interactive: canSignIn(registry) });
   for (const tool of discovered) tools?.registerTool(tool);
   const verb = action === 'restart' ? 'Restarted' : 'Connected to';
-  return `${verb} '${name}' — ${plural(discovered.length, 'tool')} discovered`;
+  return `${verb} ${name}, which has ${plural(discovered.length, 'tool')}`;
 }

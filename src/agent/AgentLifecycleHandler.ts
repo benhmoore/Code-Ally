@@ -53,12 +53,7 @@ export class AgentLifecycleHandler {
     if (!coordinator) return;
     coordinator.setOllamaActive(false);
     if (!messages || !this.ownsSession) return;
-    const detector = ServiceRegistry.getInstance().get('project_context_detector');
-    void coordinator.checkAndRunIdleTasks([...messages], {
-      os: process.platform,
-      cwd: process.cwd(),
-      projectContext: detector?.getCached() ?? undefined,
-    }).catch(error => {
+    void coordinator.checkAndRunIdleTasks([...messages]).catch(error => {
       logger.debug('[AGENT_IDLE_COORD]', this.instanceId, 'Error checking idle tasks:', error);
     });
   }

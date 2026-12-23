@@ -93,8 +93,8 @@ export class CancelAgentTool extends BaseTool {
     // The model keeps the agent id (to correlate with its earlier delegation);
     // the user sees the agent type instead of the internal id.
     return this.formatSuccessResponse({
-      content: `Cancelled background agent ${agentId} (${task.agentType})`,
-      display_content: `Canceled background agent (${task.agentType})`,
+      content: `Cancelled background agent ${agentId}`,
+      display_content: 'Canceled the agent',
       agent_id: agentId,
       agent_type: task.agentType,
       elapsed,

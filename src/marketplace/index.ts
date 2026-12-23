@@ -4,13 +4,11 @@
 
 export { MarketplaceManager } from './MarketplaceManager.js';
 export { PluginManager } from './PluginManager.js';
-export { MarkdownCommandLoader, DynamicPluginCommand } from './MarkdownCommandLoader.js';
+export { PluginLifecycle } from './PluginLifecycle.js';
 export type {
   MarketplaceManifest,
   MarketplacePluginEntry,
   PluginManifest,
-  PluginMCPConfig,
-  PluginMCPServerEntry,
   InstalledPluginsFile,
   InstalledPluginEntry,
   MarketplaceSource,
@@ -18,7 +16,6 @@ export type {
   KnownMarketplaceEntry,
   BlocklistFile,
   BlocklistEntry,
-  ToolManagerService,
   PluginInstallResult,
   PluginUninstallResult,
   MarketplaceInfo,

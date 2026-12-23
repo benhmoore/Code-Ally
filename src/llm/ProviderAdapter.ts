@@ -29,13 +29,26 @@ export interface ModelCapabilities {
   fromCache?: boolean;
 }
 
+export interface ProviderDiscovery {
+  supported: boolean;
+  models: ProviderModel[];
+  error?: string;
+  /** The error is what the server answered, not that it could not be reached. */
+  reached?: boolean;
+}
+
 export interface ProviderValidation {
   connected: boolean;
   modelStatus: 'found' | 'missing' | 'unknown';
   models: ProviderModel[];
   discoverySupported: boolean;
   error?: string;
+  reached?: boolean;
 }
+
+/** Why a server did not say which models it has. */
+export const connectionReport = (endpoint: string, { error, reached }: Pick<ProviderDiscovery, 'error' | 'reached'>): string =>
+  reached ? `${endpoint} ${error}` : `Could not reach ${endpoint}: ${error}`;
 
 function provider(config: Pick<Config, 'provider'>) {
   return getModelProvider(config.provider).transport;
@@ -63,7 +76,7 @@ async function listAnthropicModels(
   config: Pick<Config, 'endpoint' | 'api_key'>,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<{ supported: boolean; models: ProviderModel[]; error?: string }> {
+): Promise<ProviderDiscovery> {
   const timeout = AbortSignal.timeout(timeoutMs);
   try {
     // The SDK appends /v1 itself. A missing api_key lets it use ANTHROPIC_API_KEY.
@@ -94,13 +107,10 @@ async function listAnthropicModels(
     return { supported: true, models };
   } catch (error) {
     const status = (error as { status?: number })?.status;
-    const message = status === 401
-      ? 'the API key was refused (HTTP 401). Enter one, or set ANTHROPIC_API_KEY'
-      : timeout.aborted
-        ? NO_ANSWER
-        : status ? `HTTP ${status}` + (error instanceof Error && error.message ? `: ${error.message}` : '')
-          : connectionProblem(error);
-    return { supported: true, models: [], error: message };
+    if (!status) return { supported: true, models: [], error: timeout.aborted ? NO_ANSWER : connectionProblem(error) };
+    return { supported: true, models: [], reached: true, error: status === 401
+      ? 'refused the API key (HTTP 401). Enter one, or set ANTHROPIC_API_KEY'
+      : `answered with HTTP ${status}` + (error instanceof Error && error.message ? `: ${error.message}` : '') };
   }
 }
 
@@ -108,7 +118,7 @@ export async function listProviderModels(
   config: Pick<Config, 'provider' | 'endpoint' | 'api_key'>,
   timeoutMs = 5000,
   signal?: AbortSignal,
-): Promise<{ supported: boolean; models: ProviderModel[]; error?: string }> {
+): Promise<ProviderDiscovery> {
   const kind = provider(config);
   if (kind === 'anthropic') return listAnthropicModels(config, timeoutMs, signal);
   const url = kind === 'ollama' ? `${config.endpoint.replace(/\/+$/, '')}/api/tags` : `${apiBase(config.endpoint)}/models`;
@@ -122,13 +132,15 @@ export async function listProviderModels(
       if (kind === 'openai-compat' && [404, 405, 501].includes(response.status)) {
         return { supported: false, models: [] };
       }
-      return { supported: true, models: [], error: [401, 403].includes(response.status)
-        ? `the API key was refused (HTTP ${response.status})` : `HTTP ${response.status}` };
+      return { supported: true, models: [], reached: true, error: [401, 403].includes(response.status)
+        ? `refused the API key (HTTP ${response.status})` : `answered with HTTP ${response.status}` };
     }
 
     const data = await response.json() as any;
     const rawModels = kind === 'ollama' ? data.models : data.data;
-    if (!Array.isArray(rawModels)) return { supported: true, models: [], error: 'it did not answer with a list of models' };
+    if (!Array.isArray(rawModels)) {
+      return { supported: true, models: [], reached: true, error: 'did not answer with a list of models' };
+    }
     return {
       supported: true,
       models: rawModels
@@ -161,6 +173,7 @@ export async function validateProvider(
       models: [],
       discoverySupported: discovery.supported,
       error: discovery.error,
+      reached: discovery.reached,
     };
   }
   if (!discovery.supported) {

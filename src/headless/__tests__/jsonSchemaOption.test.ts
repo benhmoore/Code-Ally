@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { CLIOptions } from '@cli/ArgumentParser.js';
+import type { CLIOptions } from '@cli/arguments.js';
 import { parseJsonSchemaOption, resolveStructuredOutputSchema } from '../jsonSchemaOption.js';
 
 const SCHEMA = { type: 'object', properties: { verdict: { type: 'string' } } };

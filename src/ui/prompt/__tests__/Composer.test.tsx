@@ -32,7 +32,7 @@ const completing = (suggest: Suggest) => {
   return { getCompletions } as unknown as CompletionProvider & { getCompletions: typeof getCompletions };
 };
 const commands = (...names: string[]): Suggest => input => names.filter(name => `/${name}`.startsWith(input))
-  .map(name => ({ value: name, type: 'command', insertText: `/${name}`, enterBehavior: 'submit' }));
+  .map(name => ({ value: name, type: 'command', insertText: `/${name}`, complete: true }));
 
 function compose(props: Partial<ComposerProps> = {}, { draft = editorState(), geometry = { columns: 80, rows: 24 }, around = (node: React.ReactNode) => node } = {}) {
   const sent: string[][] = [];

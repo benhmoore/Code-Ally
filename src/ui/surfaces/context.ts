@@ -1,10 +1,11 @@
 /** What a surface needs from the application, and what several surfaces share. */
 import type { Agent } from '@agent/Agent.js';
-import type { CommandRegistryClass } from '@agent/commands/CommandRegistry.js';
-import { confirmationOf, nextFrom, type CommandResult } from '@agent/commands/CommandResult.js';
-import type { Interaction } from '@agent/commands/types.js';
+import { confirmationOf, nextFrom, type Destination } from '@agent/commands/CommandResult.js';
+import { actionNamed } from '@agent/commands/parseArgs.js';
+import type { CommandSpec, ParsedArgs } from '@agent/commands/spec.js';
+import { primaryRoute } from '@services/ConversationRoute.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { ActivityEventType, Message } from '@shared/index.js';
+import type { ActivityEventType } from '@shared/index.js';
 import type { AppActions } from '../contexts/AppContext.js';
 import { confirm } from '../pages/confirmation.js';
 import { textOf } from '../pages/formState.js';
@@ -15,8 +16,6 @@ export interface SurfaceContext {
   /** The main conversation. */
   agent: Agent;
   actions: AppActions;
-  /** The commands of this session, plugins included. */
-  commands?: CommandRegistryClass;
   /** An agent's conversation is in front. */
   child: boolean;
   /** Put text in the prompt, ready to edit or send. */
@@ -25,18 +24,18 @@ export interface SurfaceContext {
   resume(sessionId: string): Promise<void>;
 }
 
-interface Runnable {
-  execute(args: string[], messages: Message[], registry: ServiceRegistry, context: Interaction): Promise<CommandResult>;
-}
-
-/** Change something the way the command does: the same checks, questions, effects and words. */
+/** Change something the way an action of a command does: the same checks, questions, effects and words. */
 export async function runCommand(
-  command: Runnable,
   registry: ServiceRegistry,
-  args: string[],
-  to: 'stay' | 'back' | 'root' = 'stay',
+  command: CommandSpec,
+  name: string,
+  args: ParsedArgs = {},
+  to: Destination = 'stay',
 ): Promise<Next> {
-  const run = () => command.execute(args, [], registry, { interactive: true });
+  const action = actionNamed(command, name);
+  if (!action) throw new Error(`/${command.name} has no action "${name}"`);
+  const route = primaryRoute(registry.getRequired('agent'), registry.getRequired('activity_stream'));
+  const run = async () => action.run(args, { registry, route });
   const result = await run();
   return result.kind === 'confirm' ? { to: 'page', page: confirm(confirmationOf(result, run, to)) } : nextFrom(result, to);
 }

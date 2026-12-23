@@ -521,7 +521,6 @@ to the original connection. Changing a destination clears its fallback approvals
 |--------|---------|-------------|
 | `theme` | `auto` | Colors for a `dark` or `light` terminal; `auto` asks the terminal |
 | `show_thinking_in_chat` | `false` | Show full model reasoning text instead of only a thought indicator |
-| `enable_idle_messages` | `false` | Opt in to model-generated idle status messages |
 
 ### Tool Behavior
 

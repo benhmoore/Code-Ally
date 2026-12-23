@@ -93,7 +93,7 @@ describe('durable append ownership', () => {
     conversation.addMessage({ id: 'a', role: 'user', content: 'old branch' });
     const reader = vi.fn(() => conversation.getMessages());
     for (let index = 0; index < 100; index++) {
-      await sessions.autoSaveFromOwner(reader, undefined, undefined, undefined, undefined, conversation.captureTranscriptAppends().messages);
+      await sessions.autoSaveFromOwner(reader, undefined, undefined, undefined, conversation.captureTranscriptAppends().messages);
     }
     expect(reader).not.toHaveBeenCalled();
     conversation.setMessages([{ id: 'replacement', role: 'user', content: 'new branch' }]);

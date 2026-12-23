@@ -6,7 +6,7 @@ import { ActivityStream } from '@services/ActivityStream.js';
 import type { ModelClient, LLMResponse, SendOptions } from '@llm/ModelClient.js';
 import { ActivityEventType, type Config, type Message } from '@shared/index.js';
 import type { SessionManager } from '@services/SessionManager.js';
-import type { CLIOptions } from '@cli/ArgumentParser.js';
+import type { CLIOptions } from '@cli/arguments.js';
 import type { RunOutcome } from '@services/RunSupervisor.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { StructuredOutputTool, STRUCTURED_OUTPUT_TOOL } from '@tools/StructuredOutputTool.js';
@@ -305,7 +305,7 @@ describe('HeadlessSession', () => {
     vi.mocked(manager.getSessionData).mockResolvedValue({ messages: [call],
       transcript: [{ id: 'history', role: 'user', content: 'Earlier objective' }, call],
       canonicalMessages: [], checkpoint: null, providerState: { kind: 'chat' },
-      todos: [], idleMessages: [], projectContext: null, metadata: null, additional_directories: [],
+      todos: [], projectContext: null, metadata: null, additional_directories: [],
     });
     const out = collector();
     await (await session({ once: 'continue', outputFormat: 'json', sessionId: 'resume' },

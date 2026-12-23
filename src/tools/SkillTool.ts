@@ -60,7 +60,7 @@ export class SkillTool extends BaseTool {
 
     // Get SkillManager from ServiceRegistry
     const registry = ServiceRegistry.getInstance();
-    const skillManager = registry.getSkillManager();
+    const skillManager = registry.get('skill_manager');
 
     if (!skillManager) {
       return this.formatErrorResponse(
