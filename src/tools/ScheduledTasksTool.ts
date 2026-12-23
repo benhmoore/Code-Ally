@@ -16,6 +16,7 @@ import {
 } from '../services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from '../services/SchedulerInstaller.js';
 import { ToolCapability } from './ToolCapability.js';
+import { plural } from '../ui/theme/format.js';
 import { spawn } from 'child_process';
 
 const ACTIONS = ['list', 'create', 'update', 'delete', 'delete_all', 'enable', 'disable', 'run_now'] as const;
@@ -382,7 +383,7 @@ export class ScheduledTasksTool extends BaseTool {
         case 'delete_all': {
           const count = await manager.deleteAllCurrentProject();
           const cleanupMessage = await uninstallSchedulerIfIdle(manager);
-          return this.formatSuccessResponse({ content: `Deleted ${count} scheduled task${count === 1 ? '' : 's'} from this project.${cleanupMessage}` });
+          return this.formatSuccessResponse({ content: `Deleted ${plural(count, 'scheduled task')} from this project.${cleanupMessage}` });
         }
 
         case 'enable':

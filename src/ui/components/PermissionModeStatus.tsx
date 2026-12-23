@@ -7,6 +7,7 @@ import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
 import { Clickable } from './Clickable.js';
 import { hint, hintText } from '../keys/KeyHints.js';
+import { useKeyGuard } from '../keys/KeyRouter.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 
 export function PermissionModeStatus({
@@ -21,6 +22,12 @@ export function PermissionModeStatus({
   const width = useInnerWidth();
   const theme = useTheme();
   const snapshot = usePermissionSnapshot(requestedMode);
+  // Ahead of the editor, which may have a use for Tab.
+  useKeyGuard('composer', action => {
+    if (action !== 'mode') return false;
+    onCycle();
+    return true;
+  });
   const unrestricted = snapshot.effectiveMode === 'allow-all';
   return (
     <Box flexDirection="column" paddingLeft={1}>

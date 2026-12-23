@@ -623,7 +623,7 @@ export class CompletionProvider {
         }
 
         const timeStr = formatRelativeTime(prompt.createdAt);
-        const tagsStr = prompt.tags && prompt.tags.length > 0 ? ` • [${prompt.tags.join(', ')}]` : '';
+        const tagsStr = prompt.tags && prompt.tags.length > 0 ? ` · ${prompt.tags.join(', ')}` : '';
 
         return {
           value: prompt.title,

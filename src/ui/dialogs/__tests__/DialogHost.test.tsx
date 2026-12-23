@@ -35,7 +35,7 @@ function Settings({ onClose }: { onClose: () => void }) {
   </>;
 }
 
-function setup({ surface = false } = {}) {
+function setup({ surface = false, notice }: { surface?: boolean; notice?: string } = {}) {
   const stream = new ActivityStream();
   const answers: ActivityEvent[] = [];
   for (const type of ANSWERS) stream.subscribe(type, event => { answers.push(event as ActivityEvent); });
@@ -44,7 +44,7 @@ function setup({ surface = false } = {}) {
   const onClose = vi.fn();
   function Shell() {
     const dialogs = useDialogController(onInstruct);
-    return <DialogHost dialogs={dialogs} status={<Text>STATUS</Text>} surface={surface && <Settings onClose={onClose}/>}>
+    return <DialogHost dialogs={dialogs} status={<Text>STATUS</Text>} notice={notice && <Text>{notice}</Text>} surface={surface && <Settings onClose={onClose}/>}>
       <InputPrompt onSubmit={onSubmit}/>
     </DialogHost>;
   }
@@ -81,6 +81,23 @@ describe('what is shown', () => {
     await ui.press('lue');
     expect(ui.press.frame()).toContain('half a value');
     expect(ui.press.frame()).not.toContain('Type a message');
+  });
+
+  it('shows a notice over what covers the composer, in a row that is there without it', async () => {
+    const plain = setup({ surface: true });
+    const noticed = setup({ surface: true, notice: 'NOTICE' });
+    await settle();
+    expect(plain.press.frame().split('\n')[0]).toBe('');
+    expect(noticed.press.frame()).toBe('NOTICE' + plain.press.frame());
+    noticed.permission('one');
+    await settle();
+    expect(noticed.press.frame()).toMatch(/^NOTICE\n/);
+  });
+
+  it('leaves the notice to the composer when nothing covers it', async () => {
+    const ui = setup({ notice: 'NOTICE' });
+    await settle();
+    expect(ui.press.frame()).not.toContain('NOTICE');
   });
 
   it('answers a permission, a plan and a question that arrive together, each once and in turn', async () => {

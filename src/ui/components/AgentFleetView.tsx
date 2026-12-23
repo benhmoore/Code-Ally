@@ -21,6 +21,7 @@ import { BackgroundAgentStatus } from '@services/BackgroundAgentManager.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
 import { hint, hintText, KeyHints } from '../keys/KeyHints.js';
+import { useLiveHints } from '../keys/KeyRouter.js';
 import { plural } from '../theme/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
@@ -37,6 +38,8 @@ export interface AgentFleetViewProps {
   selectedIndex: number;
   /** Whether the fleet list currently has keyboard focus */
   focused: boolean;
+  /** Down goes to this list only from an empty prompt. */
+  manageable?: boolean;
   /** Whether the user is currently viewing a background agent (so 'main' returns) */
   activeAgentId: string;
   /** Max agent rows before windowing */
@@ -49,6 +52,7 @@ export interface AgentFleetViewProps {
 }
 
 const CURRENT = ' · current';
+const MANAGE_HINT = [hint('composer', 'down', 'manage')];
 
 function conciseTaskText(value: string): string {
   const text = stripAnsi(value).trim().replace(/\s+/g, ' ');
@@ -110,6 +114,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   agents,
   selectedIndex,
   focused,
+  manageable = true,
   activeAgentId,
   maxVisible = 6,
   onOptionPress,
@@ -117,6 +122,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   showDetails = true,
 }) => {
   const rowWidth = Math.max(1, useContentWidth() - 2);
+  const liveManage = useLiveHints(MANAGE_HINT);
   // Nothing to show until at least one background agent exists.
   if (agents.length === 0) {
     return null;
@@ -133,7 +139,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
       canceled && canceled + ' canceled',
     ].filter(Boolean).join(' · ') || 'done';
     const head = `${plural(agents.length, 'agent')} · ${summary}`;
-    const manage = ` · ${hintText(hint('composer', 'down', 'manage'))}`;
+    const manage = manageable ? liveManage.map(item => ` · ${hintText(item)}`).join('') : '';
     const models = [...new Set(runningAgents.flatMap(agent => agent.model ? [stripAnsi(agent.model)] : []))].join(', ');
     const modelText = models && visibleLength(head + manage) + visibleLength(models) + 3 <= rowWidth
       ? ' · ' + models : '';

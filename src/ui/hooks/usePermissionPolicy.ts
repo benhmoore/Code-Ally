@@ -5,7 +5,7 @@ import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
 import type { PermissionSnapshot } from '@services/PermissionPolicyService.js';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { Config } from '@shared/index.js';
-import { nextPermissionMode } from '../utils/permissionPresentation.js';
+import { nextPermissionMode, permissionModeLabel } from '../utils/permissionPresentation.js';
 import type { AppActions } from '../contexts/AppContext.js';
 import type { Notify } from '../shell/notices.js';
 import { formatError } from '@utils/errorUtils.js';
@@ -38,7 +38,8 @@ export function usePermissionMode(config: Config, actions: Pick<AppActions, 'upd
   const getMode = useCallback(() => getSnapshot().effectiveMode, [getSnapshot]);
   const effectiveMode = useSyncExternalStore(subscribe, getMode, getMode);
   const changing = useRef(false);
-  const cycle = useCallback(() => {
+  /** `announce` where the mode is not on screen to be seen changing. */
+  const cycle = useCallback((announce = false) => {
     if (changing.current) return;
     const requested = getSnapshot().requestedMode;
     const next = nextPermissionMode(requested);
@@ -54,6 +55,7 @@ export function usePermissionMode(config: Config, actions: Pick<AppActions, 'upd
       .then(() => {
         applyRuntimeConfigUpdates(registry, { permission_mode: next });
         actions.updateConfig({ permission_mode: next });
+        if (announce) notify(`Permission mode: ${permissionModeLabel(next)}`);
       })
       .catch(error => notify(`Permission mode not changed: ${formatError(error)}`, { failed: true }))
       .finally(() => {

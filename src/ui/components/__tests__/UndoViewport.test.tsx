@@ -55,7 +55,7 @@ it('pins rewind file-effect choices while all file details can be paged in a sho
   await settle();
   for (let index = 0; index < 70; index++) {
     expect(ui.frame()).toContain('Rewind options');
-    expect(ui.frame()).toContain('Conversation only');
+    expect(ui.frame()).toContain('Conversation only (keep files)');
     expect(ui.frame()).toContain('Conversation and 8 tracked files');
     expect(ui.frame()).toContain('Cancel');
     expect(ui.frame().split('\n').length).toBeLessThanOrEqual(12);

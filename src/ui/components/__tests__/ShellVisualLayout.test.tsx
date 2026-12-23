@@ -1,8 +1,9 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { Owner, renderToString } from './helpers/keys.js';
+import { KEY, mount, Owner, renderToString } from './helpers/keys.js';
+import { InputPrompt } from '../InputPrompt.js';
 import { visibleLength } from '@utils/terminalText.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MarkdownText } from '../MarkdownText.js';
 import { PermissionModeStatus } from '../PermissionModeStatus.js';
 import { StatusIndicator } from '../StatusIndicator.js';
@@ -118,6 +119,28 @@ describe('terminal presentation', () => {
     expect(lines[0]).toContain('Manual');
     expect(lines[0]).toContain('qwen4:35b-a3b-nvfp4');
     expect(lines[0]).not.toContain('shift+tab');
+  });
+
+  it.each([false, true])('changes the mode with Shift+Tab wherever the mode is shown, the list of agents focused or not (%s)', async fleetFocused => {
+    const onCycle = vi.fn();
+    const press = mount(<><InputPrompt onSubmit={() => {}} fleetFocused={fleetFocused}/><PermissionModeStatus requestedMode="manual" onCycle={onCycle}/></>);
+    await press(KEY.shiftTab);
+    expect(onCycle).toHaveBeenCalledOnce();
+  });
+
+  it('offers the list of agents only while Down opens it', () => {
+    const agents = [{ id: 'agent-one', agentType: 'task', taskPrompt: 'Review code', status: 'running', startTime: Date.now(), tokens: 0 }] as BackgroundAgentInfo[];
+    const summary = (props: { manageable?: boolean }, keys: Scope) =>
+      frame(<AgentFleetView agents={agents} compact focused={false} selectedIndex={0} activeAgentId="main" {...props}/>, 80, 24, keys)[0];
+    expect(summary({}, 'composer')).toContain('↓ manage');
+    expect(summary({ manageable: false }, 'composer')).not.toContain('manage');
+    expect(summary({}, 'search')).not.toContain('manage');
+  });
+
+  it('shortens the target of a call and never its outcome', () => {
+    const lines = frame(<ToolCallDisplay toolCall={{ id: 'write', toolName: 'write', status: 'awaiting_user', startTime: 0,
+      arguments: { description: 'Save the results of the survey for later' } }}/>, 44, 16);
+    expect(lines[0]).toMatch(/^◌ Awaiting approval · Write · .*…$/);
   });
 
   it('wraps code without losing the tail or misaligning wide characters', () => {

@@ -13,7 +13,8 @@ describe('notices', () => {
 
   async function open() {
     const stream = new ActivityStream();
-    const streams = [stream];
+    const child = new ActivityStream();
+    const streams = [stream, child];
     let notify!: Notify;
     function Footer() {
       const current = useNotices(streams);
@@ -27,7 +28,7 @@ describe('notices', () => {
     };
     await pass(50);
     return {
-      stream, pass,
+      stream, child, pass,
       notify: (...args: Parameters<Notify>) => notify(...args),
       shows: async (text: string) => { await pass(50); expect(press.frame().trim()).toBe(`[${text}]`); },
       press: async (key: string) => { const pressed = press(key); await pass(100); await pressed; },
@@ -61,6 +62,18 @@ describe('notices', () => {
     footer.notify('Saved');
     await footer.press('x');
     await footer.shows('Saved');
+  });
+
+  it('puts an error with line breaks on its one row', async () => {
+    const footer = await open();
+    footer.notify('Mode not changed:\n  read-only\tfile\n', { failed: true });
+    await footer.shows('Mode not changed: read-only file');
+  });
+
+  it('listens to every stream', async () => {
+    const footer = await open();
+    confirmActivity(footer.child, 'Changed model');
+    await footer.shows('Changed model');
   });
 
   it('shows what services confirm', async () => {

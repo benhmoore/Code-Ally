@@ -28,6 +28,8 @@ export interface DialogHostProps extends RequestViewProps {
   dialogs: DialogController;
   /** What the running turn is doing. */
   status: React.ReactNode;
+  /** Shown here while the composer, which has its own place for it, is covered. */
+  notice?: React.ReactNode;
   /** The open user surface. */
   surface?: React.ReactNode;
   /** The composer. */
@@ -38,7 +40,7 @@ function Layer({ shown, children }: { shown: boolean; children: React.ReactNode 
   return <Box flexDirection="column" display={shown ? 'flex' : 'none'}>{children}</Box>;
 }
 
-export function DialogHost({ dialogs, status, surface, children, ...view }: DialogHostProps) {
+export function DialogHost({ dialogs, status, notice, surface, children, ...view }: DialogHostProps) {
   const { requests } = dialogs;
   const head = requests[0];
   const armed = useArmed(head?.id, surface ? 'surface' : 'composer');
@@ -50,7 +52,9 @@ export function DialogHost({ dialogs, status, surface, children, ...view }: Dial
 
   return (
     <Box flexDirection="column">
-      <Box marginTop={head || surface ? 1 : 0} flexDirection="column">{status}</Box>
+      {/* A row that is there with or without a notice, so the options below never move under the pointer. */}
+      {(head || surface) && <Box height={1}>{notice}</Box>}
+      <Box flexDirection="column">{status}</Box>
       {requests.map(item => (
         <Layer key={item.id} shown={item === head}>
           <KeyScope scope="request" active={item === head}>

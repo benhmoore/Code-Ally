@@ -4,7 +4,7 @@ import { redactSensitiveConfigCommandsInText } from '@config/configCommandPrivac
 import { generateMessageId } from '@utils/id.js';
 
 export function confirmActivity(stream: ActivityStream, text: string): void {
-  const message = redactSensitiveConfigCommandsInText(text).replace(/\s+/g, ' ').trim();
+  const message = redactSensitiveConfigCommandsInText(text);
   stream.emit({
     id: generateMessageId(),
     type: ActivityEventType.STATUS_MESSAGE,

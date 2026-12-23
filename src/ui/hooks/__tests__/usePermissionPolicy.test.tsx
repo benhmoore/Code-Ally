@@ -143,6 +143,8 @@ describe('permission mode ownership', () => {
       expect(applyRuntimeConfigUpdates).toHaveBeenLastCalledWith(registry, { permission_mode: mode });
     }
     expect(notify).not.toHaveBeenCalled();
+    controls.cycle(true);
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith('Permission mode: Auto'));
   });
 
   it('keeps Auto fallback explicit and leaves mode unchanged on persistence failure', async () => {

@@ -177,7 +177,7 @@ export const RewindOptionsSelector: React.FC<RewindOptionsSelectorProps> = ({
       footer={<>
         {options.map((option, index) => <Clickable key={option.choice} onPress={() => onConfirm(option.choice)}>
           <SelectionIndicator isSelected={index === selectedOption}>
-            {option.choice === 'conversation-only' ? 'Conversation only'
+            {option.choice === 'conversation-only' ? 'Conversation only (keep files)'
               : option.choice === 'conversation-and-files' ? `Conversation and ${plural(fileChanges.fileCount, 'tracked file')}` : 'Cancel'}
           </SelectionIndicator>
         </Clickable>)}

@@ -578,9 +578,11 @@ export interface ToolCallTreeNode extends ToolCallState {
  */
 export const MOUSE_SUPPORT_VALUES = ['off', 'dialogs', 'always'] as const;
 
-/** How a diff is laid out: side by side when the terminal is wide enough (auto), or forced either way. */
+/** The background the colors are chosen for: the terminal's own (auto), or a given one where it does not say. */
 export const THEME_VALUES = ['auto', 'dark', 'light'] as const;
 export type ThemeSetting = (typeof THEME_VALUES)[number];
+
+/** How a diff is laid out: side by side when the terminal is wide enough (auto), or forced either way. */
 export const DIFF_LAYOUT_VALUES = ['auto', 'unified', 'side-by-side'] as const;
 export type DiffLayout = (typeof DIFF_LAYOUT_VALUES)[number];
 export type MouseSupport = (typeof MOUSE_SUPPORT_VALUES)[number];

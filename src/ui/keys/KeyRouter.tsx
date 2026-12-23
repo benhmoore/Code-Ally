@@ -11,6 +11,7 @@ import {
   type KeyPress,
   type Scope,
 } from './keymap.js';
+import type { Hint } from './KeyHints.js';
 
 /** Return true when the press is handled. */
 type KeyHandler<S extends Scope> = (action: Action<S> | undefined, press: KeyPress) => boolean;
@@ -59,6 +60,13 @@ class Router {
   /** The scope a chord belongs to right now, whether or not its owner has a use for it. */
   owner(chord: string): Scope | undefined {
     return this.reachable().find(scope => binds(scope, chord) && this.in(scope).length > 0);
+  }
+
+  /** Whether a chord gets as far as a scope: nothing ahead has a meaning for it or covers the scope. */
+  reaches(scope: Scope, chord: string): boolean {
+    const reachable = this.reachable();
+    const place = reachable.indexOf(scope);
+    return place >= 0 && !reachable.slice(0, place).some(ahead => binds(ahead, chord) && this.in(ahead).length > 0);
   }
 
   private in(scope: Scope): Registration[] {
@@ -184,4 +192,13 @@ export function useKeyOwner(chord: string): Scope | undefined {
   const router = useRouter();
   const snapshot = () => router.owner(chord);
   return useSyncExternalStore(router.subscribe, snapshot, snapshot);
+}
+
+/** The hints whose keys get to the scope they promise. The caller shows only what that scope can do. */
+export function useLiveHints(hints: readonly Hint[]): Hint[] {
+  const router = useRouter();
+  // A string, because a snapshot has to be equal while nothing changed.
+  const snapshot = () => hints.map(hint => Number(router.reaches(hint.scope, hint.chord))).join('');
+  const live = useSyncExternalStore(router.subscribe, snapshot, snapshot);
+  return hints.filter((_, index) => live[index] === '1');
 }

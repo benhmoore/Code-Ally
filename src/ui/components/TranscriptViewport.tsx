@@ -5,12 +5,12 @@ import { useBottomLayout } from './BottomAlignedLayout.js';
 import { FollowingLatest } from './CulledColumn.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useTranscriptSelection } from '../hooks/useTranscriptSelection.js';
-import { useKeyObserver, useKeys } from '../keys/KeyRouter.js';
+import { useKeyObserver, useKeyOwner, useKeys } from '../keys/KeyRouter.js';
 import { resolveAction } from '../keys/keymap.js';
 import type { Span } from '../utils/textSelection.js';
 import { inverseText } from '@utils/terminal.js';
 import { stripAnsi } from '@utils/terminalText.js';
-import { hint, KeyHints } from '../keys/KeyHints.js';
+import { AmbientHints, hint } from '../keys/KeyHints.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 
 const NEW_ACTIVITY = 'New activity below';
@@ -96,6 +96,7 @@ export function TranscriptViewport<T extends { key: string }>({
   const position = wanted && survivingAnchor(wanted, entries, memory.keys);
   const index = position ? entries.findIndex(entry => entry.key === position.key) : -1;
   const browsing = index >= 0;
+  const typing = useKeyOwner('enter') === 'search';
 
   const knownRows = (entry: T): number | undefined => {
     const known = memory.heights.get(entry.key);
@@ -343,16 +344,16 @@ export function TranscriptViewport<T extends { key: string }>({
       </Box>
     </FollowingLatest.Provider>
     {query !== null ? (
-      <Box columnGap={HINT_GAP} width={width}>
+      <Box columnGap={HINT_GAP} width={width} height={1}>
         <Box flexShrink={1}>
-          <Text wrap="truncate-start">Find {query}<Text {...theme.cursor}> </Text></Text>
+          <Text wrap="truncate-start">Find {query}{typing && <Text {...theme.cursor}> </Text>}</Text>
         </Box>
         <Box flexShrink={0}><Text dimColor>{matches.length ? (match % matches.length) + 1 : 0}/{matches.length}</Text></Box>
-        <Box flexShrink={0}><KeyHints inline dimmed hints={FIND_HINTS} width={Math.floor(width / 2)}/></Box>
+        <Box flexShrink={0}><AmbientHints hints={FIND_HINTS} width={Math.floor(width / 2)}/></Box>
       </Box>
-    ) : browsing && !held && <Box columnGap={HINT_GAP} width={width}>
+    ) : browsing && !held && <Box columnGap={HINT_GAP} width={width} height={1}>
       {hasNewer && <Box flexShrink={1}><Text {...theme.info} wrap="truncate-end">{NEW_ACTIVITY}</Text></Box>}
-      <KeyHints inline dimmed hints={BROWSING_HINTS} width={width - (hasNewer ? NEW_ACTIVITY.length + HINT_GAP : 0)}/>
+      <AmbientHints hints={BROWSING_HINTS} width={width - (hasNewer ? NEW_ACTIVITY.length + HINT_GAP : 0)}/>
     </Box>}
   </Box>;
 }

@@ -225,7 +225,7 @@ export class ConversationViewStore {
         if (data.message) this.addDisplayMessage(data.message);
         break;
       case ActivityEventType.CONVERSATION_CLEAR:
-            this.displayMessages = [];
+        this.displayMessages = [];
         this.messageIds.clear();
         this.generationRate.clear();
         this.publish({ progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, streamedKeys: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined });

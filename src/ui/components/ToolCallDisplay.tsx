@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { isModelOnlyToolOutput } from '@utils/toolResultContent.js';
-import { stripAnsi, truncateAnsiToWidth } from '@utils/terminalText.js';
+import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { Box, Text } from 'ink';
 import { ToolCallState } from '@shared/index.js';
@@ -329,6 +329,8 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
   const indent = '    '.repeat(level);
 
   const outcome = getOutcomeLabel(toolCall);
+  // The outcome and the name stay whole and the rest of the row gives way.
+  const nameWidth = Math.max(1, (width ?? contentWidth) - visibleLength(`${indent}  ${outcome ? `${outcome} · ` : ''}`));
   const statusRole = getStatusRole(toolCall.status);
   const statusStyle = statusRole && theme[statusRole];
 
@@ -352,12 +354,12 @@ const ToolCallDisplayComponent: React.FC<ToolCallDisplayProps> = ({
           {toolCall.status === 'executing' ? <ProgressIndicator/> : <Text {...statusStyle}>{getStatusGlyph(toolCall.status)}</Text>}
           <Text> </Text>
         </Box>
-        {outcome && <Text {...statusStyle}>{outcome} · </Text>}
+        {outcome && <Box flexShrink={0}><Text {...statusStyle}>{outcome} · </Text></Box>}
 
         {/* Tool name (or agent name for agent tool) - hidden if hideToolName is true */}
         {!toolCall.hideToolName && (
-          <Box flexShrink={isAgentDelegation ? 0 : 1}>
-            <Text {...statusStyle} bold={level === 0}>
+          <Box flexShrink={0} maxWidth={nameWidth}>
+            <Text {...statusStyle} bold={level === 0} wrap="truncate-end">
               {displayName}
             </Text>
           </Box>

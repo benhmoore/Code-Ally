@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { fitHints, hint, hintText, KeyHints, listHints } from '../KeyHints.js';
-import { renderToString } from '../../components/__tests__/helpers/keys.js';
+import type { Scope } from '../keymap.js';
+import { AmbientHints, fitHints, hint, hintText, KeyHints, listHints } from '../KeyHints.js';
+import { Owner, renderToString } from '../../components/__tests__/helpers/keys.js';
 
 describe('key hints', () => {
   it('writes keys and verbs from the keymap', () => {
@@ -23,6 +24,18 @@ describe('key hints', () => {
   it('puts Esc last wherever it was given', () => {
     const [close, ...rest] = listHints('open', 'close').reverse();
     expect(fitHints([close!, ...rest], 80).at(-1)).toEqual(close);
+  });
+
+  it.each<[Scope | undefined, string]>([
+    [undefined, 'pgup/pgdn scroll · ctrl+f find · esc latest'],
+    ['composer', 'pgup/pgdn scroll · ctrl+f find · esc latest'],
+    ['completion', 'ctrl+f find'],
+    ['fleet', 'pgup/pgdn scroll · ctrl+f find'],
+    ['surface', ''],
+    ['request', ''],
+  ])('leaves out of an ambient line what goes elsewhere while %s has the keys', (scope, shown) => {
+    const hints = [hint('transcript', ['pageUp', 'pageDown']), hint('composer', 'find'), hint('browsing', 'latest')];
+    expect(renderToString(<>{scope && <Owner scope={scope}/>}<AmbientHints hints={hints} width={80}/></>).trim()).toBe(shown);
   });
 
   it('draws them on one row', () => {

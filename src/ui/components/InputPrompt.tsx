@@ -85,7 +85,6 @@ interface InputPromptProps {
   /** Completion provider instance */
   completionProvider?: CompletionProvider;
   /** Callback to toggle auto-allow mode during permission prompts */
-  onPermissionModeCycle?: () => void;
   /** Activity stream for emitting events */
   activityStream?: ActivityStream;
   /** Agent instance for interruption */
@@ -130,7 +129,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   placeholder = 'Type a message…',
   commandHistory,
   completionProvider,
-  onPermissionModeCycle,
   activityStream,
   agent,
   prefillText,
@@ -644,9 +642,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
           return true;
         }
         return shouldConsumeHistoryNextAtDraft(buffer, false);
-      case 'mode':
-        onPermissionModeCycle?.();
-        return true;
       case 'complete':
         void updateCompletions();
         return true;

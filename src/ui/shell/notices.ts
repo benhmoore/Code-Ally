@@ -24,7 +24,8 @@ export function useNotices(streams: readonly ActivityStream[]): { notice: Notice
 
   const notify = useCallback<Notify>((text, options) => {
     clearTimeout(timer.current);
-    setNotice({ text, ...options });
+    // It has one row, and an error can bring line breaks.
+    setNotice({ text: text.replace(/\s+/g, ' ').trim(), ...options });
     if (!options?.failed) timer.current = setTimeout(() => setNotice(undefined), NOTICE_MS);
   }, []);
   useKeyObserver(() => { if (notice?.failed) setNotice(undefined); });

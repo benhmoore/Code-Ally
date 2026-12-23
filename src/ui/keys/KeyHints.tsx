@@ -5,9 +5,15 @@ import { visibleLength } from '@utils/terminalText.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
+import { useLiveHints } from './KeyRouter.js';
 import { keyNames, KEYMAP, type Action, type Binding, type Scope } from './keymap.js';
 
 export interface Hint {
+  /** Whose key it is. */
+  scope: Scope;
+  /** The key itself, the first if there are several. */
+  chord: string;
+  /** As written on screen. */
   keys: string;
   label: string;
 }
@@ -18,7 +24,7 @@ const SEPARATOR = ` ${GLYPHS.separator} `;
 export function hint<S extends Scope>(scope: S, actions: Action<S> | readonly Action<S>[], label?: string): Hint {
   const bindings: Record<string, Binding> = KEYMAP[scope];
   const chosen = (Array.isArray(actions) ? actions : [actions]).map(action => bindings[action as string]!);
-  return { keys: keyNames(chosen), label: label ?? chosen[0]!.label };
+  return { scope, chord: chosen[0]!.keys[0]!, keys: keyNames(chosen), label: label ?? chosen[0]!.label };
 }
 
 /** The usual hints of a list. */
@@ -65,3 +71,8 @@ export const KeyHints = React.memo(function KeyHints({ hints, width, dimmed = fa
     </Box>
   );
 });
+
+/** Hints on a line that stays on screen while something else can have the keys. */
+export function AmbientHints({ hints, width }: { hints: readonly Hint[]; width?: number }) {
+  return <KeyHints inline dimmed hints={useLiveHints(hints)} width={width}/>;
+}

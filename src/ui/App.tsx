@@ -50,7 +50,8 @@ import { useConversationSelector, selectThinking, selectActivity, shallowEqual }
 import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
 import { clearMarkdownCache } from './components/MarkdownText.js';
 import { getActiveProfile } from '../config/paths.js';
-import { hint, KeyHints } from './keys/KeyHints.js';
+import { AmbientHints, hint, KeyHints } from './keys/KeyHints.js';
+import { NoticeLine } from './shell/NoticeLine.js';
 import { useNotices } from './shell/notices.js';
 import { plural } from './theme/format.js';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider.js';
@@ -271,6 +272,9 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   const displayed = useConversationSelector(conversationSource, selectActivity, shallowEqual);
 
+  // Recall fills the prompt, so it needs an empty one.
+  const canRecall = pendingInput.length > 0 && !inputDraft.text && !fleet.fleetFocused;
+
   const exitArmed = useInterruptKey({
     request: dialogs.requests.length > 0,
     surface: modal.hasOpenModal,
@@ -396,6 +400,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       <DialogHost
         dialogs={dialogs}
         status={statusIndicator}
+        notice={notice && <NoticeLine notice={notice}/>}
         surface={modal.hasOpenModal && (
           <ModalHost modal={modal} activityStream={activityStream} commandHandler={commandHandler}
             isChildSelected={isChildSelected} runCommand={handleInput}
@@ -404,20 +409,20 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         modelClient={foregroundAgent.getModelClient()}
         permissionMode={permission.effectiveMode}
         requestedPermissionMode={state.config.permission_mode}
-        onPermissionModeCycle={permission.cycle}
+        onPermissionModeCycle={() => permission.cycle(true)}
       >
         {/* Bottom interaction region */}
         <Box flexDirection="column">
       {completedChild && (
         <Box paddingLeft={1}>
-          <KeyHints inline dimmed hints={[...(pendingInput.length > 0 ? [hint('composer', 'recall')] : []), hint('composer', 'interrupt', 'back to main')]}/>
+          <AmbientHints hints={[...(canRecall ? [hint('composer', 'recall')] : []), hint('composer', 'interrupt', 'back to main')]}/>
         </Box>
       )}
       {terminalRows >= 16 && pendingInput.length > 0 && (
         <Box flexDirection="column">
           <Box columnGap={2}>
             <Text dimColor wrap="truncate-end">{plural(pendingInput.length, 'queued follow-up')}</Text>
-            {!completedChild && <KeyHints inline dimmed hints={[hint('composer', 'recall', 'edit or discard the last')]}/>}
+            {canRecall && !completedChild && <AmbientHints hints={[hint('composer', 'recall', 'edit or discard the last')]}/>}
           </Box>
           {pendingInput.slice(terminalRows >= 30 ? -2 : -1).map(input => <Text key={input.id} dimColor wrap="truncate">{input.status === 'not_sent' ? 'Not sent (conversation closed): ' : ''}{input.text}</Text>)}
         </Box>
@@ -440,7 +445,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             onRecallFollowUp={recallFollowUp}
             commandHistory={commandHistory || undefined}
             completionProvider={completionProvider || undefined}
-            onPermissionModeCycle={permission.cycle}
             permissionMode={permission.effectiveMode}
             activityStream={activityStream}
             agent={foregroundAgent}
@@ -469,18 +473,17 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             agents={backgroundAgents}
             selectedIndex={fleet.fleetSelectedIndex}
             focused={fleet.fleetFocused}
+            manageable={!inputDraft.text}
             activeAgentId={state.activeAgentId}
             onOptionPress={handleEnterAgent}
             maxVisible={Math.max(1, Math.min(4, Math.floor(terminalRows / 8)))}
             showDetails={terminalRows >= 16}
           />
 
-          <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={permission.cycle}>
+          <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={() => permission.cycle()}>
             {exitArmed ? <Box paddingRight={1}><KeyHints inline hints={[hint('app', 'interrupt', 'again to exit')]}/></Box>
               : notice ? (
-              <Box flexShrink={1} paddingRight={1}>
-                <Text {...(notice.failed ? theme.danger : theme.info)} wrap="truncate-end">{notice.text}</Text>
-              </Box>
+              <NoticeLine notice={notice}/>
             ) : terminalRows >= 9 && (
               <Box flexShrink={1} paddingRight={1}>
                 <Text dimColor wrap="truncate-end">

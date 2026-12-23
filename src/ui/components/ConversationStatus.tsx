@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { visibleLength } from '@utils/terminalText.js';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
-import { hint, KeyHints } from '../keys/KeyHints.js';
+import { AmbientHints, hint } from '../keys/KeyHints.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 import { StatusIndicator } from './StatusIndicator.js';
@@ -34,7 +34,7 @@ export function IdleStatus({ agentName, completed }: { agentName?: string; compl
   return (
     <Box paddingX={1} columnGap={GAP} justifyContent="space-between">
       <Text dimColor wrap="truncate-end">{state}</Text>
-      <KeyHints inline dimmed hints={IDLE_HINTS} width={width - visibleLength(state) - GAP}/>
+      <AmbientHints hints={IDLE_HINTS} width={width - visibleLength(state) - GAP}/>
     </Box>
   );
 }
