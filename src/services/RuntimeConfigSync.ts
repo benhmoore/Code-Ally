@@ -133,10 +133,6 @@ export function applyRuntimeConfigUpdates(
     serviceRegistry.get('permission_policy')?.configure(fullConfig);
     serviceRegistry.get('trust_manager')?.setPermissionMode(fullConfig.permission_mode);
     serviceRegistry.get('run_policy_manager')?.setTerminalAutoAllow(fullConfig.permission_mode === 'allow-all');
-    if (fullConfig.permission_mode === 'allow-all') {
-      serviceRegistry.get('form_manager')?.cancelAllPending();
-      serviceRegistry.get('plan_mode_manager')?.cancelPendingApproval();
-    }
     serviceRegistry.get('tool_manager')?.clearDefinitionsCache();
   }
 

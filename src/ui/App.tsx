@@ -19,6 +19,12 @@ import { useTerminalRows } from './hooks/useTerminalRows.js';
 import { PermissionModeStatus } from './components/PermissionModeStatus.js';
 import { usePermissionMode } from './hooks/usePermissionPolicy.js';
 import { ModalHost } from './components/ModalHost.js';
+import { DialogHost } from './dialogs/DialogHost.js';
+import { useDialogController } from './dialogs/DialogController.js';
+import { isWaiting } from './dialogs/requestInbox.js';
+import { KeyRouter, useKeys } from './keys/KeyRouter.js';
+import { useInterruptKey } from './hooks/useInterruptKey.js';
+import { interruptTurn, isTurnRunning } from './utils/interruptTurn.js';
 import { InputPrompt } from './components/InputPrompt.js';
 import { EMPTY_DRAFT, type PromptDraft } from './hooks/usePromptDraft.js';
 import { AgentFleetView, agentFleetLabel } from './components/AgentFleetView.js';
@@ -246,12 +252,28 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     (description, accept) => modal.setCommandMenu({ menu: 'confirm', description, accept }),
   );
 
+  const dialogs = useDialogController(handleInterjection);
+  const dialogOpen = dialogs.requests.length > 0 || modal.hasOpenModal;
+
   // Auto-wake the idle main agent when a watched task completes.
   const primaryThinking = useConversationSelector(primaryAgent.getSession(), selectThinking);
   useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: handleTaskWake });
 
   const { isThinking: displayedIsThinking, isCompacting: displayedIsCompacting } =
     useConversationSelector(conversationSource, selectActivity, shallowEqual);
+
+  const exitArmed = useInterruptKey({
+    request: dialogs.requests.length > 0,
+    surface: modal.hasOpenModal,
+    draft: inputDraft.text.length > 0,
+    settling: isCancelling,
+    isRunning: () => isTurnRunning(foregroundAgent),
+    interrupt: () => interruptTurn(foregroundAgent, activityStream),
+    clearDraft: () => {
+      setInputDraft(EMPTY_DRAFT);
+      modal.setPromptPrefilled(false);
+    },
+  });
 
   // Show setup wizard if needed
   const setSetupWizardOpen = modal.setSetupWizardOpen;
@@ -328,8 +350,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       ownerId={`${foregroundAgentId}:${foregroundAgent.getInstanceId()}`}
       source={conversationSource}
       isCancelling={isCancelling}
-      dialogOpen={modal.hasOpenModal}
-      awaitingHuman={(modal.activeModal?.kind === 'permission' && !['working', 'reconsidering'].includes(modal.activeModal.queue[0]?.phase ?? '')) || modal.activeModal?.kind === 'planApproval' ? 'approval' : modal.activeModal?.kind === 'toolForm' ? 'input' : undefined}
+      hidden={dialogs.requests[0] !== undefined && isWaiting(dialogs.requests[0])}
       activityStream={isChildSelected ? foregroundAgent.getActivityStream() : undefined}
       hideTodos={isChildSelected}
       steeringHints={isChildSelected ? CHILD_STEERING_HINTS : MAIN_STEERING_HINTS}
@@ -341,9 +362,14 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const handleToggleToolOutput = React.useCallback(() => {
     setDetailsFor(previous => previous === conversationSource ? null : conversationSource);
   }, [conversationSource]);
+  useKeys('app', action => {
+    if (action !== 'details') return false;
+    handleToggleToolOutput();
+    return true;
+  });
 
   // Without reporting, the terminal scrolls its own history over the prompt.
-  const pointerTracking = shouldTrackPointer(effectiveConfig.mouse_support, modal.hasOpenModal || fleet.fleetFocused);
+  const pointerTracking = shouldTrackPointer(effectiveConfig.mouse_support, dialogOpen || fleet.fleetFocused);
   const { notice: selectionNotice, onSelect } = useSelectionNotice();
 
   // Images belong to the alternate screen, which Ink leaves once the tree has unmounted.
@@ -359,22 +385,29 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       footer={
       <>
 
-      <ModalHost requestedPermissionMode={state.config.permission_mode} permissionMode={permission.effectiveMode} onPermissionModeCycle={permission.cycle} modal={modal} activityStream={activityStream} status={statusIndicator}
-        commandHandler={commandHandler} isChildSelected={isChildSelected} runCommand={handleInput}
+      <DialogHost
+        dialogs={dialogs}
+        status={statusIndicator}
+        surface={modal.hasOpenModal && (
+          <ModalHost modal={modal} activityStream={activityStream} commandHandler={commandHandler}
+            isChildSelected={isChildSelected} runCommand={handleInput}
+            reportError={content => actions.addMessage({ role: 'assistant', content, metadata: { isError: true } })}/>
+        )}
         modelClient={foregroundAgent.getModelClient()}
-        onPermissionInstruct={handleInterjection}
-        reportError={content => actions.addMessage({ role: 'assistant', content, metadata: { isError: true } })}>
+        permissionMode={permission.effectiveMode}
+        requestedPermissionMode={state.config.permission_mode}
+        onPermissionModeCycle={permission.cycle}
+      >
         {/* Bottom interaction region */}
         <Box flexDirection="column">
       {completedChild && <Text dimColor wrap="truncate-end">Completed conversation · Esc returns to main · queued text can be recalled with Alt+↑</Text>}
       {terminalRows >= 16 && pendingInput.length > 0 && (
-        <Box flexDirection="column" marginTop={1}>
+        <Box flexDirection="column">
           <Text dimColor wrap="truncate-end">Queued follow-ups ({pendingInput.length}) · Alt+↑ recalls the last message to edit or discard</Text>
           {pendingInput.slice(terminalRows >= 30 ? -2 : -1).map(input => <Text key={input.id} dimColor wrap="truncate">{input.status === 'not_sent' ? 'Not sent (conversation closed): ' : ''}{input.text}</Text>)}
         </Box>
       )}
 
-          {statusIndicator}
           {!displayedIsThinking && !displayedIsCompacting && !isCancelling && (
             <IdleStatus source={conversationSource} completed={!!completedChild}
               agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined} compact={terminalRows < 14}/>
@@ -392,7 +425,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             conversationReadOnly={completedChild}
             onFollowUp={state.activeAgentId === 'main' ? handleFollowUp : undefined}
             onRecallFollowUp={recallFollowUp}
-            isActive={true}
             commandHistory={commandHistory || undefined}
             completionProvider={completionProvider || undefined}
             onPermissionModeCycle={permission.cycle}
@@ -403,7 +435,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             onPrefillConsumed={() => modal.setInputPrefillText(undefined)}
             promptPrefilled={modal.promptPrefilled}
             onPromptPrefilledClear={() => modal.setPromptPrefilled(false)}
-            onExitConfirmationChange={modal.setIsWaitingForExitConfirmation}
             draft={inputDraft}
             onDraftChange={setInputDraft}
             fleetFocused={fleet.fleetFocused}
@@ -417,7 +448,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
             onExitAgent={returnToMain}
             onBackgroundCommand={handleBackgroundCommand}
             onKillAgent={handleKillAgent}
-            onToggleToolOutput={handleToggleToolOutput}
           />
 
           {/* Background agent fleet — reachable with ↓ from an empty prompt */}
@@ -434,7 +464,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
           <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={permission.cycle}>
             {selectionNotice ? <Text color="cyan" wrap="truncate-end">{selectionNotice}</Text>
-              : terminalRows >= 9 && !modal.isWaitingForExitConfirmation && (
+              : terminalRows >= 9 && !exitArmed && (
               <Box flexShrink={1} paddingRight={1}>
                 <Text dimColor wrap="truncate-end">
                   {isDebugMode && <Text color={UI_COLORS.PRIMARY}>debug · </Text>}
@@ -452,11 +482,11 @@ const AppContentComponent: React.FC<AppContentProps> = ({
               </Box>
             )}
           </PermissionModeStatus>
-          {modal.isWaitingForExitConfirmation && <Box paddingLeft={1}>
+          {exitArmed && <Box paddingLeft={1}>
             <Text color={UI_COLORS.PRIMARY}>ctrl+c again to exit</Text>
           </Box>}
         </Box>
-      </ModalHost>
+      </DialogHost>
       </>
     }>
       <ConversationPane
@@ -513,7 +543,9 @@ export const App: React.FC<AppProps> = ({ config, activityStream, agent, ...prop
     <TerminalProvider>
       <ActivityProvider activityStream={stream}>
         <AppProvider initialConfig={config} conversationStore={routing.primaryAgent.getSession()}>
-          <AppContent {...props} {...routing}/>
+          <KeyRouter>
+            <AppContent {...props} {...routing}/>
+          </KeyRouter>
         </AppProvider>
       </ActivityProvider>
     </TerminalProvider>

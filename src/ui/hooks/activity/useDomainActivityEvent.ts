@@ -8,14 +8,6 @@ import type { ActivityRequestScope } from './ActivityRequestScope.js';
 // Only explicit terminal intents supersede pending UI work. Completion/status
 // events from ongoing tools must not accidentally cancel an unrelated request.
 const admissionEvents: ReadonlySet<ActivityEventType> = new Set([
-  ActivityEventType.PERMISSION_REQUEST,
-  ActivityEventType.PERMISSION_RESPONSE,
-  ActivityEventType.PERMISSION_DISMISSED,
-  ActivityEventType.PLAN_APPROVAL_REQUEST,
-  ActivityEventType.PLAN_APPROVAL_RESPONSE,
-  ActivityEventType.TOOL_FORM_REQUEST,
-  ActivityEventType.TOOL_FORM_RESPONSE,
-  ActivityEventType.TOOL_FORM_CANCEL,
   ActivityEventType.MODEL_SELECT_REQUEST,
   ActivityEventType.MODEL_SELECT_RESPONSE,
   ActivityEventType.SETUP_WIZARD_REQUEST,

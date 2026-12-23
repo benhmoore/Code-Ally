@@ -56,5 +56,23 @@ export default [
       'react-hooks/rules-of-hooks': 'error',
     },
   },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/ui/keys/KeyRouter.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'ink',
+              importNames: ['useInput', 'usePaste'],
+              message: 'A second listener gives a key two owners. Use useKeys from src/ui/keys/KeyRouter.tsx.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   prettier,
 ];

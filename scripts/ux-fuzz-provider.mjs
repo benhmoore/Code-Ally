@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Deterministic loopback-only Ollama fixture. Never contacts a model or executes commands.
  * node scripts/ux-fuzz-provider.mjs --port 11435 --workdir /tmp/ally-ux --trace /tmp/ally-ux/trace.jsonl
- * Prompt markers: UX:markdown|thinking|question|permission|background|delegate|failure|slow|tool-error.
+ * Prompt markers: UX:markdown|thinking|question|permission|late-permission|requests|plan|background|delegate|failure|slow|tool-error.
+ * late-permission waits six seconds before asking; requests asks for two permissions and one answer in the same response.
  * Each marker produces at most one tool per user turn; subsequent tool results get a final answer.
  */
 import http from 'node:http';
@@ -183,6 +184,10 @@ function response(body) {
       file_path: join(workdir, 'permission-demo.txt'),
       content: 'Deterministic UX fixture permission test.\n',
     }),
+    'late-permission': call('write', {
+      file_path: join(workdir, 'late-permission-demo.txt'),
+      content: 'Deterministic UX fixture delayed permission test.\n',
+    }),
     foreground: call('bash', {
       command:
         'node -e \'let n=0;const t=setInterval(()=>{console.log("fixture foreground tick "+(++n));if(n===10)clearInterval(t)},1000)\'',
@@ -217,7 +222,12 @@ function response(body) {
     }),
     'tool-error': call('read', { file_path: join(workdir, 'intentionally-missing.txt') }),
   };
-  if (plans[marker]) return desired(plans[marker]);
+  plans.requests = [
+    call('write', { file_path: join(workdir, 'request-one.txt'), content: 'First fixture request.\n' }),
+    call('write', { file_path: join(workdir, 'request-two.txt'), content: 'Second fixture request.\n' }),
+    plans.question,
+  ];
+  if (plans[marker]) return desired(plans[marker], { startDelay: marker === 'late-permission' ? 6000 : 0 });
   if (/^child[123]?$/.test(marker))
     return { marker, startDelay: Number(marker.slice(-1)) * 2500 || 0, content: `Fixture ${marker} complete.` };
   return {

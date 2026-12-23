@@ -1,6 +1,7 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
-import { Box, measureElement, render, type DOMElement } from 'ink';
+import { Box, measureElement, type DOMElement } from 'ink';
+import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ToolCallTreeNode } from '@shared/index.js';
 import { ActiveContent, ConversationView } from '../ConversationView.js';

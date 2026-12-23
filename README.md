@@ -71,6 +71,8 @@ Resize the window at any point, including while editing a draft or reviewing an 
 
 | Input | Action |
 | --- | --- |
+| Esc | Stop the current turn. |
+| Ctrl+C | Clear the draft, then stop the current turn, then exit on a second press. In a menu it goes back one step. |
 | Shift+Enter | Add a line. Needs a terminal that supports the kitty keyboard protocol, such as iTerm2, Ghostty, kitty or WezTerm. |
 | Ctrl+J | Add a line in any terminal. |
 | Drop an image | Attach it as `[Image #1]`. Delete the marker to remove the image. PNG, JPEG, GIF, WebP and SVG work. |
@@ -225,7 +227,7 @@ or modifyOtherKeys; otherwise use Ctrl+B followed by Enter.
 **Planning**
 - `todo-write` — Manage task list
 
-- `enter-plan-mode`, `write-plan` and `exit-plan-mode` let Ally inspect the project and submit a plan for approval.
+- `enter-plan-mode`, `write-plan` and `exit-plan-mode` let Ally inspect the project and submit a plan for approval. Plan mode ends only when you approve: feedback goes back to Ally for a revision, and Esc rejects the plan and returns you to the prompt.
 
 **Web access**
 - `web-search` uses configured Brave or Serper search. Ally and its task delegates can search directly.
@@ -338,7 +340,7 @@ lives at `~/.ally/config.json`.
 Inside Ally, use `/config setup` to choose a provider, enter its endpoint and
 optional API key, select a model and context window, configure permissions, then
 review before saving. Auto uses the primary model and its existing connection.
-Escape goes back a step (or closes the first step); Ctrl+C cancels setup.
+Escape or Ctrl+C goes back a step, and closes setup from the first step.
 Rerunning setup preserves unrelated settings and integrations. `/config` shows
 common settings; `/config show all` shows the full catalogue, and
 `/config show <key>` explains an individual setting. `/config set ` completes setting
@@ -608,8 +610,8 @@ its parent instructions.
   The legacy `--auto-confirm` flag remains an alias; `--no-auto-confirm` selects
   manual approval. Saved legacy `auto_confirm` values migrate to the matching
   canonical mode, without overriding an explicitly saved `permission_mode`.
-- Prompts for ordinary commands and workspace edits offer **Allow This Tool Until
-  The Task Ends**. It covers later calls of that tool, and ones already waiting,
+- Prompts for ordinary commands and workspace edits offer **Allow this tool until
+  the task ends**. It covers later calls of that tool, and ones already waiting,
   until Ally finishes responding. Sensitive commands, protected files and targets
   outside the workspace still ask.
 

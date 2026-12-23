@@ -1,23 +1,20 @@
 /** Inspect the complete proposed operation and its reason before answering. */
 import React, { useMemo, useRef, useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text } from 'ink';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
 import type { PermissionDecision, PermissionPhase } from '../../types/index.js';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
-import { SelectionIndicator } from './SelectionIndicator.js';
 import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { UI_COLORS } from '../constants/colors.js';
-import { UI_SYMBOLS } from '@config/uiSymbols.js';
-import { TextInput } from './TextInput.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
-import { Clickable } from './Clickable.js';
+import { RequestChoices, useRequestChoices } from '../dialogs/RequestChoices.js';
+import { useKeys } from '../keys/KeyRouter.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useCommandExplanation } from '../hooks/useCommandExplanation.js';
-import { isInstructOption } from '../hooks/useModalActivation.js';
-import { commandSummary, visiblePermissionText } from '../utils/permissionPresentation.js';
+import { commandSummary, permissionChoiceLabel, visiblePermissionText } from '../utils/permissionPresentation.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 
 export interface PermissionRequest {
@@ -32,21 +29,24 @@ export interface PermissionRequest {
   /** Set once the agent has been told the user has not answered. */
   phase?: PermissionPhase;
   explanation?: PermissionDecision['explanation'];
+  /** The delegate that is asking; absent for Ally itself. */
+  agentName?: string;
 }
 
 export interface PermissionPromptProps {
   request: PermissionRequest;
   modelClient?: ModelClient;
-  selectedIndex: number;
+  /** False while another request is in front of this one. */
   visible?: boolean;
+  /** Whether answers are taken yet; see useArmed. */
+  armed?: boolean;
   permissionMode?: PermissionMode;
   requestedPermissionMode?: PermissionMode;
-  instructText: string;
-  onInstructTextChange: (text: string) => void;
-  cursorPosition?: number;
-  onCursorChange?: (position: number) => void;
+  onPermissionModeCycle?: () => void;
+  /** Agent requests waiting, this one included. */
   queueLength?: number;
-  onOptionPress?: (index: number) => void;
+  /** `instruction` accompanies the choice to say what to do instead. */
+  onAnswer: (choice: PermissionChoice, instruction: string) => void;
 }
 
 const PHASE_NOTES: Partial<Record<PermissionPhase, string>> = {
@@ -88,17 +88,19 @@ function operationDetails(request: PermissionRequest, hasCommand: boolean): { se
 export function PermissionPrompt({
   request,
   modelClient,
-  selectedIndex,
   visible = true,
+  armed = true,
   permissionMode = 'manual',
   requestedPermissionMode = permissionMode,
-  instructText,
-  onInstructTextChange,
-  cursorPosition = 0,
-  onCursorChange = () => {},
+  onPermissionModeCycle,
   queueLength,
-  onOptionPress,
+  onAnswer,
 }: PermissionPromptProps) {
+  const choices = useRequestChoices(request.options.map(id => ({
+    id,
+    label: permissionChoiceLabel(id, request.agentName),
+    takesText: id === PermissionChoice.INSTRUCT,
+  })), onAnswer);
   const admission = useRef({ request, id: request.requestId, mode: requestedPermissionMode });
   if (request.requestId ? admission.current.id !== request.requestId : admission.current.request !== request) {
     admission.current = { request, id: request.requestId, mode: requestedPermissionMode };
@@ -146,12 +148,13 @@ export function PermissionPrompt({
   const phaseNote = request.phase && PHASE_NOTES[request.phase];
   const modeNote = 'Approve or deny this request. The new mode applies next.';
   const showHints = rows >= 8;
-  const showHeading = rows >= 9 && (Boolean(command) || detailLines.length > 1 || canExplain);
-  const chrome = 2 + Number(!hideDivider) + 1 + (showHints ? (compact ? 1 : 2) : 0)
-    + Number(showHeading) + Number(Boolean(target));
-  const selectedOnly = rows - chrome <= request.options.length;
-  const choices = selectedOnly ? 1 : request.options.length;
-  let contentRows = rows - chrome - choices;
+  const frameRows = 2 + Number(!hideDivider) + 1 + (showHints ? (compact ? 1 : 2) : 0) + Number(Boolean(target));
+  const selectedOnly = rows - frameRows <= request.options.length;
+  // Seeing every choice, Deny included, matters more than the heading.
+  const showHeading = rows >= 9 && (Boolean(command) || detailLines.length > 1 || canExplain)
+    && (selectedOnly || rows - frameRows - 1 > request.options.length);
+  const chrome = frameRows + Number(showHeading);
+  let contentRows = rows - chrome - (selectedOnly ? 1 : request.options.length);
   const modeRows = modeChanged ? wrapAnsiText(modeNote, width).length : 0;
   const showMode = modeChanged && contentRows > modeRows;
   if (showMode) contentRows -= modeRows;
@@ -200,25 +203,34 @@ export function PermissionPrompt({
     ? Math.min(maximum, Math.max(0, positions.findLastIndex(value => value <= current.position)))
     : 0;
   const start = pageStart(anchor);
-  useInput((_input, key) => {
-    if (!visible || key.eventType === 'release') return;
-    if (!key.pageUp && !key.pageDown) return;
+  const page = (rowsDown: number) => {
+    // Everything fits, so the keys are free to scroll the transcript.
+    if (maximum === 0) return false;
     setAnchor(current => {
-      const next = Math.max(0, Math.min(maximum, pageStart(current) + (key.pageUp ? -previewRows : previewRows)));
+      const next = Math.max(0, Math.min(maximum, pageStart(current) + rowsDown));
       return { requestIdentity, position: positions[next] ?? 0 };
     });
+    return true;
+  };
+  useKeys('request', (action, press) => {
+    switch (action) {
+      case 'cancel': onAnswer(PermissionChoice.DENY, ''); return true;
+      case 'pageUp': return page(-previewRows);
+      case 'pageDown': return page(previewRows);
+      // As in the composer: there is no previous field to return to here.
+      case 'previous': onPermissionModeCycle?.(); return true;
+      default: return choices.handle(action, press);
+    }
   });
-  if (!visible) return null;
-  const selected = Math.max(0, Math.min(request.options.length - 1, selectedIndex));
   return (
     <InteractiveSurface
       hideDivider={hideDivider}
       title={`Permission · ${visiblePermissionText(request.toolName)}`}
       tone={UI_COLORS.PRIMARY}
-      meta={queueLength && queueLength > 1 ? `${queueLength} pending · Tab next` : undefined}
+      meta={queueLength && queueLength > 1 ? `${queueLength} pending · tab${compact ? '' : ' next'}` : undefined}
       footer={showHints && (compact
-        ? <Text dimColor wrap="truncate-end">↑↓ · enter confirm · esc deny</Text>
-        : <KeyboardHintFooter action="confirm" cancelText="deny" permissionMode={permissionMode} />)}
+        ? <Text dimColor={!armed} wrap="truncate-end">↑↓ <Text dimColor>move · </Text>enter <Text dimColor>confirm · </Text>esc <Text dimColor>deny</Text></Text>
+        : <KeyboardHintFooter action="confirm" cancelText="deny" permissionMode={permissionMode} dimmed={!armed}/>)}
     >
       {target && <Text bold wrap="truncate-start">{targetLabel}</Text>}
       {showReason && <Text dimColor={Boolean(command)} wrap="truncate-end">
@@ -271,31 +283,7 @@ export function PermissionPrompt({
         </Box>
       )}
       <Box flexDirection="column" marginTop={sectionGap}>
-        {request.options.map((option, index) => (
-          (!selectedOnly || index === selected) && <Clickable key={option} flexDirection="row" onPress={onOptionPress && (() => onOptionPress(index))}>
-            {isInstructOption(option) && index === selected ? (
-              <>
-                <Text color={UI_COLORS.PRIMARY}>{UI_SYMBOLS.NAVIGATION.CHEVRON_RIGHT} </Text>
-                <TextInput
-                  value={instructText}
-                  onValueChange={onInstructTextChange}
-                  cursorPosition={cursorPosition}
-                  onCursorChange={onCursorChange}
-                  onSubmit={() => {}}
-                  isActive
-                  bordered={false}
-                  maxVisibleRows={1}
-                  availableWidth={width - 2}
-                  placeholder={option}
-                />
-              </>
-            ) : (
-              <SelectionIndicator isSelected={index === selected}>
-                {truncateAnsiToWidth(option, width - 2, '…')}
-              </SelectionIndicator>
-            )}
-          </Clickable>
-        ))}
+        <RequestChoices state={choices} width={width} selectedOnly={selectedOnly}/>
       </Box>
     </InteractiveSurface>
   );

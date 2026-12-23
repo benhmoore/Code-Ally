@@ -13,6 +13,7 @@ import { UI_COLORS } from '../constants/colors.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
+import { useKeyOwner } from '../keys/KeyRouter.js';
 import { padAnsiToWidth, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 
 interface StatusIndicatorProps {
@@ -21,8 +22,8 @@ interface StatusIndicatorProps {
   isCompacting?: boolean;
   isCancelling?: boolean;
   activeToolCalls?: ToolCallState[];
-  dialogOpen?: boolean;
-  awaitingHuman?: 'approval' | 'input';
+  /** Draw nothing but keep the timing. A request in front already says what the agent waits for. */
+  hidden?: boolean;
   activityStream?: ActivityStream;
   hideTodos?: boolean;
   /** Steering hints, longest first; the longest that fits is shown at the right edge. */
@@ -69,13 +70,15 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   isCompacting = false,
   isCancelling = false,
   activeToolCalls = [],
-  awaitingHuman,
-  dialogOpen,
+  hidden = false,
   activityStream: selectedActivityStream,
   hideTodos = false,
   steeringHints,
 }) => {
   const { reviewing } = usePermissionSnapshot('manual');
+  // Hints name only what the keys would do right now.
+  const escOwner = useKeyOwner('esc');
+  const enterOwner = useKeyOwner('enter');
   const ownParentId = selectedActivityStream?.getParentId();
   const active = isProcessing || isCompacting || isCancelling;
   const width = useContentWidth();
@@ -100,12 +103,11 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
    */
   const getSilenceMs = React.useCallback(
     () =>
-      !awaitingHuman &&
       waitingForOutputRef.current &&
       !toolCallsRef.current.some(call => isOwnCall(call, ownParentId) && call.status === 'executing')
         ? Date.now() - lastOutputAtRef.current
         : null,
-    [awaitingHuman, ownParentId]
+    [ownParentId]
   );
 
   useEffect(() => {
@@ -236,21 +238,15 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     ? 'Canceling'
     : isCompacting
       ? 'Compacting conversation'
-      : awaitingHuman === 'approval'
-        ? 'Awaiting approval'
-        : awaitingHuman === 'input'
-          ? 'Awaiting input'
-          : (reviewing ? 'Reviewing Operation' : activity ?? workLabel ?? 'Thinking');
+      : (reviewing ? 'Reviewing Operation' : activity ?? workLabel ?? 'Thinking');
 
   // A gray hollow circle flashing on and off while the request is out with
   // nothing back; the yellow arc means output is actually arriving.
-  const showBlink = awaitingModel && !activity && !reviewing && !workLabel && !awaitingHuman && !isCancelling && !isCompacting;
-  // The dialog owns Esc. A pending decision is stationary.
-  const waiting = awaitingHuman && !isCancelling && !isCompacting;
+  const showBlink = awaitingModel && !activity && !reviewing && !workLabel && !isCancelling && !isCompacting;
   const time = formatElapsed(elapsedSeconds);
-  const showInterrupt = !waiting && !dialogOpen && !isCancelling && width >= 32;
+  const showInterrupt = escOwner === 'composer' && !isCancelling && width >= 32;
   const suffix = [
-    !waiting && todoProgress,
+    todoProgress,
     width >= 24 && time,
     showInterrupt && 'esc interrupt',
   ].filter(Boolean).map(value => ' · ' + value).join('');
@@ -262,17 +258,11 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     ? padAnsiToWidth(truncatedLabel, Math.min(LABEL_WIDTH, labelWidth))
     : truncatedLabel;
 
-  const canSteer = isProcessing && !isCancelling && !isCompacting && !awaitingHuman && !dialogOpen;
+  const canSteer = isProcessing && !isCancelling && !isCompacting && enterOwner === 'composer';
   const hintWidth = labelWidth - visibleLength(visibleLabel) - HINT_GAP;
   const steeringHint = canSteer ? steeringHints?.find(hint => visibleLength(hint) <= hintWidth) : undefined;
 
-  if (!active) return null;
-  if (waiting) return (
-    <Box paddingLeft={1} paddingRight={RIGHT_GUTTER} width={width}>
-      <Text color={UI_COLORS.PRIMARY}>◌ {visibleLabel}</Text>
-      <Text dimColor>{suffix}</Text>
-    </Box>
-  );
+  if (!active || hidden) return null;
 
   return (
     <Box paddingLeft={1} paddingRight={RIGHT_GUTTER} width={width} justifyContent="space-between">

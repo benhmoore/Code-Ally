@@ -7,7 +7,7 @@
  * from the prompt, navigates with ↑/↓, presses Enter to enter an agent's
  * conversation, and Esc to return to main.
  *
- * Display-only: keyboard handling lives in InputPrompt's useInput cascade and
+ * Display-only: keyboard handling lives in InputPrompt's `fleet` key scope and
  * is driven by the `focused` / `selectedIndex` props (the same pattern as
  * SessionSelector and the other list selectors).
  *

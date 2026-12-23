@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { render } from 'ink';
+import { render } from './helpers/keys.js';
 import sharp from 'sharp';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Message, ToolCallState } from '@shared/index.js';

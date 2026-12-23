@@ -1,15 +1,20 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef } from 'react';
-import { Box, useBoxMetrics, type DOMElement, type Key } from 'ink';
+import React, { createContext, useContext, useMemo, useRef } from 'react';
+import { Box, useBoxMetrics, type DOMElement } from 'ink';
 import { useTerminalDimensions } from '../contexts/TerminalContext.js';
 import type { TerminalInputStream } from '@utils/terminalInput.js';
 import type { SelectionHandler } from '../hooks/useTranscriptSelection.js';
 import { LAYOUT } from '@config/constants.js';
 
-type HistoryHandler = (input: string, key: Partial<Key>, lines?: number) => boolean;
+export interface TranscriptControls {
+  /** Scroll by rows, down when positive. */
+  scroll: (rows: number) => void;
+  /** Leave history and search, and follow new output again. */
+  followLatest: () => void;
+}
 interface BottomLayoutContext {
   liveRows: number;
-  historyHandler: React.MutableRefObject<HistoryHandler | null>;
-  handleHistoryKey: HistoryHandler;
+  /** The mounted transcript, for what is not a key press on it: the wheel, and sending a message. */
+  transcript: React.RefObject<TranscriptControls | null>;
   mouseInput?: TerminalInputStream;
   onSelect?: SelectionHandler;
 }
@@ -36,9 +41,7 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
   const footerRef = useRef<DOMElement>(null);
   const { height: footerHeight } = useBoxMetrics(footerRef);
   const liveRows = Math.max(0, rows - footerHeight);
-  const historyHandler = useRef<HistoryHandler | null>(null);
-  const handleHistoryKey = useCallback<HistoryHandler>((input, key, lines) =>
-    historyHandler.current?.(input, key, lines) ?? false, []);
+  const transcript = useRef<TranscriptControls | null>(null);
   React.useEffect(() => {
     if (!mouseInput) return;
     let pending = 0;
@@ -53,16 +56,15 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
         timer = undefined;
         pending = 0;
         lastScroll = performance.now();
-        if (delta) handleHistoryKey('', { pageUp: delta < 0, pageDown: delta > 0 }, Math.abs(delta));
+        if (delta) transcript.current?.scroll(delta);
       }, Math.max(0, lastScroll + FRAME_MS - performance.now()));
     });
     return () => {
       clearTimeout(timer);
       unsubscribe();
     };
-  }, [mouseInput, handleHistoryKey]);
-  const context = useMemo(() => ({ liveRows, historyHandler, handleHistoryKey, mouseInput, onSelect }),
-    [liveRows, handleHistoryKey, mouseInput, onSelect]);
+  }, [mouseInput]);
+  const context = useMemo(() => ({ liveRows, transcript, mouseInput, onSelect }), [liveRows, mouseInput, onSelect]);
 
   return (
     <LayoutContext.Provider value={context}>

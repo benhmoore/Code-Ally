@@ -6,7 +6,6 @@ import { ActivityRequestScope } from './ActivityRequestScope.js';
 
 function routeIdentity(entry: ModalEntry | undefined): string | undefined {
   if (!entry) return undefined;
-  if ('queue' in entry) return `${entry.kind}:${entry.queue[0]?.requestId ?? ''}`;
   if ('request' in entry && 'requestId' in entry.request) return `${entry.kind}:${entry.request.requestId}`;
   return entry.kind;
 }

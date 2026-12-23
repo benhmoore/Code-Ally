@@ -1,6 +1,6 @@
 import React from 'react';
 import { EventEmitter } from 'events';
-import { render, renderToString } from 'ink';
+import { Owner, render, renderToString } from './helpers/keys.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ActiveModel, ConversationStatus, IdleStatus } from '../ConversationStatus.js';
 import { EMPTY_CONVERSATION, frozenConversation } from '../../hooks/useConversationSelector.js';
@@ -24,7 +24,7 @@ const stripAnsi = (value: string): string => value.replace(/\x1b\[[0-9;?]*[A-Za-
 
 function renderFrames(isProcessing: boolean): string[] {
   const stdout = new FakeStdout();
-  const instance = render(<StatusIndicator isProcessing={isProcessing} />, {
+  const instance = render(<><Owner scope="composer"/><StatusIndicator isProcessing={isProcessing} /></>, {
     stdout: stdout as unknown as NodeJS.WriteStream,
     debug: true,
     exitOnCtrlC: false,
@@ -216,10 +216,6 @@ describe('selected conversation work status', () => {
         />
       );
       await see('Thinking');
-      instance.rerender(<StatusIndicator isProcessing awaitingHuman="approval" />);
-      await see('Awaiting approval');
-      instance.rerender(<StatusIndicator isProcessing awaitingHuman="input" />);
-      await see('Awaiting input');
       instance.rerender(view([], false));
       await vi.waitFor(() => expect(stripAnsi(stdout.frames.at(-1) ?? '').trim()).toBe(''));
     } finally {

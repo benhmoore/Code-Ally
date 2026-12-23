@@ -106,6 +106,22 @@ describe('FormManager', () => {
     });
   });
 
+  it('withdraws every open form when the user interrupts, each by its id', async () => {
+    const requested: string[] = [];
+    const dismissed: string[] = [];
+    const answered = vi.fn();
+    activityStream.subscribe(ActivityEventType.TOOL_FORM_REQUEST, event => { requested.push(event.data.requestId); });
+    activityStream.subscribe(ActivityEventType.TOOL_FORM_DISMISSED, event => { dismissed.push(event.data.requestId); });
+    activityStream.subscribe(ActivityEventType.TOOL_FORM_CANCEL, answered);
+    const forms = [formManager.requestForm('one', createFormSchema()), formManager.requestForm('two', createFormSchema())];
+    activityStream.emit({ id: 'stop', type: ActivityEventType.USER_INTERRUPT_INITIATED, timestamp: 0, data: {} });
+    for (const form of forms) await expect(form).rejects.toBeInstanceOf(FormCancelledError);
+    expect(requested).toHaveLength(2);
+    expect(dismissed).toEqual(requested);
+    expect(answered).not.toHaveBeenCalled();
+    expect(formManager.hasPendingForms()).toBe(false);
+  });
+
   describe('Form Request', () => {
     it('fails immediately without emitting a request in automatic runs', async () => {
       const policy = new RunPolicyManager({

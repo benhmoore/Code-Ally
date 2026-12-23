@@ -10,14 +10,13 @@
 import { useMemo, useRef } from 'react';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityEventType, type ActivityEvent } from '@shared/index.js';
-import { PermissionChoice } from '@agent/TrustManager.js';
 import type { ModalState } from './useModalState.js';
 
 /** A modal that is answered by choosing one option or cancelling. */
 export interface ModalChoice {
   /** Answer with the option at `index`. */
   activate: (index: number) => void;
-  /** Dismiss without choosing; repeated cancels of one request are ignored. */
+  /** Dismiss without choosing. */
   cancel: () => void;
 }
 
@@ -30,8 +29,6 @@ export interface ModalActivation {
   libraryClearConfirm: ModalChoice;
   undoFileList: ModalChoice;
   undo: ModalChoice;
-  planApproval: ModalChoice;
-  permission: ModalChoice;
 }
 
 type ModalRequests = Pick<
@@ -44,10 +41,6 @@ type ModalRequests = Pick<
   | 'libraryClearConfirmRequest'
   | 'undoFileListRequest'
   | 'undoRequest'
-  | 'planApprovalRequest'
-  | 'planApprovalFeedbackText'
-  | 'permissionRequest'
-  | 'permissionInstructText'
 >;
 
 export interface ModalActivationDeps {
@@ -55,20 +48,12 @@ export interface ModalActivationDeps {
   modal: ModalRequests;
   /** Rewind's Enter opens the options step instead of answering the request. */
   onRewindSelect: (index: number) => void;
-  /** The permission "Tell the assistant…" option submits its text as an interjection. */
-  onPermissionInstruct: (text: string) => void;
-}
-
-/** INSTRUCT options are dynamic strings like "Tell Assistant what to do instead..." */
-export function isInstructOption(option: unknown): boolean {
-  return typeof option === 'string' && option.startsWith('Tell ') && option.endsWith('...');
 }
 
 export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
   // Handlers are stable; they read the request that is open when they run.
   const latest = useRef(deps);
   latest.current = deps;
-  const lastCancelledId = useRef<string | null>(null);
 
   return useMemo(() => {
     const emit = (event: ActivityEvent, failure: string): void => {
@@ -79,13 +64,6 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
       }
     };
     const now = () => Date.now();
-
-    /** Run `cancel` once per request, however many times Escape is pressed. */
-    const once = (requestId: string | undefined, cancel: () => void): void => {
-      if (!requestId || lastCancelledId.current === requestId) return;
-      lastCancelledId.current = requestId;
-      cancel();
-    };
 
     return {
       model: {
@@ -102,12 +80,13 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
         },
         cancel: () => {
           const request = latest.current.modal.modelSelectRequest;
-          once(request?.requestId, () => emit({
-            id: `response_${request!.requestId}_cancel`,
+          if (!request) return;
+          emit({
+            id: `response_${request.requestId}_cancel`,
             type: ActivityEventType.MODEL_SELECT_RESPONSE,
             timestamp: now(),
-            data: { requestId: request!.requestId, modelName: null, modelType: request!.modelType },
-          }, 'Failed to emit model cancellation'));
+            data: { requestId: request.requestId, modelName: null, modelType: request.modelType },
+          }, 'Failed to emit model cancellation');
         },
       },
 
@@ -125,12 +104,13 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
         },
         cancel: () => {
           const request = latest.current.modal.sessionSelectRequest;
-          once(request?.requestId, () => emit({
-            id: `response_${request!.requestId}_cancel`,
+          if (!request) return;
+          emit({
+            id: `response_${request.requestId}_cancel`,
             type: ActivityEventType.SESSION_SELECT_RESPONSE,
             timestamp: now(),
-            data: { requestId: request!.requestId, sessionId: null, cancelled: true },
-          }, 'Failed to emit session cancellation'));
+            data: { requestId: request.requestId, sessionId: null, cancelled: true },
+          }, 'Failed to emit session cancellation');
         },
       },
 
@@ -158,12 +138,13 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
         },
         cancel: () => {
           const request = latest.current.modal.messageSelectRequest;
-          once(request?.requestId, () => emit({
-            id: `response_${request!.requestId}_cancel`,
+          if (!request) return;
+          emit({
+            id: `response_${request.requestId}_cancel`,
             type: ActivityEventType.PROMPT_MESSAGE_SELECT_RESPONSE,
             timestamp: now(),
-            data: { requestId: request!.requestId, cancelled: true },
-          }, 'Failed to emit message selection cancellation'));
+            data: { requestId: request.requestId, cancelled: true },
+          }, 'Failed to emit message selection cancellation');
         },
       },
 
@@ -181,12 +162,13 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
         },
         cancel: () => {
           const request = latest.current.modal.librarySelectRequest;
-          once(request?.requestId, () => emit({
-            id: `response_${request!.requestId}_cancel`,
+          if (!request) return;
+          emit({
+            id: `response_${request.requestId}_cancel`,
             type: ActivityEventType.LIBRARY_SELECT_RESPONSE,
             timestamp: now(),
-            data: { requestId: request!.requestId, cancelled: true },
-          }, 'Failed to emit library cancellation'));
+            data: { requestId: request.requestId, cancelled: true },
+          }, 'Failed to emit library cancellation');
         },
       },
 
@@ -196,12 +178,13 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
         },
         cancel: () => {
           const request = latest.current.modal.rewindRequest;
-          once(request?.requestId, () => emit({
-            id: `response_${request!.requestId}_cancel`,
+          if (!request) return;
+          emit({
+            id: `response_${request.requestId}_cancel`,
             type: ActivityEventType.REWIND_RESPONSE,
             timestamp: now(),
-            data: { requestId: request!.requestId, cancelled: true },
-          }, 'Failed to emit rewind cancellation'));
+            data: { requestId: request.requestId, cancelled: true },
+          }, 'Failed to emit rewind cancellation');
         },
       },
 
@@ -218,12 +201,13 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
         },
         cancel: () => {
           const request = latest.current.modal.libraryClearConfirmRequest;
-          once(request?.requestId, () => emit({
-            id: `response_${request!.requestId}_cancel`,
+          if (!request) return;
+          emit({
+            id: `response_${request.requestId}_cancel`,
             type: ActivityEventType.LIBRARY_CLEAR_CONFIRM_RESPONSE,
             timestamp: now(),
-            data: { requestId: request!.requestId, confirmed: false, cancelled: true },
-          }, 'Failed to emit library clear cancellation'));
+            data: { requestId: request.requestId, confirmed: false, cancelled: true },
+          }, 'Failed to emit library clear cancellation');
         },
       },
 
@@ -241,12 +225,13 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
         },
         cancel: () => {
           const request = latest.current.modal.undoFileListRequest;
-          once(request?.requestId, () => emit({
+          if (!request) return;
+          emit({
             id: `undo_cancelled_${now()}`,
             type: ActivityEventType.UNDO_CANCELLED,
             timestamp: now(),
-            data: { requestId: request!.requestId },
-          }, 'Failed to emit undo cancellation'));
+            data: { requestId: request.requestId },
+          }, 'Failed to emit undo cancellation');
         },
       },
 
@@ -273,73 +258,13 @@ export function useModalActivation(deps: ModalActivationDeps): ModalActivation {
         },
         cancel: () => {
           const request = latest.current.modal.undoRequest;
-          once(request?.requestId, () => emit({
+          if (!request) return;
+          emit({
             id: `undo_file_back_${now()}`,
             type: ActivityEventType.UNDO_FILE_BACK,
             timestamp: now(),
-            data: { requestId: request!.requestId },
-          }, 'Failed to emit undo back'));
-        },
-      },
-
-      planApproval: {
-        activate: (index) => {
-          const { planApprovalRequest, planApprovalFeedbackText } = latest.current.modal;
-          if (!planApprovalRequest) return;
-          const respond = (data: Record<string, unknown>) => emit({
-            id: `plan_response_${now()}`,
-            type: ActivityEventType.PLAN_APPROVAL_RESPONSE,
-            timestamp: now(),
-            data,
-          }, 'Failed to emit plan approval response');
-          if (index === 0) {
-            respond({ choice: 'approve' });
-          } else if (index === 1) {
-            respond({ choice: 'approve_clear_context' });
-          } else if (index === 2 && planApprovalFeedbackText.trim()) {
-            // Empty feedback is not an answer; the option stays selected for typing.
-            respond({ choice: 'feedback', feedback: planApprovalFeedbackText });
-          }
-        },
-        cancel: () => {
-          if (!latest.current.modal.planApprovalRequest) return;
-          emit({
-            id: `plan_response_${now()}`,
-            type: ActivityEventType.PLAN_APPROVAL_RESPONSE,
-            timestamp: now(),
-            data: { choice: 'feedback', feedback: 'Plan rejected by user.' },
-          }, 'Failed to emit plan rejection');
-        },
-      },
-
-      permission: {
-        activate: (index) => {
-          const { permissionRequest, permissionInstructText } = latest.current.modal;
-          const choice = permissionRequest?.options[index];
-          if (!permissionRequest || !choice) return;
-          const respond = (answer: PermissionChoice, suffix = '') => emit({
-            id: `response_${permissionRequest.requestId}${suffix}`,
-            type: ActivityEventType.PERMISSION_RESPONSE,
-            timestamp: now(),
-            data: { requestId: permissionRequest.requestId, choice: answer },
-          }, 'Failed to emit permission response');
-          if (isInstructOption(choice)) {
-            // An instruction denies the operation and tells the assistant what to do instead.
-            if (!permissionInstructText.trim()) return;
-            latest.current.onPermissionInstruct(permissionInstructText);
-            respond(PermissionChoice.DENY);
-            return;
-          }
-          respond(choice);
-        },
-        cancel: () => {
-          const request = latest.current.modal.permissionRequest;
-          once(request?.requestId, () => emit({
-            id: `response_${request!.requestId}_cancel`,
-            type: ActivityEventType.PERMISSION_RESPONSE,
-            timestamp: now(),
-            data: { requestId: request!.requestId, choice: PermissionChoice.DENY },
-          }, 'Failed to emit permission denial'));
+            data: { requestId: request.requestId },
+          }, 'Failed to emit undo back');
         },
       },
     };

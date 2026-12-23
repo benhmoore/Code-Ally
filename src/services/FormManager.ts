@@ -13,6 +13,8 @@
  * 4. User submits form -> UI emits TOOL_FORM_RESPONSE event
  * 5. User cancels form -> UI emits TOOL_FORM_CANCEL event
  * 6. FormManager resolves/rejects the Promise
+ *
+ * A form the agent gives up on ends with TOOL_FORM_DISMISSED instead.
  */
 
 import { ActivityStream } from './ActivityStream.js';
@@ -78,7 +80,6 @@ export class FormManager {
 
     // Reject any pending forms when the user interrupts the agent, so the
     // awaiting tool unwinds instead of blocking forever (forms have no timeout).
-    // The UI clears the form modal separately on the same event.
     this.activityStream.subscribe(
       ActivityEventType.USER_INTERRUPT_INITIATED,
       () => this.cancelAllPending()
@@ -167,15 +168,23 @@ export class FormManager {
   }
 
   /**
-   * Cancel all pending forms (e.g., on shutdown)
+   * Withdraw all pending forms (e.g., on interrupt or shutdown)
    */
   cancelAllPending(): void {
     if (this.pendingForms.size > 0) {
       logger.debug(`[FORM_MANAGER] Cancelling ${this.pendingForms.size} pending form(s)`);
     }
-    for (const [, pending] of this.pendingForms) {
+    // Snapshot before iterating: a listener may request another form.
+    const withdrawn = [...this.pendingForms];
+    this.pendingForms.clear();
+    for (const [requestId, pending] of withdrawn) {
+      this.activityStream.emit({
+        id: `${requestId}_dismissed`,
+        type: ActivityEventType.TOOL_FORM_DISMISSED,
+        timestamp: Date.now(),
+        data: { requestId },
+      });
       pending.reject(new FormCancelledError(pending.toolName));
     }
-    this.pendingForms.clear();
   }
 }

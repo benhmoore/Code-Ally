@@ -37,7 +37,7 @@ import { ConversationOperationQueue } from './ConversationOperationQueue.js';
 import { requestOutputLimit, toolSchemaBudget } from './context/ContextBudget.js';
 import { deferredToolCatalogueMessage, renderDeferredToolCatalogue } from '../tools/ToolExposurePolicy.js';
 import { DURABLE_OBJECTIVE_TOOLS, selectRuntimeToolSurface, needsTemporalContext } from '../tools/runtimeToolSelection.js';
-import { ToolSurfaceStabilizer, earlySurfaceTools } from '../tools/ToolSurfaceStabilizer.js';
+import { PLAN_MODE_TOOLS, ToolSurfaceStabilizer, earlySurfaceTools } from '../tools/ToolSurfaceStabilizer.js';
 import { resolvePromptStabilityMode } from '../config/promptStability.js';
 import { SystemPromptLatch } from '../prompts/SystemPromptLatch.js';
 import { ActivityStream } from '../services/ActivityStream.js';
@@ -1353,7 +1353,7 @@ export class Agent {
         this.emitAgentEnd(true);
 
         // Return concise message to user
-        return PERMISSION_MESSAGES.USER_FACING_DENIAL;
+        return error.notice;
       }
 
       if (this.interruptionManager.isInterrupted()) {
@@ -1581,16 +1581,13 @@ export class Agent {
     if (runPolicyManager?.getPolicy().completion !== 'durable_objective') {
       excludeTools.push(...DURABLE_OBJECTIVE_TOOLS);
     }
+    const planModeManager = runtimeRegistry.get('plan_mode_manager');
     if (runPolicyManager && !runPolicyManager.isInteractionAvailable()) {
-      excludeTools.push(
-        ...this.toolManager.getInteractiveToolNames(),
-        'enter-plan-mode',
-        'write-plan',
-        'exit-plan-mode'
-      );
+      excludeTools.push(...this.toolManager.getInteractiveToolNames(), 'enter-plan-mode');
+      // Allow-all can be turned on during plan mode, which must still be able to end.
+      if (!planModeManager?.isActive()) excludeTools.push(...PLAN_MODE_TOOLS);
     }
 
-    const planModeManager = runtimeRegistry.get('plan_mode_manager');
     const conversationMessages = this.conversationManager.getMessages();
     const latestUserText = this.getLatestUserText();
     const toolSelectionContext = {

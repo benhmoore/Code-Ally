@@ -5,20 +5,16 @@ import {
   type ActivityEventData,
   type Config,
   type CommandMenuName,
-  type FormRequest,
   type Message,
-  type PermissionPhase,
 } from '@shared/index.js';
 import type { RewindOptions } from '@services/UndoCoordinator.js';
 import type {
-  PermissionRequestWithId,
   ModelSelectRequest,
   MessageSelectRequest,
   PromptAddRequest,
   UndoFileListRequest,
   LibraryClearConfirmRequest,
 } from '../useModalState.js';
-import type { PlanApprovalRequest } from '../../components/PlanApprovalPrompt.js';
 
 interface ActivityDomainPayloads {
   [E.COMMAND_MENU_REQUEST]: { menu: CommandMenuName };
@@ -27,14 +23,6 @@ interface ActivityDomainPayloads {
   [E.SYSTEM_PROMPT_DISPLAY]: { agentType?: string; systemPrompt?: string };
   [E.AGENT_START]: { isDelegatedAgent?: boolean; agentName?: string };
   [E.AGENT_END]: { isDelegatedAgent?: boolean; agentName?: string };
-  [E.PERMISSION_REQUEST]: PermissionRequestWithId;
-  [E.PERMISSION_RESPONSE]: { requestId?: string };
-  [E.PERMISSION_DISMISSED]: { requestId: string };
-  [E.PERMISSION_PHASE]: { requestId: string; phase: PermissionPhase };
-  [E.PLAN_APPROVAL_REQUEST]: PlanApprovalRequest;
-  [E.TOOL_FORM_REQUEST]: FormRequest;
-  [E.TOOL_FORM_RESPONSE]: { requestId?: string };
-  [E.TOOL_FORM_CANCEL]: { requestId?: string };
   [E.MODEL_SELECT_REQUEST]: ModelSelectRequest;
   [E.MODEL_SELECT_RESPONSE]: { requestId?: string; modelName?: string; modelType?: 'ally' | 'service' };
   [E.CONFIG_UPDATED]: Partial<Config>;

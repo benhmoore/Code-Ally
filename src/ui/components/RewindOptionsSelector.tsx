@@ -14,7 +14,7 @@
  */
 
 import React, { useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text } from 'ink';
 import { Message } from '@shared/index.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
@@ -25,6 +25,7 @@ import { createTwoFilesPatch } from 'diff';
 import { formatDiffStats } from '../utils/formatters.js';
 import { formatRelativeTime } from '../utils/timeUtils.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
+import { useSelectionKeys } from '../keys/useSelectionKeys.js';
 
 /**
  * File change statistics
@@ -147,38 +148,13 @@ export const RewindOptionsSelector: React.FC<RewindOptionsSelectorProps> = ({
   // History navigation preserves files unless the user selects tracked-edit restoration.
   const [selectedOption, setSelectedOption] = useState(0);
 
-  // Handle keyboard input
-  useInput(
-    (_input, key) => {
-      // Up arrow - navigate to previous option
-      if (key.upArrow) {
-        setSelectedOption(prev => Math.max(0, prev - 1));
-        return;
-      }
-
-      // Down arrow - navigate to next option
-      if (key.downArrow) {
-        setSelectedOption(prev => Math.min(options.length - 1, prev + 1));
-        return;
-      }
-
-      // Enter - confirm selection
-      if (key.return) {
-        const selectedChoice = options[selectedOption]?.choice;
-        if (selectedChoice) {
-          onConfirm(selectedChoice);
-        }
-        return;
-      }
-
-      // Escape - same as selecting "Cancel"
-      if (key.escape) {
-        onConfirm('cancel');
-        return;
-      }
-    },
-    { isActive: visible }
-  );
+  useSelectionKeys(visible ? {
+    count: options.length,
+    selectedIndex: selectedOption,
+    navigate: setSelectedOption,
+    activate: index => onConfirm(options[index]!.choice),
+    cancel: () => onConfirm('cancel'),
+  } : undefined);
 
   const messagePreview = targetMessage.content;
 

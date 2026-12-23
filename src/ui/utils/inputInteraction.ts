@@ -1,4 +1,15 @@
 import type { Completion } from '@services/CompletionProvider.js';
+import { stripAnsi } from '@utils/terminalText.js';
+
+/**
+ * Make terminal input safe for an editor that budgets one cell per character:
+ * no ANSI sequences, tabs (wider than the one column they would be counted as)
+ * or control characters other than newline.
+ */
+export const editableText = (input: string): string =>
+  stripAnsi(input.replace(/\r\n?/g, '\n'))
+    .replace(/\t/g, '    ')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
 
 export type CompletionAcceptKey = 'enter' | 'tab';
 

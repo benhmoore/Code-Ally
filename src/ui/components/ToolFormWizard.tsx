@@ -10,40 +10,45 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text } from 'ink';
 import { FormRequest, FormField, FormValue, FormValues } from '../../types/index.js';
 import { ChickAnimation } from './ChickAnimation.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
+import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { TextInput } from './TextInput.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { UI_COLORS } from '../constants/colors.js';
+import { useKeyGuard, useKeys } from '../keys/KeyRouter.js';
 
 interface ToolFormWizardProps {
   request: FormRequest;
-  fieldIndex: number;
-  values: FormValues;
-  errors: Record<string, string>;
+  /** Agent requests waiting, this one included. */
   queueLength: number;
-  onFieldIndexChange: (index: number) => void;
-  onValueChange: (field: string, value: FormValue) => void;
-  onErrorChange: (field: string, error: string | null) => void;
+  /** Whether answers are taken yet; see useArmed. */
+  armed?: boolean;
   onComplete: (data: FormValues) => void;
   onCancel: () => void;
 }
 
 export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
   request,
-  fieldIndex,
-  values,
-  errors,
   queueLength,
-  onFieldIndexChange,
-  onValueChange,
-  onErrorChange,
+  armed = true,
   onComplete,
   onCancel,
 }) => {
+  const [fieldIndex, setFieldIndex] = useState(0);
+  const [values, setValues] = useState<FormValues>(request.initialValues ?? {});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const setError = (field: string, error: string | null) => setErrors(previous => {
+    const { [field]: _, ...rest } = previous;
+    return error === null ? rest : { ...rest, [field]: error };
+  });
+  const setValue = (field: string, value: FormValue) => {
+    setValues(previous => ({ ...previous, [field]: value }));
+    setError(field, null);
+  };
   const { schema } = request;
   const compactFooter = useContentWidth() < 60;
   const fields = schema.fields;
@@ -121,12 +126,6 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
   const isOtherSelected = currentField?.type === 'choice' &&
     currentField.choices?.[choiceIndex]?.value === '__other__';
 
-  // TextInput is active for string/number/textarea fields or inline "Other" input
-  const isTextInputActive = isOtherSelected || (currentField &&
-    (currentField.type === 'string' ||
-     currentField.type === 'number' ||
-     currentField.type === 'textarea'));
-
   // Check if a field has a value (label fields always "have" a value since they're static)
   const fieldHasValue = (field: FormField): boolean => {
     if (field.type === 'label') return true;
@@ -199,57 +198,21 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
     // Validate
     const error = validateField(currentField, processedValue);
     if (error) {
-      onErrorChange(currentField.name, error);
+      setError(currentField.name, error);
       return;
     }
 
     // Clear error and update value
-    onErrorChange(currentField.name, null);
+    setError(currentField.name, null);
     const finalValue = processedValue === '' ? undefined : processedValue;
-    onValueChange(currentField.name, finalValue);
+    setValue(currentField.name, finalValue);
 
     // Move to next field or submit
     if (fieldIndex < fields.length - 1) {
-      onFieldIndexChange(fieldIndex + 1);
+      setFieldIndex(fieldIndex + 1);
     } else {
       // Last field - validate all and submit
       // Pass current field value since state update is async
-      handleFormSubmit(currentField.name, finalValue);
-    }
-  };
-
-  // Handle "Other" custom input submission
-  const handleOtherSubmit = (value: string) => {
-    if (!currentField) return;
-
-    if (!value.trim()) {
-      onErrorChange(currentField.name, 'Please enter a custom value');
-      return;
-    }
-
-    const isMultiSelect = currentField.multiSelect === true;
-    let finalValue: string | string[];
-
-    if (isMultiSelect) {
-      // Multi-select: include all selected values plus the custom text
-      const selectedArray = Array.from(multiSelectValues);
-      selectedArray.push(value.trim());
-      finalValue = selectedArray;
-    } else {
-      // Single select: just the custom value
-      finalValue = value.trim();
-    }
-
-    // Store the value (the typed text is stored directly, not '__other__')
-    onValueChange(currentField.name, finalValue);
-    onErrorChange(currentField.name, null);
-    setOtherInputBuffer('');
-    setOtherInputCursor(0);
-
-    // Move to next field or submit
-    if (fieldIndex < fields.length - 1) {
-      onFieldIndexChange(fieldIndex + 1);
-    } else {
       handleFormSubmit(currentField.name, finalValue);
     }
   };
@@ -277,9 +240,9 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
     if (Object.keys(allErrors).length > 0) {
       const firstErrorField = fields.findIndex(f => allErrors[f.name]);
       if (firstErrorField >= 0) {
-        onFieldIndexChange(firstErrorField);
+        setFieldIndex(firstErrorField);
         Object.entries(allErrors).forEach(([field, error]) => {
-          onErrorChange(field, error);
+          setError(field, error);
         });
       }
       return;
@@ -289,171 +252,77 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
     onComplete(finalValues);
   };
 
-  // Handle Ctrl+C from TextInput
-  const handleCtrlC = () => {
-    onCancel();
+  /** Labels hold no value, so they only lead on. */
+  const advance = () => {
+    if (fieldIndex < fields.length - 1) setFieldIndex(fieldIndex + 1);
+    else handleFormSubmit();
+  };
+  const focusField = (index: number) => {
+    setFieldIndex((index + fields.length) % fields.length);
+    return true;
+  };
+  const submitChoice = (other = otherInputBuffer) => {
+    if (!currentField) return;
+    const custom = other.trim();
+    if (currentField.multiSelect) {
+      const chosen = [...multiSelectValues, ...(custom ? [custom] : [])];
+      if (chosen.length === 0) setError(currentField.name, 'Please select at least one option');
+      else handleFieldSubmit(chosen);
+    } else if (!isOtherSelected) handleFieldSubmit(currentField.choices?.[choiceIndex]?.value);
+    // The typed text is the answer, not the option it was typed on.
+    else if (custom) handleFieldSubmit(custom);
+    else setError(currentField.name, 'Please enter a custom value');
+  };
+  const toggleChoice = () => {
+    const value = currentField?.choices?.[choiceIndex]?.value;
+    if (value === undefined) return;
+    setMultiSelectValues(previous => {
+      const next = new Set(previous);
+      if (!next.delete(value)) next.add(value);
+      return next;
+    });
   };
 
-  // Handle keyboard input
-  useInput((input, key) => {
-    // ESC - cancel
-    if (key.escape) {
+  // Typing still reaches the field below the tab bar.
+  useKeyGuard('request', action => {
+    if (action === 'left' || action === 'right') return focusField(fieldIndex + (action === 'left' ? -1 : 1));
+    if (action !== 'down' && action !== 'select') return false;
+    setTabBarFocused(false);
+    return true;
+  }, tabBarFocused);
+  // An active text field takes its own keys first; Up arrives from its first line.
+  useKeys('request', action => {
+    if (action === 'cancel') {
       onCancel();
-      return;
+      return true;
     }
-
-    // Ctrl+C - only handle for non-TextInput contexts
-    if (key.ctrl && input === 'c' && !isTextInputActive) {
-      onCancel();
-      return;
-    }
-
-    // Tab - move to next field
-    if (key.tab && !key.shift) {
+    if (fields.length > 1 && (action === 'next' || action === 'previous')) {
       setTabBarFocused(false);
-      if (fieldIndex < fields.length - 1) {
-        onFieldIndexChange(fieldIndex + 1);
-      } else {
-        // Wrap to first field
-        onFieldIndexChange(0);
-      }
-      return;
+      return focusField(fieldIndex + (action === 'next' ? 1 : -1));
     }
-
-    // Shift+Tab - move to previous field
-    if (key.tab && key.shift) {
-      setTabBarFocused(false);
-      if (fieldIndex > 0) {
-        onFieldIndexChange(fieldIndex - 1);
-      } else {
-        // Wrap to last field
-        onFieldIndexChange(fields.length - 1);
-      }
-      return;
-    }
-
-    // Handle tab bar navigation (only for multi-field forms)
-    if (tabBarFocused && fields.length > 1) {
-      if (key.leftArrow) {
-        if (fieldIndex > 0) {
-          onFieldIndexChange(fieldIndex - 1);
-        } else {
-          onFieldIndexChange(fields.length - 1);
-        }
-      } else if (key.rightArrow) {
-        if (fieldIndex < fields.length - 1) {
-          onFieldIndexChange(fieldIndex + 1);
-        } else {
-          onFieldIndexChange(0);
-        }
-      } else if (key.downArrow || key.return) {
-        setTabBarFocused(false);
-      }
-      return;
-    }
-
-    // Handle boolean field navigation
-    if (currentField?.type === 'boolean') {
-      if (key.upArrow) {
-        if (booleanIndex === 0 && fields.length > 1) {
-          // At first option, move to tab bar
-          setTabBarFocused(true);
-        } else {
-          setBooleanIndex(prev => (prev > 0 ? prev - 1 : prev));
-        }
-      } else if (key.downArrow) {
-        setBooleanIndex(prev => (prev < 1 ? prev + 1 : prev));
-      } else if (key.return) {
-        handleFieldSubmit(booleanIndex === 0);
-      }
-      return;
-    }
-
-    // Handle choice field navigation
-    if (currentField?.type === 'choice') {
-      const choicesLength = currentField.choices?.length || 0;
-      const isMultiSelect = currentField.multiSelect === true;
-
-      if (key.upArrow) {
-        if (choiceIndex === 0 && fields.length > 1) {
-          // At first option, move to tab bar
-          setTabBarFocused(true);
-        } else {
-          setChoiceIndex(prev => (prev > 0 ? prev - 1 : prev));
-        }
-      } else if (key.downArrow) {
-        setChoiceIndex(prev => (prev < choicesLength - 1 ? prev + 1 : prev));
-      } else if (input === ' ' && isMultiSelect && !isOtherSelected) {
-        // Space toggles selection in multi-select mode
-        const choice = currentField.choices?.[choiceIndex];
-        if (choice) {
-          setMultiSelectValues(prev => {
-            const next = new Set(prev);
-            if (next.has(choice.value)) {
-              next.delete(choice.value);
-            } else {
-              next.add(choice.value);
-            }
-            return next;
-          });
-        }
-      } else if (key.return) {
-        if (isMultiSelect) {
-          // Submit all selected values as array, including "Other" if filled
-          const selectedArray = Array.from(multiSelectValues);
-          if (otherInputBuffer.trim()) {
-            selectedArray.push(otherInputBuffer.trim());
-          }
-          if (selectedArray.length === 0) {
-            onErrorChange(currentField.name, 'Please select at least one option');
-            return;
-          }
-          handleFieldSubmit(selectedArray);
-        } else {
-          // Single select - submit current choice
-          const choice = currentField.choices?.[choiceIndex];
-          if (choice) {
-            if (choice.value === '__other__') {
-              // "Other" selected - require custom input
-              if (!otherInputBuffer.trim()) {
-                onErrorChange(currentField.name, 'Please enter a custom value');
-                return;
-              }
-              handleOtherSubmit(otherInputBuffer);
-            } else {
-              handleFieldSubmit(choice.value);
-            }
-          }
-        }
-      }
-      return;
-    }
-
-    // Handle text field navigation (string, number, textarea)
-    if (currentField?.type === 'string' || currentField?.type === 'number' || currentField?.type === 'textarea') {
-      if (key.upArrow && fields.length > 1) {
-        // Move to tab bar
-        setTabBarFocused(true);
-      }
-      // Other keys handled by TextInput component
-      return;
-    }
-
-    // Handle label field navigation (read-only, just navigate)
-    if (currentField?.type === 'label') {
-      if (key.upArrow && fields.length > 1) {
-        // Move to tab bar
-        setTabBarFocused(true);
-      } else if (key.return || key.downArrow) {
-        // Enter or down arrow advances to next field
-        if (fieldIndex < fields.length - 1) {
-          onFieldIndexChange(fieldIndex + 1);
-        } else {
-          // Last field - submit form (label fields don't contribute data)
-          handleFormSubmit();
-        }
-      }
-      return;
+    // The options of a choice; Yes and No count as two.
+    const options = currentField?.type === 'boolean' ? 2 : currentField?.type === 'choice' ? currentField.choices?.length ?? 0 : 0;
+    const [option, setOption] = currentField?.type === 'boolean' ? [booleanIndex, setBooleanIndex] : [choiceIndex, setChoiceIndex];
+    switch (action) {
+      case 'up':
+        if (options > 0 && option > 0) setOption(option - 1);
+        else if (fields.length > 1) setTabBarFocused(true);
+        return true;
+      case 'down':
+        if (options > 0) setOption(Math.min(options - 1, option + 1));
+        else if (currentField?.type === 'label') advance();
+        return true;
+      case 'toggle':
+        if (currentField?.type !== 'choice' || !currentField.multiSelect || isOtherSelected) return false;
+        toggleChoice();
+        return true;
+      case 'select':
+        if (currentField?.type === 'boolean') handleFieldSubmit(booleanIndex === 0);
+        else if (currentField?.type === 'choice') submitChoice();
+        else if (currentField?.type === 'label') advance();
+        return true;
+      default:
+        return false;
     }
   });
 
@@ -581,10 +450,7 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
                           onValueChange={setOtherInputBuffer}
                           cursorPosition={otherInputCursor}
                           onCursorChange={setOtherInputCursor}
-                          onSubmit={handleOtherSubmit}
-                          onEscape={onCancel}
-                          onCtrlC={handleCtrlC}
-                          isActive={true}
+                          onSubmit={submitChoice}
                           bordered={false}
                           placeholder="Type something..."
                         />
@@ -629,9 +495,6 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
               cursorPosition={inputCursor}
               onCursorChange={setInputCursor}
               onSubmit={handleFieldSubmit}
-              onEscape={onCancel}
-              onCtrlC={handleCtrlC}
-              isActive={true}
               multiline={currentField.type === 'textarea'}
               mask={currentField.secret ? '*' : undefined}
               placeholder={currentField.default !== undefined ? String(currentField.default) : ''}
@@ -642,11 +505,18 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
     );
   };
 
-  // Build queue indicator
+  const multiSelect = currentField?.type === 'choice' && currentField.multiSelect;
+  const listed = currentField?.type === 'boolean' || currentField?.type === 'choice';
+  const hints = [
+    ...(multiSelect ? [{ key: 'space', label: 'toggle' }] : listed && !compactFooter ? [{ key: '↑↓', label: 'move' }] : []),
+    { key: 'enter', label: listed ? multiSelect ? 'confirm' : 'select' : 'continue' },
+    ...(fields.length > 1 ? [{ key: 'tab', label: 'next field' }] : queueLength > 1 ? [{ key: 'tab', label: compactFooter ? 'next' : 'next request' }] : []),
+    { key: 'esc', label: 'cancel' },
+  ];
   const queueIndicator = queueLength > 1 ? ` (${queueLength} pending)` : '';
 
   return (
-    <InteractiveSurface scrollable>
+    <InteractiveSurface scrollable footer={<KeyboardHintFooter hints={hints} dimmed={!armed}/>}>
         <Box width="100%" flexDirection="column">
           {/* Tab bar for multi-field forms */}
           {renderTabBar()}
@@ -672,23 +542,6 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
 
           {/* Current field */}
           {renderField()}
-
-          {/* Footer */}
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>
-              {compactFooter
-                ? currentField?.type === 'choice' && currentField.multiSelect
-                  ? 'space toggle · enter done · esc cancel'
-                  : 'enter next · tab move · esc cancel'
-                : currentField?.type === 'label'
-                ? 'Enter to continue • Tab/Arrow keys to navigate • Esc to cancel'
-                : currentField?.type === 'choice' && currentField.multiSelect
-                  ? 'Space to toggle • Enter to confirm • Arrow keys to navigate • Esc to cancel'
-                  : currentField?.type === 'boolean' || currentField?.type === 'choice'
-                    ? 'Enter to select • Tab/Arrow keys to navigate • Esc to cancel'
-                    : 'Enter to continue • Tab/Shift+Tab to navigate • Esc to cancel'}
-            </Text>
-          </Box>
         </Box>
     </InteractiveSurface>
   );

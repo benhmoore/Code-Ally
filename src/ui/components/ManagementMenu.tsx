@@ -10,9 +10,9 @@ import { centeredWindow, visibleItemBudget } from '../utils/layout.js';
 import { Clickable } from './Clickable.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { KeyboardHintFooter } from './KeyboardHintFooter.js';
-import { ModalKeyboardInput } from './ModalKeyboardInput.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { TextInput } from './TextInput.js';
+import { useSelectionKeys } from '../keys/useSelectionKeys.js';
 
 export interface MenuRow {
   id: string;
@@ -116,6 +116,14 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
       setBusy(false);
     }
   };
+  useSelectionKeys({
+    count: busy || input ? 0 : rows.length,
+    selectedIndex: index,
+    pageSize: input || page.body !== undefined ? undefined : size,
+    cancel: back,
+    navigate: i => patch({ selected: rows[i]?.id }),
+    activate,
+  });
   const selected = rows[index];
   const hints = [];
   if (!busy && !input && rows.length > 1) hints.push({ key: '↑↓', label: 'move' });
@@ -156,8 +164,6 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
           placeholder={input.placeholder}
           onValueChange={value => patch({ value })}
           onCursorChange={cursor => patch({ cursor })}
-          onEscape={back}
-          onCtrlC={back}
           onSubmit={value => {
             try {
               if (!value.trim()) throw new Error('Enter a value to continue.');
@@ -170,20 +176,6 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
         />
       )}
       {notice && <Text color={notice.error ? UI_COLORS.ERROR : UI_COLORS.PRIMARY}>{detail(notice.text)}</Text>}
-      <ModalKeyboardInput
-        selection={
-          input
-            ? undefined
-            : {
-                count: busy ? 0 : rows.length,
-                selectedIndex: index,
-                pageSize: page.body === undefined ? size : undefined,
-                cancel: back,
-                navigate: i => patch({ selected: rows[i]?.id }),
-                activate,
-              }
-        }
-      />
     </InteractiveSurface>
   );
 }

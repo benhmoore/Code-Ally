@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
-import { render } from 'ink';
+import { render } from './helpers/keys.js';
 import { describe, expect, test, vi } from 'vitest';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
 import { InputPrompt } from '../InputPrompt.js';
@@ -55,26 +55,6 @@ test('short windows keep the draft and selected suggestion together without a bo
   } finally {
     instance.unmount();
   }
-});
-
-test('Escape cancels quit confirmation before another Ctrl+C', async () => {
-  const stdout = new FakeStdout();
-  const stdin = new FakeStdin();
-  const changed = vi.fn();
-  const mounted = render(<InputPrompt onSubmit={vi.fn()} onExitConfirmationChange={changed} />, {
-    stdout: stdout as unknown as NodeJS.WriteStream,
-    stdin: stdin as unknown as NodeJS.ReadStream,
-    debug: true, patchConsole: false, exitOnCtrlC: false,
-  });
-  try {
-    await settle();
-    stdin.write('\x03');
-    await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith(true));
-    stdin.write('\x1b');
-    await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith(false));
-    stdin.write('\x03');
-    await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith(true));
-  } finally { mounted.unmount(); }
 });
 
 const ControlledPrompt: React.FC = () => {

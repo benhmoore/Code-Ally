@@ -1,6 +1,7 @@
 import React from 'react';
 import { EventEmitter } from 'events';
-import { Box, render } from 'ink';
+import { Box } from 'ink';
+import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Message, ToolCallState } from '@shared/index.js';
 import { ActivityStream } from '@services/ActivityStream.js';
@@ -15,7 +16,8 @@ class FakeStdout extends EventEmitter {
   public isTTY = true;
 
   write = (frame: string): boolean => {
-    this.frames.push(frame);
+    // Terminal modes are not frames.
+    if (frame !== '\x1b[?2004h') this.frames.push(frame);
     return true;
   };
 }

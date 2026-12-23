@@ -34,8 +34,8 @@ For each tool call, in order:
    interactive prompt all still apply.
 
 An answer given at a prompt lasts as long as its option says: **Allow** covers
-one call, **Allow This Target** the same file or command for the session, and
-**Allow This Tool Until The Task Ends** ordinary use of that tool in the
+one call, **Allow this target** the same file or command for the session, and
+**Allow this tool until the task ends** ordinary use of that tool in the
 workspace until Ally finishes responding. None of them overrides steps 1 and 2.
 
 Step 5 has no prompt to fall back on in a headless run, so a tool that

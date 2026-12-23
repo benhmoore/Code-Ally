@@ -1,5 +1,6 @@
 import React from 'react';
-import { Box, Text, renderToString } from 'ink';
+import { Box, Text } from 'ink';
+import { Owner, renderToString } from './helpers/keys.js';
 import { visibleLength } from '@utils/terminalText.js';
 import { describe, expect, it } from 'vitest';
 import { MarkdownText } from '../MarkdownText.js';
@@ -8,10 +9,13 @@ import { StatusIndicator } from '../StatusIndicator.js';
 import { AgentFleetView } from '../AgentFleetView.js';
 import { ToolCallDisplay } from '../ToolCallDisplay.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
+import type { Scope } from '../../keys/keymap.js';
 import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 
-function frame(element: React.ReactNode, columns: number, rows: number): string[] {
+/** `keys` is the scope that has them; the composer unless something covers it. */
+function frame(element: React.ReactNode, columns: number, rows: number, keys: Scope = 'composer'): string[] {
   return renderToString(<TerminalContext.Provider value={deriveWidths(columns, rows)}>
+    <Owner scope={keys}/>
     <Box width={columns} flexDirection="column">{element}</Box>
   </TerminalContext.Provider>, { columns }).split('\n');
 }
@@ -86,13 +90,22 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
 });
 
 describe('terminal presentation', () => {
-  it('reserves Esc for the dialog, even during independent work', () => {
-    for (const awaitingHuman of ['approval', undefined] as const) {
-      const lines = frame(<StatusIndicator isProcessing dialogOpen awaitingHuman={awaitingHuman}/>, 40, 12);
+  it('promises Esc and Enter only while they go to the composer', () => {
+    for (const scope of ['request', 'surface', 'search', 'fleet', 'completion'] as const) {
+      const lines = frame(<><Owner scope="composer"/><StatusIndicator isProcessing steeringHints={['Enter steers']}/></>, 80, 24, scope);
       expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('Thinking');
       expect(lines[0]).not.toContain('esc interrupt');
-      expect(lines[0]).toContain(awaitingHuman ? 'Awaiting approval' : 'Thinking');
+      expect(lines[0]).not.toContain('Enter steers');
     }
+    // Scrolled back, Esc returns to the latest output but Enter still sends.
+    const browsing = frame(<><Owner scope="composer"/><StatusIndicator isProcessing steeringHints={['Enter steers']}/></>, 80, 24, 'browsing');
+    expect(browsing[0]).not.toContain('esc interrupt');
+    expect(browsing[0]).toContain('Enter steers');
+  });
+
+  it('leaves the status to a request in front', () => {
+    expect(frame(<StatusIndicator isProcessing hidden/>, 80, 24, 'request').join('').trim()).toBe('');
   });
 
   it('keeps the mode and model on one line and drops the shortcut first', () => {
@@ -142,11 +155,9 @@ describe('status row steering hint', () => {
     expect(narrow[0]).not.toContain('Enter steers');
   });
 
-  it('drops the hint when something else owns the row', () => {
-    for (const props of [{ dialogOpen: true }, { awaitingHuman: 'approval' as const }, { isCancelling: true }]) {
-      const lines = frameAt(100, <StatusIndicator isProcessing steeringHints={HINTS} {...props} />);
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).not.toContain('Enter steers');
-    }
+  it('drops the hint while the turn is being cancelled', () => {
+    const lines = frameAt(100, <StatusIndicator isProcessing isCancelling steeringHints={HINTS} />);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain('Enter steers');
   });
 });

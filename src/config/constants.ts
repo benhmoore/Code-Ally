@@ -1045,6 +1045,12 @@ export const PERMISSION_MESSAGES = {
   /** User-facing permission denial message shown in chat */
   USER_FACING_DENIAL: 'Permission denied. Tell Ally what to do instead.',
 
+  /** User-facing message after a plan is turned down without feedback */
+  USER_FACING_PLAN_REJECTION: 'Plan rejected. Still in plan mode: tell Ally what to change.',
+
+  /** Rejected plan message for tool results - shown to the model */
+  PLAN_REJECTION: 'The user rejected the plan. Plan mode is still active. Wait for the user to say what to change.',
+
   /** User-facing interruption message shown in chat */
   USER_FACING_INTERRUPTION: 'Interrupted. Tell Ally what to do instead.',
 

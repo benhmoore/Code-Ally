@@ -1,7 +1,7 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { render } from 'ink';
+import { render } from './helpers/keys.js';
 import { expect, test, vi } from 'vitest';
 import { ToolFormWizard } from '../ToolFormWizard.js';
 import type { FormRequest } from '../../../types/index.js';
@@ -23,13 +23,13 @@ test.each([80, 40])('single freeform question avoids duplicate labels at %i colu
   stdout.columns = columns;
   const stdin = new FakeStdin();
   const request = { schema: { title: 'Fixture text', description: 'What label should I use?', fields: [{ name: 'Fixture text', label: 'Fixture text', description: 'What label should I use?', type: 'string', required: true }] } } as FormRequest;
-  const view = render(<ToolFormWizard request={request} fieldIndex={0} values={{}} errors={{}} queueLength={1} onFieldIndexChange={vi.fn()} onValueChange={vi.fn()} onErrorChange={vi.fn()} onComplete={vi.fn()} onCancel={vi.fn()} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, stderr: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false });
+  const view = render(<ToolFormWizard request={request} queueLength={1} onComplete={vi.fn()} onCancel={vi.fn()} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, stderr: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false });
   try {
     await new Promise(resolve => setTimeout(resolve, 40));
     const frame = stdout.frames.at(-1)!.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
     expect(frame.match(/Fixture text/g)).toHaveLength(1);
     expect(frame.match(/What label should I use\?/g)).toHaveLength(1);
     expect(frame).not.toContain('(string)');
-    if (columns === 40) expect(frame).toContain('enter next · tab move · esc cancel');
+    expect(frame).toContain('enter continue · esc cancel');
   } finally { view.unmount(); stdin.end(); }
 });

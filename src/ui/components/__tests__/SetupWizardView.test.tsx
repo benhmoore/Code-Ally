@@ -1,7 +1,8 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { render } from 'ink';
+import { KeyScope } from '../../keys/KeyRouter.js';
+import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SetupWizardView } from '../SetupWizardView.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -58,7 +59,7 @@ function setup(overrides: Partial<Config> = {}, geometry = { columns: 100, rows:
   const stdin = new Stdin();
   const onComplete = vi.fn();
   const onSkip = vi.fn();
-  const instance = render(<SetupWizardView onComplete={onComplete} onSkip={onSkip} />, {
+  const instance = render(<KeyScope scope="surface"><SetupWizardView onComplete={onComplete} onSkip={onSkip} /></KeyScope>, {
     stdout: stdout as unknown as NodeJS.WriteStream,
     stdin: stdin as unknown as NodeJS.ReadStream,
     debug: true,
@@ -146,7 +147,7 @@ describe('essential setup keyboard flow', () => {
     expect(ui.frame().split('\n').length).toBeLessThanOrEqual(12);
   });
 
-  it('finishes activation once on Ctrl+C after save and does not cancel an admitted save', async () => {
+  it('finishes activation once on Escape after save and does not cancel an admitted save', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => models())
@@ -169,13 +170,12 @@ describe('essential setup keyboard flow', () => {
     );
     ui.press('\r');
     await ui.see('Saving settings');
-    ui.press('\u0003');
     ui.press('\u001b');
     expect(ui.onSkip).not.toHaveBeenCalled();
     expect(ui.onComplete).not.toHaveBeenCalled();
     finish();
     await ui.see('Ready to code');
-    ui.press('\u0003');
+    ui.press('\u001b');
     await vi.waitFor(() => expect(ui.onComplete).toHaveBeenCalledOnce());
     ui.press('\u0003');
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -295,7 +295,7 @@ describe('essential setup keyboard flow', () => {
     expect(ui.setValues).toHaveBeenCalledTimes(2);
   });
 
-  it('cancels model metadata validation and supports Ctrl+C once from a filled editor', async () => {
+  it('cancels model metadata validation and leaves from the first step one Escape at a time', async () => {
     let signal!: AbortSignal;
     let finish!: (response: Response) => void;
     vi.stubGlobal(
@@ -322,7 +322,10 @@ describe('essential setup keyboard flow', () => {
     expect(ui.frame()).toContain('3 / 6 · Model');
     ui.press('\u001b');
     await ui.see('Server endpoint');
-    ui.press('\u0003');
+    ui.press('\u001b');
+    await ui.see('Model provider');
+    expect(ui.onSkip).not.toHaveBeenCalled();
+    ui.press('\u001b');
     await vi.waitFor(() => expect(ui.onSkip).toHaveBeenCalledOnce());
     expect(ui.setValues).not.toHaveBeenCalled();
   });

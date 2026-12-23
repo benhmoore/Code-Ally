@@ -1,0 +1,49 @@
+/**
+ * Keep keys that were meant for something else from answering a request.
+ *
+ * A request that comes to the front takes answers only after a pause in typing,
+ * or after a key that can only be meant for it. Until then text goes on to
+ * where the user was typing.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useKeyGuard, useSendKey } from '../keys/KeyRouter.js';
+import type { Action, Scope } from '../keys/keymap.js';
+
+export const ARMING_PAUSE_MS = 500;
+
+const DELIBERATE: ReadonlySet<Action<'request'> | undefined> = new Set(['up', 'down', 'left', 'right', 'next', 'previous']);
+
+export function useArmed(requestId: string | undefined, behind: Extract<Scope, 'surface' | 'composer'>): boolean {
+  const [armed, setArmed] = useState(false);
+  const send = useSendKey();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const armAfterPause = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setArmed(true), ARMING_PAUSE_MS);
+  }, []);
+  useEffect(() => {
+    if (requestId === undefined) return undefined;
+    armAfterPause();
+    return () => {
+      clearTimeout(timer.current);
+      setArmed(false);
+    };
+  }, [requestId, armAfterPause]);
+
+  useKeyGuard('request', (action, press) => {
+    if (DELIBERATE.has(action)) {
+      clearTimeout(timer.current);
+      setArmed(true);
+      return false;
+    }
+    armAfterPause();
+    const { key } = press;
+    if (key.return || key.escape) return true;
+    // Scrolling, interrupting and showing details do not answer anything.
+    if (key.pageUp || key.pageDown || key.ctrl || key.meta) return false;
+    send(behind, press);
+    return true;
+  }, requestId !== undefined && !armed);
+
+  return armed;
+}

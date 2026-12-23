@@ -1,7 +1,8 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { Text, render } from 'ink';
+import { Text } from 'ink';
+import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionSelector } from '../SessionSelector.js';
 import { PromptLibrarySelector } from '../PromptLibrarySelector.js';

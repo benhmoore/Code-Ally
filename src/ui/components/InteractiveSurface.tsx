@@ -1,10 +1,11 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Box, Text, measureElement, useInput, type DOMElement } from 'ink';
+import { Box, Text, measureElement, type DOMElement } from 'ink';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { SurfaceViewportContext } from '../contexts/SurfaceViewportContext.js';
 import { UI_COLORS } from '../constants/colors.js';
 import { createDivider } from '../utils/uiHelpers.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
+import { KeyScope, useKeyObserver, useKeys, useKeyScope } from '../keys/KeyRouter.js';
 
 export interface InteractiveSurfaceProps {
   /** Omit only when a multi-step workflow renders its own step title. */
@@ -78,17 +79,15 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
     update();
   }, [update]);
   useLayoutEffect(update);
-  useInput((_input, key) => {
-    if (key.eventType === 'release') return;
-    if (key.pageUp || key.pageDown) {
-      manualScroll.current = true;
-      setLayout(previous => ({ ...previous, offset: Math.max(0,
-        Math.min(Math.max(0, previous.content - previous.height),
-          previous.offset + (key.pageUp ? -previous.height : previous.height))) }));
-    } else {
-      manualScroll.current = false;
-    }
-  }, { isActive: scrollable });
+  // Any other key follows the focused row again.
+  useKeyObserver(({ key }) => { manualScroll.current = key.pageUp || key.pageDown; });
+  useKeys(useKeyScope(), (_action, { key }) => {
+    if ((!key.pageUp && !key.pageDown) || layout.content <= layout.height) return false;
+    setLayout(previous => ({ ...previous, offset: Math.max(0,
+      Math.min(Math.max(0, previous.content - previous.height),
+        previous.offset + (key.pageUp ? -previous.height : previous.height))) }));
+    return true;
+  }, scrollable);
   const viewport = useMemo(() => ({ inputRows: Math.max(1, layout.height - 2), focus }), [layout.height, focus]);
 
   if (!scrollable) return (
@@ -96,7 +95,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
       {!hideDivider && <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>}
       {title && <Text wrap="truncate-end"><Text color={tone} bold>{title}</Text>{meta && <Text dimColor> · {meta}</Text>}</Text>}
       {description && <Text dimColor>{description}</Text>}
-      <Box flexDirection="column" marginTop={description ? 1 : 0}>{children}</Box>
+      <Box flexDirection="column" marginTop={description ? 1 : 0}><KeyScope>{children}</KeyScope></Box>
       {footer}
     </Box>
   );
@@ -115,7 +114,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
       <SurfaceViewportContext.Provider value={viewport}>
         <Box height={Math.min(layout.height, layout.content)} maxHeight={layout.height} overflowY="hidden" flexDirection="column" flexShrink={0}>
           <Box ref={body} position="absolute" top={-layout.offset} width="100%" flexDirection="column">
-            {children}
+            <KeyScope>{children}</KeyScope>
           </Box>
         </Box>
       </SurfaceViewportContext.Provider>

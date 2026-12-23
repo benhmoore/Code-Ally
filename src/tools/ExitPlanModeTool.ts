@@ -2,8 +2,8 @@
  * ExitPlanModeTool - Exit plan mode and present plan for user approval
  *
  * Validates that a plan has been written, then requests user approval.
- * Blocks until the user approves, requests changes, or provides feedback.
- * On approval, restores full tool access for implementation.
+ * Approval restores full tool access for implementation. Feedback goes back to
+ * the model, and a rejection ends the turn; both leave plan mode on.
  */
 
 import { BaseTool } from './BaseTool.js';
@@ -11,11 +11,14 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { logger } from '../services/Logger.js';
+import type { PlanApprovalResponse } from '../services/PlanModeManager.js';
+import { PlanRejectedError } from '../security/PathSecurity.js';
+import { formatError } from '../utils/errorUtils.js';
 
 export class ExitPlanModeTool extends BaseTool {
   readonly name = 'exit-plan-mode';
   readonly description =
-    'Exit plan mode and present the plan for user approval. The user can approve, approve with context clearing, or provide feedback for revision.';
+    'Present the plan for user approval. Plan mode ends when the user approves; otherwise it stays on so you can revise the plan.';
   /** Flips an in-process mode flag; touches nothing requiring authorization. */
   readonly capabilities = [] as const;
   readonly hideOutput = true;
@@ -66,68 +69,47 @@ export class ExitPlanModeTool extends BaseTool {
       };
     }
 
+    let response: PlanApprovalResponse;
     try {
-      // Request user approval (blocks until response)
-      const response = await planModeManager.requestApproval();
-
-      // Exit plan mode regardless of response
-      planModeManager.exitPlanMode();
-
-      // Invalidate tool definitions cache to restore full tool access
-      const toolManager = registry.get('tool_manager');
-      if (toolManager) {
-        toolManager.clearDefinitionsCache();
-      }
-
-      logger.debug(`[ExitPlanModeTool] Plan mode exited, approval: ${response.choice}`);
-
-      switch (response.choice) {
-        case 'approve':
-          return {
-            success: true,
-            error: '',
-            content: 'Plan approved. Proceed with implementation.',
-            system_reminder: 'The user has approved your plan. Proceed with implementation following the plan you wrote.',
-          };
-
-        case 'approve_clear_context':
-          return {
-            success: true,
-            error: '',
-            content: 'Plan approved with context clearing. Proceed with implementation.',
-            system_reminder: 'The user has approved your plan and requested context clearing. Proceed with implementation following the plan you wrote.',
-            _requestCompaction: true,
-          };
-
-        case 'feedback':
-          return {
-            success: true,
-            error: '',
-            content: `User provided feedback on your plan:\n\n${response.feedback || '(no feedback text)'}`,
-            system_reminder: `The user wants you to revise the plan based on their feedback: "${response.feedback || '(no feedback text)'}". You can enter plan mode again to make revisions.`,
-          };
-
-        default:
-          return {
-            success: true,
-            error: '',
-            content: 'Plan mode exited.',
-          };
-      }
+      // Blocks until the user answers. Only an approval ends plan mode: a plan
+      // that is turned down, or an interrupted request, must not unlock editing.
+      response = await planModeManager.requestApproval();
     } catch (error) {
-      // On error, still exit plan mode
-      planModeManager.exitPlanMode();
-
-      const toolManager = registry.get('tool_manager');
-      if (toolManager) {
-        toolManager.clearDefinitionsCache();
-      }
-
       return {
         success: false,
-        error: `Plan approval failed: ${error instanceof Error ? error.message : String(error)}`,
+        error: `Plan approval failed: ${formatError(error)}`,
         error_type: 'system_error',
       };
     }
+    logger.debug(`[ExitPlanModeTool] Plan answer: ${response.choice}`);
+
+    if (response.choice === 'reject') throw new PlanRejectedError();
+    if (response.choice === 'feedback') {
+      return {
+        success: true,
+        error: '',
+        content: `The user wants changes to the plan:\n\n${response.feedback}`,
+        system_reminder:
+          'Plan mode is still active. Revise the plan with write-plan based on this feedback, then call exit-plan-mode again.',
+      };
+    }
+
+    planModeManager.exitPlanMode();
+    // Restore full tool access for the next request.
+    registry.get('tool_manager')?.clearDefinitionsCache();
+    return response.choice === 'approve'
+      ? {
+          success: true,
+          error: '',
+          content: 'Plan approved. Proceed with implementation.',
+          system_reminder: 'The user has approved your plan. Proceed with implementation following the plan you wrote.',
+        }
+      : {
+          success: true,
+          error: '',
+          content: 'Plan approved with context clearing. Proceed with implementation.',
+          system_reminder: 'The user has approved your plan and requested context clearing. Proceed with implementation following the plan you wrote.',
+          _requestCompaction: true,
+        };
   }
 }

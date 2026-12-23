@@ -1,4 +1,5 @@
 import { PERMISSION_MODES, type PermissionMode } from '../../security/PermissionMode.js';
+import { PermissionChoice } from '@agent/TrustManager.js';
 import type { PermissionDecision } from '@shared/index.js';
 
 export const permissionModeLabel = (mode: PermissionMode): string =>
@@ -7,6 +8,16 @@ export const permissionModeLabel = (mode: PermissionMode): string =>
     auto: 'Auto',
     'allow-all': 'Allow-all',
   })[mode];
+
+/** `agent` is the delegate that is asking, when it is not Ally itself. */
+export const permissionChoiceLabel = (choice: PermissionChoice, agent = 'Ally'): string =>
+  ({
+    [PermissionChoice.ALLOW]: 'Allow',
+    [PermissionChoice.ALWAYS_ALLOW]: 'Allow this target',
+    [PermissionChoice.ALLOW_TASK]: 'Allow this tool until the task ends',
+    [PermissionChoice.DENY]: 'Deny',
+    [PermissionChoice.INSTRUCT]: `Tell ${agent} what to do instead…`,
+  })[choice];
 
 /** The shortcut follows requested mode so an Auto fallback is never a hidden toggle. */
 export function nextPermissionMode(mode: PermissionMode): PermissionMode {

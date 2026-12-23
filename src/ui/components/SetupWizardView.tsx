@@ -3,7 +3,7 @@ import { publicConfigPatch } from '@config/metadata.js';
 import { PERMISSION_MODES, type PermissionMode } from '../../security/PermissionMode.js';
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, useInput } from 'ink';
+import { Text } from 'ink';
 import { SetupWizard, type SetupConfig } from '@services/SetupWizard.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { ProviderModel } from '@llm/ProviderAdapter.js';
@@ -15,6 +15,7 @@ import { UI_COLORS } from '../constants/colors.js';
 import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
+import { useKeys } from '../keys/KeyRouter.js';
 import { truncateAnsiToWidth } from '@utils/terminalText.js';
 import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
 import { ActivityEventType } from '@shared/index.js';
@@ -232,75 +233,60 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
       saveInProgress.current = false;
     }
   };
-  const cancel = () => {
-    if (saveInProgress.current) return;
-    if (step === 'complete') {
-      complete();
-      return;
-    }
-    request.current?.abort();
-    onSkip?.();
-  };
   const textStep = step === 'endpoint' || step === 'credentials' || step === 'manual';
-  useInput((input, key) => {
-    if (key.eventType === 'release') return;
-    if (activated.current) {
-      if (key.return || key.escape || (key.ctrl && input === 'c')) complete();
-      return;
-    }
-    if (key.ctrl && input === 'c' && !textStep) {
-      cancel();
-      return;
-    }
-    if (key.escape && !textStep) {
-      back();
-      return;
-    }
-    if (textStep || step === 'saving') return;
-    const move = (value: number, maximum: number) => Math.max(0, Math.min(maximum, value + (key.upArrow ? -1 : 1)));
+  const confirm = () => {
     if (step === 'provider') {
-      if (key.upArrow || key.downArrow) setProviderIndex(index => move(index, MODEL_PROVIDERS.length - 1));
-      if (key.return) {
-        if (connectionProvider.current !== provider.value) {
-          const same = provider.value === initial.provider;
-          const value = same ? initial.endpoint : provider.endpoint;
-          setEndpoint(value);
-          setApiKey(same ? (initial.api_key ?? '') : '');
-          setCursor(value.length);
-          connectionProvider.current = provider.value;
-        } else setCursor(endpoint.length);
-        go('endpoint');
-      }
+      if (connectionProvider.current !== provider.value) {
+        const same = provider.value === initial.provider;
+        const value = same ? initial.endpoint : provider.endpoint;
+        setEndpoint(value);
+        setApiKey(same ? (initial.api_key ?? '') : '');
+        setCursor(value.length);
+        connectionProvider.current = provider.value;
+      } else setCursor(endpoint.length);
+      go('endpoint');
     } else if (step === 'model') {
-      if (key.upArrow || key.downArrow) setModelIndex(index => move(index, models.length));
-      if (key.return) {
-        if (modelIndex === models.length) {
-          setCursor(model.length);
-          go('manual');
-        } else void checkModel(models[modelIndex]!.name);
+      if (modelIndex === models.length) {
+        setCursor(model.length);
+        go('manual');
+      } else void checkModel(models[modelIndex]!.name);
+    } else if (step === 'context') go('permissions');
+    else if (step === 'discovery-error' || step === 'unverified') {
+      if (choice === 0) {
+        if (step === 'discovery-error') void discover();
+        else void checkModel(model);
+      } else if (choice === 1) back();
+      else if (step === 'unverified') go('context');
+      else {
+        setCursor(model.length);
+        go('manual');
       }
-    } else if (step === 'context') {
-      if (key.upArrow || key.downArrow) setContextIndex(index => move(index, contextOptions.length - 1));
-      if (key.return) go('permissions');
-    } else if (step === 'discovery-error' || step === 'unverified') {
-      if (key.upArrow || key.downArrow) setChoice(index => move(index, 2));
-      if (key.return) {
-        if (choice === 0) {
-          if (step === 'discovery-error') void discover();
-          else void checkModel(model);
-        } else if (choice === 1) back();
-        else if (step === 'unverified') go('context');
-        else {
-          setCursor(model.length);
-          go('manual');
-        }
-      }
-    } else if (step === 'permissions') {
-      if (key.upArrow || key.downArrow)
-        setPermissionMode(PERMISSION_MODES[move(PERMISSION_MODES.indexOf(permissionMode), 2)]!);
-      if (key.return) go('review');
-    } else if (step === 'review' && key.return) void save();
-    else if (step === 'complete' && key.return) complete();
+    } else if (step === 'permissions') go('review');
+    else if (step === 'review') void save();
+  };
+  const moveBy = (delta: 1 | -1) => {
+    const move = (value: number, maximum: number) => Math.max(0, Math.min(maximum, value + delta));
+    if (step === 'provider') setProviderIndex(index => move(index, MODEL_PROVIDERS.length - 1));
+    else if (step === 'model') setModelIndex(index => move(index, models.length));
+    else if (step === 'context') setContextIndex(index => move(index, contextOptions.length - 1));
+    else if (step === 'discovery-error' || step === 'unverified') setChoice(index => move(index, 2));
+    else if (step === 'permissions')
+      setPermissionMode(mode => PERMISSION_MODES[move(PERMISSION_MODES.indexOf(mode), PERMISSION_MODES.length - 1)]!);
+  };
+  useKeys('surface', action => {
+    // Saved settings are already in use, so leaving now always completes.
+    if (activated.current) {
+      if (action !== 'select' && action !== 'back') return false;
+      complete();
+      return true;
+    }
+    switch (action) {
+      case 'up': moveBy(-1); return true;
+      case 'down': moveBy(1); return true;
+      case 'select': confirm(); return true;
+      case 'back': back(); return true;
+      default: return false;
+    }
   });
 
   const submitText = (value: string) => {
@@ -349,12 +335,10 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
         : step === 'discovering' || step === 'checking'
           ? [
               { key: 'esc', label: 'stop check' },
-              { key: 'ctrl+c', label: 'leave' },
             ]
           : [
               { key: 'enter', label: step === 'review' ? (error ? 'retry save' : 'save') : 'continue' },
-              { key: 'esc', label: 'back' },
-              { key: 'ctrl+c', label: 'leave' },
+              { key: 'esc', label: step === 'provider' ? 'close' : 'back' },
             ];
   return (
     <InteractiveSurface
@@ -401,15 +385,6 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
             cursorPosition={cursor}
             onCursorChange={setCursor}
             onSubmit={submitText}
-            onEscape={back}
-            onCtrlC={cancel}
-            onKeyPressCapture={(input, key) => {
-              if (key.ctrl && input === 'c') {
-                cancel();
-                return true;
-              }
-              return false;
-            }}
             mask={step === 'credentials' ? '*' : undefined}
             multiline={false}
             maxVisibleRows={1}

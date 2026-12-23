@@ -15,9 +15,8 @@ import type { PermissionMode } from '../../security/PermissionMode.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { useBottomLayout } from './BottomAlignedLayout.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
-import { useForceQuit } from '../hooks/useForceQuit.js';
 import { usePromptDraft, type PromptDraft } from '../hooks/usePromptDraft.js';
-import { Box, useInput, useApp, type Key } from 'ink';
+import { Box } from 'ink';
 import { TextInput } from './TextInput.js';
 import { ImageStrip } from './ImageStrip.js';
 import { useAttachedImages } from '../hooks/useAttachedImages.js';
@@ -32,6 +31,8 @@ import { attachDroppedImages, trailingImageTokenLength } from '@services/ImageAt
 import { Agent } from '@agent/Agent.js';
 import { IMAGE_PREVIEW, UI_DELAYS } from '@config/constants.js';
 import { UI_COLORS } from '../constants/colors.js';
+import { useKeyGuard, useKeys } from '../keys/KeyRouter.js';
+import { interruptTurn, isTurnRunning } from '../utils/interruptTurn.js';
 import { classifyPaths } from '@utils/pathUtils.js';
 import { applyCompletionToInput, type CompletionApplicationOptions } from '../utils/completionUtils.js';
 import {
@@ -53,8 +54,6 @@ interface InputPromptProps {
   onBackgroundAndSubmit?: InputPromptProps['onSubmit'];
   onRecallFollowUp?: () => string | undefined;
   conversationReadOnly?: boolean;
-  /** Whether input is currently active/enabled */
-  isActive?: boolean;
 
   // ===== Background-agent fleet navigation =====
   /** Whether the fleet list below the prompt currently has keyboard focus */
@@ -77,8 +76,6 @@ interface InputPromptProps {
   onExitAgent?: () => void;
   /** Background running foreground shell commands (Ctrl+B) */
   onBackgroundCommand?: () => void;
-  /** Toggle tool details in the conversation (Ctrl+O) */
-  onToggleToolOutput?: () => void;
   /** Kill the selected fleet agent (index over [main, ...agents]; excludes main) */
   onKillAgent?: (selectedIndex: number) => void;
   /** Placeholder text to show when empty */
@@ -97,8 +94,6 @@ interface InputPromptProps {
   prefillText?: string;
   /** Callback when prefill is consumed */
   onPrefillConsumed?: () => void;
-  /** Callback when exit confirmation state changes */
-  onExitConfirmationChange?: (isWaitingForConfirmation: boolean) => void;
   /** Conversation-owned editing state, retained while a modal or another agent is selected. */
   draft?: PromptDraft;
   onDraftChange?: (draft: PromptDraft) => void;
@@ -121,7 +116,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   onBackgroundAndSubmit,
   onRecallFollowUp,
   conversationReadOnly = false,
-  isActive = true,
   fleetFocused = false,
   fleetCount = 0,
   fleetSelectedIndex = 0,
@@ -132,7 +126,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   onExitFleet,
   onExitAgent,
   onBackgroundCommand,
-  onToggleToolOutput,
   onKillAgent,
   placeholder = 'Type a message...',
   commandHistory,
@@ -142,7 +135,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   agent,
   prefillText,
   onPrefillConsumed,
-  onExitConfirmationChange,
   draft,
   onDraftChange,
   permissionMode = 'manual',
@@ -151,8 +143,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
 }) => {
   const bottomLayout = useBottomLayout();
   const terminalRows = useTerminalRows();
-  const { exit } = useApp();
-  useForceQuit(isActive);
   const { buffer, cursorPosition, bufferRef, cursorPositionRef, updateBuffer, setCursorPosition } = usePromptDraft(
     draft,
     onDraftChange
@@ -172,7 +162,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     }
   }, [prefillText, updateBuffer, setCursorPosition]);
 
-  // Use refs for agent and activityStream to avoid stale closures in useInput
+  // Use refs for agent and activityStream to avoid stale closures in key handlers
   // This is critical for interrupt handling - a stale agent reference can cause
   // USER_INTERRUPT_INITIATED to fire but AGENT_END to never fire, leaving UI stuck
   const agentRef = useRef(agent);
@@ -238,14 +228,12 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   const escCountRef = useRef(0);
   const escTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Exit confirmation mechanism (Ctrl+C on empty buffer - 1s to confirm)
-  const [isWaitingForExitConfirmation, setIsWaitingForExitConfirmation] = useState(false);
-  const exitConfirmationTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Notify parent when exit confirmation state changes
+  // An emptied draft starts over, also when it was cleared from outside.
   useEffect(() => {
-    onExitConfirmationChange?.(isWaitingForExitConfirmation);
-  }, [isWaitingForExitConfirmation, onExitConfirmationChange]);
+    if (buffer !== '') return;
+    setHistoryIndex(-1);
+    dismissCompletions();
+  }, [buffer, dismissCompletions]);
 
   // A replacement provider must invalidate in-flight completion results.
   useEffect(
@@ -432,6 +420,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
    * Submit input
    */
   const resetInputState = () => {
+    bottomLayout?.transcript.current?.followLatest();
     completionRequestIdRef.current++;
     updateBuffer('');
     setCursorPosition(0);
@@ -479,8 +468,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     (background && onBackgroundAndSubmit ? onBackgroundAndSubmit : followUp && onFollowUp ? onFollowUp : onSubmit)(trimmed, Object.keys(mentions).length > 0 ? mentions : undefined);
   };
 
-  const textInputActive = isActive && !fleetFocused;
-
   /**
    * Handle value changes from TextInput
    */
@@ -496,8 +483,6 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
 
   /** Dropped or pasted image paths become inline [Image #n] attachments. */
   const handlePaste = (text: string): string | undefined => {
-    // Transcript search owns text input while it is open.
-    if (!showCompletions && bottomLayout?.handleHistoryKey(text, {})) return '';
     // Shell commands need the path itself.
     if (conversationReadOnly || bufferRef.current.startsWith('!')) return undefined;
     const history = agentRef.current?.getMessages?.() ?? [];
@@ -541,55 +526,15 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     }
   };
 
-  /**
-   * Handle Ctrl+C on empty buffer from TextInput
-   * First press starts exit confirmation, second press within 1s exits
-   */
-  const handleCtrlC = () => {
-    if (isWaitingForExitConfirmation) {
-      // Second Ctrl+C within 1 second - quit
-      exit();
-      return;
-    }
-
-    // First Ctrl+C on empty buffer - start confirmation timer
-    setIsWaitingForExitConfirmation(true);
-
-    // Clear any existing timer
-    if (exitConfirmationTimerRef.current) {
-      clearTimeout(exitConfirmationTimerRef.current);
-    }
-
-    // Set 1-second timer to reset confirmation
-    exitConfirmationTimerRef.current = setTimeout(() => {
-      setIsWaitingForExitConfirmation(false);
-      exitConfirmationTimerRef.current = null;
-    }, 1000);
-  };
-
   useEffect(
     () => () => {
       completionRequestIdRef.current++;
       if (escTimerRef.current) clearTimeout(escTimerRef.current);
-      if (exitConfirmationTimerRef.current) clearTimeout(exitConfirmationTimerRef.current);
     },
     []
   );
 
   const handlePromptEscape = () => {
-    if (isWaitingForExitConfirmation) {
-      if (exitConfirmationTimerRef.current) clearTimeout(exitConfirmationTimerRef.current);
-      exitConfirmationTimerRef.current = null;
-      setIsWaitingForExitConfirmation(false);
-      return;
-    }
-    // Dismissal is local and non-destructive. It never interrupts a running
-    // agent on the same keypress.
-    if (showCompletions) {
-      dismissCompletions();
-      return;
-    }
-
     if (conversationReadOnly) {
       onExitAgent?.();
       return;
@@ -603,21 +548,9 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
       return;
     }
 
-    if (currentAgentRef?.isProcessing() || currentAgentRef?.getInputQueue?.().isExecuting()) {
+    if (currentAgentRef && isTurnRunning(currentAgentRef)) {
       logger.debug('[INPUT] Escape - interrupting main agent');
-      currentActivityStream?.emit({
-        id: `user-interrupt-${Date.now()}`,
-        type: ActivityEventType.USER_INTERRUPT_INITIATED,
-        timestamp: Date.now(),
-        data: {},
-      });
-      currentAgentRef.getSession().cancel();
-      currentActivityStream?.emit({
-        id: `interrupt-${Date.now()}`,
-        type: ActivityEventType.INTERRUPT_ALL,
-        timestamp: Date.now(),
-        data: {},
-      });
+      interruptTurn(currentAgentRef, currentActivityStream);
       return;
     }
     if (currentActivityStream) {
@@ -640,149 +573,90 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     }
   };
 
-  /**
-   * Synchronous key arbitration for the live editor. Returning true guarantees
-   * TextInput will not also move its cursor or mutate its buffer for this key.
-   */
-  const handleEditorKeyCapture = (_input: string, key: Key): boolean => {
-    if (!showCompletions && bottomLayout?.handleHistoryKey(_input, key)) return true;
-    if (key.ctrl && _input === 'b' && onBackgroundCommand) {
-      onBackgroundCommand();
-      return true;
+  const moveCompletion = (update: (index: number) => number): boolean => {
+    updateCompletionIndex(update);
+    return true;
+  };
+  const pageCompletion = (delta: number) =>
+    moveCompletion(index => Math.max(0, Math.min(completions.length - 1, index + delta)));
+  useKeys('completion', action => {
+    switch (action) {
+      case 'up': return moveCompletion(index => moveCompletionSelection(index, completions.length, -1));
+      case 'down': return moveCompletion(index => moveCompletionSelection(index, completions.length, 1));
+      case 'pageUp': return pageCompletion(-8);
+      case 'pageDown': return pageCompletion(8);
+      case 'accept': void acceptCompletion('enter'); return true;
+      case 'complete': void acceptCompletion('tab'); return true;
+      // Dismissal never interrupts a running agent on the same press.
+      case 'dismiss': dismissCompletions(); return true;
+      default: return false;
     }
-    if (key.ctrl && key.return && onBackgroundAndSubmit) {
-      handleSubmit(bufferRef.current, false, true);
-      return true;
-    }
-    // Ink 4 strips the ESC prefix from Alt+Enter but leaves return=false.
-    if ((key.meta && key.return) || (_input === '\r' && !key.return)) {
-      if (onFollowUp) handleSubmit(bufferRef.current, true);
-      return true;
-    }
-    if (key.meta && key.upArrow && onRecallFollowUp && !bufferRef.current) {
-      const recalled = onRecallFollowUp();
-      if (recalled !== undefined) {
-        updateBuffer(recalled);
-        setCursorPosition(recalled.length);
-      }
-      return true;
-    }
-    if (showCompletions) {
-      if (key.upArrow) {
-        updateCompletionIndex(index => moveCompletionSelection(index, completions.length, -1));
-        return true;
-      }
-      if (key.downArrow) {
-        updateCompletionIndex(index => moveCompletionSelection(index, completions.length, 1));
-        return true;
-      }
-      if (key.pageUp || key.pageDown) {
-        const delta = key.pageUp ? -8 : 8;
-        updateCompletionIndex(index => Math.max(0, Math.min(completions.length - 1, index + delta)));
-        return true;
-      }
-      if (key.return && !key.shift) {
-        void acceptCompletion('enter');
-        return true;
-      }
-    }
+  }, showCompletions);
 
-    if (key.downArrow && fleetCount > 0 && buffer.length === 0 && onEnterFleet) {
-      onEnterFleet();
-      return true;
+  // The fleet list has the focus, but the prompt stays on screen.
+  useKeys('fleet', action => {
+    switch (action) {
+      case 'up':
+        if (fleetSelectedIndex <= 0) onExitFleet?.();
+        else onFleetNavigate?.(fleetSelectedIndex - 1);
+        return true;
+      // Rows are [main, ...agents].
+      case 'down': onFleetNavigate?.(Math.min(fleetCount, fleetSelectedIndex + 1)); return true;
+      case 'open': onEnterAgent?.(fleetSelectedIndex); return true;
+      case 'stop': if (fleetSelectedIndex > 0) onKillAgent?.(fleetSelectedIndex); return true;
+      case 'background': onBackgroundCommand?.(); return true;
+      case 'leave': onExitFleet?.(); return true;
+      default: return false;
     }
+  }, fleetFocused);
 
-    if (key.upArrow) {
-      if (shouldNavigateHistoryPrevious(buffer, cursorPosition, historyIndex !== -1)) {
+  // Ahead of the editor. Up and Down are left to it inside a multi-line draft.
+  useKeyGuard('composer', action => {
+    switch (action) {
+      case 'background':
+        onBackgroundCommand?.();
+        return true;
+      case 'backgroundAndSend':
+        handleSubmit(bufferRef.current, false, true);
+        return true;
+      case 'queue':
+        if (onFollowUp) handleSubmit(bufferRef.current, true);
+        return true;
+      case 'recall': {
+        const recalled = bufferRef.current ? undefined : onRecallFollowUp?.();
+        if (recalled !== undefined) {
+          updateBuffer(recalled);
+          setCursorPosition(recalled.length);
+        }
+        return true;
+      }
+      case 'up':
+        if (!shouldNavigateHistoryPrevious(buffer, cursorPosition, historyIndex !== -1)) return false;
         navigateHistoryPrevious();
         return true;
-      }
-      return false;
-    }
-
-    if (key.downArrow) {
-      if (historyIndex !== -1 || shouldNavigateHistoryNext(buffer, cursorPosition, false)) {
-        navigateHistoryNext();
+      case 'down':
+        if (fleetCount > 0 && buffer.length === 0 && onEnterFleet) {
+          onEnterFleet();
+          return true;
+        }
+        if (historyIndex !== -1 || shouldNavigateHistoryNext(buffer, cursorPosition, false)) {
+          navigateHistoryNext();
+          return true;
+        }
+        return shouldConsumeHistoryNextAtDraft(buffer, false);
+      case 'mode':
+        onPermissionModeCycle?.();
         return true;
-      }
-      if (shouldConsumeHistoryNextAtDraft(buffer, false)) return true;
-      return false;
-    }
-
-    if (key.tab) {
-      if (key.shift && onPermissionModeCycle) {
-        onPermissionModeCycle();
-        return true;
-      }
-      if (showCompletions) {
-        void acceptCompletion('tab');
-      } else {
+      case 'complete':
         void updateCompletions();
-      }
-      return true;
+        return true;
+      case 'interrupt':
+        handlePromptEscape();
+        return true;
+      default:
+        return false;
     }
-
-    if (key.escape) {
-      handlePromptEscape();
-      return true;
-    }
-
-    return false;
-  };
-
-  // Fleet focus and application shortcuts are separate from editor key capture.
-  useInput(
-    (input, key) => {
-      if (!isActive || key.eventType === 'release') return;
-
-      if (fleetFocused && key.ctrl && input === 'b') {
-        onBackgroundCommand?.();
-        return;
-      }
-
-      // ===== Background Agent Fleet Navigation =====
-      // A focus region (NOT a modal) that coexists with the live prompt.
-      if (fleetFocused && onFleetNavigate) {
-        const listSize = fleetCount + 1; // [main, ...agents]
-        if (key.upArrow) {
-          if (fleetSelectedIndex <= 0) {
-            onExitFleet?.(); // up past 'main' returns focus to the prompt
-          } else {
-            onFleetNavigate(Math.max(0, fleetSelectedIndex - 1));
-          }
-          return;
-        }
-        if (key.downArrow) {
-          onFleetNavigate(Math.min(listSize - 1, fleetSelectedIndex + 1));
-          return;
-        }
-        if (key.return) {
-          onEnterAgent?.(fleetSelectedIndex);
-          return;
-        }
-        // 'x' kills the selected agent (never the 'main' row at index 0).
-        if (input === 'x' && fleetSelectedIndex > 0) {
-          onKillAgent?.(fleetSelectedIndex);
-          return;
-        }
-        if (key.escape) {
-          onExitFleet?.();
-          return;
-        }
-        return; // block other keys while the fleet has focus
-      }
-
-      // ===== Ctrl+O: toggle tool details in the conversation =====
-      if (key.ctrl && input === 'o' && onToggleToolOutput) {
-        onToggleToolOutput();
-        return;
-      }
-
-      // Note: Exit confirmation (Ctrl+C on empty buffer) is now handled
-      // via TextInput's onCtrlC callback -> handleCtrlC
-    },
-    { isActive }
-  );
+  }, !fleetFocused);
 
   // Determine prompt style based on first character
   const isCommandMode = buffer.startsWith('/');
@@ -823,13 +697,10 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
         onValueChange={handleValueChange}
         cursorPosition={cursorPosition}
         onCursorChange={handleCursorChange}
-        onKeyPressCapture={handleEditorKeyCapture}
         transformPaste={handlePaste}
         trailingTokenLength={trailingImageTokenLength}
         onSubmit={handleTextInputSubmit}
-        onCtrlC={handleCtrlC}
-        isActive={textInputActive}
-        suppressVerticalNavigation={showCompletions || historyIndex !== -1}
+        isActive={!fleetFocused}
         multiline={true}
         placeholder={placeholder}
         bordered={prominent && terminalRows >= 14}

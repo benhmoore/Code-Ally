@@ -1437,7 +1437,7 @@ async function main() {
     }
     registry.registerInstance('trust_manager', trustManager);
 
-    // Wire up delegation name getter for INSTRUCT option in permission prompts
+    // Wire up the delegation name shown in permission prompts
     // Returns the agent display name when there's an active delegation (sub-agent running)
     trustManager.setActiveDelegationNameGetter(() => {
       const delegationManager = toolManager.getDelegationContextManager();
@@ -1646,7 +1646,7 @@ async function main() {
     }
 
     // Interactive mode - Render the Ink UI
-    // IMPORTANT: exitOnCtrlC must be false to allow custom Ctrl+C handling in InputPrompt
+    // IMPORTANT: exitOnCtrlC must be false to leave Ctrl+C to useInterruptKey
     inkUIStarted = true;
 
     // Set default terminal title

@@ -1,7 +1,8 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { render, Text } from 'ink';
+import { Text } from 'ink';
+import { render } from './helpers/keys.js';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PermissionPrompt, type PermissionRequest } from '../PermissionPrompt.js';
@@ -44,10 +45,8 @@ function mount(request: PermissionRequest, modelClient?: ModelClient, columns = 
         key={request.requestId}
         request={request}
         modelClient={modelClient}
-        selectedIndex={0}
         permissionMode="auto"
-        instructText=""
-        onInstructTextChange={() => {}}
+        onAnswer={() => {}}
       />
     </TerminalContext.Provider>
   );
@@ -192,10 +191,8 @@ describe('permission operation inspection', () => {
               <PermissionPrompt
                 request={{ ...base, requestId: 'compact', arguments: { working_dir: '/project' } }}
                 modelClient={{ send } as ModelClient}
-                selectedIndex={0}
                 permissionMode="manual"
-                instructText=""
-                onInstructTextChange={() => {}}
+                onAnswer={() => {}}
               />
             </>
           }
@@ -230,11 +227,9 @@ describe('permission operation inspection', () => {
       <TerminalContext.Provider value={deriveWidths(40, 12)}>
         <PermissionPrompt
           request={request}
-          selectedIndex={0}
           permissionMode="manual"
           requestedPermissionMode={requestedPermissionMode}
-          instructText=""
-          onInstructTextChange={() => {}}
+          onAnswer={() => {}}
         />
       </TerminalContext.Provider>
     );

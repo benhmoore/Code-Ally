@@ -5,7 +5,7 @@
  *
  * Purpose:
  * - Provides consistent footer layout with keyboard shortcuts
- * - Shows navigation hints (↑↓), action hint (Enter), and cancel hint (Esc/Ctrl+C)
+ * - Shows navigation hints (↑↓), action hint (Enter), and cancel hint (Esc)
  * - Keeps shortcut grammar and spacing consistent
  *
  * Usage:
@@ -30,6 +30,8 @@ export interface KeyboardHintFooterProps {
   permissionMode?: PermissionMode;
   /** Fully custom hints. Prefer this for non-standard workflows. */
   hints?: Array<{ key: string; label: string }>;
+  /** The keys do nothing yet. */
+  dimmed?: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ const KeyboardHintFooterComponent: React.FC<KeyboardHintFooterProps> = ({
   cancelText = 'cancel',
   permissionMode,
   hints,
+  dimmed = false,
 }) => {
   const resolvedHints = hints ?? [
     { key: `${UI_SYMBOLS.NAVIGATION.ARROW_UP}${UI_SYMBOLS.NAVIGATION.ARROW_DOWN}`, label: 'move' },
@@ -52,7 +55,7 @@ const KeyboardHintFooterComponent: React.FC<KeyboardHintFooterProps> = ({
 
   return (
     <Box marginTop={1}>
-      <Text>
+      <Text dimColor={dimmed}>
         {resolvedHints.map((hint, index) => (
           <React.Fragment key={`${hint.key}-${hint.label}`}>
             {index > 0 && <Text dimColor> {UI_SYMBOLS.SEPARATOR.MIDDLE_DOT} </Text>}

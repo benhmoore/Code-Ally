@@ -1,7 +1,8 @@
 /** Drags over a real conversation painted by Ink's production writer. */
 import React from 'react';
 import { EventEmitter } from 'node:events';
-import { Box, Text, render } from 'ink';
+import { Box, Text } from 'ink';
+import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TerminalInputStream } from '@utils/terminalInput.js';
 import type { Message, ToolCallState } from '@shared/index.js';

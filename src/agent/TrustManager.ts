@@ -60,15 +60,18 @@ export enum SensitivityTier {
 export type CommandPath = string | { command?: string; path?: string; files?: string[]; outside_cwd?: boolean } | null;
 
 /**
- * User permission choice
+ * What the user may answer to a permission request. The values are protocol
+ * identifiers; each front end words them itself.
  */
 export enum PermissionChoice {
-  ALLOW = 'Allow',
-  DENY = 'Deny',
-  ALWAYS_ALLOW = 'Allow This Target',
+  ALLOW = 'allow',
+  DENY = 'deny',
+  /** This exact file or command, for the session. */
+  ALWAYS_ALLOW = 'allow_target',
   /** The same tool, for ordinary operations, until the current task ends. */
-  ALLOW_TASK = 'Allow This Tool Until The Task Ends',
-  INSTRUCT = 'Tell Ally what to do differently',
+  ALLOW_TASK = 'allow_task',
+  /** Deny, and say what to do instead. */
+  INSTRUCT = 'instruct',
 }
 
 interface PendingPermission {
@@ -159,7 +162,7 @@ export class TrustManager {
   /**
    * Delegation info getter function
    * Returns the agent display name if there's an active delegation (sub-agent running)
-   * Used to decide whether to show INSTRUCT (with agent name) or DENY (no delegation)
+   * Sent with each request so the prompt can address the agent that is asking
    */
   private getActiveDelegationNameGetter?: () => string | undefined;
 
@@ -187,8 +190,7 @@ export class TrustManager {
       );
       // Reject any pending permission prompts when the user interrupts the
       // agent, so the awaiting tool unwinds immediately instead of hanging
-      // until the soft timeout. The UI clears the prompt separately on
-      // the same event (see useActivitySubscriptions).
+      // until the soft timeout.
       this.subscriptions.push(
         this.activityStream.subscribe(ActivityEventType.USER_INTERRUPT_INITIATED, () => {
           this.cancelAllPending();
@@ -444,17 +446,15 @@ export class TrustManager {
       throw new Error('ActivityStream is required for permission prompts');
     }
 
-    // Determine available options based on sensitivity
-    // Always show INSTRUCT option - user can press Escape to deny without instruction
-    const activeDelegationName = this.getActiveDelegationNameGetter?.();
-    const instructOption = activeDelegationName
-      ? `Tell ${activeDelegationName} what to do instead...`
-      : 'Tell Ally what to do instead...';
-    const options =
-      tier === SensitivityTier.EXTREMELY_SENSITIVE
-        ? [PermissionChoice.ALLOW, instructOption]
-        : [PermissionChoice.ALLOW, PermissionChoice.ALWAYS_ALLOW,
-          ...(this.isTaskGrantable(toolName, args, path) ? [PermissionChoice.ALLOW_TASK] : []), instructOption];
+    // Dangerous operations are approved one at a time.
+    const grantable = tier !== SensitivityTier.EXTREMELY_SENSITIVE;
+    const options = [
+      PermissionChoice.ALLOW,
+      ...(grantable ? [PermissionChoice.ALWAYS_ALLOW] : []),
+      ...(grantable && this.isTaskGrantable(toolName, args, path) ? [PermissionChoice.ALLOW_TASK] : []),
+      PermissionChoice.DENY,
+      PermissionChoice.INSTRUCT,
+    ];
 
     // Get user choice with event-based UI
     const choice = await this.showPermissionMenu(toolName, args, path, options, decisionReason, signal, explanation, onPrompt, workspaceRoot);
@@ -475,12 +475,8 @@ export class TrustManager {
         return true;
 
       case PermissionChoice.DENY:
-        throw new PermissionDeniedError(PERMISSION_MESSAGES.toolSpecificDenial(toolName));
-
       case PermissionChoice.INSTRUCT:
-        // INSTRUCT is handled in the UI layer (InputPrompt) which sends the instruction
-        // as an interjection and emits DENY. This case should be unreachable, but if
-        // reached, treat as DENY for safety.
+        // The instruction itself arrives as a message to the agent.
         throw new PermissionDeniedError(PERMISSION_MESSAGES.toolSpecificDenial(toolName));
 
       default:
@@ -643,14 +639,13 @@ export class TrustManager {
   }
 
   /**
-   * Show permission menu using ActivityStream events (Ink UI)
-   * Options can include PermissionChoice enum values or dynamic strings (e.g., "Tell Assistant what to do instead...")
+   * Ask over the activity stream and wait for the answer
    */
   private async showPermissionMenu(
     toolName: string,
     args: any,
     path: CommandPath | undefined,
-    options: (PermissionChoice | string)[],
+    options: PermissionChoice[],
     decisionReason?: string,
     signal?: AbortSignal,
     explanation?: PermissionDecision['explanation'],
@@ -719,6 +714,7 @@ export class TrustManager {
           decisionReason,
           explanation,
           options,
+          agentName: this.getActiveDelegationNameGetter?.(),
         },
       });
     });

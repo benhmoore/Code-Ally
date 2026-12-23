@@ -1,7 +1,8 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { Box, Text, render } from 'ink';
+import { Box, Text } from 'ink';
+import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { ConversationView } from '../ConversationView.js';

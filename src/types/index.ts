@@ -385,10 +385,14 @@ export enum ActivityEventType {
   TOOL_FORM_REQUEST = 'tool_form_request',
   TOOL_FORM_RESPONSE = 'tool_form_response',
   TOOL_FORM_CANCEL = 'tool_form_cancel',
+  /** The agent no longer needs the form. */
+  TOOL_FORM_DISMISSED = 'tool_form_dismissed',
   CONFIG_UPDATED = 'config_updated',
   PLAN_MODE_ENTERED = 'plan_mode_entered',
   PLAN_APPROVAL_REQUEST = 'plan_approval_request',
   PLAN_APPROVAL_RESPONSE = 'plan_approval_response',
+  /** The agent no longer needs the approval. */
+  PLAN_APPROVAL_DISMISSED = 'plan_approval_dismissed',
   SCHEDULED_TASKS_UPDATED = 'scheduled_tasks_updated',
 }
 

@@ -5,6 +5,8 @@ import { useBottomLayout } from './BottomAlignedLayout.js';
 import { FollowingLatest } from './CulledColumn.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useTranscriptSelection } from '../hooks/useTranscriptSelection.js';
+import { useKeyObserver, useKeys } from '../keys/KeyRouter.js';
+import { resolveAction } from '../keys/keymap.js';
 import type { Span } from '../utils/textSelection.js';
 import { stripAnsi } from '@utils/terminalText.js';
 
@@ -244,47 +246,58 @@ export function TranscriptViewport<T extends { key: string }>({
       },
     };
     selection.afterLayout();
-    layout.historyHandler.current = (input, key, lines) => {
-      if (!key.pageUp && !key.pageDown && !(key.ctrl && input === 'o')) selection.clear();
-      if (key.escape && (browsing || query !== null)) {
-        followLatest();
-        return true;
-      }
-      if (key.ctrl && input === 'o') return false;
-      if (key.ctrl && input === 'f') {
-        setQuery('');
+    layout.transcript.current = {
+      scroll: delta => {
+        // Scrolling from a match continues from there; otherwise search stays open at the end.
+        if (at || delta < 0) setQuery(null);
+        memory.resume = false;
+        memory.carry = scroll(memory.carry + delta);
+      },
+      followLatest,
+    };
+    return () => { layout.transcript.current = null; };
+  });
+
+  const find = () => {
+    setQuery('');
+    setMatch(0);
+    return true;
+  };
+  const step = (by: 1 | -1) => {
+    if (matches.length) setMatch(value => (value + by + matches.length) % matches.length);
+    return true;
+  };
+  const follow = () => {
+    layout?.transcript.current?.followLatest();
+    return true;
+  };
+  const page = (direction: 1 | -1) => {
+    layout?.transcript.current?.scroll(direction * Math.max(1, height - 1));
+    return true;
+  };
+  useKeyObserver(press => {
+    if (!press.key.pageUp && !press.key.pageDown && resolveAction('app', press) !== 'details') selection.clear();
+  });
+  useKeys('search', (action, { input, key, pasted }) => {
+    switch (action) {
+      case 'restart': return find();
+      case 'next': return step(1);
+      case 'previous': return step(-1);
+      case 'close': return follow();
+      case 'erase':
+        setQuery(value => Array.from(value ?? '').slice(0, -1).join(''));
         setMatch(0);
         return true;
-      }
-      if (key.pageUp || key.pageDown) {
-        const step = lines ?? Math.max(1, height - 1);
-        // Scrolling from a match continues from there; otherwise search stays open at the end.
-        if (at || key.pageUp) setQuery(null);
-        memory.resume = false;
-        memory.carry = scroll(memory.carry + (key.pageUp ? -step : step));
-        return true;
-      }
-      if (query !== null) {
-        if (key.ctrl && input === 'c') {
-          followLatest();
-        } else if (key.return || key.upArrow || key.downArrow) {
-          if (matches.length) setMatch(value =>
-            (value + (key.shift || key.downArrow ? -1 : 1) + matches.length) % matches.length);
-        } else if (key.backspace || key.delete) {
-          setQuery(value => Array.from(value ?? '').slice(0, -1).join(''));
-          setMatch(0);
-        } else if (input && !key.ctrl && !key.meta) {
-          setQuery(value => ((value ?? '') + stripAnsi(input).replace(/\p{Cc}/gu, '')).slice(0, 256));
-          setMatch(0);
-        }
-        return true;
-      }
-      // Drafting a reply keeps the passage it is about in view; sending it does not.
-      if (browsing && !key.shift && (key.return || input === '\r')) followLatest();
-      return false;
-    };
-    return () => { layout.historyHandler.current = null; };
-  });
+    }
+    if (key.pageUp || key.pageDown || key.ctrl || key.meta || !(pasted || input)) return false;
+    setQuery(value => ((value ?? '') + stripAnsi(input).replace(/\p{Cc}/gu, '')).slice(0, 256));
+    setMatch(0);
+    return true;
+  }, query !== null);
+  useKeys('browsing', action => action === 'latest' && follow(), browsing);
+  // Search starts from the composer, so it cannot open behind a dialog that would take its text.
+  useKeys('composer', action => action === 'find' && find());
+  useKeys('transcript', action => action === 'pageUp' ? page(-1) : action === 'pageDown' && page(1));
 
   const items = entries.slice(start, end).map((entry, offset) => {
     const above = browsing && start + offset < index;

@@ -1,18 +1,15 @@
+/** Render the surface the user opened, with one keyboard owner. */
 import type { CommandHandler } from '@agent/CommandHandler.js';
 import { CommandMenu } from './CommandMenu.js';
 import { ConnectionManager } from './ConnectionManager.js';
-/** Render the top modal with one status boundary and one keyboard owner. */
-import type { PermissionMode } from '../../security/PermissionMode.js';
-import type { ModelClient } from '../../llm/ModelClient.js';
 import React from 'react';
-import { Box } from 'ink';
 import { ActivityEventType } from '@shared/index.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { useModalActivation, type ModalChoice } from '../hooks/useModalActivation.js';
-import type { ModalState } from '../hooks/useModalState.js';
+import type { ModalEntry, ModalState } from '../hooks/useModalState.js';
 import { useRewindPreview } from '../hooks/useRewindPreview.js';
-import { ModalKeyboardInput } from './ModalKeyboardInput.js';
+import { useSelectionKeys, type ListSelection } from '../keys/useSelectionKeys.js';
 import { SetupWizardView } from './SetupWizardView.js';
 import { ProjectWizardView } from './ProjectWizardView.js';
 import { SessionSelector } from './SessionSelector.js';
@@ -26,30 +23,19 @@ import { RewindOptionsSelector } from './RewindOptionsSelector.js';
 import { UndoFileList } from './UndoFileList.js';
 import { UndoPrompt } from './UndoPrompt.js';
 import { LibraryClearConfirmation } from './LibraryClearConfirmation.js';
-import { ToolFormWizard } from './ToolFormWizard.js';
-import { PlanApprovalPrompt } from './PlanApprovalPrompt.js';
-import { PermissionPrompt } from './PermissionPrompt.js';
 
 interface ModalHostProps {
   commandHandler?: CommandHandler | null;
   runCommand?: (input: string) => Promise<void>;
   isChildSelected?: boolean;
-  permissionMode?: PermissionMode;
-  requestedPermissionMode?: PermissionMode;
-  onPermissionModeCycle?: () => void;
   modal: ModalState;
   activityStream: ActivityStream;
-  modelClient?: ModelClient;
-  status: React.ReactNode;
-  children: React.ReactNode;
-  onPermissionInstruct: (text: string) => void;
   reportError: (message: string) => void;
 }
 
-type Selection = NonNullable<React.ComponentProps<typeof ModalKeyboardInput>['selection']>;
 interface Presentation {
   content: React.ReactNode;
-  selection?: Selection;
+  selection?: ListSelection;
 }
 
 const press = (navigate: (index: number) => void, choice: ModalChoice) => (index: number) => {
@@ -62,7 +48,7 @@ function select(
   selectedIndex: number,
   navigate: (index: number) => void,
   choice: ModalChoice,
-  extras: Pick<Selection, 'createNew' | 'pageSize' | 'retry'> = {}
+  extras: Pick<ListSelection, 'createNew' | 'pageSize' | 'retry'> = {}
 ): Presentation {
   return {
     content,
@@ -75,14 +61,7 @@ export function ModalHost({
   commandHandler, runCommand, isChildSelected,
   modal,
   activityStream,
-  modelClient,
-  status,
-  children,
-  onPermissionInstruct,
   reportError,
-  permissionMode = 'manual',
-  requestedPermissionMode = permissionMode,
-  onPermissionModeCycle,
 }: ModalHostProps) {
   const rewind = useRewindPreview(
     modal.rewindRequest,
@@ -90,31 +69,8 @@ export function ModalHost({
     modal.setRewindOptionsRequest,
     reportError
   );
-  const activation = useModalActivation({ activityStream, modal, onRewindSelect: rewind.select, onPermissionInstruct });
+  const activation = useModalActivation({ activityStream, modal, onRewindSelect: rewind.select });
   const entry = modal.activeModal;
-  if (!entry) return children;
-  if (entry.kind === 'commandMenu') {
-    return <Box marginTop={1} flexDirection="column">
-      {status}
-      <CommandMenu key={entry.request.menu} request={entry.request} registry={ServiceRegistry.getInstance()}
-        handler={commandHandler} child={isChildSelected} runCommand={runCommand}
-        onClose={() => modal.setCommandMenu()} />
-    </Box>;
-  }
-  if (entry.kind === 'connections') {
-    return <Box marginTop={1} flexDirection="column">
-      {status}
-      <ConnectionManager add={entry.add} slot={entry.slot} registry={ServiceRegistry.getInstance()} onClose={() => modal.setConnectionsOpen(false)} />
-    </Box>;
-  }
-  if (entry.kind === 'mcp') {
-    return (
-      <Box marginTop={1} flexDirection="column">
-        {status}
-        <McpManager add={entry.add} registry={ServiceRegistry.getInstance()} onClose={() => modal.setMcpOpen(false)} />
-      </Box>
-    );
-  }
   const emit = (type: ActivityEventType, data: Record<string, unknown> = {}, id = `${type}_${Date.now()}`) => {
     try {
       activityStream.emit({ id, type, timestamp: Date.now(), data });
@@ -122,8 +78,27 @@ export function ModalHost({
       reportError(`Unable to answer dialog: ${String(error)}`);
     }
   };
-  const presentation = (): Presentation => {
+  const presentation = (entry: ModalEntry): Presentation => {
     switch (entry.kind) {
+      case 'commandMenu':
+        return {
+          content: (
+            <CommandMenu key={entry.request.menu} request={entry.request} registry={ServiceRegistry.getInstance()}
+              handler={commandHandler} child={isChildSelected} runCommand={runCommand}
+              onClose={() => modal.setCommandMenu()} />
+          ),
+        };
+      case 'connections':
+        return {
+          content: (
+            <ConnectionManager add={entry.add} slot={entry.slot} registry={ServiceRegistry.getInstance()}
+              onClose={() => modal.setConnectionsOpen(false)} />
+          ),
+        };
+      case 'mcp':
+        return {
+          content: <McpManager add={entry.add} registry={ServiceRegistry.getInstance()} onClose={() => modal.setMcpOpen(false)} />,
+        };
       case 'setupWizard':
         return {
           content: (
@@ -311,91 +286,9 @@ export function ModalHost({
           modal.setUndoSelectedIndex,
           activation.undo
         );
-      case 'toolForm': {
-        const request = entry.queue[0];
-        if (!request) return { content: null };
-        return {
-          content: (
-            <ToolFormWizard
-              request={request}
-              fieldIndex={entry.fieldIndex}
-              values={entry.values}
-              errors={entry.errors}
-              queueLength={entry.queue.length}
-              onFieldIndexChange={modal.setToolFormFieldIndex}
-              onValueChange={modal.setToolFormValue}
-              onErrorChange={modal.setToolFormError}
-              onComplete={data =>
-                emit(ActivityEventType.TOOL_FORM_RESPONSE, {
-                  requestId: request.requestId,
-                  callId: request.callId,
-                  data,
-                })
-              }
-              onCancel={() =>
-                emit(ActivityEventType.TOOL_FORM_CANCEL, {
-                  requestId: request.requestId,
-                  callId: request.callId,
-                  toolName: request.toolName,
-                })
-              }
-            />
-          ),
-        };
-      }
-      case 'planApproval':
-        return select(
-          <PlanApprovalPrompt
-            request={entry.request}
-            selectedIndex={entry.selectedIndex}
-            feedbackText={entry.feedbackText}
-            onFeedbackTextChange={modal.setPlanApprovalFeedbackText}
-            cursorPosition={entry.cursorPosition}
-            onCursorChange={modal.setPlanApprovalCursorPosition}
-            onOptionPress={press(modal.setPlanApprovalSelectedIndex, activation.planApproval)}
-          />,
-          3,
-          entry.selectedIndex,
-          modal.setPlanApprovalSelectedIndex,
-          activation.planApproval
-        );
-      case 'permission': {
-        const request = entry.queue[0];
-        if (!request) return { content: null };
-        return select(
-          <PermissionPrompt
-            key={request.requestId}
-            request={request}
-            modelClient={modelClient}
-            selectedIndex={entry.selectedIndex}
-            visible
-            permissionMode={permissionMode}
-            requestedPermissionMode={requestedPermissionMode}
-            instructText={entry.instructText}
-            onInstructTextChange={modal.setPermissionInstructText}
-            cursorPosition={entry.cursorPosition}
-            onCursorChange={modal.setPermissionCursorPosition}
-            queueLength={entry.queue.length}
-            onOptionPress={press(modal.setPermissionSelectedIndex, activation.permission)}
-          />,
-          request.options.length,
-          entry.selectedIndex,
-          modal.setPermissionSelectedIndex,
-          activation.permission
-        );
-      }
     }
   };
-  const view = presentation();
-  return (
-    <Box marginTop={1} flexDirection="column">
-      {status}
-      {view.content}
-      <ModalKeyboardInput
-        selection={view.selection}
-        onNextPermission={entry.kind === 'permission' && entry.queue.length > 1 ? modal.rotatePermission : undefined}
-        onCyclePermissionMode={entry.kind === 'permission' ? onPermissionModeCycle : undefined}
-      />
-    </Box>
-  );
+  const view = entry && presentation(entry);
+  useSelectionKeys(view?.selection);
+  return view?.content;
 }

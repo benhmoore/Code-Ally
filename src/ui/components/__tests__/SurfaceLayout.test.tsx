@@ -1,6 +1,7 @@
 import React from 'react';
 import { EventEmitter } from 'events';
-import { render, Text } from 'ink';
+import { Text } from 'ink';
+import { render } from './helpers/keys.js';
 import { describe, expect, test } from 'vitest';
 import { ModelSelector } from '../ModelSelector.js';
 import { PromptLibrarySelector } from '../PromptLibrarySelector.js';

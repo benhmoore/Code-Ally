@@ -8,11 +8,14 @@
  */
 
 import React, { useState } from 'react';
-import { Box, useInput } from 'ink';
+import { Box } from 'ink';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { TextInput } from './TextInput.js';
 import { UI_COLORS } from '../constants/colors.js';
+import { useKeys } from '../keys/KeyRouter.js';
+
+const FIELDS = ['title', 'content', 'tags'] as const;
 
 interface PromptAddWizardProps {
   title: string;
@@ -50,42 +53,19 @@ export const PromptAddWizard: React.FC<PromptAddWizardProps> = ({
     }
   };
 
-  // Handle cancel from TextInput's onCtrlC (empty buffer)
-  const handleCtrlC = () => {
-    onCancel();
+  const focusBy = (step: 1 | -1) => {
+    onFieldFocus(FIELDS[(FIELDS.indexOf(focusedField) + step + FIELDS.length) % FIELDS.length]!);
+    return true;
   };
-
-  useInput((_input, key) => {
-    // The focused TextInput owns Escape and Ctrl+C.
-    if (key.eventType === 'release') return;
-
-    // Note: Ctrl+C is handled by TextInput (always active in this form)
-
-    // Submit on Enter (only if not in multiline content field)
-    // TextInput owns Enter and calls handleSubmit.
-
-    // Tab or Down: move to next field
-    if ((key.tab && !key.shift) || (key.downArrow && !key.shift && focusedField !== 'content')) {
-      if (focusedField === 'title') {
-        onFieldFocus('content');
-      } else if (focusedField === 'content') {
-        onFieldFocus('tags');
-      } else if (focusedField === 'tags') {
-        onFieldFocus('title');
-      }
-      return;
-    }
-
-    // Shift+Tab or Up: move to previous field
-    if ((key.tab && key.shift) || (key.upArrow && focusedField !== 'content')) {
-      if (focusedField === 'title') {
-        onFieldFocus('tags');
-      } else if (focusedField === 'content') {
-        onFieldFocus('title');
-      } else if (focusedField === 'tags') {
-        onFieldFocus('content');
-      }
-      return;
+  useKeys('surface', action => {
+    switch (action) {
+      case 'next': return focusBy(1);
+      case 'previous': return focusBy(-1);
+      // The content editor keeps the arrows, also at its first and last line.
+      case 'down': return focusedField !== 'content' && focusBy(1);
+      case 'up': return focusedField !== 'content' && focusBy(-1);
+      case 'back': onCancel(); return true;
+      default: return false;
     }
   });
 
@@ -110,8 +90,6 @@ export const PromptAddWizard: React.FC<PromptAddWizardProps> = ({
           cursorPosition={cursor}
           onCursorChange={setCursor}
           onSubmit={handleSubmit}
-          onEscape={onCancel}
-          onCtrlC={handleCtrlC}
           isActive={isFocused}
           multiline={isMultiline}
           placeholder={placeholder}

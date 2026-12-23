@@ -1,6 +1,7 @@
 /** Replays agent turns through Ink's production writer and checks how far the transcript moves. */
 import React from 'react';
-import { Box, Text, render } from 'ink';
+import { Box, Text } from 'ink';
+import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { ConversationPane } from '../ConversationPane.js';

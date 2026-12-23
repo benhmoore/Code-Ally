@@ -78,6 +78,27 @@ describe('TrustManager', () => {
     });
   });
 
+  it.each([
+    ['git push origin main', [PermissionChoice.ALLOW, PermissionChoice.ALWAYS_ALLOW]],
+    ['sudo rm -rf /var/tmp/x', [PermissionChoice.ALLOW]],
+  ])('always offers to deny, after the ways to allow (%s)', async (command, allowing) => {
+    const stream = new ActivityStream();
+    const trust = new TrustManager('manual', stream);
+    trust.setActiveDelegationNameGetter(() => 'explore');
+    const requested = vi.fn();
+    stream.subscribe(ActivityEventType.PERMISSION_REQUEST, event => {
+      requested(event.data);
+      stream.emit({ id: 'answer', timestamp: 0, type: ActivityEventType.PERMISSION_RESPONSE,
+        data: { requestId: event.data.requestId, choice: PermissionChoice.INSTRUCT } });
+    });
+    await expect(trust.checkPermission('bash', { command }, { command, path: process.cwd() }))
+      .rejects.toBeInstanceOf(PermissionDeniedError);
+    const { options, agentName } = requested.mock.calls[0]![0];
+    expect(options.filter((option: PermissionChoice) => option !== PermissionChoice.ALLOW_TASK))
+      .toEqual([...allowing, PermissionChoice.DENY, PermissionChoice.INSTRUCT]);
+    expect(agentName).toBe('explore');
+  });
+
   it('publishes a detached immutable audit that cannot change the enforced verdict', async () => {
     const tm = new TrustManager('auto');
     const decision = { toolName: 'write', verdict: 'deny', source: 'reviewer', reason: 'Contradicts the task', timestamp: 1 };

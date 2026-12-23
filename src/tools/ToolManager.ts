@@ -14,6 +14,7 @@ import { DuplicateDetector } from '../services/DuplicateDetector.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { logger } from '../services/Logger.js';
 import { validateToolName } from '../utils/namingValidation.js';
+import { isPermissionDeniedError } from '../security/PathSecurity.js';
 import { DelegationContextManager } from '../services/DelegationContextManager.js';
 
 export class ToolManager {
@@ -453,7 +454,8 @@ export class ToolManager {
 
       return result;
     } catch (error) {
-      // Propagate abort errors without wrapping
+      // Propagate refusals and aborts without wrapping
+      if (isPermissionDeniedError(error)) throw error;
       if (error instanceof Error && (error.name === 'AbortError' || error.message.includes('interrupted'))) {
         throw error;
       }

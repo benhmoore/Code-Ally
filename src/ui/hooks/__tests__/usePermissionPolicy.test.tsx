@@ -1,6 +1,7 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
-import { Box, render, Text } from 'ink';
+import { Box, Text } from 'ink';
+import { render } from '../../components/__tests__/helpers/keys.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { PermissionSnapshot } from '@services/PermissionPolicyService.js';

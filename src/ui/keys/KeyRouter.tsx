@@ -1,0 +1,160 @@
+/** The one listener for terminal input. It hands each key to a single owner. */
+import React, { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useInput, usePaste, type Key } from 'ink';
+import {
+  binds,
+  MODAL_SCOPES,
+  resolveAction,
+  SCOPES,
+  SCOPES_BEHIND_MODALS,
+  type Action,
+  type KeyPress,
+  type Scope,
+} from './keymap.js';
+
+/** Return true when the press is handled. */
+type KeyHandler<S extends Scope> = (action: Action<S> | undefined, press: KeyPress) => boolean;
+type Observer = (press: KeyPress) => void;
+
+interface Registration {
+  scope: Scope;
+  /** Asked from the highest. Guards run outside in, then handlers run inside out. */
+  depth: number;
+  handle: (press: KeyPress) => boolean;
+}
+
+class Router {
+  private readonly registrations = new Set<Registration>();
+  private readonly observers = new Set<Observer>();
+  private readonly listeners = new Set<() => void>();
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  register(registration: Registration): () => void {
+    this.registrations.add(registration);
+    this.listeners.forEach(listener => listener());
+    return () => {
+      this.registrations.delete(registration);
+      this.listeners.forEach(listener => listener());
+    };
+  }
+
+  observe(observer: Observer): () => void {
+    this.observers.add(observer);
+    return () => this.observers.delete(observer);
+  }
+
+  dispatch(press: KeyPress): void {
+    this.observers.forEach(observer => observer(press));
+    for (const scope of this.reachable()) if (this.send(scope, press)) return;
+  }
+
+  /** Offer a press to one scope only. */
+  readonly send = (scope: Scope, press: KeyPress): boolean =>
+    this.in(scope).some(registration => registration.handle(press));
+
+  /** The scope a chord belongs to right now, whether or not its owner has a use for it. */
+  owner(chord: string): Scope | undefined {
+    return this.reachable().find(scope => binds(scope, chord) && this.in(scope).length > 0);
+  }
+
+  private in(scope: Scope): Registration[] {
+    return [...this.registrations].filter(item => item.scope === scope).sort((a, b) => b.depth - a.depth);
+  }
+
+  private reachable(): readonly Scope[] {
+    const modal = SCOPES.find(scope => MODAL_SCOPES.has(scope) && this.in(scope).length > 0);
+    return modal ? [modal, ...SCOPES.filter(scope => SCOPES_BEHIND_MODALS.has(scope))] : SCOPES;
+  }
+}
+
+const RouterContext = createContext<Router | null>(null);
+/** Text fields belong to whatever they are shown in, which is the composer unless a KeyScope says otherwise. */
+const ScopeContext = createContext<{ scope: Scope; depth: number; active: boolean }>({ scope: 'composer', depth: 0, active: true });
+
+function useRouter(): Router {
+  const router = useContext(RouterContext);
+  if (!router) throw new Error('Keys are only available inside KeyRouter');
+  return router;
+}
+
+const NO_KEY = {} as Key;
+export const ESCAPE: KeyPress = { input: '', key: { escape: true } as Key };
+
+/** Control bytes that arrive together are separate keys. Tabs, newlines and erase are left as they came. */
+const CONTROL_BURST = /^[\x01-\x07\x0b\x0c\x0e-\x1a]{2,}$/;
+function presses(input: string, key: Key): KeyPress[] {
+  if (!CONTROL_BURST.test(input)) return [{ input, key }];
+  return Array.from(input, byte => ({ input: String.fromCharCode(byte.charCodeAt(0) + 96), key: { ...key, ctrl: true } }));
+}
+
+export function KeyRouter({ children }: { children: React.ReactNode }) {
+  const [router] = useState(() => new Router());
+  useInput((input, key) => {
+    if (key.eventType === 'release') return;
+    for (const press of presses(input, key)) router.dispatch(press);
+  });
+  usePaste(input => router.dispatch({ input, key: NO_KEY, pasted: true }));
+  return <RouterContext.Provider value={router}>{children}</RouterContext.Provider>;
+}
+
+/**
+ * Place the components inside in a scope, ahead of the component that renders
+ * it. Omit `scope` to stay in the surrounding one.
+ */
+export function KeyScope({ scope, active = true, children }: { scope?: Scope; active?: boolean; children: React.ReactNode }) {
+  const outer = useContext(ScopeContext);
+  const inner = useMemo(
+    () => ({ scope: scope ?? outer.scope, depth: outer.depth + 1, active: active && outer.active }),
+    [scope, active, outer]
+  );
+  return <ScopeContext.Provider value={inner}>{children}</ScopeContext.Provider>;
+}
+
+function useRegistration<S extends Scope>(scope: S, handle: KeyHandler<S>, active: boolean, guard: boolean): void {
+  const router = useRouter();
+  const context = useContext(ScopeContext);
+  // The latest handler is read at press time, so a registration outlives renders.
+  const latest = useRef(handle);
+  latest.current = handle;
+  const enabled = active && context.active;
+  const depth = guard ? Number.MAX_SAFE_INTEGER - context.depth : context.depth;
+  useLayoutEffect(() => {
+    if (!enabled) return undefined;
+    return router.register({ scope, depth, handle: press => latest.current(resolveAction(scope, press), press) });
+  }, [router, scope, depth, enabled]);
+}
+
+/** Own keys in a scope. Return true when handled; within a scope the innermost component is asked first. */
+export function useKeys<S extends Scope>(scope: S, handle: KeyHandler<S>, active = true): void {
+  useRegistration(scope, handle, active, false);
+}
+
+/** Like useKeys, but asked before the components inside. For a container that decides what may reach them. */
+export function useKeyGuard<S extends Scope>(scope: S, handle: KeyHandler<S>, active = true): void {
+  useRegistration(scope, handle, active, true);
+}
+
+/** See every press before it is routed, without being able to handle it. */
+export function useKeyObserver(observer: Observer): void {
+  const router = useRouter();
+  const latest = useRef(observer);
+  latest.current = observer;
+  useLayoutEffect(() => router.observe(press => latest.current(press)), [router]);
+}
+
+/** The scope this component's keys belong to. */
+export const useKeyScope = (): Scope => useContext(ScopeContext).scope;
+
+/** Hand a press to one scope, past the usual order. */
+export const useSendKey = (): Router['send'] => useRouter().send;
+
+/** The scope a chord would go to now, for hints that must not promise what the key will not do. */
+export function useKeyOwner(chord: string): Scope | undefined {
+  const router = useRouter();
+  const snapshot = () => router.owner(chord);
+  return useSyncExternalStore(router.subscribe, snapshot, snapshot);
+}

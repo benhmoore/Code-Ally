@@ -11,11 +11,12 @@
  */
 
 import React, { useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text } from 'ink';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { getProjectInstructionsFile } from '../../config/paths.js';
 import { UI_COLORS } from '../constants/colors.js';
+import { useKeys } from '../keys/KeyRouter.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { TextInput } from './TextInput.js';
@@ -125,58 +126,16 @@ export const ProjectWizardView: React.FC<ProjectWizardViewProps> = ({ onComplete
     generateAllyFile();
   };
 
-  // Steps where TextInput is active (handles its own Ctrl+C)
-  const isTextInputStep = step !== WizardStep.WELCOME &&
-                          step !== WizardStep.GENERATING &&
-                          step !== WizardStep.COMPLETED;
-
-  // Handle skip from TextInput's onCtrlC (empty buffer)
-  const handleCtrlC = () => {
-    if (onSkip) {
-      onSkip();
-    }
-  };
-
-  // Handle keyboard input for non-text-input steps
-  useInput((input, key) => {
-    // TextInput owns Escape while an editor is active.
-    if (key.eventType === 'release') return;
-    if (key.escape && !isTextInputStep) {
-      if (onSkip) {
-        onSkip();
-      }
-      return;
-    }
-
-    // Ctrl+C - only handle for non-TextInput steps (TextInput handles its own)
-    if (key.ctrl && input === 'c' && !isTextInputStep) {
-      if (onSkip) {
-        onSkip();
-      }
-      return;
-    }
-
-    if (step === WizardStep.WELCOME) {
-      if (key.upArrow) {
-        setWelcomeChoiceIndex((prev) => Math.max(0, prev - 1));
-      } else if (key.downArrow) {
-        setWelcomeChoiceIndex((prev) => Math.min(1, prev + 1));
-      } else if (key.return) {
-        if (welcomeChoiceIndex === 0) {
-          // Continue
-          setStep(WizardStep.PROJECT_NAME);
-        } else {
-          // Skip
-          if (onSkip) {
-            onSkip();
-          }
-        }
-      }
-    } else if (step === WizardStep.COMPLETED) {
-      if (key.return) {
-        onComplete();
-      }
-    }
+  useKeys('surface', action => {
+    if (action === 'back') onSkip?.();
+    else if (step === WizardStep.WELCOME && action === 'up') setWelcomeChoiceIndex(0);
+    else if (step === WizardStep.WELCOME && action === 'down') setWelcomeChoiceIndex(1);
+    else if (step === WizardStep.WELCOME && action === 'select') {
+      if (welcomeChoiceIndex === 0) setStep(WizardStep.PROJECT_NAME);
+      else onSkip?.();
+    } else if (step === WizardStep.COMPLETED && action === 'select') onComplete();
+    else return false;
+    return true;
   });
 
   const generateAllyFile = async () => {
@@ -304,8 +263,6 @@ This file provides project-specific guidance to Code Ally when working with this
               cursorPosition={projectNameCursor}
               onCursorChange={setProjectNameCursor}
               onSubmit={handleProjectNameSubmit}
-              onEscape={onSkip}
-              onCtrlC={handleCtrlC}
               isActive={true}
               multiline={false}
               placeholder="my-project"
@@ -333,8 +290,6 @@ This file provides project-specific guidance to Code Ally when working with this
               cursorPosition={descriptionCursor}
               onCursorChange={setDescriptionCursor}
               onSubmit={handleDescriptionSubmit}
-              onEscape={onSkip}
-              onCtrlC={handleCtrlC}
               isActive={true}
               multiline={false}
               placeholder="A brief description"
@@ -362,8 +317,6 @@ This file provides project-specific guidance to Code Ally when working with this
               cursorPosition={languageCursor}
               onCursorChange={setLanguageCursor}
               onSubmit={handleLanguageSubmit}
-              onEscape={onSkip}
-              onCtrlC={handleCtrlC}
               isActive={true}
               multiline={false}
               placeholder="TypeScript"
@@ -401,8 +354,6 @@ This file provides project-specific guidance to Code Ally when working with this
               cursorPosition={setupCommandCursor}
               onCursorChange={setSetupCommandCursor}
               onSubmit={handleSetupCommandSubmit}
-              onEscape={onSkip}
-              onCtrlC={handleCtrlC}
               isActive={true}
               multiline={false}
               placeholder="npm install"
@@ -440,8 +391,6 @@ This file provides project-specific guidance to Code Ally when working with this
               cursorPosition={buildCommandCursor}
               onCursorChange={setBuildCommandCursor}
               onSubmit={handleBuildCommandSubmit}
-              onEscape={onSkip}
-              onCtrlC={handleCtrlC}
               isActive={true}
               multiline={false}
               placeholder="npm run build"
@@ -479,8 +428,6 @@ This file provides project-specific guidance to Code Ally when working with this
               cursorPosition={testCommandCursor}
               onCursorChange={setTestCommandCursor}
               onSubmit={handleTestCommandSubmit}
-              onEscape={onSkip}
-              onCtrlC={handleCtrlC}
               isActive={true}
               multiline={false}
               placeholder="npm test"
@@ -508,8 +455,6 @@ This file provides project-specific guidance to Code Ally when working with this
               cursorPosition={formatterCursor}
               onCursorChange={setFormatterCursor}
               onSubmit={handleFormatterSubmit}
-              onEscape={onSkip}
-              onCtrlC={handleCtrlC}
               isActive={true}
               multiline={false}
               placeholder="prettier"
@@ -537,8 +482,6 @@ This file provides project-specific guidance to Code Ally when working with this
               cursorPosition={linterCursor}
               onCursorChange={setLinterCursor}
               onSubmit={handleLinterSubmit}
-              onEscape={onSkip}
-              onCtrlC={handleCtrlC}
               isActive={true}
               multiline={false}
               placeholder="eslint"

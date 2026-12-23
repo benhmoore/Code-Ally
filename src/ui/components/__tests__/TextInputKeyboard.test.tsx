@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { render } from 'ink';
+import { render } from './helpers/keys.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TextInput } from '../TextInput.js';
 

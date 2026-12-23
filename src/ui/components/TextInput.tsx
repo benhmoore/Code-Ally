@@ -10,16 +10,18 @@
  * - Kill line operations (Ctrl+K forward, Ctrl+U backward)
  * - Word deletion (Ctrl+W, Alt+Backspace)
  * - Multiline support with Shift+Enter, or Ctrl+J where the terminal cannot report Shift+Enter
- * - Clear buffer (Ctrl+C)
  * - Visual cursor rendering with inverse colors
  */
 
 import React, { useRef, useLayoutEffect, useMemo } from 'react';
-import { Box, Text, useInput, usePaste, type Key } from 'ink';
+import { Box, Text } from 'ink';
 import stringWidth from 'string-width';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
-import { stripAnsi, truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
+import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
 import { useSurfaceFocus, useSurfaceInputRows } from '../contexts/SurfaceViewportContext.js';
+import { useKeys, useKeyScope } from '../keys/KeyRouter.js';
+import type { KeyPress } from '../keys/keymap.js';
+import { editableText } from '../utils/inputInteraction.js';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 function previousGraphemeBoundary(text: string, cursor: number): number {
@@ -51,14 +53,6 @@ export interface TextInputProps {
   onCursorChange: (position: number) => void;
   /** Callback when user submits (Enter key) */
   onSubmit: (value: string) => void;
-  /** Called before onSubmit; return true to mark Enter as handled */
-  onSubmitCapture?: (value: string) => boolean;
-  /**
-   * First and exclusive chance to consume a key before editor behavior runs.
-   * This prevents a parent menu/history controller and the editor from both
-   * mutating state in response to the same terminal event.
-   */
-  onKeyPressCapture?: (input: string, key: Key) => boolean;
   /**
    * Replace pasted text, or a file path the terminal inserted on drop, before
    * it enters the buffer. Return undefined to insert it unchanged, or an empty
@@ -70,17 +64,8 @@ export interface TextInputProps {
    * Backspace and word deletion remove such a token whole.
    */
   trailingTokenLength?: (text: string) => number;
-  /** Callback when user presses Escape key */
-  onEscape?: () => void;
-  /** Callback when Ctrl+C is pressed on empty buffer (for parent to handle exit/cancel) */
-  onCtrlC?: () => void;
   /** Whether input is currently active/enabled */
   isActive?: boolean;
-  /**
-   * Disable Up/Down cursor movement when a parent surface owns vertical keys
-   * (for example command history or a completion menu).
-   */
-  suppressVerticalNavigation?: boolean;
   /** Enable multiline mode (Shift+Enter for newline, Enter submits) */
   multiline?: boolean;
   /** Placeholder text when empty */
@@ -131,14 +116,9 @@ export const TextInput: React.FC<TextInputProps> = ({
   cursorPosition,
   onCursorChange: notifyCursorChange,
   onSubmit,
-  onSubmitCapture,
-  onKeyPressCapture,
   transformPaste,
   trailingTokenLength,
-  onEscape,
-  onCtrlC,
   isActive = true,
-  suppressVerticalNavigation = false,
   multiline = false,
   placeholder = 'Type here...',
   bordered = false,
@@ -469,15 +449,7 @@ export const TextInput: React.FC<TextInputProps> = ({
   const insertText = (input: string) => {
     const currentValue = valueRef.current;
     const currentCursor = cursorRef.current;
-    // Normalize line endings - convert \r\n and \r to \n
-    // Then sanitize for the buffer's 1-char-per-cell invariant: strip ANSI
-    // sequences, expand tabs (a raw \t renders wider than the 1 column the
-    // wrapping math budgets for it, corrupting the box layout), and drop
-    // any remaining control characters except newline.
-    const normalizedInput = stripAnsi(input.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
-      .replace(/\t/g, '    ')
-      .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
-
+    const normalizedInput = editableText(input);
     if (normalizedInput.length === 0) {
       return;
     }
@@ -501,177 +473,60 @@ export const TextInput: React.FC<TextInputProps> = ({
     insertText((previous && !/\s/.test(previous) ? ' ' : '') + replacement + ' ');
   };
 
-  /**
-   * Handle keyboard input
-   */
-  const handleEditorInput = (input: string, key: Key) => {
-      if (!isActive || key.eventType === 'release') return;
-      // Ink groups adjacent non-escape control bytes as pasted text. Preserve
-      // rapid editing gestures without interpreting control bytes inside paste.
-      // A chunk made entirely of editing controls is an unambiguous key burst.
-      if (input.length > 1 && /^[\x01\x05\x0b\x15\x17]+$/.test(input)) {
-        for (const character of input) {
-          handleEditorInput(String.fromCharCode(character.charCodeAt(0) + 96), { ...key, ctrl: true });
-        }
-        return;
-      }
-
-      const currentValue = valueRef.current;
-      const currentCursor = cursorRef.current;
-
-      if (onKeyPressCapture?.(input, key)) {
-        return;
-      }
-
-      // ===== Submit (Enter) =====
-      if (key.return) {
-        if (enterInsertsNewline(multiline, key.shift)) {
-          // Shift+Enter in multiline mode - insert newline
-          insertText('\n');
-        } else {
-          if (onSubmitCapture?.(currentValue)) {
-            return;
-          }
-
-          // Plain Enter - submit
-          onSubmit(currentValue);
-        }
-        return;
-      }
-
-      // ===== Newline (Ctrl+J) =====
-      // Legacy terminals send a bare \n, which is inserted as text below.
-      if (multiline && key.ctrl && input === 'j') {
-        insertText('\n');
-        return;
-      }
-
-      // ===== Escape =====
-      if (key.escape) {
-        if (onEscape) {
-          onEscape();
-        }
-        return;
-      }
-
-      // ===== Clear Buffer (Ctrl+C) =====
-      // Clears buffer if content exists, otherwise notifies parent
-      if (key.ctrl && input === 'c') {
-        if (currentValue.trim().length > 0) {
-          onValueChange('');
-          onCursorChange(0);
-        } else {
-          onCtrlC?.();
-        }
-        return;
-      }
-
-      // ===== Move to Start (Ctrl+A) =====
-      if (key.home || (key.ctrl && input === 'a')) {
-        onCursorChange(0);
-        return;
-      }
-
-      // ===== Move to End (Ctrl+E) =====
-      if (key.end || (key.ctrl && input === 'e')) {
-        onCursorChange(currentValue.length);
-        return;
-      }
-
-      // ===== Kill to End (Ctrl+K) =====
-      if (key.ctrl && input === 'k') {
-        const before = currentValue.slice(0, currentCursor);
-        onValueChange(before);
-        return;
-      }
-
-      // ===== Kill to Start (Ctrl+U) =====
-      if (key.ctrl && input === 'u') {
-        const after = currentValue.slice(currentCursor);
-        onValueChange(after);
-        onCursorChange(0);
-        return;
-      }
-
-      // ===== Delete Word Backward (Ctrl+W) =====
-      if (key.ctrl && input === 'w') {
-        deleteWordBackward();
-        return;
-      }
-
-      // ===== Word Movement (Ctrl+Arrow, Alt+Arrow) =====
-      if ((key.meta || key.ctrl) && key.leftArrow) {
-        moveCursorWordLeft();
-        return;
-      }
-
-      if ((key.meta || key.ctrl) && key.rightArrow) {
-        moveCursorWordRight();
-        return;
-      }
-
-      // ===== Delete Word Backward (Ctrl+Backspace, Alt+Backspace) =====
-      if ((key.ctrl || key.meta) && (key.backspace || key.delete)) {
-        deleteWordBackward();
-        return;
-      }
-
-      // ===== Backspace =====
-      if (key.backspace || key.delete) {
-        if (currentCursor > 0) {
-          const token = trailingTokenLength?.(currentValue.slice(0, currentCursor)) ?? 0;
-          const previous = token > 0
-            ? currentCursor - token
-            : previousGraphemeBoundary(currentValue, currentCursor);
-          const before = currentValue.slice(0, previous);
-          const after = currentValue.slice(currentCursor);
-          onValueChange(before + after);
-          onCursorChange(previous);
-        }
-        return;
-      }
-
-      // ===== Arrow Keys (Left/Right) =====
-      if (key.leftArrow) {
-        onCursorChange(previousGraphemeBoundary(currentValue, currentCursor));
-        return;
-      }
-
-      if (key.rightArrow) {
-        onCursorChange(nextGraphemeBoundary(currentValue, currentCursor));
-        return;
-      }
-
-      // ===== Arrow Keys (Up/Down) for visual line navigation =====
-      // Navigate between visual lines (wrapped text), not just logical lines
-      if (multiline && key.upArrow && !suppressVerticalNavigation) {
-        const firstLineWidth = hasPrompt ? contentWidth - promptWidth : contentWidth;
-        const newPos = navigateVisualLine(currentValue, currentCursor, -1, contentWidth, firstLineWidth);
-        if (newPos !== null) {
-          onCursorChange(newPos);
-        }
-        return;
-      }
-
-      if (multiline && key.downArrow && !suppressVerticalNavigation) {
-        const firstLineWidth = hasPrompt ? contentWidth - promptWidth : contentWidth;
-        const newPos = navigateVisualLine(currentValue, currentCursor, 1, contentWidth, firstLineWidth);
-        if (newPos !== null) {
-          onCursorChange(newPos);
-        }
-        return;
-      }
-
-      // ===== Regular Character Input =====
-      if (input && !key.ctrl && !key.meta && !key.super) {
-        // Terminals without bracketed paste deliver a paste or dropped path as
-        // one multi-character chunk of ordinary input.
-        if (input.length > 1) insertPaste(input);
-        else insertText(input);
-      }
+  /** Move by one visual line. False at the edge, where the key may mean something to the parent. */
+  const moveVertically = (direction: -1 | 1): boolean => {
+    const firstLineWidth = hasPrompt ? contentWidth - promptWidth : contentWidth;
+    const next = navigateVisualLine(valueRef.current, cursorRef.current, direction, contentWidth, firstLineWidth);
+    if (next === null || next === cursorRef.current) return false;
+    onCursorChange(next);
+    return true;
   };
-  useInput(handleEditorInput, { isActive });
-  usePaste(insertPaste, { isActive });
+
+  /** Handle a key, or return false to leave it to the component around the field. */
+  const handleKey = (_action: unknown, { input, key, pasted }: KeyPress): boolean => {
+    const text = valueRef.current;
+    const cursor = cursorRef.current;
+    const word = key.meta || key.ctrl;
+
+    if (pasted) insertPaste(input);
+    else if (key.return) {
+      if (enterInsertsNewline(multiline, key.shift)) insertText('\n');
+      else onSubmit(text);
+    }
+    // Legacy terminals send a bare \n, which is inserted as text below.
+    else if (multiline && key.ctrl && input === 'j') insertText('\n');
+    else if (key.home || (key.ctrl && input === 'a')) onCursorChange(0);
+    else if (key.end || (key.ctrl && input === 'e')) onCursorChange(text.length);
+    else if (key.ctrl && input === 'k') onValueChange(text.slice(0, cursor));
+    else if (key.ctrl && input === 'u') {
+      onValueChange(text.slice(cursor));
+      onCursorChange(0);
+    } else if (key.ctrl && input === 'w') deleteWordBackward();
+    else if (key.leftArrow) {
+      if (word) moveCursorWordLeft();
+      else onCursorChange(previousGraphemeBoundary(text, cursor));
+    } else if (key.rightArrow) {
+      if (word) moveCursorWordRight();
+      else onCursorChange(nextGraphemeBoundary(text, cursor));
+    } else if (key.backspace || key.delete) {
+      if (word) deleteWordBackward();
+      else if (cursor > 0) {
+        const token = trailingTokenLength?.(text.slice(0, cursor)) ?? 0;
+        const previous = token > 0 ? cursor - token : previousGraphemeBoundary(text, cursor);
+        onValueChange(text.slice(0, previous) + text.slice(cursor));
+        onCursorChange(previous);
+      }
+    } else if (multiline && key.upArrow) return moveVertically(-1);
+    else if (multiline && key.downArrow) return moveVertically(1);
+    else if (input && !key.ctrl && !key.meta && !key.super && !key.tab && !key.escape) {
+      // Terminals without bracketed paste deliver a paste or dropped path as
+      // one multi-character chunk of ordinary input.
+      if (input.length > 1) insertPaste(input);
+      else insertText(input);
+    } else return false;
+    return true;
+  };
+  useKeys(useKeyScope(), handleKey, isActive);
 
   // Apply mask for display if specified (e.g., password fields)
   // The actual value is preserved in all callbacks - mask only affects rendering

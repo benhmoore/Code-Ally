@@ -351,12 +351,25 @@ export class DirectoryTraversalError extends Error {
 }
 
 /**
- * Custom error for permission denied
+ * The user said no. It ends the turn: what happens next is theirs to say.
  */
 export class PermissionDeniedError extends Error {
+  /** What the conversation shows when the turn ends here. */
+  readonly notice: string = PERMISSION_MESSAGES.USER_FACING_DENIAL;
+
   constructor(message: string = PERMISSION_MESSAGES.GENERIC_DENIAL) {
     super(message);
     this.name = 'PermissionDeniedError';
+  }
+}
+
+/** The user turned the plan down without giving feedback the model could act on. */
+export class PlanRejectedError extends PermissionDeniedError {
+  override readonly notice = PERMISSION_MESSAGES.USER_FACING_PLAN_REJECTION;
+
+  constructor() {
+    super(PERMISSION_MESSAGES.PLAN_REJECTION);
+    this.name = 'PlanRejectedError';
   }
 }
 

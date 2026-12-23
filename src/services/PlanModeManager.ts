@@ -14,9 +14,9 @@ import { logger } from './Logger.js';
 import { InteractionUnavailableError, type RunPolicyManager } from './RunPolicyManager.js';
 
 /**
- * Plan approval options
+ * Plan approval options. `reject` turns the plan down without saying what to change.
  */
-export type PlanApprovalChoice = 'approve' | 'approve_clear_context' | 'feedback';
+export type PlanApprovalChoice = 'approve' | 'approve_clear_context' | 'feedback' | 'reject';
 
 /**
  * Plan approval response from user
@@ -56,6 +56,7 @@ export class PlanModeManager {
   private state: PlanModeState;
   private activityStream: ActivityStream;
   private pendingApproval: {
+    requestId: string;
     resolve: (response: PlanApprovalResponse) => void;
     reject: (error: Error) => void;
   } | null = null;
@@ -74,18 +75,17 @@ export class PlanModeManager {
 
     // Listen for approval responses from the UI
     this.activityStream.subscribe(ActivityEventType.PLAN_APPROVAL_RESPONSE, (event) => {
-      if (this.pendingApproval) {
-        const { choice, feedback } = event.data;
-        this.pendingApproval.resolve({ choice, feedback });
-        this.pendingApproval = null;
-      }
+      const { requestId, choice, feedback } = event.data;
+      if (this.pendingApproval?.requestId !== requestId) return;
+      const { resolve } = this.pendingApproval!;
+      this.pendingApproval = null;
+      resolve({ choice, feedback });
     });
 
-    // Reject a pending approval when the user interrupts the agent, so the
-    // awaiting tool unwinds instead of blocking forever. The UI clears the
-    // approval modal separately on the same event.
+    // Withdraw a pending approval when the user interrupts the agent, so the
+    // awaiting tool unwinds instead of blocking forever.
     this.activityStream.subscribe(ActivityEventType.USER_INTERRUPT_INITIATED, () => {
-      this.cancelPendingApproval();
+      this.withdrawApproval('Plan approval interrupted');
     });
   }
 
@@ -168,48 +168,46 @@ export class PlanModeManager {
       throw new Error('No plan to approve - write a plan first with write-plan');
     }
 
-    if (this.runPolicyManager && !this.runPolicyManager.isInteractionAvailable()) {
+    // Like a dangerous operation, a plan goes to the operator even in Allow-all:
+    // otherwise plan mode could not end once that mode was turned on.
+    if (this.runPolicyManager && !this.runPolicyManager.isPermissionPromptAvailable()) {
       throw new InteractionUnavailableError('plan approval');
     }
 
-    // Emit approval request to UI
-    this.activityStream.emit({
-      id: `plan_approval_${Date.now()}`,
-      type: ActivityEventType.PLAN_APPROVAL_REQUEST,
-      timestamp: Date.now(),
-      data: {
-        planFilePath: this.state.planFilePath,
-        planContent: this.state.planContent,
-      },
-    });
-
-    logger.debug('[PlanModeManager] Approval requested, waiting for response...');
-
-    // Wait for response from UI
+    this.withdrawApproval('Superseded by a newer plan');
+    const requestId = `plan_approval_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    const { planFilePath, planContent } = this.state;
     return new Promise<PlanApprovalResponse>((resolve, reject) => {
-      this.pendingApproval = { resolve, reject };
+      this.pendingApproval = { requestId, resolve, reject };
+      this.activityStream.emit({
+        id: requestId,
+        type: ActivityEventType.PLAN_APPROVAL_REQUEST,
+        timestamp: Date.now(),
+        data: { requestId, planFilePath, planContent },
+      });
+      logger.debug('[PlanModeManager] Approval requested, waiting for response...');
     });
   }
 
-  /**
-   * Reject a pending plan-approval request without exiting plan mode
-   * (e.g., when the user interrupts the agent while approval is open).
-   */
-  cancelPendingApproval(): void {
-    if (this.pendingApproval) {
-      this.pendingApproval.reject(new Error('Plan approval interrupted'));
-      this.pendingApproval = null;
-    }
+  /** Take back an open approval request. Plan mode itself does not change. */
+  private withdrawApproval(reason: string): void {
+    if (!this.pendingApproval) return;
+    const { requestId, reject } = this.pendingApproval;
+    this.pendingApproval = null;
+    this.activityStream.emit({
+      id: `${requestId}_dismissed`,
+      type: ActivityEventType.PLAN_APPROVAL_DISMISSED,
+      timestamp: Date.now(),
+      data: { requestId },
+    });
+    reject(new Error(reason));
   }
 
   /**
    * Reset plan mode state completely
    */
   reset(): void {
-    if (this.pendingApproval) {
-      this.pendingApproval.reject(new Error('Plan mode reset'));
-      this.pendingApproval = null;
-    }
+    this.withdrawApproval('Plan mode reset');
     this.exitPlanMode();
   }
 

@@ -31,7 +31,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { fileMutationCoordinator } from '../services/FileMutationCoordinator.js';
 import { readFile } from 'node:fs/promises';
-import { assertPathWithinAllowedDirectories, DirectoryTraversalError } from '../security/PathSecurity.js';
+import { assertPathWithinAllowedDirectories, DirectoryTraversalError, isPermissionDeniedError } from '../security/PathSecurity.js';
 
 interface ToolInvocationState {
   callId?: string;
@@ -387,6 +387,8 @@ export abstract class BaseTool {
 
         return await this.executeImpl(args, callId, isUserInitiated, isContextFile, executionContext);
       } catch (error) {
+        // The user's refusal ends the turn, so it is not a result for the model.
+        if (isPermissionDeniedError(error)) throw error;
         if (error instanceof DirectoryTraversalError) {
           return this.formatErrorResponse(error.message, 'security_error');
         }

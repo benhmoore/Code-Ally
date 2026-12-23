@@ -1,7 +1,8 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { render } from 'ink';
+import { KeyScope } from '../../keys/KeyRouter.js';
+import { render } from './helpers/keys.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { UndoPrompt } from '../UndoPrompt.js';
 import { RewindOptionsSelector } from '../RewindOptionsSelector.js';
@@ -19,7 +20,7 @@ afterEach(() => mounts.splice(0).forEach(instance => instance.unmount()));
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 function mount(element: React.ReactElement, geometry: { columns: number; rows: number }) {
   const stdout = Object.assign(new Stdout(), geometry); const stdin = new Stdin();
-  mounts.push(render(element, { stdout: stdout as unknown as NodeJS.WriteStream,
+  mounts.push(render(<KeyScope scope="surface">{element}</KeyScope>, { stdout: stdout as unknown as NodeJS.WriteStream,
     stdin: stdin as unknown as NodeJS.ReadStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
   return { stdout, frame: () => stdout.frames.at(-1) ?? '', async page() { stdin.write('\x1b[6~'); await settle(); } };
 }

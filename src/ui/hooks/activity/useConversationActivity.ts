@@ -8,7 +8,7 @@ import { resolveDisplayContent } from '../../../utils/toolResultContent.js';
 import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.js';
 import { useDomainActivityEvent } from './useDomainActivityEvent.js';
 
-export function useConversationActivity({ state, actions, modal, agent, lifetime }: ActivitySubscriptionContext) {
+export function useConversationActivity({ state, actions, agent, lifetime }: ActivitySubscriptionContext) {
   const isThinking = useConversationSelector(agent.getSession(), selectThinking);
   const [isCancelling, setIsCancelling] = useState(false);
   useEffect(() => {
@@ -75,7 +75,6 @@ export function useConversationActivity({ state, actions, modal, agent, lifetime
     () => {
       setIsCancelling(true);
       state.activeSubAgents.forEach(agentName => actions.removeSubAgent(agentName));
-      modal.clearTransientModals();
     },
     lifetime
   );

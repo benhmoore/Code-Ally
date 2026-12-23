@@ -1,7 +1,8 @@
 /** Scrolls a conversation through Ink's production writer and checks every painted frame. */
 import React from 'react';
 import { EventEmitter } from 'node:events';
-import { Box, Text, render } from 'ink';
+import { Box, Text } from 'ink';
+import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { TerminalInputStream } from '@utils/terminalInput.js';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';

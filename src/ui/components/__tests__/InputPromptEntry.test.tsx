@@ -4,11 +4,12 @@ import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { render } from 'ink';
+import { useKeys } from '../../keys/KeyRouter.js';
+import { render } from './helpers/keys.js';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InputPrompt } from '../InputPrompt.js';
-import { BottomAlignedLayout, useBottomLayout } from '../BottomAlignedLayout.js';
+import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { clearImageAttachments } from '../../../services/ImageAttachments.js';
 
 class Stdout extends EventEmitter {
@@ -79,10 +80,12 @@ describe('prompt entry', () => {
   });
 
   it('gives a paste to transcript search while it is open', async () => {
-    const searched = vi.fn(() => true);
+    const searched = vi.fn();
     function Search() {
-      const layout = useBottomLayout()!;
-      React.useEffect(() => { layout.historyHandler.current = searched; }, [layout]);
+      useKeys('search', (_action, { input, pasted }) => {
+        searched(input, pasted);
+        return true;
+      });
       return null;
     }
     const stdin = new Stdin();
@@ -97,7 +100,7 @@ describe('prompt entry', () => {
     await settle();
     stdin.write(paste('needle'));
     await settle();
-    expect(searched).toHaveBeenCalledWith('needle', {}, undefined);
+    expect(searched).toHaveBeenCalledExactlyOnceWith('needle', true);
     expect(onDraftChange).not.toHaveBeenCalled();
   });
 });
