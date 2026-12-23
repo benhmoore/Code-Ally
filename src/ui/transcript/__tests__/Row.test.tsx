@@ -13,17 +13,17 @@ const LONG = 'npm run a-task-with-a-name-that-never-fits -- --with "several argu
 
 describe('Row', () => {
   it.each([
-    [100, '◌ Awaiting approval · Bash · npm run a-task-with-a-name-that-never-fits -- --with "several argument…'],
-    [44, '◌ Awaiting approval · Bash · npm run a-task…'],
-    [30, '◌ Awaiting approval · Bash'],
+    [100, '◌ Waiting for you · Bash · npm run a-task-with-a-name-that-never-fits -- --with "several arguments"…'],
+    [44, '◌ Waiting for you · Bash · npm run a-task-w…'],
+    [30, '◌ Waiting for you · Bash'],
   ])('keeps the word and the name whole at %i columns', (width, row) => {
     expect(rowsOf(call({ status: 'awaiting_user', target: LONG }), width)).toEqual([row]);
   });
 
   it('moves a long name to a row of its own rather than cutting it', () => {
     const asking = call({ status: 'awaiting_user', toolName: 'permission-demonstration', target: 'write a file' });
-    expect(rowsOf(asking, 44)).toEqual(['◌ Awaiting approval', '  Permission Demonstration · write a file']);
-    expect(rowsOf(asking, 30)).toEqual(['◌ Awaiting approval', '  Permission Demonstration']);
+    expect(rowsOf(asking, 42)).toEqual(['◌ Waiting for you', '  Permission Demonstration · write a file']);
+    expect(rowsOf(asking, 30)).toEqual(['◌ Waiting for you', '  Permission Demonstration']);
   });
 
   it.each([

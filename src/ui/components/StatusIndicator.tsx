@@ -18,6 +18,8 @@ import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useKeyOwner, useLiveHints } from '../keys/KeyRouter.js';
 import { padAnsiToWidth, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { joined, SEPARATOR } from '@utils/format.js';
+import { AWAITING_USER } from '@utils/toolStatus.js';
+import { GLYPHS } from '../theme/glyphs.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
@@ -78,6 +80,7 @@ const isOwnCall = (call: ToolCallState, parentId?: string) => !call.userCommand 
 const secondsSince = (time: number): number => Math.max(0, Math.floor((Date.now() - time) / 1000));
 
 function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): string | undefined {
+  if (toolCalls.some(call => isOwnCall(call, parentId) && call.status === 'awaiting_user')) return AWAITING_USER;
   const executing = toolCalls.filter(call => isOwnCall(call, parentId) && call.status === 'executing');
   const wait = executing.find(call => call.toolName === 'wait');
   if (wait) {
@@ -134,10 +137,10 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
 
   toolCallsRef.current = activeToolCalls;
 
-  /** Tools may take minutes without a word, so then the silence says nothing. */
+  /** Tools and the user may take minutes without a word, so then the silence says nothing. */
   const getSilenceMs = React.useCallback(() => {
     const quietSince = getQuietSince?.();
-    return quietSince === undefined || toolCallsRef.current.some(call => isOwnCall(call, ownParentId) && call.status === 'executing')
+    return quietSince === undefined || foregroundWorkLabel(toolCallsRef.current, ownParentId)
       ? null : Date.now() - quietSince;
   }, [getQuietSince, ownParentId]);
 
@@ -234,10 +237,12 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   return (
     <Box paddingLeft={1} paddingRight={RIGHT_GUTTER} width={width} justifyContent="space-between">
       <Box>
-        <ProgressIndicator
-          type={showBlink ? 'blink' : 'arc'}
-          role={isCancelling ? 'danger' : showBlink ? 'muted' : 'accent'}
-        />
+        {state === AWAITING_USER ? <Text {...theme.warning}>{GLYPHS.needsYou}</Text> : (
+          <ProgressIndicator
+            type={showBlink ? 'blink' : 'arc'}
+            role={isCancelling ? 'danger' : showBlink ? 'muted' : 'accent'}
+          />
+        )}
         <FreshnessLabel
           text={visibleLabel}
           getSilenceMs={getSilenceMs}

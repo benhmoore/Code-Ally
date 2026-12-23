@@ -9,7 +9,7 @@ describe('outcomeOf', () => {
     ['validating', undefined, GLYPHS.waiting, 'Checking', 'muted', false],
     ['scheduled', undefined, GLYPHS.waiting, 'Queued', 'muted', false],
     ['executing', undefined, GLYPHS.waiting, undefined, 'accent', false],
-    ['awaiting_user', 'permission_pending', GLYPHS.needsYou, 'Awaiting approval', 'warning', false],
+    ['awaiting_user', 'permission_pending', GLYPHS.needsYou, 'Waiting for you', 'warning', false],
     ['success', undefined, GLYPHS.done, undefined, undefined, true],
     ['error', 'command_failed', GLYPHS.failed, undefined, 'danger', true],
     // The word tells how a call ended, not why it failed.
@@ -27,7 +27,7 @@ describe('outcomeOf', () => {
   it('tells the state of the work that a call left running, once the call itself has succeeded', () => {
     const of = (task: ToolCallState['task'], status: ToolStatus = 'success') => outcomeOf({ status, task });
     expect(of({ id: 't', status: 'running' })).toMatchObject({ running: true, finished: false });
-    expect(of({ id: 't', status: 'running', awaitingUser: true })).toMatchObject({ glyph: GLYPHS.needsYou, word: 'Awaiting approval' });
+    expect(of({ id: 't', status: 'running', awaitingUser: true })).toMatchObject({ glyph: GLYPHS.needsYou, word: 'Waiting for you' });
     expect(of({ id: 't', status: 'done' })).toMatchObject({ glyph: GLYPHS.done, finished: true });
     expect(of({ id: 't', status: 'error' })).toMatchObject({ glyph: GLYPHS.failed });
     expect(of({ id: 't', status: 'cancelled' })).toMatchObject({ glyph: GLYPHS.canceled, word: 'Canceled' });

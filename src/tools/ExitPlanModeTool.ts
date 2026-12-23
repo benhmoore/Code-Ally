@@ -72,7 +72,7 @@ export class ExitPlanModeTool extends BaseTool {
     try {
       // Blocks until the user answers. Only an approval ends plan mode: a plan
       // that is turned down, or an interrupted request, must not unlock editing.
-      response = await planModeManager.requestApproval();
+      response = await planModeManager.requestApproval(this.currentCallId);
     } catch (error) {
       return {
         success: false,

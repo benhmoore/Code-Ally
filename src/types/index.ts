@@ -368,6 +368,8 @@ export enum ActivityEventType {
   /** The user allowed a call that asked. It runs once the others requested with it are settled. */
   TOOL_APPROVED = 'tool_approved',
   TOOL_EXECUTION_START = 'tool_execution_start',
+  /** A running call asked the user something, or has the answer. */
+  TOOL_AWAITING_USER = 'tool_awaiting_user',
   TOOL_OUTPUT_CHUNK = 'tool_output_chunk',
   THOUGHT_CHUNK = 'thought_chunk',
   THOUGHT_COMPLETE = 'thought_complete',
@@ -476,6 +478,7 @@ export type ActivityEventData<T extends ActivityEventType> =
   T extends ActivityEventType.TOOL_CALL_END ? ToolCallEndActivityData :
   T extends ActivityEventType.TOOL_PERMISSION_DECISION ? { decision: PermissionDecision } :
   T extends ActivityEventType.TOOL_APPROVED | ActivityEventType.TOOL_EXECUTION_START ? Record<string, never> :
+  T extends ActivityEventType.TOOL_AWAITING_USER ? { awaiting: boolean } :
   T extends ActivityEventType.TOOL_OUTPUT_CHUNK ? { chunk: string; toolName?: string } :
   T extends ActivityEventType.ASSISTANT_CHUNK ? { chunk: string } :
   T extends ActivityEventType.ASSISTANT_MESSAGE_COMPLETE ? { content: string } :

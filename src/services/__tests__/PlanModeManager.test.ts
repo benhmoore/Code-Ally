@@ -22,6 +22,19 @@ beforeEach(() => {
 });
 
 describe('plan approval', () => {
+  it('says that the call waits for the user until there is an answer or none is needed', async () => {
+    const waiting: [string, boolean][] = [];
+    stream.subscribe(ActivityEventType.TOOL_AWAITING_USER, ({ id, data }) => { waiting.push([id, data.awaiting]); });
+    const answered = manager.requestApproval('a');
+    expect(waiting).toEqual([['a', true]]);
+    answer(requests[0]!, { choice: 'approve' });
+    await answered;
+    const interrupted = expect(manager.requestApproval('b')).rejects.toThrow('interrupted');
+    stream.emit({ id: 'stop', type: ActivityEventType.USER_INTERRUPT_INITIATED, timestamp: 0, data: {} });
+    await interrupted;
+    expect(waiting).toEqual([['a', true], ['a', false], ['b', true], ['b', false]]);
+  });
+
   it('takes only the answer to the open request', async () => {
     const settled = vi.fn();
     const pending = manager.requestApproval().then(settled);

@@ -309,6 +309,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`.
 
 ### Fixed
+- A question or a plan that waits for an answer shows `◌ Waiting for you`, as an
+  approval does, instead of looking like work in progress.
 - `tool-search` ranks tools by the words of the query. Before, a word such as "a"
   counted for every tool with that letter in its name, and could load the wrong ones.
 - A session in a folder where Ally recognizes no kind of project could not be saved

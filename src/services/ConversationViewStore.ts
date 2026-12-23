@@ -413,6 +413,13 @@ export class ConversationViewStore {
       case ActivityEventType.TOOL_EXECUTION_START:
         this.updateTool(event.id, { status: 'executing', executionStartTime: event.timestamp, endTime: undefined, error: undefined, error_type: undefined });
         break;
+      case ActivityEventType.TOOL_AWAITING_USER: {
+        const call = this.snapshot.activeToolCalls.find(item => item.id === event.id);
+        if (!call || isFinishedToolStatus(call.status)) break;
+        if (data.awaiting) this.updateTool(event.id, { status: 'awaiting_user' });
+        else if (call.status === 'awaiting_user') this.updateTool(event.id, { status: call.executionStartTime ? 'executing' : 'pending' });
+        break;
+      }
       case ActivityEventType.TOOL_OUTPUT_CHUNK: {
         const call = this.snapshot.activeToolCalls.find(item => item.id === event.id);
         if (call && data.chunk) this.updateTool(event.id, {

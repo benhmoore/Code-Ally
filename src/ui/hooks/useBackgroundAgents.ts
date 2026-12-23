@@ -18,6 +18,7 @@ import { POLLING_INTERVALS } from '@config/constants.js';
 import type { BackgroundAgentTask } from '@services/BackgroundAgentManager.js';
 import type { ToolCallState } from '@shared/index.js';
 import { formatDisplayName } from '@utils/format.js';
+import { AWAITING_USER } from '@utils/toolStatus.js';
 
 export interface BackgroundAgentInfo {
   id: string;
@@ -46,7 +47,7 @@ export interface BackgroundAgentInfo {
 /** Describe the newest unfinished tool call, or the model's own work between calls. */
 export function describeAgentActivity(calls: readonly ToolCallState[], isCompacting = false): string {
   if (isCompacting) return 'Compacting conversation';
-  if (calls.some(call => call.status === 'awaiting_user')) return 'Awaiting approval';
+  if (calls.some(call => call.status === 'awaiting_user')) return AWAITING_USER;
   const call = calls.findLast(item => ['pending', 'validating', 'executing'].includes(item.status));
   if (!call) return 'Thinking';
   const args = call.arguments ?? {};

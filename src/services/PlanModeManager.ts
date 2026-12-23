@@ -6,6 +6,7 @@
  * implementation mode.
  */
 
+import { whileAwaitingUser } from './awaitingUser.js';
 import { ActivityStream } from './ActivityStream.js';
 import { ActivityEventType } from '../types/index.js';
 import { logger } from './Logger.js';
@@ -167,10 +168,11 @@ export class PlanModeManager {
   }
 
   /**
-   * Request user approval of the plan
-   * Emits PLAN_APPROVAL_REQUEST and blocks until PLAN_APPROVAL_RESPONSE received
+   * Request user approval of the plan for the call that asks, which shows as
+   * waiting meanwhile. Emits PLAN_APPROVAL_REQUEST and blocks until
+   * PLAN_APPROVAL_RESPONSE received.
    */
-  async requestApproval(): Promise<PlanApprovalResponse> {
+  async requestApproval(callId?: string): Promise<PlanApprovalResponse> {
     if (!this.state.planContent || !this.state.planFilePath) {
       throw new Error('No plan to approve - write a plan first with write-plan');
     }
@@ -184,7 +186,7 @@ export class PlanModeManager {
     this.withdrawApproval('Superseded by a newer plan');
     const requestId = `plan_approval_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     const { planFilePath, planContent } = this.state;
-    return new Promise<PlanApprovalResponse>((resolve, reject) => {
+    return whileAwaitingUser(this.activityStream, callId, () => new Promise<PlanApprovalResponse>((resolve, reject) => {
       this.pendingApproval = { requestId, resolve, reject };
       this.activityStream.emit({
         id: requestId,
@@ -193,7 +195,7 @@ export class PlanModeManager {
         data: { requestId, planFilePath, planContent },
       });
       logger.debug('[PlanModeManager] Approval requested, waiting for response...');
-    });
+    }));
   }
 
   /** Take back an open approval request. Plan mode itself does not change. */

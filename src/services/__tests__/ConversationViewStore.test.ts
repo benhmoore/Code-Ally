@@ -31,6 +31,20 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     expect(store.getSnapshot().activeToolCalls[0]?.expanded).toBe(true);
   });
 
+  it('shows a running call as waiting while it asks the user, but never one that has ended', () => {
+    const { store, emit } = setup(parent);
+    const status = () => store.getSnapshot().activeToolCalls[0]?.status;
+    emit(E.TOOL_CALL_START, { toolName: 'ask-user-question', arguments: {} }, 'a');
+    emit(E.TOOL_EXECUTION_START, {}, 'a');
+    emit(E.TOOL_AWAITING_USER, { awaiting: true }, 'a');
+    expect(status()).toBe('awaiting_user');
+    emit(E.TOOL_AWAITING_USER, { awaiting: false }, 'a');
+    expect(status()).toBe('executing');
+    emit(E.TOOL_CALL_END, { success: true, result: { success: true, content: 'Blue' } }, 'a');
+    emit(E.TOOL_AWAITING_USER, { awaiting: true }, 'a');
+    expect(status()).toBe('success');
+  });
+
   it('keeps a receipt live until execution and replays the deferred result in place', () => {
     const { store, messages, emit } = setup(parent);
     const call = () => store.getSnapshot().activeToolCalls[0];

@@ -136,7 +136,7 @@ describe('terminal presentation', () => {
   it('shortens the target of a call and never its outcome', () => {
     const lines = frame(<CallView width={44} call={{ id: 'write', toolName: 'write', status: 'awaiting_user', startTime: 0,
       arguments: { description: 'Save the results of the survey for later' } }}/>, 44, 16);
-    expect(lines[0]).toMatch(/^◌ Awaiting approval · Write · .*…$/);
+    expect(lines[0]).toMatch(/^◌ Waiting for you · Write · .*…$/);
   });
 
   it('wraps code without losing the tail or misaligning wide characters', () => {

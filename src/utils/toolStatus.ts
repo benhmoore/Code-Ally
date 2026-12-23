@@ -33,10 +33,13 @@ export function shownStatus({ status, error_type, task }: Pick<ToolCallState, 's
   return { status: TASK_STATUS[task.status], ...(task.status === 'interrupted' && { error_type: 'interrupted' }) };
 }
 
+/** For an approval, a question and a plan alike. */
+export const AWAITING_USER = 'Waiting for you';
+
 const WORDS: Partial<Record<ToolStatus, string>> = {
   validating: 'Checking',
   scheduled: 'Queued',
-  awaiting_user: 'Awaiting approval',
+  awaiting_user: AWAITING_USER,
   denied: 'Denied',
   cancelled: 'Canceled',
 };

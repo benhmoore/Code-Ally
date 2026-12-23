@@ -50,7 +50,7 @@ describe('the output of a command the user ran', () => {
 describe('CallView', () => {
   it('says how a call ended even while its tool is collapsed', () => {
     for (const [status, error_type, word] of [
-      ['awaiting_user', 'permission_pending', 'Awaiting approval'],
+      ['awaiting_user', 'permission_pending', 'Waiting for you'],
       ['denied', 'permission_denied', 'Denied'],
       ['cancelled', 'approval_cancelled', 'Withdrawn'],
       ['cancelled', 'approval_conflict', 'Skipped'],
@@ -190,7 +190,7 @@ describe('CallView', () => {
         { id: 'success', toolName: 'glob', arguments: {}, status: 'success', startTime: 4 },
       ] satisfies ToolCallTreeNode[];
       const text = drawn(agent({ status: 'executing', collapsed: true, children }));
-      expect(text).toMatch(/Awaiting approval · Write\n.*Read\n.*Missing file/);
+      expect(text).toMatch(/Waiting for you · Write\n.*Read\n.*Missing file/);
       expect(text).not.toContain('Glob');
       expect(drawn(agent({ expanded: true, children }))).toContain('Glob');
     });

@@ -246,6 +246,8 @@ describe('selected conversation work status', () => {
       await see('Thinking');
       instance.rerender(view([call('agent')]));
       await see('Running tools');
+      instance.rerender(view([{ ...call('ask-user-question'), status: 'awaiting_user' }]));
+      await see('◌ Waiting for you');
       instance.rerender(view([call('wait', { task_ids: ['shell-one'] })]));
       await see('Waiting');
       expect(stripAnsi(stdout.frames.at(-1) ?? '')).not.toContain('Waiting for agent');

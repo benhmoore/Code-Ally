@@ -23,6 +23,7 @@ import {
   ActivityEventType,
   FormSchema,
 } from '../types/index.js';
+import { whileAwaitingUser } from './awaitingUser.js';
 import { logger } from './Logger.js';
 import { InteractionUnavailableError, type RunPolicyManager } from './RunPolicyManager.js';
 
@@ -94,7 +95,7 @@ export class FormManager {
    * @param toolName - Name of the tool requesting the form
    * @param schema - Form schema defining fields and validation
    * @param initialValues - Optional initial values for form fields
-   * @param callId - Optional tool call ID for context
+   * @param callId - The call that asks, which shows as waiting meanwhile
    * @returns Promise that resolves with form data or rejects on cancel
    */
   async requestForm(
@@ -106,7 +107,7 @@ export class FormManager {
     if (this.runPolicyManager && !this.runPolicyManager.isInteractionAvailable()) {
       throw new InteractionUnavailableError(`form requested by ${toolName}`);
     }
-    return new Promise((resolve, reject) => {
+    return whileAwaitingUser(this.activityStream, callId, () => new Promise((resolve, reject) => {
       // Generate unique ID for form request: form_{timestamp}_{7-char-random} (base-36, skip '0.' prefix)
       const requestId = `form_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
@@ -127,7 +128,7 @@ export class FormManager {
           callId,
         },
       });
-    });
+    }));
   }
 
   /**

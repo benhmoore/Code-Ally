@@ -37,7 +37,7 @@ describe('AgentFleetView', () => {
     expect(describeAgentActivity([{ ...call, status: 'success' }])).toBe('Thinking');
     expect(describeAgentActivity([{ ...call, status: 'executing' }])).toBe('Read src/a.ts');
     expect(describeAgentActivity([{ ...call, status: 'awaiting_user' }, { ...call, id: 'b', status: 'executing' }]))
-      .toBe('Awaiting approval');
+      .toBe('Waiting for you');
   });
 
   it('keeps inter-agent messages out of the fleet label', () => {
