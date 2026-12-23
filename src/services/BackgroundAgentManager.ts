@@ -47,6 +47,8 @@ export interface BackgroundAgentTask {
   deliveryPending?: boolean;
   /** Agent instance that owns completion delivery. */
   ownerId?: string;
+  /** Whether the conversation that started this is open. Until it is, the result waits. */
+  isConversationOpen?: () => boolean;
   /** Persistent address of the agent doing this run; it outlives the run. */
   agentAddress?: string;
   contextGeneration?: number;
@@ -303,7 +305,7 @@ export class BackgroundAgentManager {
   drainCompletedResults(ownerId?: string): BackgroundAgentTask[] {
     const drained: BackgroundAgentTask[] = [];
     for (const task of this.tasks.values()) {
-      if (!this.claims.has(task.id) && !task.deliveryPending && !task.consumed && task.status !== 'running' && (ownerId === undefined || task.ownerId === ownerId)) {
+      if (!this.claims.has(task.id) && isResultPending(task) && (ownerId === undefined || task.ownerId === ownerId)) {
         task.consumed = true;
         drained.push(task);
       }
@@ -388,7 +390,8 @@ export class BackgroundAgentManager {
   }
 
   /**
-   * Remove the oldest consumed run whose finalization succeeded.
+   * Remove the oldest run whose finalization succeeded and whose result nobody
+   * in this conversation waits for.
    *
    * @returns true if a run was removed, false if every run still requires retention
    */
@@ -397,7 +400,7 @@ export class BackgroundAgentManager {
     let oldestTime = Infinity;
 
     for (const task of this.tasks.values()) {
-      if (task.status !== 'running' && !task.finalizationError && task.consumed && task.startTime < oldestTime) {
+      if (task.status !== 'running' && !task.finalizationError && (task.consumed || task.isConversationOpen?.() === false) && task.startTime < oldestTime) {
         oldest = task;
         oldestTime = task.startTime;
       }
@@ -411,6 +414,10 @@ export class BackgroundAgentManager {
     return false;
   }
 }
+
+/** Whether the open conversation has yet to hear how a run ended. */
+export const isResultPending = (task: BackgroundAgentTask): boolean =>
+  task.status !== 'running' && !task.consumed && !task.deliveryPending && task.isConversationOpen?.() !== false;
 
 /** What a conversation says when it is told of a task that ended. */
 export const agentArrival = (task: BackgroundAgentTask): ConversationArrival => ({

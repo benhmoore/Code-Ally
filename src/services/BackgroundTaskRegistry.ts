@@ -16,7 +16,7 @@
  * events). The registry only tracks the watched set + emits BACKGROUND_TASK_COMPLETE.
  */
 
-import { agentArrival, BackgroundAgentManager, type BackgroundAgentTask } from './BackgroundAgentManager.js';
+import { agentArrival, BackgroundAgentManager, isResultPending, type BackgroundAgentTask } from './BackgroundAgentManager.js';
 import { BashProcessManager, processOutcome } from './BashProcessManager.js';
 import { ActivityStream } from './ActivityStream.js';
 import { ActivityEventType, type ConversationArrival } from '../types/index.js';
@@ -48,7 +48,7 @@ export interface BackgroundTask {
   watched: boolean;
   /** Whether durable completion must wait for settlement and result delivery */
   blocksCompletion: boolean;
-  /** A settled result remains pending independently of auto-wake preferences. */
+  /** The open conversation has yet to be told of the result, whether or not that wakes the agent. */
   resultPending: boolean;
 }
 
@@ -62,6 +62,7 @@ interface WatcherTask {
   error: string | null;
   blocksCompletion: boolean;
   resultDelivered: boolean;
+  isConversationOpen?: () => boolean;
   cancel: () => void;
   settled: Promise<void>;
 }
@@ -73,6 +74,8 @@ export interface WatcherSpec {
   timeoutMs: number;
   /** Auto-wake the idle main agent when satisfied */
   watched: boolean;
+  /** Whether the conversation that asked for it is open. Until it is, the result waits. */
+  isConversationOpen?: () => boolean;
   /** Predicate evaluated serially; must settle and clean up when aborted. */
   check: (signal: AbortSignal) => Promise<boolean>;
 }
@@ -138,7 +141,7 @@ export class BackgroundTaskRegistry {
         error: t.error,
         watched: this.watchedIds.has(t.id),
         blocksCompletion: true,
-        resultPending: t.status !== 'running' && !t.consumed && !t.deliveryPending,
+        resultPending: isResultPending(t),
       });
     }
 
@@ -156,7 +159,7 @@ export class BackgroundTaskRegistry {
         error: outcome.status === 'running' ? null : outcome.error ?? null,
         watched: this.watchedIds.has(p.id),
         blocksCompletion: p.blocksCompletion,
-        resultPending: p.status === 'exited' && !this.bashManager.isResultAcknowledged(p.id),
+        resultPending: p.status === 'exited' && !this.bashManager.isResultAcknowledged(p.id) && p.isConversationOpen?.() !== false,
       });
     }
 
@@ -172,7 +175,7 @@ export class BackgroundTaskRegistry {
         error: w.error,
         watched: this.watchedIds.has(w.id),
         blocksCompletion: w.blocksCompletion,
-        resultPending: w.status !== 'running' && !w.resultDelivered,
+        resultPending: w.status !== 'running' && !w.resultDelivered && w.isConversationOpen?.() !== false,
       });
     }
 
@@ -338,6 +341,7 @@ export class BackgroundTaskRegistry {
       error: null,
       blocksCompletion: spec.watched,
       resultDelivered: false,
+      isConversationOpen: spec.isConversationOpen,
       cancel: () => { cancelled = true; controller.abort(); },
       settled,
     };

@@ -87,6 +87,31 @@ def commands(ally):
     ally.answered()
 
 
+def sessions(ally):
+    """What a command left running has to say waits for the conversation that started it."""
+    ally.ask("markdown")
+    ally.answered()
+    [first] = ally.saved("Fixture")
+    first.with_name("other.json").write_text(first.read_text())
+
+    ally.ask("foreground")
+    ally.answerable("> Allow")
+    ally.press("Enter")
+    ally.see("Running tools")
+    ally.press("C-b")
+    ally.see("○ Ready")
+    ally.send("/resume other")
+    ally.gone("UX:foreground")
+    ally.see("1 command running")
+    asked = len(ally.requests())
+    ally.gone("1 command running")
+    ally.settled()
+    ally.check(len(ally.requests()) == asked, "Ally replied in a conversation that did not start the command")
+    ally.send(f"/resume {first.stem}")
+    ally.see("Background command ended")
+    ally.see(lambda _: len(ally.requests()) > asked, "a reply where the command was started")
+
+
 def agents(ally):
     ally.ask("parallel")
     ally.see("agents running")

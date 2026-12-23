@@ -13,6 +13,8 @@
  *   viewing a background agent). Completions while busy are delivered by the
  *   existing result drain on the current turn; completions while viewing an
  *   agent flush when the user returns to main and the loop goes idle.
+ * - Only in the conversation that started the work. In another one the wake
+ *   waits until that one is resumed.
  */
 
 import { useEffect, useRef } from 'react';
@@ -26,11 +28,13 @@ export interface UseTaskWakeParams {
   isThinking: boolean;
   /** Which agent's transcript is shown ('main' === primary conversation). */
   activeAgentId: string;
+  /** Changes when another conversation is shown. */
+  transcriptViewKey: number;
   /** Submit a (system-initiated) turn to the main agent. */
   submit: (text: string, work: readonly ConversationArrival[]) => void;
 }
 
-export function useTaskWake({ isThinking, activeAgentId, submit }: UseTaskWakeParams): void {
+export function useTaskWake({ isThinking, activeAgentId, transcriptViewKey, submit }: UseTaskWakeParams): void {
   const activityStream = useActivityStreamContext();
 
   // Live refs so the event subscription (set up once) reads current state.
@@ -54,13 +58,13 @@ export function useTaskWake({ isThinking, activeAgentId, submit }: UseTaskWakePa
     const taskRegistry = registry.get('background_task_registry');
     if (!taskRegistry) return;
 
-    const ids = [...pendingRef.current].filter((id) => taskRegistry.isWatched(id));
-    pendingRef.current.clear();
-
-    const tasks = ids.flatMap((id) => {
-      const t = taskRegistry.getResult(id);
-      const rootId = registry.get('agent')?.getInstanceId();
-      return t && (!t.ownerId || t.ownerId === rootId) && t.resultPending ? [t] : [];
+    const rootId = registry.get('agent')?.getInstanceId();
+    const tasks = [...pendingRef.current].flatMap((id) => {
+      const t = taskRegistry.isWatched(id) ? taskRegistry.getResult(id) : undefined;
+      const isOurs = t && (!t.ownerId || t.ownerId === rootId);
+      if (isOurs && !t.resultPending) return [];
+      pendingRef.current.delete(id);
+      return isOurs ? [t] : [];
     });
     const sections = tasks.map((t) => {
       const body = t.result ?? t.error ?? '(no output)';
@@ -83,7 +87,7 @@ export function useTaskWake({ isThinking, activeAgentId, submit }: UseTaskWakePa
   // completed while Ally was busy or while the user was viewing another agent).
   useEffect(() => {
     flush.current();
-  }, [isThinking, activeAgentId]);
+  }, [isThinking, activeAgentId, transcriptViewKey]);
 
   useEffect(() => {
     const onComplete = (event: ActivityEvent) => {

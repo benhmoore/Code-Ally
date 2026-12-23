@@ -294,6 +294,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`.
 
 ### Fixed
+- When a command, watch or agent ended after `/resume` had opened another
+  session, Ally replied to it there. The result now waits for the session that
+  started the work, and Ally replies when that one is open again.
 - `--once --resume` keeps the to-dos and added directories of the session. They
   were lost when the run was saved.
 - A session with an added directory that no longer exists can be resumed. Ally

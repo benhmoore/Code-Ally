@@ -28,6 +28,7 @@ function setup() {
   const task = {
     id: 'agent-review', agentType: 'review', mode: 'background', status: 'done',
     description: 'Review the parser', taskPrompt: 'Review', startTime: 1, endTime: 2, result: 'important findings', error: null, consumed: false, ownerId: undefined as string | undefined,
+    isConversationOpen: undefined as (() => boolean) | undefined,
   };
   const manager = {
     listTasks: () => [task],
@@ -49,12 +50,14 @@ function setup() {
   const activityStream = new ActivityStream();
   const submit = vi.fn();
 
-  const Harness = () => {
-    useTaskWake({ isThinking: false, activeAgentId: 'main', submit });
+  const Harness = ({ transcriptViewKey = 0 }: { transcriptViewKey?: number }) => {
+    useTaskWake({ isThinking: false, activeAgentId: 'main', transcriptViewKey, submit });
     return null;
   };
+  const app = (transcriptViewKey?: number) =>
+    <ActivityProvider activityStream={activityStream}><Harness transcriptViewKey={transcriptViewKey} /></ActivityProvider>;
   const instance = render(
-    <ActivityProvider activityStream={activityStream}><Harness /></ActivityProvider>,
+    app(),
     {
       stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
       debug: true,
@@ -63,7 +66,8 @@ function setup() {
     },
   );
   mounted.push(instance);
-  return { activityStream, manager, submit, task, taskRegistry };
+  const showConversation = (key: number) => instance.rerender(app(key));
+  return { activityStream, manager, submit, task, taskRegistry, showConversation };
 }
 
 describe('useTaskWake', () => {
@@ -84,6 +88,23 @@ describe('useTaskWake', () => {
     expect(submit).not.toHaveBeenCalled();
     expect(manager.acknowledgeCompletedResults).not.toHaveBeenCalled();
     expect(task.consumed).toBe(false);
+  });
+
+  it('keeps a result for the conversation that started the work', async () => {
+    const { activityStream, submit, task, showConversation } = setup();
+    let open = 'other';
+    task.isConversationOpen = () => open === 'first';
+    activityStream.emit({ id: 'complete', type: ActivityEventType.AGENT_BACKGROUND_COMPLETE,
+      timestamp: Date.now(), data: { taskId: task.id } });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    showConversation(1);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(submit).not.toHaveBeenCalled();
+    expect(task.consumed).toBe(false);
+    open = 'first';
+    showConversation(2);
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit).toHaveBeenCalledWith(expect.stringContaining('important findings'), expect.anything());
   });
 
   it('coalesces duplicate completion events and acknowledges actual delivery', async () => {

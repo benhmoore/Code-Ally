@@ -1550,6 +1550,18 @@ export class Agent {
     this.sessionPersistence.recordTaskEnd(work, end, isOpen);
   }
 
+  /**
+   * For work that begins now: whether its conversation is still the open one.
+   * The main agent goes on with another one after /resume. Its session has a
+   * name by now, because it is saved before a tool runs.
+   */
+  watchConversation(): () => boolean {
+    if (this.config.isDelegatedAgent) return () => true;
+    const sessions = ServiceRegistry.getInstance().get('session_manager');
+    const session = sessions?.getCurrentSession();
+    return () => sessions?.getCurrentSession() === session;
+  }
+
   /** Re-arm per-turn safeguards before processing queued user direction. */
   private prepareInterjectionContinuation(): void {
     this.interruptionManager.reset();

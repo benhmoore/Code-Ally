@@ -14,6 +14,7 @@ import { PERMISSION_MESSAGES } from '../config/constants.js';
 import { describeError } from '../utils/errorUtils.js';
 import type { AgentMessagingService } from '../services/AgentMessagingService.js';
 import { logger } from '../services/Logger.js';
+import { ServiceRegistry } from '../services/ServiceRegistry.js';
 
 export interface FleetDelegationParams {
   manager: BackgroundAgentManager;
@@ -52,6 +53,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
       callId: p.callId,
     });
     task.ownerId = p.parentAgent?.getInstanceId();
+    task.isConversationOpen = p.parentAgent?.watchConversation?.();
     task.agentAddress = p.agentId ?? undefined;
     p.manager.addTask(task);
     admittedTask = task;
@@ -138,6 +140,8 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
       caller.recordTaskEnd?.({ id: task.id, callId: p.callId, startTime: task.startTime }, agentTaskEnd(task));
       p.manager.recordTaskEnd(p.callId, agentTaskEnd(task));
       p.messaging?.publishCompletion(task, caller);
+      // Its conversation takes the result when it is open again.
+      if (task.isConversationOpen?.() === false) ServiceRegistry.getInstance().get('background_task_registry')?.markWatched(task.id);
     }
     try {
       {

@@ -1,6 +1,6 @@
 import type { Agent, AgentMessageSource } from '../agent/Agent.js';
 import type { AgentPoolService } from './AgentPoolService.js';
-import { agentArrival, type BackgroundAgentManager, type BackgroundAgentTask } from './BackgroundAgentManager.js';
+import { agentArrival, isResultPending, type BackgroundAgentManager, type BackgroundAgentTask } from './BackgroundAgentManager.js';
 import type { ActivityStream } from './ActivityStream.js';
 import { runFleetDelegation } from '../tools/fleetDelegation.js';
 import { logger } from './Logger.js';
@@ -124,7 +124,7 @@ export class AgentMessagingService {
 
   /** Completion is business evidence, not an acknowledgement that asks for another reply. */
   publishCompletion(task: BackgroundAgentTask, owner: Agent): void {
-    if (task.consumed || task.deliveryPending || this.closed) return;
+    if (!isResultPending(task) || this.closed) return;
     const released = this.manager.deliveryReleased(task.id);
     if (released) {
       void released.then(() => this.publishCompletion(task, owner));
