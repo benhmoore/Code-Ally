@@ -27,7 +27,8 @@ QUIET = 0.4
 # A request takes answers half a second after it came up, because until then a key may have been meant for the prompt.
 ARMING = 0.8
 # What moves for as long as something runs: the spinner and how long it took so far.
-SPINNER = re.compile("[◠◡◜◝◞◟]")
+# Until the model answers, a circle blinks in place of the spinner.
+SPINNER = re.compile("[◠◡◜◝◞◟]|[○ ] Thinking")
 ELAPSED = re.compile(r"\b(\d+m )?\d+s\b")
 ESCAPE_SEQUENCE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
