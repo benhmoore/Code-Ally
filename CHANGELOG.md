@@ -230,10 +230,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The row of an agent or a background command shows how the work itself is doing:
   running, waiting for you, completed, failed with the reason, or stopped. It says
-  the same after a resume, and work that nobody saw end reads as interrupted.
+  the same after a resume, and work that nobody saw end reads as interrupted. A
+  command that outlives the agent that started it is followed to its end too.
 - An agent that finishes or sends a message no longer cuts off the reply Ally is
   writing. It is read at the next step, and a quiet line says what arrived. What you
-  write still steers at once.
+  write still steers at once. Agents that you stop together with Ally's turn begin no
+  new one; Ally reads about them with your next message.
 - The conversation of an agent begins with its task, model and state. Esc goes back
   to main and lets the agent work; Ctrl+C there, or `x` in the list, stops it. The
   list of agents gives its room to what each one does.
@@ -242,12 +244,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Esc twice, to go back to an earlier message, is announced after the first press
   and listed in `/help`.
 - Finding text counts every occurrence, marks the current one and scrolls to its row.
+  It stays there when the window is resized or a reply being written has more.
 - Suggestions, lists and long drafts use the rows that are free. Every row of a draft
   is aligned with the first, and the lines above and below what is in view are counted.
   Enter runs a command that is typed in full.
 - When the model cannot be reached, Ally names the server, the reason and one next
   step, and counts the seconds until it tries again.
 - Counts below the prompt say what they count: `1 command running`, `todo 1/3`.
+  Commands that agents left running are among them. The time beside the state counts
+  from when the work began, also in the conversation of an agent opened later.
 - Formulas between single dollar signs are drawn like the others. Prices are left alone.
 
 ### Removed
