@@ -125,7 +125,7 @@ describe('CallView', () => {
       </CopyMarksContext.Provider>, { columns: 60 });
       const text = parseRendered(frame);
       const copied = selectedText(text.rows.map((_, row) => ({ text, row, from: 0, to: 60 })));
-      expect(copied.split('\n').slice(2)).toEqual(['- old', `+ ${long}`, 'Checked', 'Twice']);
+      expect(copied.split('\n').slice(1)).toEqual(['1 addition · 1 deletion · a.ts', '- old', `+ ${long}`, 'Checked', 'Twice']);
     });
   });
 

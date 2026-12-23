@@ -52,6 +52,7 @@ export const CallView = React.memo(function CallView(props: CallViewProps) {
 function Details(props: CallViewProps) {
   const { call, width, config } = props;
   const theme = useTheme();
+  const marks = useCopyMarks();
   const contentWidth = useContentWidth();
   const open = isOpen(call, config);
   const agent = isAgentDelegationTool(call.toolName);
@@ -76,7 +77,8 @@ function Details(props: CallViewProps) {
     {check?.skipped ? line(`File check skipped: ${stripAnsi(String(check.skipped))}`, theme.warning)
       : open && check?.passed === false && line(['File check failed', check.errors?.[0]?.message].filter(Boolean).join(': '), theme.danger)}
     {call.diffPreview && config?.diff_display_enabled !== false && (open || applying) && (
-      <Box flexDirection="column" paddingLeft={GUTTER.length}>
+      <Box>
+        <Box flexShrink={0}><Text>{marks.decoration(' '.repeat(GUTTER.length))}</Text></Box>
         <DiffDisplay {...diffSettings(config)} {...call.diffPreview} maxLinesPerHunk={open ? 0 : DIFF_PREVIEW_LINES} wrapLines={open}
           reservedColumns={Math.max(0, contentWidth - width + GUTTER.length)} hyperlinks={terminalHyperlinksEnabled(config)}/>
       </Box>
