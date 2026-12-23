@@ -5,7 +5,7 @@
  * | mode           | idle | during a turn                                        |
  * | -------------- | ---- | ---------------------------------------------------- |
  * | command        | runs | runs at once                                         |
- * | shell, memory  | runs | runs at once, next to the turn                       |
+ * | shell          | runs | runs at once, next to the turn                       |
  * | chat           | sent | steers the turn; with attachments, queued and says so |
  *
  * With the intent `queue`, all of them wait for the end of the turn.
@@ -21,7 +21,6 @@ import type { ConversationRoute } from '@services/ConversationRoute.js';
 import { hasImageAttachments, resolveImageAttachments } from '@services/ImageAttachments.js';
 import { logger } from '@services/Logger.js';
 import { ModelCapabilitiesIndex } from '@services/ModelCapabilitiesIndex.js';
-import { saveMemory } from '@services/projectMemory.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { UserToolRunner } from '@services/UserToolRunner.js';
 import { ActivityEventType, type ConversationArrival, type Message } from '@shared/index.js';
@@ -96,14 +95,6 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
       }
     } catch (error) {
       answer(formatError(error), { isError: true });
-    }
-  }
-
-  function remember(note: string, route: ConversationRoute): void {
-    try {
-      confirmActivity(route.activityStream, `Memory saved to ${saveMemory(note)}`);
-    } catch (error) {
-      notify(`Memory not saved: ${formatError(error)}`, { failed: true });
     }
   }
 
@@ -207,7 +198,6 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
     switch (prompt.mode) {
       case 'command': return runCommand(prompt.text.trim(), route);
       case 'shell': return runShell(prompt, route, signal);
-      case 'memory': return remember(prompt.body, route);
       case 'chat': return converse(prompt.body, prompt.mentions, route, signal);
     }
   };
@@ -247,7 +237,6 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
 
       if (intent !== 'queue') {
         if (prompt.mode === 'command') return runCommand(text, route);
-        if (prompt.mode === 'memory') return Promise.resolve(remember(prompt.body, route));
         if (prompt.mode === 'shell') return report(route.agent.getSession().runBeside(signal => runShell(prompt, route, signal)));
       }
       // Steering carries text only, so what comes with files waits for a turn of its own.

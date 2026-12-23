@@ -1,7 +1,7 @@
 /** What a prompt means. Everything that shows, completes or sends one asks here, so that they agree. */
 import { classifyPath, type PathKind } from '@utils/pathUtils.js';
 
-export type PromptMode = 'chat' | 'command' | 'shell' | 'memory';
+export type PromptMode = 'chat' | 'command' | 'shell';
 
 /** An existing path the message names with `@`. */
 export interface Mention {
@@ -18,12 +18,12 @@ export interface ParsedPrompt {
   mode: PromptMode;
   /** Characters before the body: what selects the mode, and the space around it. */
   prefix: number;
-  /** What the mode is about: the command to run, the note to save, the message. */
+  /** What the mode is about: the command to run or the message. */
   body: string;
   mentions: readonly Mention[];
 }
 
-const MARKS: Readonly<Record<string, PromptMode>> = { '!': 'shell', '#': 'memory' };
+const SHELL = '!';
 /** A slash and a name. A path such as `/etc/hosts is empty` begins a message. */
 const COMMAND = /^\/[^\s/]*(?=\s|$)/;
 /** Not inside a word, as in an address. */
@@ -32,10 +32,9 @@ const CLOSING = /[.,;:!?)\]}>'"`]+$/;
 
 export function parsePrompt(text: string): ParsedPrompt {
   const start = text.length - text.trimStart().length;
-  const mark = MARKS[text[start] ?? ''];
-  if (mark) {
+  if (text[start] === SHELL) {
     const rest = text.slice(start + 1);
-    return { text, mode: mark, prefix: text.length - rest.trimStart().length, body: rest.trim(), mentions: [] };
+    return { text, mode: 'shell', prefix: text.length - rest.trimStart().length, body: rest.trim(), mentions: [] };
   }
   const body = text.trim();
   if (COMMAND.test(body)) return { text, mode: 'command', prefix: start + 1, body: body.slice(1), mentions: [] };

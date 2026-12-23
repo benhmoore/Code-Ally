@@ -129,7 +129,7 @@ export function Composer({
   // Unrestricted approval stays visible whatever is being typed.
   const tone = permissionMode === 'allow-all' ? theme.danger
     : inserted ? theme.accent
-      : mode === 'shell' || mode === 'memory' ? theme.info : undefined;
+      : mode === 'shell' ? theme.info : undefined;
 
   if (finished && !draft.text) return null;
   return (

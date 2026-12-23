@@ -16,7 +16,6 @@ const INPUT_MODES: HelpSection = {
   name: 'Input modes',
   entries: [
     { usage: '!', description: 'Run a shell command' },
-    { usage: '#', description: 'Save a memory to ALLY.md' },
     { usage: '@', description: 'Mention a file or directory' },
   ],
 };

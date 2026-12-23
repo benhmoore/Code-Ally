@@ -19,8 +19,6 @@ import { createSubmitter, NO_MODEL, type SubmitIntent } from '../submit.js';
 vi.mock('@utils/terminal.js', async importOriginal => ({
   ...await importOriginal<typeof import('@utils/terminal.js')>(), sendTerminalNotification: vi.fn(),
 }));
-vi.mock('@services/projectMemory.js', () => ({ saveMemory: vi.fn(() => 'ALLY.md') }));
-const { saveMemory } = await import('@services/projectMemory.js');
 
 let directory: string;
 beforeEach(async () => {
@@ -31,7 +29,6 @@ beforeEach(async () => {
 afterEach(async () => {
   clearImageAttachments();
   vi.restoreAllMocks();
-  vi.mocked(saveMemory).mockClear();
   await rm(directory, { recursive: true, force: true });
 });
 
@@ -100,8 +97,6 @@ describe('where a prompt goes', () => {
     ['shell', '!ls', 'send', ['bash ls'], []],
     ['shell', '!ls', 'queue', [], ['bash ls']],
     ['shell', '!ls', 'background-and-send', ['bash ls'], []],
-    ['memory', '# note', 'send', ['memory note'], []],
-    ['memory', '# note', 'queue', [], ['memory note']],
     ['message', 'hello', 'send', ['steer hello'], []],
     ['message', 'hello', 'queue', [], ['message hello']],
     ['message', 'hello', 'background-and-send', ['steer hello'], []],
@@ -111,7 +106,6 @@ describe('where a prompt goes', () => {
   const fill = (text: string) => text.replace('FILE', path.join(directory, 'a.ts'));
 
   it.each(table)('%s %j with the intent %s', async (_name, text, intent, during, after) => {
-    vi.mocked(saveMemory).mockImplementation(note => { ui.done.push(`memory ${note}`); return 'ALLY.md'; });
     const ui = setup({ busy: true });
     void ui.submit(fill(text), intent);
     await tick();
@@ -122,7 +116,6 @@ describe('where a prompt goes', () => {
     expect(ui.history.addCommand).toHaveBeenCalledExactlyOnceWith(fill(text));
 
     const idle = setup();
-    vi.mocked(saveMemory).mockImplementation(note => { idle.done.push(`memory ${note}`); return 'ALLY.md'; });
     await idle.submit(fill(text), intent);
     expect(idle.done).toEqual([...during, ...after].map(step => fill(step.replace('steer', 'message'))));
   });
@@ -163,7 +156,7 @@ describe('a prompt that cannot be sent', () => {
     expect(ui.submit('hello')).toBeUndefined();
     expect(ui.notify).toHaveBeenCalledExactlyOnceWith(NO_MODEL, { failed: true });
     expect(ui.history.addCommand).not.toHaveBeenCalled();
-    for (const text of ['/config setup', '!ls', '# note']) expect(ui.submit(text)).toBeInstanceOf(Promise);
+    for (const text of ['/config setup', '!ls']) expect(ui.submit(text)).toBeInstanceOf(Promise);
   });
 
   it('is refused when its agent has finished', () => {
@@ -175,7 +168,7 @@ describe('a prompt that cannot be sent', () => {
 
   it('is refused when there is nothing in it', () => {
     const ui = setup();
-    for (const text of ['!', '#', ' ']) expect(ui.submit(text)).toBeUndefined();
+    for (const text of ['!', ' ']) expect(ui.submit(text)).toBeUndefined();
     expect(ui.done).toEqual([]);
   });
 });
@@ -230,7 +223,7 @@ describe('what a command did', () => {
 
   it('goes to the terminal when it opens, asks, resumes or exits', async () => {
     expect((await run({ kind: 'exit' })).terminal.exit).toHaveBeenCalledOnce();
-    const question = { question: 'Clear?', effect: '', verb: 'Clear' }, act = vi.fn();
+    const question = { question: 'Clear?', effect: '', verb: 'Clear', danger: true }, act = vi.fn();
     const opened = await run({ kind: 'open', surface: { kind: 'todos' } });
     expect(opened.terminal.open).toHaveBeenCalledExactlyOnceWith({ kind: 'todos' });
     const asked = await run({ kind: 'confirm', question, act });
@@ -251,18 +244,6 @@ describe('what a command did', () => {
     expect(ui.handleCommand).toHaveBeenCalledWith(input, ui.route);
     expect(ui.conversation()[0]).toEqual(['user', '/config set api_key=[REDACTED]']);
     expect(JSON.stringify(ui.conversation())).not.toContain('UX-FAKE-CANARY');
-  });
-});
-
-describe('a note', () => {
-  it('is confirmed, or says why it was not saved', async () => {
-    vi.mocked(saveMemory).mockReturnValueOnce('ALLY.md').mockImplementationOnce(() => { throw new Error('EACCES: permission denied'); });
-    const ui = setup();
-    await ui.submit('# use tabs');
-    expect(saveMemory).toHaveBeenCalledWith('use tabs');
-    expect(ui.statuses()).toEqual([{ message: 'Memory saved to ALLY.md', transient: true }]);
-    await ui.submit('# again');
-    expect(ui.notify).toHaveBeenCalledExactlyOnceWith('Memory not saved: EACCES: permission denied', { failed: true });
   });
 });
 

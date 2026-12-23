@@ -8,7 +8,7 @@ describe('mode', () => {
   it.each([
     ['!git status', 'shell', 'git status', 1],
     ['  ! ls', 'shell', 'ls', 4],
-    ['# use tabs', 'memory', 'use tabs', 2],
+    ['# Title', 'chat', '# Title', 0],
     ['/open src', 'command', 'open src', 1],
     ['/', 'command', '', 1],
     ['hello', 'chat', 'hello', 0],
@@ -23,7 +23,7 @@ describe('mode', () => {
   });
 
   it('leaves the mark out of what can be completed', () => {
-    for (const text of ['!gi', '#no', '/fo']) expect(text.slice(parsePrompt(text).prefix)).toBe(text.slice(1));
+    for (const text of ['!gi', '/fo']) expect(text.slice(parsePrompt(text).prefix)).toBe(text.slice(1));
   });
 });
 

@@ -234,7 +234,6 @@ Special characters at the start of input:
 | Prefix | Action |
 |--------|--------|
 | `!command` | Run a shell command yourself, also while Ally works. Its output is shown and Ally can read it. |
-| `#note` | Save a note to the project's instructions (`ALLY.md`) |
 
 `@path` anywhere in a message attaches a file, a directory listing or an image. Quote a path with
 spaces: `@"my notes.md"`.
