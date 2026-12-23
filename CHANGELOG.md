@@ -372,6 +372,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A canceled question or a rejected plan no longer shows the note meant for the model.
 - `/processes` names a command by what it is for, as the conversation does.
 - `/project edit` says how to write ALLY.md when there is none.
+- Stopping debug logging goes back to the log level from before it started.
 
 ## [0.1.0] - 2025-11-25
 

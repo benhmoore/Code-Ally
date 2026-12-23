@@ -103,7 +103,7 @@ export const debugCommand: CommandSpec = {
       name: 'disable',
       description: 'Stop debug logging',
       run() {
-        logger.setLevel(LogLevel.INFO);
+        logger.stopDebug();
         return notice('Debug logging stopped');
       },
     }),
