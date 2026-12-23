@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Deterministic loopback-only Ollama fixture. Never contacts a model or executes commands.
  * node scripts/ux-fuzz-provider.mjs --port 11435 --workdir /tmp/ally-ux --trace /tmp/ally-ux/trace.jsonl
- * Prompt markers: UX:markdown|thinking|question|questions|permission|edit|late-permission|requests|plan|background|delegate|delegate-permission|failure|slow|tool-error|recover.
+ * Prompt markers: UX:markdown|thinking|slow|question|questions|freeform|permission|edit|review|late-permission|requests|plan|background|foreground|timeout|
+ * command-error|tool-error|recover|delegate|delegate-permission|delegate-fail|parallel|message|failure|partial-error.
  * edit changes the file that permission wrote. late-permission waits six seconds before asking; requests asks for two permissions and one answer in the same response.
  * Each marker produces at most one tool per user turn; subsequent tool results get a final answer.
  */

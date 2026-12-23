@@ -140,7 +140,5 @@ Text selections use the same kind of position. To read their text, useTranscript
 selected entries again off screen at the same width, with CopyMarksContext tagging decoration and
 soft-wrapped lines. Components that draw frames or wrap text themselves must apply those marks.
 Search operates on the conversation store's bounded display projection. Active tools and streaming
-share the remaining live budget. See the [terminal regression harness](../scripts/ux-fuzz-resize.py).
-
-The [terminal UX audit](ux-fuzz-results.json) and [captures](ux-fuzz-evidence) retain representative interaction evidence.
-They document the tested interaction states and terminal sizes, rather than every possible combination.
+share the remaining live budget. `npm run test:terminal` checks this in real terminals; see
+[CONTRIBUTING](../CONTRIBUTING.md).

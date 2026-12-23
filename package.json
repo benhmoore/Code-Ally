@@ -25,6 +25,7 @@
     "test": "vitest --run --coverage",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
+    "test:terminal": "python3 scripts/ux-fuzz.py",
     "eval:models": "tsx src/evals/modelCompatibility.ts",
     "eval:harness": "tsx src/evals/harnessAblation.ts",
     "eval:coding": "tsx src/evals/localCoding.ts",
