@@ -3,6 +3,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Box, Text } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
 import type { Config } from '@shared/index.js';
+import type { Style } from '@utils/terminalStyle.js';
 import { visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 import { DiffList, diffSettings } from '../components/DiffDisplay.js';
 import { ErrorText, ERROR_GUTTER } from '../components/ErrorText.js';
@@ -20,12 +21,11 @@ import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { selectorText } from '../utils/formatters.js';
 import { surfaceFrame } from '../utils/layout.js';
 import { Fields, formHints, stepOf } from './Fields.js';
-import type { ListPage, Page, PageSource } from './page.js';
+import type { Fact, ListPage, Page, PageSource } from './page.js';
 import type { ReportBody, ReportSection } from '@shared/surface.js';
 import { PageStack, type PageHost, type PageState } from './pageStack.js';
 import { FILTER_FROM, rowsInView, type RowsInView } from './rows.js';
 import { SelectList, type SelectListProps } from './SelectList.js';
-import { joined } from '@utils/format.js';
 
 const clean = (text: string) => stripVTControlCharacters(text);
 const prose = (text: string | undefined, width: number) => wrapAnsiText(clean(text ?? ''), width).join('\n');
@@ -59,7 +59,7 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   const shown: Page = page ?? unreadable(state);
   const view = rowsInView(shown, state.filter, state.selected);
   const step = shown.kind === 'form' && state.draft ? stepOf(shown, state.draft) : undefined;
-  const meta = joined(shown.meta && clean(shown.meta), step ?? placeIn(view, state.filter));
+  const meta = [shown.meta && clean(shown.meta), ...step ?? [placeIn(view, state.filter)]];
   const list: Omit<SelectListProps, 'height'> = {
     view,
     busy: state.waiting !== undefined,
@@ -130,17 +130,13 @@ function List({ empty, width, ...list }: Omit<SelectListProps, 'height'> & Pick<
 function Preamble({ page: { text, facts = [] }, width }: { page: Page; width: number }) {
   const theme = useTheme();
   const terminalRows = useTerminalRows();
-  const label = Math.max(0, ...facts.map(fact => fact.label.length));
+  const most = Math.max(4, Math.floor(terminalRows / 3));
   return (
     <>
-      {text && <Text>{selectorText(clean(text), width, Math.max(4, Math.floor(terminalRows / 3)))}</Text>}
+      {text && <Text>{selectorText(clean(text), width, most)}</Text>}
       {facts.length > 0 && (
         <Box flexDirection="column" marginTop={text ? surfaceFrame(terminalRows).gap : 0}>
-          {facts.map(fact => (
-            <Text key={fact.label}>
-              <Text {...theme.muted}>{fact.label.padEnd(label)}</Text>{'  '}{selectorText(clean(fact.value), width - label - 2)}
-            </Text>
-          ))}
+          <Labeled rows={facts} width={width} lines={Math.max(1, Math.floor(most / facts.length))} tone={theme.muted}/>
         </Box>
       )}
     </>
@@ -157,18 +153,32 @@ function Body({ body, config, width }: { body: ReportBody; config?: Partial<Conf
 }
 
 /** The labels share a column, and what is said about them wraps beside it. */
+function Labeled({ rows, width, column = labelColumn(rows, width), lines, tone }: {
+  rows: readonly Fact[];
+  width: number;
+  column?: number;
+  /** The most that one of them takes; all of it unless given. */
+  lines?: number;
+  tone?: Style;
+}) {
+  const beside = width - column - 2;
+  return rows.map(({ label, value }) => (
+    <Box key={label} columnGap={2}>
+      <Box width={column} flexShrink={0}><Text {...tone}>{prose(label, column)}</Text></Box>
+      <Text>{lines === undefined ? prose(value, beside) : selectorText(clean(value), beside, lines)}</Text>
+    </Box>
+  ));
+}
+
+const labelColumn = (rows: readonly Fact[], width: number): number =>
+  Math.min(Math.max(0, ...rows.map(({ label }) => visibleLength(label))), Math.floor(width * 2 / 5));
+
 function Sections({ sections, width }: { sections: readonly ReportSection[]; width: number }) {
-  const longest = Math.max(0, ...sections.flatMap(({ rows }) => rows.map(({ label }) => visibleLength(label))));
-  const column = Math.min(longest, Math.floor(width * 2 / 5));
+  const column = labelColumn(sections.flatMap(({ rows }) => rows), width);
   return sections.map(({ title, rows }, index) => (
     <React.Fragment key={title}>
       <Box marginTop={index ? 1 : 0}><Text bold>{title}</Text></Box>
-      {rows.map(({ label, value }) => (
-        <Box key={label} columnGap={2}>
-          <Box width={column} flexShrink={0}><Text>{prose(label, column)}</Text></Box>
-          <Text>{prose(value, width - column - 2)}</Text>
-        </Box>
-      ))}
+      <Labeled rows={rows} width={width} column={column}/>
     </React.Fragment>
   ));
 }

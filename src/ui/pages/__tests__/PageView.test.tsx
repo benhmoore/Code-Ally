@@ -398,6 +398,17 @@ describe('reports', () => {
     expect(between(24)).toBe(1);
   });
 
+  it('wrap a fact beside its label, and end one that is far too long with an ellipsis', () => {
+    const value = 'stdio · auto-start · does not ask before use';
+    const { press } = show(page('server', () => ({ kind: 'list', title: 'files', rows: [], actions: [{ id: 'a', label: 'Connect' }],
+      facts: [{ label: 'From profile', value }, { label: 'Error', value: 'word '.repeat(200) }] })), { columns: 44, rows: 16 });
+    const lines = press.frame().split('\n').map(line => line.trim());
+    expect(lines).toContain('From profile  stdio · auto-start · does');
+    expect(lines).toContain('not ask before use');
+    expect(press.frame()).toContain('…');
+    expect(press.frame()).toContain('> Connect');
+  });
+
   it('drop control characters from what they show', () => {
     const { press } = show(page('notes', () => ({
       kind: 'report', title: 'Notes\x1b[2J', facts: [{ label: 'Path', value: '/a\x1b]0;title\x07b' }], body: { text: 'one\x1b[31mtwo' },

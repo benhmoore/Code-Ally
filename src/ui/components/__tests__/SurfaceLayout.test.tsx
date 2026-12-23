@@ -60,7 +60,7 @@ describe('compact interactive surfaces', () => {
 
   test('long titles and metadata share one bounded row on narrow terminals', () => {
     const shown = renderFrame(
-      <InteractiveSurface title="A very long surface title that needs truncation" meta="20 of 100" hints={HINTS}>
+      <InteractiveSurface title="A very long surface title that needs truncation" meta={['20 of 100']} hints={HINTS}>
         <Text>Content</Text>
       </InteractiveSurface>, 40, 12
     );
@@ -71,9 +71,21 @@ describe('compact interactive surfaces', () => {
 
   test('a long title takes a second row where there is room, and the metadata follows it', () => {
     const shown = renderFrame(
-      <InteractiveSurface title='Install "release-notes" from ally-examples?' meta="2 of 20" hints={HINTS}><Text>Content</Text></InteractiveSurface>, 44, 24
+      <InteractiveSurface title='Install "release-notes" from ally-examples?' meta={['2 of 20']} hints={HINTS}><Text>Content</Text></InteractiveSurface>, 44, 24
     ).map(line => line.trim());
     expect(shown.join(' ')).toContain('Install "release-notes" from ally-examples? · 2 of 20');
+  });
+
+  test('what is beside the title is left out from the end as a whole, never cut', () => {
+    const title = (columns: number, rows: number, text = 'Permission · write') => renderFrame(
+      <InteractiveSurface title={text} meta={['explore', '3 waiting', 'tab next']} hints={HINTS}><Text>Content</Text></InteractiveSurface>, columns, rows
+    ).map(line => line.trim()).filter(line => line && !line.startsWith('─')).slice(0, -2);
+    expect(title(60, 24)).toEqual(['Permission · write · explore · 3 waiting · tab next']);
+    expect(title(44, 24)).toEqual(['Permission · write · explore · 3 waiting']);
+    expect(title(32, 24)).toEqual(['Permission · write · explore']);
+    // The first of them gets a row of its own before it goes.
+    expect(title(24, 24)).toEqual(['Permission · write', 'explore · 3 waiting']);
+    expect(title(24, 12)).toEqual(['Permission · write']);
   });
 
   test('says where the reader is and which keys move, and takes them', async () => {

@@ -1,6 +1,6 @@
 /** What the agent is waiting for, oldest first. Only an answer or a withdrawal removes a request. */
 import type { FormRequest, PermissionPhase } from '@shared/index.js';
-import { joined } from '@utils/format.js';
+import type { Facts } from '@utils/format.js';
 import type { PermissionRequest } from '../components/PermissionPrompt.js';
 import type { PlanApprovalRequest } from '../components/PlanApprovalPrompt.js';
 import { hint, hintText } from '../keys/KeyHints.js';
@@ -15,8 +15,8 @@ export const isWaiting = (item: AgentRequest): boolean =>
   item.kind !== 'permission' || (item.request.phase !== 'working' && item.request.phase !== 'reconsidering');
 
 /** Beside the title of a request when there are more, itself included. `tabTaken` when Tab does something else in it. */
-export const queueLabel = (length: number, tabTaken = false): string | undefined =>
-  length > 1 ? joined(`${length} waiting`, !tabTaken && hintText(hint('request', 'next'))) : undefined;
+export const queueFacts = (length: number, tabTaken = false): Facts =>
+  length > 1 ? [`${length} waiting`, !tabTaken && hintText(hint('request', 'next'))] : [];
 
 export type InboxAction =
   | { type: 'added'; request: AgentRequest }

@@ -74,6 +74,12 @@ it('names what Enter does with the selected row, and nothing while it would do n
   await press('use yarn', 'enter send');
 });
 
+it('says which tool asks where there is no room to say that this is a permission', async () => {
+  const f = mount({ ...base, toolName: 'mcp-github-create_pull_request' }, undefined, 40, 12);
+  await vi.waitFor(() => expect(f.frame()).toContain('mcp-github-create_pull_request'));
+  expect(f.frame()).not.toContain('Permission');
+});
+
 it('shows as much of the operation as the terminal has room for', async () => {
   const content = Array.from({ length: 60 }, (_, index) => `ROW-${index}`).join('\n');
   const f = mount({ ...base, toolName: 'write', command: undefined, path: 'notes.txt', arguments: { content } }, undefined, 100, 36);

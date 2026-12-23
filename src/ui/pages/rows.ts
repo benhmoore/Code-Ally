@@ -2,13 +2,13 @@
 import { stripVTControlCharacters } from 'node:util';
 import { SEPARATOR } from '@utils/format.js';
 import { visibleLength } from '@utils/terminalText.js';
-import { selectorText } from '../utils/formatters.js';
+import { fitFacts, selectorText } from '../utils/formatters.js';
 import type { Page, Row } from './page.js';
 
 /** From this many on, a list is worth filtering and counting. */
 export const FILTER_FROM = 9;
 
-/** What there is to read beside the label of a row, the most important first. */
+/** What there is to read beside the label of a row. */
 const factsOf = ({ current, unavailable, meta }: Row): string[] =>
   [current && 'current', unavailable, ...typeof meta === 'string' ? [meta] : meta ?? []]
     .filter(fact => typeof fact === 'string' && fact !== '')
@@ -16,18 +16,13 @@ const factsOf = ({ current, unavailable, meta }: Row): string[] =>
 
 /**
  * The line of a row. The label says which row it is, so it gives way only down
- * to two thirds of the line. Facts that do not fit beside it are left out as a
- * whole, the least important first, because half a fact can say something else.
+ * to two thirds of the line.
  */
 export function rowLine(row: Row, width: number): { label: string; facts: string } {
   const label = stripVTControlCharacters(row.label);
-  const facts = factsOf(row);
-  const taken = () => facts.length && visibleLength(facts.join(SEPARATOR)) + SEPARATOR.length;
   const wanted = Math.min(visibleLength(label), Math.ceil(width * 2 / 3));
-  // One stays, if only in part.
-  while (facts.length > 1 && taken() > width - wanted) facts.pop();
-  const shown = selectorText(label, Math.max(wanted, width - taken()));
-  return { label: shown, facts: selectorText(facts.join(SEPARATOR), Math.max(1, width - visibleLength(shown) - SEPARATOR.length)) };
+  const facts = fitFacts(factsOf(row), width - wanted - SEPARATOR.length);
+  return { label: selectorText(label, Math.max(wanted, width - visibleLength(facts && SEPARATOR + facts))), facts };
 }
 
 /** Every word has to be somewhere in the row. */

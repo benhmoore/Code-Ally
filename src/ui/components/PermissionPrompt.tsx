@@ -11,7 +11,7 @@ import { useTheme } from '../theme/ThemeProvider.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { TextLines } from './TextLines.js';
 import { DiscardQuestion } from '../dialogs/DiscardQuestion.js';
-import { queueLabel } from '../dialogs/requestInbox.js';
+import { queueFacts } from '../dialogs/requestInbox.js';
 import { READABLE_ROWS, RequestChoices, shownChoices, useRequestChoices } from '../dialogs/RequestChoices.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
@@ -136,6 +136,9 @@ export function PermissionPrompt({
     admission.current = { request, id: request.requestId, mode: requestedPermissionMode };
   }
   const width = Math.max(1, useContentWidth() - 2);
+  const tool = visiblePermissionText(request.toolName);
+  // Which tool asks says more than that this is a permission, which the choices show too.
+  const title = joined('Permission', tool);
   const frame = surfaceFrame(useTerminalRows());
   const args = request.arguments;
   const command = request.command ?? (typeof args?.command === 'string' ? args.command : undefined);
@@ -154,9 +157,9 @@ export function PermissionPrompt({
     const { settings, details } = operationDetails(request, Boolean(command));
     return {
       settings,
-      details: [longTarget && target, details || (!command && !target && visiblePermissionText(request.toolName))].filter(Boolean).join('\n'),
+      details: [longTarget && target, details || (!command && !target && tool)].filter(Boolean).join('\n'),
     };
-  }, [request, command, target, longTarget]);
+  }, [request, tool, command, target, longTarget]);
 
   // The choices and the target come first, then a line to read, then as much of the rest as there are rows for.
   const rows = frame.rows(true) - Number(Boolean(target));
@@ -167,7 +170,8 @@ export function PermissionPrompt({
     return true;
   };
   const showMode = admission.current.mode !== requestedPermissionMode && fits(wrapAnsiText(MODE_NOTE, width).length);
-  const showReason = Boolean(request.decisionReason) && fits(1);
+  const reason = visiblePermissionText(request.decisionReason ?? '');
+  const reasonRows = [2, 1].find(rows => reason && wrapAnsiText(reason, width).length >= rows && fits(rows)) ?? 0;
   const phaseNote = request.phase && PHASE_NOTES[request.phase];
   const showPhase = phaseNote !== undefined && fits(1);
   const effectWidth = Math.min(EFFECT_COLUMNS, width);
@@ -175,7 +179,7 @@ export function PermissionPrompt({
   // Where it cannot stay in view it is read after the command.
   const pinEffect = canExplain && fits(1 + effectRows + frame.gap);
   const showHeading = command !== undefined && frame.gap > 0 && fits(1);
-  const choiceRows = rows - Number(showMode) - Number(showReason) - Number(showPhase);
+  const choiceRows = rows - Number(showMode) - reasonRows - Number(showPhase);
 
   const ready = typeof explanation === 'object';
   const mayMakeChanges = ready && explanation.mayMakeChanges;
@@ -191,14 +195,12 @@ export function PermissionPrompt({
   if (choices.leaving) return <DiscardQuestion effect="The request is denied." verb="Deny" onStay={choices.stay} onDiscard={deny}/>;
   return (
     <InteractiveSurface
-      title={joined('Permission', visiblePermissionText(request.toolName))}
+      title={visibleLength(title) <= width ? title : tool}
       tone="warning"
-      meta={joined(asker && visiblePermissionText(asker), queueLabel(queueLength))}
+      meta={[asker && visiblePermissionText(asker), ...queueFacts(queueLength)]}
       head={<>
         {target && <Text bold wrap="truncate-start">{targetLabel}</Text>}
-        {showReason && <Text {...(command && theme.muted)} wrap="truncate-end">
-          {visiblePermissionText(request.decisionReason ?? '').replace(/\s+/g, ' ')}
-        </Text>}
+        {reasonRows > 0 && <Text {...(command && theme.muted)}>{selectorText(reason, width, reasonRows)}</Text>}
         {showPhase && <Text {...theme.warning} wrap="truncate-end">{phaseNote}</Text>}
         {showMode && <Text {...theme.muted}>{MODE_NOTE}</Text>}
       </>}

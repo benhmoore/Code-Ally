@@ -3,8 +3,11 @@
 /** Between facts that share a line. */
 export const SEPARATOR = ' · ';
 
+/** What there is to say, the most important first. What does not apply is left empty. */
+export type Facts = readonly (string | 0 | false | null | undefined)[];
+
 /** Facts on one line, without the ones that are empty. */
-export const joined = (...facts: readonly (string | 0 | false | null | undefined)[]): string =>
+export const joined = (...facts: Facts): string =>
   facts.filter(Boolean).join(SEPARATOR);
 
 export const plural = (count: number, noun: string, nouns = `${noun}s`): string =>
