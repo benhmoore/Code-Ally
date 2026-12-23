@@ -9,7 +9,7 @@ import { readFile, mkdir, rm, cp } from 'fs/promises';
 import { join } from 'path';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
-import { displayPath } from '../utils/pathUtils.js';
+import { homePath } from '../utils/pathUtils.js';
 import { JsonFile, objectWith } from '../utils/jsonFile.js';
 import {
   INSTALLED_PLUGINS_FILE,
@@ -129,7 +129,7 @@ export class PluginManager implements IService {
         marketplace,
         version: pluginEntry.version,
         installPath: '',
-        error: `There is no valid .claude-plugin/plugin.json in ${displayPath(sourcePath)}`,
+        error: `There is no valid .claude-plugin/plugin.json in ${homePath(sourcePath)}`,
       };
     }
 

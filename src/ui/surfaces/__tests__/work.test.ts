@@ -6,6 +6,7 @@ import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { memoryPage } from '../memory.js';
 import { objectivesPage } from '../objectives.js';
 import { processesPage } from '../processes.js';
+import { SchedulerInstaller } from '@services/SchedulerInstaller.js';
 import { schedulesPage } from '../schedules.js';
 import { todosPage } from '../todos.js';
 import { contextOf } from './context.js';
@@ -103,6 +104,7 @@ describe('memory', () => {
 });
 
 describe('schedules', () => {
+  const status = vi.spyOn(SchedulerInstaller.prototype, 'status').mockResolvedValue({ platform: 'darwin', installed: false, detail: '' });
   const task = {
     id: 't1', title: 'Nightly check', enabled: true, schedule: { type: 'daily', time: '03:00', timezone: 'UTC' },
     run_prompt: 'Inspect tests', next_run_at: '2026-01-01T03:00:00Z', last_status: 'never_run', policy_preset: 'read-only',
@@ -127,6 +129,9 @@ describe('schedules', () => {
     expect(await walk(schedulesPage(context)).problem()).toBe('Storage offline');
     const at = walk(schedulesPage(context));
     expect(await at.page()).toMatchObject({ empty: 'No scheduled tasks in this project.', rows: [] });
+    expect((await at.row('uninstall')).unavailable).toBe('not installed');
+    status.mockResolvedValue({ platform: 'darwin', installed: true, detail: '' });
+    expect((await walk(schedulesPage(context)).row('uninstall')).unavailable).toBeUndefined();
     expect(await at.ids()).toEqual(['status', 'install', 'uninstall']);
   });
 });

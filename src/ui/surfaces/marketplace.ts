@@ -4,7 +4,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { MarketplaceInfo } from '../../marketplace/types.js';
 import { confirm } from '../pages/confirmation.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
-import { displayPath } from '@utils/pathUtils.js';
+import { homePath } from '@utils/pathUtils.js';
 import { plural, joined } from '@utils/format.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
 
@@ -30,7 +30,7 @@ export const marketplacePage = ({ registry }: Pick<SurfaceContext, 'registry'>):
   empty: 'No marketplaces yet. A marketplace is a list of plugins to install.',
   rows: (await marketplaces(registry)).map((source): Row => ({
     id: `source:${source.name}`, label: source.name, meta: plural(source.plugins.length, 'plugin'),
-    detail: source.source.type === 'directory' ? displayPath(source.source.path ?? '') : `github:${source.source.repo}`,
+    detail: source.source.type === 'directory' ? homePath(source.source.path ?? '') : `github:${source.source.repo}`,
     open: { verb: 'open', page: sourcePage(registry, source.name) },
   })),
   actions: [

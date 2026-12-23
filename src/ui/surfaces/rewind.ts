@@ -56,7 +56,7 @@ const targetPage = (context: SurfaceContext, undo: UndoCoordinator, { id, messag
       kind: 'report',
       title: `Rewind to "${message.content}"?`,
       // Named first: a short terminal cuts the end of a long text.
-      text: `${files.length && kept ? `${kept} ` : ''}A saved session keeps the current conversation as a branch you can resume. Shell commands and other effects outside tracked files stay.`,
+      text: `${files.length && kept ? `${kept} ` : ''}The current conversation stays in /resume. Shell commands and files that Ally does not track are not undone.`,
       heading: files.length ? 'What undoing the files changes' : undefined,
       body: files.length ? { diffs: files }
         : { text: !preview ? 'The file changes could not be read, so files stay as they are.' : kept || 'No tracked file changes to restore.' },

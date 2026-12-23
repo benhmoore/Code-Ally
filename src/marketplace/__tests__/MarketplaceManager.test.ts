@@ -4,7 +4,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'fs';
-import { join } from 'path';
+import { basename, join } from 'path';
 import type { MarketplaceManifest } from '@marketplace/types.js';
 
 const { TEST_BASE } = vi.hoisted(() => ({ TEST_BASE: `/tmp/marketplace-mgr-test-${process.pid}-${Date.now()}` }));
@@ -89,6 +89,11 @@ describe('MarketplaceManager', () => {
 
       await expect(manager.addMarketplace({ type: 'directory', path: emptyDir }))
         .rejects.toThrow(/no valid/);
+    });
+
+    it('names the folder it was started in as it does any other', async () => {
+      await manager.initialize();
+      await expect(manager.addMarketplace({ type: 'directory', path: process.cwd() })).rejects.toThrow(basename(process.cwd()));
     });
 
     it('rejects non-existent directory', async () => {

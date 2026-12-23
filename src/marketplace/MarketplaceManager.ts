@@ -12,7 +12,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
-import { displayPath } from '../utils/pathUtils.js';
+import { homePath } from '../utils/pathUtils.js';
 import { JsonFile, mapOf } from '../utils/jsonFile.js';
 import {
   KNOWN_MARKETPLACES_FILE,
@@ -32,7 +32,7 @@ import type { IService } from '../types/index.js';
 const execFileAsync = promisify(execFile);
 
 const noManifest = (location: string): Error =>
-  new Error(`There is no valid .claude-plugin/marketplace.json in ${displayPath(location)}`);
+  new Error(`There is no valid .claude-plugin/marketplace.json in ${homePath(location)}`);
 
 const knownFile = new JsonFile(KNOWN_MARKETPLACES_FILE, mapOf<KnownMarketplacesFile>);
 
@@ -254,7 +254,7 @@ export class MarketplaceManager implements IService {
       try {
         await access(source.path, constants.R_OK);
       } catch {
-        throw new Error(`Could not read the folder ${displayPath(source.path)}`);
+        throw new Error(`Could not read the folder ${homePath(source.path)}`);
       }
       return source.path;
     }

@@ -9,6 +9,7 @@ import { promises as fs } from 'fs';
 import { execFile } from 'child_process';
 import { homedir } from 'os';
 import { dirname, join } from 'path';
+import { formatError } from '../utils/errorUtils.js';
 
 export type SchedulerInstallPlatform = 'darwin' | 'linux-systemd' | 'linux-cron' | 'windows' | 'unsupported';
 
@@ -243,8 +244,11 @@ WantedBy=timers.target
     try {
       const { stdout } = await execFileAsync('crontab', ['-l']);
       return stdout;
-    } catch {
-      return '';
+    } catch (error) {
+      // What is read is written back with our line changed, so only a missing crontab may count as an empty one.
+      const said = (error as { stderr?: string }).stderr ?? '';
+      if (/no crontab|no such file/i.test(said)) return '';
+      throw new Error(`Could not read the crontab, so it was left as it is: ${said.trim() || formatError(error)}`, { cause: error });
     }
   }
 
@@ -259,7 +263,7 @@ WantedBy=timers.target
   }
 
   private async cronContainsMarker(): Promise<boolean> {
-    return (await this.readCrontab()).includes(CRON_MARKER);
+    return (await this.readCrontab().catch(() => '')).includes(CRON_MARKER);
   }
 
   private macPlistPath(): string {
