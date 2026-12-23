@@ -54,6 +54,9 @@ interface AutoSaveSnapshot {
   readMessages?: () => readonly Message[];
 }
 
+/** The start of a message, on one line. */
+const previewOf = ({ content }: Message): string => truncateAnsiToWidth(content.trim().replace(/\s+/g, ' '), 60);
+
 export class SessionManager implements IService {
   private static readonly TRANSCRIPT_SEGMENT_MESSAGES = 64;
   private currentSession: string | null = null;
@@ -1030,17 +1033,8 @@ export class SessionManager implements IService {
       const messages = recent?.messages ?? session.transcript_tail ?? session.messages ?? [];
 
       const discussion = sessionDiscussion(messages);
-      // Find the last user message for preview
-      let lastUserMessage: string | undefined;
-      for (let i = discussion.length - 1; i >= 0; i--) {
-        const message = discussion[i];
-        if (message && message.role === 'user' && message.content) {
-          const content = message.content.trim();
-          const cleanContent = content.replace(/\s+/g, ' ');
-          lastUserMessage = truncateAnsiToWidth(cleanContent, 60);
-          break;
-        }
-      }
+      const lastMessage = discussion.findLast(({ role }) => role === 'user');
+      const lastUserMessage = lastMessage && previewOf(lastMessage);
 
       // Determine display name - prefer title, fallback to first message snippet
       let displayName = session.metadata?.title;
@@ -1076,7 +1070,8 @@ export class SessionManager implements IService {
   }
 
   /**
-   * Get information about sessions filtered by working directory
+   * Get information about the sessions of a working directory that there is something to go back to in:
+   * those with messages, and the open one.
    *
    * @param workingDir - The working directory to filter by (defaults to current directory)
    * @returns Array of SessionInfo objects for sessions in the specified directory, sorted by modification time (newest first)
@@ -1084,7 +1079,8 @@ export class SessionManager implements IService {
   async getSessionsInfoByDirectory(workingDir?: string): Promise<SessionInfo[]> {
     const targetDir = workingDir ?? process.cwd();
     const allSessions = await this.getSessionsInfo();
-    return allSessions.filter(session => session.working_dir === targetDir);
+    return allSessions.filter(session => session.working_dir === targetDir
+      && (session.message_count > 0 || session.session_id === this.currentSession));
   }
 
   /**
@@ -1336,7 +1332,11 @@ export class SessionManager implements IService {
       await this.storeTranscriptSegment(name, await this.readTranscriptSegment(sourceName, ref));
     }
     const now = new Date().toISOString();
-    const title = `Before rewind: ${source.metadata?.title ?? source.title ?? sourceName}`;
+    const last = sessionDiscussion((await this.getTranscriptPage(sourceName, undefined, 20, 64 * 1024)).messages)
+      .findLast(({ role }) => role === 'user');
+    // One rewind after another would otherwise pile the prefix up.
+    const subject = (source.metadata?.title ?? (last ? previewOf(last) : sourceName)).replace(/^(Before rewind: )+/, '');
+    const title = `Before rewind: ${subject}`;
     const branch: Session = {
       ...structuredClone(source), id: name, name, title, created_at: now, updated_at: now,
       metadata: { ...source.metadata, title, userSetTitle: true, branchParent: sourceName, branchPointMessageId: branchPointId },

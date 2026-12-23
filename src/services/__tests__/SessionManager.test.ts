@@ -253,10 +253,21 @@ describe('SessionManager', () => {
       const branch = await sessionManager.loadSession(files[0]!.slice(0, -5));
       expect(branch?.metadata?.branchParent).toBe('branch-source');
       expect(branch?.metadata?.branchPointMessageId).toBe('message-2');
+      expect(branch?.metadata?.title).toBe('Before rewind: content 448');
       expect(branch?.transcript).toEqual(original);
       expect((await sessionManager.loadSession('branch-source'))?.transcript).toEqual(original.slice(0, 2));
       await sessionManager.deleteSession('branch-source');
       expect((await sessionManager.loadSession(branch!.name))?.transcript).toEqual(original);
+    });
+
+    it('says once that a branch is from before a rewind', async () => {
+      await sessionManager.createSession('again');
+      await sessionManager.updateMetadata('again', { title: 'Before rewind: Fix the login' });
+      const messages: Message[] = [{ id: 'u1', role: 'user', content: 'More' }];
+      await sessionManager.saveSession('again', messages, messages);
+      await sessionManager.replaceConversation([], [], { kind: 'chat' }, 'u1');
+      const branch = (await sessionManager.getSessionsInfo()).find(({ session_id }) => session_id !== 'again');
+      expect(branch?.display_name).toBe('Before rewind: Fix the login');
     });
 
     it('keeps the original history when the branch cannot be committed', async () => {
@@ -608,12 +619,12 @@ describe('SessionManager', () => {
       await sessionManager.createSession('session-1');
       await sessionManager.createSession('session-2');
       await sessionManager.createSession('session-3');
+      await sessionManager.saveSession('session-1', [{ role: 'user', content: 'Hello' }]);
 
-      // Get sessions for current directory
+      // The one with messages and the open one. There is nothing to go back to in the other.
+      sessionManager.setCurrentSession('session-3');
       const currentDirSessions = await sessionManager.getSessionsInfoByDirectory();
-
-      // All sessions should be from current directory
-      expect(currentDirSessions.length).toBe(3);
+      expect(currentDirSessions.map(({ session_id }) => session_id).sort()).toEqual(['session-1', 'session-3']);
       currentDirSessions.forEach(session => {
         expect(session.working_dir).toBe(process.cwd());
       });
