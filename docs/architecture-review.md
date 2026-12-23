@@ -84,7 +84,7 @@ It is not an exact count of the provider's rendered prompt.
 
 ## Editing and authorization
 
-Production `apply-patch` accepts contextual unified-diff hunks for one existing file.
+Production `apply-patch` accepts contextual unified-diff hunks for one or more existing files, and changes all of them or none.
 `write` creates new files. An exact-text frontend remains an explicit evaluation candidate.
 Normal requests expose one editing frontend, without model-specific selection or fallback.
 Both frontends share immutable preparation, scoped read checks, preview, and final publication.
