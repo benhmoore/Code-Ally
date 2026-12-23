@@ -13,7 +13,7 @@ import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import { resolvePath } from '../utils/pathUtils.js';
 import { validateIsFile, isBlockedDevicePath } from '../utils/pathValidator.js';
-import { isBinaryContent } from '../utils/fileUtils.js';
+import { isBinaryContent, linesOf } from '../utils/fileUtils.js';
 import { isImageFile, loadImageForModel } from '../utils/imageUtils.js';
 import { formatError } from '../utils/errorUtils.js';
 import { TOOL_OUTPUT_ESTIMATES, TOOL_LIMITS } from '../config/toolDefaults.js';
@@ -682,8 +682,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       };
     }
 
-    // Split into lines
-    const lines = content.split('\n');
+    const lines = linesOf(content);
     const totalLines = lines.length;
 
     // Calculate actual start line

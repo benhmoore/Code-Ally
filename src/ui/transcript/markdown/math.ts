@@ -86,6 +86,12 @@ export function mathText(source: string): string {
 const grouped = (text: string): string => /^(?:[\p{L}\p{M}]|[\p{N}.]+)$/u.test(text) ? text : `(${text})`;
 
 const FORMULA = /^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\))/;
+/**
+ * Between single dollars, which are prices and shell variables far more often.
+ * So a formula has no space just inside them, nothing written against the
+ * closing one, and a command, a power or an index in it.
+ */
+const SINGLE = /^\$(?![\s$])(?=[^$\n]*[\\^_])((?:\\[^\n]|[^$\\\n])+?)(?<!\s)\$(?![\w$])/;
 const DISPLAY = /^ {0,3}(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])[ \t]*(?:\n|$)/;
 
 export interface MathToken {
@@ -95,8 +101,8 @@ export interface MathToken {
   text: string;
 }
 
-const formula = (type: MathToken['type'], pattern: RegExp) => (source: string): MathToken | undefined => {
-  const match = pattern.exec(source);
+const formula = (type: MathToken['type'], ...patterns: RegExp[]) => (source: string): MathToken | undefined => {
+  const match = patterns.map(pattern => pattern.exec(source)).find(Boolean);
   // A blank line ends the paragraph, so delimiters on both sides of one do not belong together.
   const body = match?.slice(1).find(group => group !== undefined);
   return match && body?.trim() && !/\n\s*\n/.test(body) ? { type, raw: match[0], text: mathText(body) } : undefined;
@@ -105,6 +111,6 @@ const formula = (type: MathToken['type'], pattern: RegExp) => (source: string): 
 /** Read before marked unescapes `\(` and before emphasis can split a formula at `_`. Code spans come first in marked. */
 const extensions: TokenizerExtension[] = [
   { name: 'displayFormula', level: 'block', start: source => /^ {0,3}(?:\$\$|\\\[)/m.exec(source)?.index, tokenizer: formula('displayFormula', DISPLAY) },
-  { name: 'formula', level: 'inline', start: source => /\$\$|\\[[(]/.exec(source)?.index, tokenizer: formula('formula', FORMULA) },
+  { name: 'formula', level: 'inline', start: source => /\$|\\[[(]/.exec(source)?.index, tokenizer: formula('formula', FORMULA, SINGLE) },
 ];
 export const mathExtension: MarkedExtension = { extensions };

@@ -382,13 +382,20 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
     it('marks oversized patches without displaying an empty diff or losing check failures', async () => {
       const bulk = 'x'.repeat(100_000);
       const { display, restored } = await replay('apply-patch', { patch: bulk }, {
-        diff: bulk, file_check: { passed: false },
+        diff: bulk, file_check: { passed: false, errors: [{ line: 3, message: 'Missing import' }, { line: 4, message: 'Another' }] },
       });
-      expect(display).toEqual({ content: 'Done', diffTooLarge: true, file_check: { passed: false } });
+      expect(display).toEqual({ content: 'Done', diffTooLarge: true, file_check: { passed: false, errors: [{ message: 'Missing import' }] } });
       expect(restored.diffPreview?.tooLarge).toBe(true);
       expect(restored.diffPreview?.patch).toBeUndefined();
-      expect(restored.result?.file_check?.passed).toBe(false);
+      expect(restored.result?.file_check).toEqual({ passed: false, errors: [{ message: 'Missing import' }] });
       expect(Buffer.byteLength(JSON.stringify(restored))).toBeLessThanOrEqual(64 * 1024);
+    });
+
+    it('keeps nothing of a check whose errors were there before the edit', async () => {
+      const { display } = await replay('apply-patch', { patch: 'p' }, {
+        file_check: { passed: false, errors: [], pre_existing_errors: 59, message: 'This edit introduced no new errors.' },
+      });
+      expect(display).toEqual({ content: 'Done' });
     });
 
     it('does not reconstruct a failed write as an applied edit', async () => {

@@ -35,7 +35,8 @@ export const MessageDisplay = React.memo(function MessageDisplay({ message, conf
   if (role === 'user') {
     if (!isActualUserMessage(message)) return <Lines text={content} lead={`${GLYPHS.child} `} width={columns} style={theme.muted}/>;
     return (
-      <Box width={columns} paddingY={1} flexDirection="column" {...theme.userFill}>
+      // The rows above and below the text belong to the fill.
+      <Box width={columns} paddingY={theme.userFill.backgroundColor ? 1 : 0} flexDirection="column" {...theme.userFill}>
         {message.images && <ImageStrip images={message.images} width={columns} paddingLeft={2} marginBottom={1}/>}
         <Box>
           <Box flexShrink={0}><Text {...theme.accent} bold>{marks.decoration(`${GLYPHS.selected} `)}</Text></Box>

@@ -20,12 +20,14 @@ import { safeShellEnvironment } from '../utils/shellEnvironment.js';
 const MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_CHUNK_BYTES = 64 * 1024;
 
-function combineOutputStreams(stdout: string, stderr: string): string {
-  if (stdout && stderr) {
-    return `stdout:\n${stdout}${stdout.endsWith('\n') ? '' : '\n'}stderr:\n${stderr}`;
-  }
-  return stdout || stderr;
-}
+const endLine = (text: string): string => !text || text.endsWith('\n') ? text : `${text}\n`;
+
+/** Both streams as a terminal shows them. */
+const shownOutput = (stdout: string, stderr: string): string => stderr ? endLine(stdout) + stderr : stdout;
+
+/** Both streams with their names, for a file that is searched later. */
+const namedOutput = (stdout: string, stderr: string): string =>
+  stdout && stderr ? `stdout:\n${endLine(stdout)}stderr:\n${stderr}` : stdout || stderr;
 
 class BoundedOutputBuffer {
   private chunks: string[] = [];
@@ -570,7 +572,7 @@ export class BashTool extends BaseTool {
               {
                 content: stdout,
                 stderr,
-                display_content: combineOutputStreams(stdout, stderr),
+                display_content: shownOutput(stdout, stderr),
                 return_code: returnCode,
               },
             )
@@ -588,7 +590,7 @@ export class BashTool extends BaseTool {
             {
               content: stdout,
               stderr,
-              display_content: combineOutputStreams(stdout, stderr),
+              display_content: shownOutput(stdout, stderr),
               return_code: returnCode,
             },
           ));
@@ -612,7 +614,7 @@ export class BashTool extends BaseTool {
               {
                 content: stdout,
                 stderr,
-                display_content: combineOutputStreams(stdout, stderr),
+                display_content: shownOutput(stdout, stderr),
                 return_code: returnCode,
               },
             )
@@ -624,6 +626,7 @@ export class BashTool extends BaseTool {
             this.formatSuccessResponse({
               content: stdout,
               stderr: stderr, // Warnings/info that appeared on stderr
+              ...(stderr && { display_content: shownOutput(stdout, stderr) }),
               return_code: returnCode ?? 0,
               ...(intermediateNonzero && {
                 warning: `An earlier step returned nonzero (${intermediateNonzero.status}, at or after \`${intermediateNonzero.step}\`) ` +
@@ -690,7 +693,7 @@ export class BashTool extends BaseTool {
     const stdout = typeof result.content === 'string' ? result.content : '';
     const stderr = typeof result.stderr === 'string' ? result.stderr : '';
 
-    const combined = combineOutputStreams(stdout, stderr);
+    const combined = namedOutput(stdout, stderr);
     if (combined) return combined;
 
     return super.getPersistableOutput(result);

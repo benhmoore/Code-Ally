@@ -44,7 +44,7 @@ import { TOOL_NAMES } from '../config/toolDefaults.js';
 import { createToolResultMessage, wrapToolError } from '../llm/FunctionCalling.js';
 import { deferredResultContent } from './deferredResults.js';
 import { editTargets } from '../utils/editTargets.js';
-import { displayRecord, renderToolResult, resolveDisplayContent, toModelToolResult } from '../utils/toolResultContent.js';
+import { checkFinding, displayRecord, renderToolResult, resolveDisplayContent, toModelToolResult } from '../utils/toolResultContent.js';
 import { FormCancelledError } from '../services/FormManager.js';
 import { FileInteractionTracker } from '../services/FileInteractionTracker.js';
 import type { BaseTool } from '../tools/BaseTool.js';
@@ -1454,6 +1454,7 @@ export class ToolOrchestrator {
     // A write can be reconstructed from its existing arguments on replay.
     const operationType = toolCall.function.name;
     const edited = result.success && (operationType === 'write' || operationType === 'apply-patch');
+    const finding = edited ? checkFinding(result.file_check) : undefined;
     const preview = edited && typeof result.diff === 'string' && result.diff
       ? boundPreview({
           filePath: result.file_path ?? '', operationType, patch: result.diff, oldContent: '', newContent: '',
@@ -1464,11 +1465,7 @@ export class ToolOrchestrator {
         ...displayRecord(result),
         ...(preview?.patch && { diff: preview.patch }),
         ...(preview?.tooLarge && { diffTooLarge: true }),
-        ...(edited && result.file_check?.passed === false && { file_check: {
-          passed: false,
-          ...(result.file_check.skipped && { skipped: result.file_check.skipped }),
-          ...(result.file_check.errors?.length && { errors: [{ message: String(result.file_check.errors[0].message) }] }),
-        } }),
+        ...(finding && { file_check: finding }),
       },
     };
 

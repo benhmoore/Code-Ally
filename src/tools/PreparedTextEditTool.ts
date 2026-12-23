@@ -12,6 +12,7 @@ import { validateIsFile } from '../utils/pathValidator.js';
 import { type AppliedModelPatch } from '../utils/patchApplier.js';
 import { checkFilesAfterModification } from '../utils/fileCheckUtils.js';
 import { combineFileDiffs, createUnifiedDiff } from '../utils/diffUtils.js';
+import { linesOf } from '../utils/fileUtils.js';
 import { editTargets } from '../utils/editTargets.js';
 import { formatError } from '../utils/errorUtils.js';
 import { CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
@@ -296,7 +297,10 @@ export abstract class PreparedTextEditTool extends BaseTool {
     } catch (error) {
       throw new TextEditInputError(error instanceof Error ? error.message : String(error));
     }
-    const readRanges = Object.freeze((applied.readRanges ?? []).map(range => Object.freeze({ ...range })));
+    // A patch can name the place behind the final line break, where there is nothing to read.
+    const last = linesOf(originalContent).length;
+    const readRanges = Object.freeze((applied.readRanges ?? []).map(({ start, end }) =>
+      Object.freeze({ start: Math.min(start, last), end: Math.min(end, last) })));
     const editRanges = Object.freeze((applied.editRanges ?? []).map(range => Object.freeze({ ...range })));
     return Object.freeze({
       absolutePath,

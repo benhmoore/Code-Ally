@@ -194,7 +194,7 @@ export function reconstructToolCallsFromMessages(
         }
 
         const facts = status === 'success' ? {
-          ...(edited && display?.file_check?.passed === false && { file_check: display.file_check }),
+          ...(edited && display?.file_check && { file_check: display.file_check }),
           ...(display?.files_read !== undefined && { files_read: display.files_read }),
           ...(display?.total_lines !== undefined && { total_lines: display.total_lines }),
           ...(display?.total_matches !== undefined && { total_matches: display.total_matches }),

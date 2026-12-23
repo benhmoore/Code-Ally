@@ -92,7 +92,7 @@ describe('selecting conversation text', () => {
       60, 60);
     expect(view.screen.screen.join('\n')).not.toContain(long);
     expect(await view.select(view.find('word0'), view.find('tail', true))).toBe(
-      `${long}\nnext line\n\n\n${long}\n\n  • item ${long}\n  • short\n\n${url}\n\n${quote}\ntail`);
+      `${long}\nnext line\n\n${long}\n\n  • item ${long}\n  • short\n\n${url}\n\n${quote}\ntail`);
   });
 
   it('copies code without its frame, exactly as written', async () => {

@@ -31,11 +31,18 @@ describe('formulas in Markdown', () => {
     ['so $$a_i \\times b_i$$ holds', 'so a_i × b_i holds'],
     ['\\[x \\leq y\\] here', 'x ≤ y here'],
     ['**bold \\(\\alpha\\)**', 'bold α'],
+    ['so $a \\subseteq b$ and $$\\sum_{i=0}^{n} x_i^2$$ hold', 'so a ⊆ b and ∑_(i=0)^n x_i^2 hold'],
+    ['from $x_0$, $x^2$', 'from x_0, x^2'],
   ])('shows %s', (source, shown) => expect(text(source)).toBe(shown));
 
   it('keeps emphasis marks inside a formula out of the text around it', () => {
     expect(text('$$a_1 * b_2$$ and $$c_1 * d_2$$')).toBe('a_1 * b_2 and c_1 * d_2');
   });
+
+  it.each([
+    'costs $5 and $10', 'costs $5_000 and $10^3', 'is $ x^2 $ or $x^2 $', 'copy $FILE_NAME to $HOME_DIR/$OUT_DIR',
+    '$FOO_BAR/$BAZ and $A_B:$C_D', '$n$ alone', 'one $x^2\nand$ two',
+  ])('leaves the dollars of %s', source => expect(text(source)).toBe(source));
 
   it('leaves code alone', () => {
     expect(text('run `echo $$ \\alpha \\(x\\) $$`')).toBe('run echo $$ \\alpha \\(x\\) $$');

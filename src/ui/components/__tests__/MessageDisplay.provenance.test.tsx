@@ -2,6 +2,7 @@ import React from 'react';
 import { EventEmitter } from 'node:events';
 import { render } from 'ink';
 import { expect, it, vi } from 'vitest';
+import { ThemeProvider } from '../../theme/ThemeProvider.js';
 import { MessageDisplay } from '../MessageDisplay.js';
 import type { Message } from '@shared/index.js';
 import { stripAnsi } from '@utils/terminalText.js';
@@ -33,6 +34,23 @@ it.each([
     await vi.waitFor(() =>
       expect(stripAnsi(output.frames.at(-1) ?? '')).toContain(`${prefix} [Agent agent-1] A finding.`)
     );
+  } finally {
+    mounted.unmount();
+  }
+});
+
+it.each([
+  { background: 'dark', theme: { setting: 'dark' }, rows: 3 },
+  { background: 'an unknown', theme: { setting: 'auto' }, rows: 1 },
+  { background: 'no colored', theme: { setting: 'dark', color: false }, rows: 1 },
+] as const)('puts rows around a message only where they are filled ($background background)', async ({ theme, rows }) => {
+  const output = new Output();
+  const mounted = render(<ThemeProvider {...theme}><MessageDisplay message={{ role: 'user', content: 'Hello' }}/></ThemeProvider>, {
+    stdout: output as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false,
+  });
+  try {
+    await vi.waitFor(() => expect(stripAnsi(output.frames.at(-1) ?? '')).toContain('> Hello'));
+    expect(output.frames.at(-1)!.split('\n')).toHaveLength(rows);
   } finally {
     mounted.unmount();
   }

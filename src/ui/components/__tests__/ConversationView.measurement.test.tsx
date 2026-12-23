@@ -84,8 +84,8 @@ describe('live tools use actual rendered heights', () => {
         transcriptViewKey={0} isThinking streamingContent="LATEST STREAM TOKEN" streamingSince={2} config={{ show_full_tool_output: true }}/>
     </Box>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
     await vi.waitFor(() => expect(plain(stdout.frames.at(-1) ?? '')).toContain('LATEST STREAM TOKEN'));
-    // A padded prompt, the reply and its gap, then at most twelve tool rows.
-    await vi.waitFor(() => expect(measureElement(actual!).height).toBe(3 + 2 + 12));
+    // The prompt, the reply and its gap, then at most twelve tool rows.
+    await vi.waitFor(() => expect(measureElement(actual!).height).toBe(1 + 2 + 12));
     expect(plain(stdout.frames.at(-1) ?? '')).not.toContain('output 29:');
   });
 });
