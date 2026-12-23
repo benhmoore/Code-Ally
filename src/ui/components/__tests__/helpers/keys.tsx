@@ -67,6 +67,8 @@ export function mount(element: React.ReactNode, { columns, rows } = { columns: 1
   };
   return Object.assign(press, {
     frame: () => stripAnsi(stdout.frames.at(-1) ?? ''),
+    /** Everything drawn so far, one frame after another. */
+    frames: () => stdout.frames.map(frame => stripAnsi(frame)),
     rerender: instance.rerender,
   });
 }

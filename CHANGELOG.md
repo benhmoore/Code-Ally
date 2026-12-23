@@ -315,6 +315,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read access to a path outside the project that you named in a message ends with
   the conversation. `/clear` takes it away, and after `/resume` or `/rewind` Ally
   can read what the messages now in the conversation name.
+- A page or a request is drawn once when it opens. Its first frame could be taller
+  than the terminal, or have a short text among blank rows, before it was measured.
 - A rejected edit that was never corrected is shown when the turn ends.
 - A command that needed approval keeps its place when it finishes.
 - The details of an edit no longer report a failed check for errors that were there before.
