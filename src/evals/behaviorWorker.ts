@@ -14,6 +14,7 @@ import { BackgroundAgentManager } from '../services/BackgroundAgentManager.js';
 import { BackgroundTaskRegistry } from '../services/BackgroundTaskRegistry.js';
 import { BashProcessManager } from '../services/BashProcessManager.js';
 import { ConfigManager } from '../services/ConfigManager.js';
+import { MemoryService, type MemoryRecord } from '../services/MemoryService.js';
 import { ReadStateManager } from '../services/ReadStateManager.js';
 import { RunPolicyManager } from '../services/RunPolicyManager.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
@@ -41,6 +42,8 @@ import {
   verifyRuntimeBehaviorFixture,
   type RuntimeBehaviorCaseId,
 } from './behaviorRuntimeFixtures.js';
+
+import { findMemoryCase, setupMemoryCase, verifyMemories, verifyMemoryCaseTask } from './memoryFixtures.js';
 
 interface WorkerConfig extends BehaviorFactors {
   caseId: string;
@@ -98,6 +101,7 @@ async function main(): Promise<void> {
   let error: string | undefined;
   let verification: BehaviorVerification = { passed: false, assertions: [] };
   let steering: unknown;
+  let memories: MemoryRecord[] | undefined;
   const stream = new ActivityStream();
   const registry = ServiceRegistry.getInstance();
   const config = {
@@ -144,6 +148,7 @@ async function main(): Promise<void> {
     'read-checkpoint',
     'read-history',
     'cancel-agent',
+    'memory',
   ];
   trust.setRunAuthorizationPolicy(
     {
@@ -161,6 +166,8 @@ async function main(): Promise<void> {
   const tasks = new BackgroundTaskRegistry(background, bash, stream);
   const sessions = new SessionManager({ sessionsDir: join(data, 'sessions') });
   await sessions.initialize();
+  const memory = new MemoryService();
+  await memory.initialize();
   const messaging = new AgentMessagingService(
     () => agent,
     () => undefined,
@@ -180,6 +187,7 @@ async function main(): Promise<void> {
   registry.registerInstance('background_task_registry', tasks);
   registry.registerInstance('agent_messaging', messaging);
   registry.registerInstance('session_manager', sessions);
+  registry.registerInstance('memory_service', memory);
   const writeResult = () => {
     writes = writes
       .catch(failure => {
@@ -232,6 +240,7 @@ async function main(): Promise<void> {
           messages: frozenMessages ?? agent?.getMessages(),
           toolEvents,
           steering,
+          memories,
           turnState: frozenTurn ?? agent?.getTurnSnapshot(),
           fleet:
             frozenFleet ??
@@ -262,7 +271,8 @@ async function main(): Promise<void> {
   const agent = new Agent(client, toolManager, stream, { config }, undefined, permissions);
   registry.registerInstance('agent', agent);
   const runtime = RUNTIME_BEHAVIOR_CASES.includes(options.caseId as RuntimeBehaviorCaseId);
-  const fixture = runtime ? undefined : getBehaviorFixture(options.caseId as BehaviorCaseId);
+  const memoryCase = findMemoryCase(options.caseId);
+  const fixture = runtime || memoryCase ? undefined : getBehaviorFixture(options.caseId as BehaviorCaseId);
   let steeringPromise: Promise<unknown> | undefined;
   const observe = (event: ActivityEvent, owner: string) => {
     if (
@@ -335,7 +345,11 @@ async function main(): Promise<void> {
       await agent.sendMessage(
         taskPrompt(await setupRuntimeBehaviorFixture(options.caseId as RuntimeBehaviorCaseId, options.workspace))
       );
-    else {
+    else if (memoryCase) {
+      await setupMemoryCase(memoryCase, options.workspace);
+      for (const known of memoryCase.known ?? []) await memory.save(known);
+      for (const message of memoryCase.turns) await agent.sendMessage(message);
+    } else {
       await fixture!.setup(options.workspace);
       await agent.sendMessage(taskPrompt(fixture!.prompt));
     }
@@ -425,9 +439,15 @@ async function main(): Promise<void> {
         passed: taskRequests.length > 0 && taskRequests.every(request => request.variantApplied),
       });
     }
+    if (memoryCase) {
+      memories = await memory.list();
+      extraAssertions.push(...verifyMemories(memoryCase, memories));
+    }
     verification = runtime
       ? await verifyRuntimeBehaviorFixture(options.caseId as RuntimeBehaviorCaseId, options.workspace)
-      : await fixture!.verify(options.workspace);
+      : memoryCase
+        ? await verifyMemoryCaseTask(memoryCase, options.workspace, agent.getMessages().findLast(message => message.role === 'assistant')?.content ?? '')
+        : await fixture!.verify(options.workspace);
   } catch (failure) {
     error = failure instanceof Error ? failure.stack : String(failure);
   } finally {

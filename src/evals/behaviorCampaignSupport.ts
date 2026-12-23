@@ -3,8 +3,9 @@ import { resolveBehaviorFactors, type BehaviorFactors } from './behaviorFactors.
 import { createHash } from 'node:crypto';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { memoryCaseIds } from './memoryFixtures.js';
 
-const CASE_IDS = [
+const CORE_CASE_IDS = [
   'config-normalization',
   'path-recovery',
   'optional-tool-discovery',
@@ -12,7 +13,14 @@ const CASE_IDS = [
   'delegated-synthesis',
   'checkpoint-continuation',
   'multiline-edit',
-] as const;
+];
+/** Names that stand for several cases in `--cases`. */
+const CASE_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  core: CORE_CASE_IDS,
+  'memory-tuned': memoryCaseIds('tuned'),
+  'memory-held-out': memoryCaseIds('held-out'),
+};
+const CASE_IDS = Object.values(CASE_GROUPS).flat();
 export type Variant = 'baseline' | 'outcome' | 'exact-edit';
 export interface CampaignOptions {
   model: string;
@@ -62,10 +70,10 @@ export function parseOptions(args: string[]): CampaignOptions {
     if (!Number.isSafeInteger(value) || value < minimum) throw new Error(`--${name} must be an integer >= ${minimum}`);
     return value;
   };
-  const list = (name: string, fallback: string, allowedValues: readonly string[]) => {
-    const result = (values.get(name) ?? fallback).split(',');
+  const list = (name: string, fallback: string, allowedValues: readonly string[], groups: Readonly<Record<string, readonly string[]>> = {}) => {
+    const result = (values.get(name) ?? fallback).split(',').flatMap(value => groups[value] ?? [value]);
     if (result.some(value => !allowedValues.includes(value)) || new Set(result).size !== result.length)
-      throw new Error(`Invalid --${name}; use unique values from ${allowedValues.join(',')}`);
+      throw new Error(`Invalid --${name}; use unique values from ${[...Object.keys(groups), ...allowedValues].join(',')}`);
     return result;
   };
   const model = values.get('model');
@@ -92,7 +100,7 @@ export function parseOptions(args: string[]): CampaignOptions {
     model,
     endpoint: endpoint.toString().replace(/\/$/, ''),
     runs: integer('runs', 3),
-    cases: list('cases', CASE_IDS.join(','), CASE_IDS),
+    cases: list('cases', 'core', CASE_IDS, CASE_GROUPS),
     variants,
     contextSize: integer('context-size', 32768, 32768),
     maxTokens: integer('max-tokens', 4096),
@@ -173,6 +181,15 @@ export function hasInfrastructureFailure(row: TrialResult): boolean {
     );
   });
 }
+/** How often each verification failed, so that a partial failure shows what it was about. */
+function countFailedChecks(rows: readonly TrialResult[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const row of rows) {
+    const verification = row.worker?.verification as { assertions?: { name: string; passed: boolean }[] } | undefined;
+    for (const { name, passed } of verification?.assertions ?? []) if (!passed) counts[name] = (counts[name] ?? 0) + 1;
+  }
+  return counts;
+}
 export function summarize(
   results: TrialResult[],
   cases: string[],
@@ -204,6 +221,9 @@ export function summarize(
             const selected = rows.filter(row => row.variant === variant);
             return [variant, { passed: selected.filter(row => row.passed).length, total: selected.length }];
           })
+        ),
+        failedChecks: Object.fromEntries(
+          variants.map(variant => [variant, countFailedChecks(rows.filter(row => row.variant === variant))])
         ),
         successfulPairs: paired.length / 2,
         requestErrorTrials: rows

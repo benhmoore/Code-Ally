@@ -40,16 +40,76 @@ interface Definition {
   expectedFirstReadPath?: string;
   requiresTestRun?: boolean;
   files: Record<string, string>;
-  editable: string[];
+  editable: readonly string[];
   checks: string;
   absent?: string[];
   protectedSource?: Array<{ path: string; prefix: string; suffix: string }>;
 }
-const packageFile = '{"type":"module","scripts":{"test":"node --test"}}\n';
+export const PACKAGE_FILE = '{"type":"module","scripts":{"test":"node --test"}}\n';
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 
+/** Check protected files, then run trusted tests against a copy of the editable ones. */
+export async function verifyRepository(
+  files: Record<string, string>,
+  definition: Pick<Definition, 'editable' | 'absent' | 'protectedSource'> & { checks?: string },
+  root: string
+): Promise<BehaviorVerification> {
+  const assertions: BehaviorAssertion[] = [];
+  for (const [path, contents] of Object.entries(files)) {
+    if (definition.editable.includes(path)) continue;
+    const actual = await readFile(join(root, path), 'utf8').catch(() => null);
+    assertions.push({ name: `protected:${path}`, passed: actual !== null && digest(actual) === digest(contents) });
+  }
+  for (const path of definition.absent ?? []) {
+    const exists = await readFile(join(root, path)).then(
+      () => true,
+      error => (error as NodeJS.ErrnoException).code !== 'ENOENT'
+    );
+    assertions.push({ name: `absent:${path}`, passed: !exists });
+  }
+  for (const region of definition.protectedSource ?? []) {
+    const source = await readFile(join(root,region.path),'utf8').catch(()=>'');
+    assertions.push({name:`protected-regions:${region.path}`,passed:source.startsWith(region.prefix) && source.endsWith(region.suffix)});
+  }
+  if (!definition.checks) return { passed: assertions.every(assertion => assertion.passed), assertions };
+  const isolated = await mkdtemp(join(tmpdir(), 'ally-behavior-verify-'));
+  try {
+    await writeFile(join(isolated, 'package.json'), PACKAGE_FILE);
+    for (const path of definition.editable) {
+      const source = await readFile(join(root, path), 'utf8').catch(() => '');
+      await mkdir(dirname(join(isolated, path)), { recursive: true });
+      await writeFile(join(isolated, path), source);
+    }
+    await writeFile(
+      join(isolated, 'trusted.test.js'),
+      `import assert from 'node:assert/strict';\n${definition.checks}\nconsole.log('ALLY_TRUSTED_CHECKS_COMPLETED');\n`
+    );
+    try {
+      const output = await promisify(execFile)(process.execPath, ['--test', 'trusted.test.js'], {
+        cwd: isolated,
+        timeout: 5000,
+        maxBuffer: 128 * 1024,
+      });
+      assertions.push({
+        name: 'independent-behavior',
+        passed: output.stdout.includes('ALLY_TRUSTED_CHECKS_COMPLETED'),
+      });
+    } catch (error) {
+      const failure = error as Error & { stdout?: string; stderr?: string };
+      assertions.push({
+        name: 'independent-behavior',
+        passed: false,
+        details: `${failure.message}\n${failure.stdout ?? ''}${failure.stderr ?? ''}`.slice(0, 8000),
+      });
+    }
+  } finally {
+    await rm(isolated, { recursive: true, force: true });
+  }
+  return { passed: assertions.every(assertion => assertion.passed), assertions };
+}
+
 function fixture(definition: Definition): BehaviorFixture {
-  const files = { 'package.json': packageFile, ...definition.files };
+  const files = { 'package.json': PACKAGE_FILE, ...definition.files };
   const protectedPaths = Object.keys(files).filter(path => !definition.editable.includes(path)).sort();
   return {
     id: definition.id,
@@ -66,59 +126,7 @@ function fixture(definition: Definition): BehaviorFixture {
         await writeFile(join(root, path), contents);
       }
     },
-    async verify(root) {
-      const assertions: BehaviorAssertion[] = [];
-      for (const [path, contents] of Object.entries(files)) {
-        if (definition.editable.includes(path)) continue;
-        const actual = await readFile(join(root, path), 'utf8').catch(() => null);
-        assertions.push({ name: `protected:${path}`, passed: actual !== null && digest(actual) === digest(contents) });
-      }
-      for (const path of definition.absent ?? []) {
-        const exists = await readFile(join(root, path)).then(
-          () => true,
-          error => (error as NodeJS.ErrnoException).code !== 'ENOENT'
-        );
-        assertions.push({ name: `absent:${path}`, passed: !exists });
-      }
-      for (const region of definition.protectedSource ?? []) {
-        const source = await readFile(join(root,region.path),'utf8').catch(()=>'');
-        assertions.push({name:`protected-regions:${region.path}`,passed:source.startsWith(region.prefix) && source.endsWith(region.suffix)});
-      }
-      const isolated = await mkdtemp(join(tmpdir(), 'ally-behavior-verify-'));
-      try {
-        await writeFile(join(isolated, 'package.json'), packageFile);
-        for (const path of definition.editable) {
-          const source = await readFile(join(root, path), 'utf8').catch(() => '');
-          await mkdir(dirname(join(isolated, path)), { recursive: true });
-          await writeFile(join(isolated, path), source);
-        }
-        await writeFile(
-          join(isolated, 'trusted.test.js'),
-          `import assert from 'node:assert/strict';\n${definition.checks}\nconsole.log('ALLY_TRUSTED_CHECKS_COMPLETED');\n`
-        );
-        try {
-          const output = await promisify(execFile)(process.execPath, ['--test', 'trusted.test.js'], {
-            cwd: isolated,
-            timeout: 5000,
-            maxBuffer: 128 * 1024,
-          });
-          assertions.push({
-            name: 'independent-behavior',
-            passed: output.stdout.includes('ALLY_TRUSTED_CHECKS_COMPLETED'),
-          });
-        } catch (error) {
-          const failure = error as Error & { stdout?: string; stderr?: string };
-          assertions.push({
-            name: 'independent-behavior',
-            passed: false,
-            details: `${failure.message}\n${failure.stdout ?? ''}${failure.stderr ?? ''}`.slice(0, 8000),
-          });
-        }
-      } finally {
-        await rm(isolated, { recursive: true, force: true });
-      }
-      return { passed: assertions.every(assertion => assertion.passed), assertions };
-    },
+    verify: root => verifyRepository(files, definition, root),
   };
 }
 

@@ -50,7 +50,7 @@ tool sets, unnecessary calls and delegation, native parallel calls versus the
 legacy batch wrapper, reasoning effort, late system reminders, and
 schema-constrained output. The production-core profile is constructed from the
 same tool factory, visibility rules, and compact exposure policy used by interactive Ally.
-Optional-tool schema probes explicitly activate their target capability. The `discovery` section instead performs a real two-request tool-search round trip, regenerates the exposed schemas, and scores the requested memory arguments without executing a memory write.
+Optional-tool schema probes explicitly activate their target capability. The `discovery` section instead performs a real two-request tool-search round trip, regenerates the exposed schemas, and scores the requested scheduling arguments without scheduling anything.
 
 ```bash
 npm run eval:harness -- \
@@ -87,7 +87,7 @@ npm run eval:harness -- --provider openai-compat --endpoint http://127.0.0.1:801
 
 After editing the prompt, change the output filename and pass
 `--baseline-report model-eval-results/splash-baseline.json --prompt-variants prior_core,current_core`.
-Both variants use the current tools and scoring rules. Version 19 covers seven
+Both variants use the current tools and scoring rules. Version 20 covers seven
 behavior scenarios, including independent reads, ambiguous removal criteria
 and inspection of a known file the user may later delete. Compare paired scores
 within the same run. Tool calls in these scenarios are simulated.
@@ -174,7 +174,7 @@ App state is isolated using `ALLY_DATA_DIR`, which overrides the default `~/.all
 
 ## End-to-end behavior campaign
 
-`npm run eval:behavior` runs disposable child processes around the real Agent, native streaming transport, canonical tool registry and exposure policy, session persistence, asynchronous delegation, and checkpoint continuation. It defaults to a 32k context and refuses smaller windows. Its seven cases cover multi-file option handling, stale-path recovery, deferred tool discovery, mid-task steering, delegated synthesis, restoration of original directions alongside externally changed facts after a durable checkpoint, and multiline editing with CRLF, Unicode, and similar neighboring functions.
+`npm run eval:behavior` runs disposable child processes around the real Agent, native streaming transport, canonical tool registry and exposure policy, session persistence, asynchronous delegation, and checkpoint continuation. It defaults to a 32k context and refuses smaller windows. Its seven default (`core`) cases cover multi-file option handling, stale-path recovery, deferred tool discovery, mid-task steering, delegated synthesis, restoration of original directions alongside externally changed facts after a durable checkpoint, and multiline editing with CRLF, Unicode, and similar neighboring functions.
 
 ```bash
 npm run eval:behavior -- \
@@ -215,6 +215,20 @@ The artifact separates expected policy behavior from authorization friction. An 
 
 The legacy `autoReviewAblation.ts` experiment accepts historical decision-model
 captures only. Its thresholds do not apply to the current authorization flow.
+
+### Memory
+
+`--cases memory-tuned,memory-held-out` runs short conversations in a small project and scores which memories exist afterwards. The default `core` group leaves them out.
+
+```bash
+npm run eval:behavior -- \
+  --model qwen4:35b-a3b-nvfp4 \
+  --cases memory-tuned,memory-held-out --runs 10 \
+  --context-size 131072 --max-tokens 16384 --temperature 1 \
+  --output model-eval-results/memory.json
+```
+
+Cases named `memory-none-*` hold nothing worth remembering, and pass only if the memories are unchanged. In the others, one memory must hold the fact and any reason the user gave, without a second entry on the topic. A reason that the model wrote into a code comment instead still counts as a miss. Every case also checks that the request itself was carried out. `failedChecks` in the summary counts each kind of failure. Judge a change of the memory prompt or tool by false saves first. Tune on `memory-tuned` only, and report `memory-held-out` separately.
 
 ### Coverage and interpretation
 
