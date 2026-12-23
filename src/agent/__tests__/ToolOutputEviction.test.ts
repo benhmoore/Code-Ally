@@ -64,6 +64,16 @@ describe('evictStaleToolOutputs', () => {
     expect(limited.messages[0]?.metadata?.contentEvicted).toBe(true);
   });
 
+  it('keeps an outline of an old read from the text its session keeps', () => {
+    const source = 'export function isSolid(id) {\n' + '  return true;\n'.repeat(400) + '}';
+    const numbered = source.split('\n').map((line, index) => `${String(index + 1).padStart(6)}\t${line}`).join('\n');
+    const old = result('old', numbered, { metadata: { tool_result: { 'call-old': { display_content: numbered } } } });
+    const { messages: [evicted] } = evictStaleToolOutputs(
+      [old, result('new-1', bigPayload), result('new-2', bigPayload)], estimate);
+    expect(evicted!.metadata?.contentEvicted).toBe(true);
+    expect(evicted!.content).toContain('export function isSolid(id)');
+  });
+
   it('protects modest reads across batches until they become stale', () => {
     const messages = Array.from({ length: 9 }, (_, i) => result(String(i), 'x'.repeat(3200)));
     const reclaimed = evictStaleToolOutputs(messages, estimate);

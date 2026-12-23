@@ -96,7 +96,7 @@ function trailingOf(call: ToolCallState, executionMs: number, open: boolean): Tr
     if (open && call.arguments?.thoroughness) items.push({ text: String(call.arguments.thoroughness) });
   }
   if (call.toolName === 'bash' && call.arguments?.run_in_background === true) items.push({ text: 'background' });
-  if (typeof call.result?.total_lines === 'number') items.push({ text: plural(call.result.total_lines, 'line') });
+  if (call.result?.total_lines) items.push({ text: plural(call.result.total_lines, 'line') });
   if (call.diffPreview) {
     const changed = countDiffLines(call.diffPreview);
     if (!changed) items.push({ text: 'too large to preview' });

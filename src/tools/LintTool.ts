@@ -13,6 +13,7 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ensureRegistryInitialized, getDefaultRegistry } from '../checkers/CheckerRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
+import { displayPath } from '../ui/theme/format.js';
 
 interface FileCheckResult {
   file_path: string;
@@ -38,6 +39,15 @@ interface FileCheckResult {
   check_time_ms?: number;
   message?: string;
   error?: string;
+}
+
+/** What the user sees of one checked file: its problems, or why there is nothing to say. */
+function describeResult({ file_path, message, error, errors = [], warnings = [] }: FileCheckResult): string {
+  const file = displayPath(file_path);
+  const problems = [...errors, ...warnings];
+  if (!problems.length) return `${file}: ${error ?? message ?? 'no problems'}`;
+  return problems.map(problem =>
+    `${[file, problem.line, problem.column].filter(part => part !== undefined).join(':')} ${problem.severity}: ${problem.message}`).join('\n');
 }
 
 export class LintTool extends BaseTool {
@@ -200,6 +210,7 @@ export class LintTool extends BaseTool {
       files: fileResults,
       total_errors: totalErrors,
       total_warnings: totalWarnings,
+      display_content: fileResults.map(describeResult).join('\n'),
     });
   }
 

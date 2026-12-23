@@ -345,10 +345,7 @@ describe('MentionAttachmentService - directory mentions', () => {
     const toolResult = rec.agentMessages[1] as any;
     const callId = (rec.agentMessages[0] as any).tool_calls[0].id;
     expect(toolResult.metadata.tool_status).toEqual({ [callId]: 'success' });
-    expect(toolResult.metadata.tool_result[callId]).toEqual({
-      content: 'model view',
-      display_content: 'user view',
-    });
+    expect(toolResult.metadata.tool_result[callId]).toEqual({ display_content: 'user view' });
 
     // The model-facing content never carries the display-only field
     expect(toolResult.content).toContain('model view');

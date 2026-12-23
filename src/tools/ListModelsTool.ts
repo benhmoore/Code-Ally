@@ -58,11 +58,13 @@ export class ListModelsTool extends BaseTool {
 
     const budget = this.getOutputTokenAllowance(FALLBACK_OUTPUT_TOKENS);
     for (let count = Math.min(matches.length, MAX_MODELS); ; count = Math.floor(count / 2)) {
+      const shown = matches.slice(0, count);
       const result = this.formatSuccessResponse({
         current_model: config.model,
         connections,
-        models: matches.slice(0, count).map(describe),
+        models: shown.map(describe),
         ...(count < matches.length ? { omitted: matches.length - count, hint: 'Narrow the list with query.' } : {}),
+        display_content: shown.map(({ model, connection }) => `${model} · ${connection}`).join('\n') || 'No matching models',
       });
       const admitted = this.admitCompleteResult(result, budget);
       if (admitted) return admitted;

@@ -318,7 +318,7 @@ Content lines are prefixed "12:" for a match and "13-" for context.`;
         }
         return this.formatSuccessResponse({
           output_mode: outputMode, ...totals, limited_results: count < available, ...records,
-          display_content: display.join('\n'),
+          display_content: display.join('\n') || 'No matches',
         });
       };
 

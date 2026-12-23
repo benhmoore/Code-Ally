@@ -44,7 +44,7 @@ import { TOOL_NAMES } from '../config/toolDefaults.js';
 import { createToolResultMessage, wrapToolError } from '../llm/FunctionCalling.js';
 import { deferredResultContent } from './deferredResults.js';
 import { editTargets } from '../utils/editTargets.js';
-import { renderToolResult, resolveDisplayContent, toModelToolResult } from '../utils/toolResultContent.js';
+import { displayRecord, renderToolResult, resolveDisplayContent, toModelToolResult } from '../utils/toolResultContent.js';
 import { FormCancelledError } from '../services/FormManager.js';
 import { FileInteractionTracker } from '../services/FileInteractionTracker.js';
 import type { BaseTool } from '../tools/BaseTool.js';
@@ -1456,8 +1456,7 @@ export class ToolOrchestrator {
     // Store the DISPLAY payload, separate from the LLM wire format that lives in
     // the message's `content`. Reconstruction (entered fleet agents, session
     // resume) renders from this — never from the wire string — so the UI shows the
-    // same clean output the live path renders, not raw JSON. Both content channels
-    // are persisted so resume resolves display the same way the live path does.
+    // same clean output the live path renders, not raw JSON.
     // Save the patch actually applied, never the proposal or either file snapshot.
     // A write can be reconstructed from its existing arguments on replay.
     const operationType = toolCall.function.name;
@@ -1469,8 +1468,7 @@ export class ToolOrchestrator {
       : undefined;
     metadata.tool_result = {
       [toolCall.id]: {
-        content: result.content,
-        ...(result._mcp && { mcp: result._mcp }),
+        ...displayRecord(result),
         ...(preview?.patch && { diff: preview.patch }),
         ...(preview?.tooLarge && { diffTooLarge: true }),
         ...(edited && result.file_check?.passed === false && { file_check: {
@@ -1478,11 +1476,6 @@ export class ToolOrchestrator {
           ...(result.file_check.skipped && { skipped: result.file_check.skipped }),
           ...(result.file_check.errors?.length && { errors: [{ message: String(result.file_check.errors[0].message) }] }),
         } }),
-        ...(result.files_read !== undefined && { files_read: result.files_read }),
-        ...(result.total_lines !== undefined && { total_lines: result.total_lines }),
-        ...(result.display_content !== undefined && { display_content: result.display_content }),
-        ...(result.error && { error: result.error }),
-        ...(result.error_type !== undefined && { error_type: result.error_type }),
       },
     };
 

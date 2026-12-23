@@ -228,6 +228,7 @@ export class LsTool extends BaseTool {
 
       return this.formatSuccessResponse({
         content, // Human-readable output for LLM
+        ...(!content && { display_content: 'Nothing to list' }),
         entries: results, // Structured data
         total_count: totalCount,
         shown_count: results.length,

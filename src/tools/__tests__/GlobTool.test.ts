@@ -235,6 +235,7 @@ describe('GlobTool', () => {
       expect(result.success).toBe(true);
       expect(result.files).toEqual([]);
       expect(result.total_matches).toBe(0);
+      expect(result.display_content).toBe('No matches');
     });
   });
 });

@@ -46,6 +46,10 @@ describe('Row', () => {
     await vi.waitFor(() => expect(app.frame()).toMatch(/Run tests · 2s/), { timeout: 2000 });
   });
 
+  it('counts no lines when a read returned none', () => {
+    expect(rowsOf(call({ toolName: 'read', target: 'a.ts', result: { success: true, error: '', total_lines: 0 } }), 60)).toEqual(['✓ Read · a.ts']);
+  });
+
   it('counts changed lines and marks a background command', () => {
     expect(rowsOf(call({ toolName: 'write', target: 'a.ts',
       diffPreview: { oldContent: 'a\n', newContent: 'b\nc\n', filePath: 'src/a.ts', operationType: 'write' } }), 60)).toEqual(['✓ Write · a.ts · +2 −1']);

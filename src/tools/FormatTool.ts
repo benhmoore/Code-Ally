@@ -14,6 +14,7 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ensureRegistryInitialized, getDefaultRegistry } from '../checkers/CheckerRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
+import { displayPath } from '../ui/theme/format.js';
 import { API_TIMEOUTS, BUFFER_SIZES, FORMATTING } from '../config/constants.js';
 import { logger } from '../services/Logger.js';
 
@@ -214,6 +215,8 @@ export class FormatTool extends BaseTool {
       files_formatted: filesFormatted,
       files: fileResults,
       total_changes: totalChanges,
+      display_content: fileResults.map(({ file_path, changes_made, error }) =>
+        `${displayPath(file_path)}: ${error ?? (changes_made ? 'formatted' : 'no changes')}`).join('\n'),
     });
   }
 

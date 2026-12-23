@@ -28,7 +28,7 @@ import { ToolManager } from '../tools/ToolManager.js';
 import { ActivityEventType, Message, ToolResult } from '../types/index.js';
 import { createStructuredError } from '../utils/errorUtils.js';
 import { createToolResultMessage } from '../llm/FunctionCalling.js';
-import { resolveDisplayContent } from '../utils/toolResultContent.js';
+import { displayRecord, resolveDisplayContent } from '../utils/toolResultContent.js';
 
 /**
  * The slice of Agent this service needs.
@@ -325,14 +325,9 @@ export class MentionAttachmentService {
     return {
       tool_status: { [toolCallId]: result.success ? 'success' : 'error' },
       tool_result: {
-        [toolCallId]: {
-          content: result.content,
-          ...(result.display_content !== undefined && { display_content: result.display_content }),
-          ...(result.error && { error: result.error }),
-          ...(result.error_type !== undefined && { error_type: result.error_type }),
-        },
+        [toolCallId]: displayRecord(result),
       },
-    } as Message['metadata'];
+    };
   }
 
   private emitToolCallEnd(

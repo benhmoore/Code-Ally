@@ -24,6 +24,8 @@ import * as path from 'path';
 import * as readline from 'readline';
 import { plural } from '../ui/theme/format.js';
 
+const BINARY_DISPLAY = 'Binary file, not shown';
+
 export class ReadTool extends BaseTool {
   readonly name = 'read';
   readonly description =
@@ -289,6 +291,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
 
     const result = this.admitCompleteResult(this.formatSuccessResponse({
       content: read.content,
+      display_content: read.display,
       files_read: 1,
       total_lines: read.lineCount,
     }), allowance);
@@ -320,15 +323,16 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
   private fitLines(
     lines: string[], startLine: number, totalLines: number, absolutePath: string,
     selection: ReadSelection, allowance: number, footer = '',
-  ): { content: string; lineCount: number; selection: ReadSelection } {
+  ): { content: string; display: string; lineCount: number; selection: ReadSelection } {
     const format = (count: number) => this.formatLinesWithNumbers(
       count < lines.length ? lines.slice(0, count) : lines, startLine, totalLines, absolutePath, selection, lines.length);
     // Source never averages this many characters per token, so longer text is not worth counting.
     const maxCharacters = allowance * 16;
     const fits = (text: string) => text.length <= maxCharacters && tokenCounter.count(text) <= allowance;
 
-    const complete = format(lines.length) + footer;
-    if (lines.length <= 1 || fits(complete)) return { content: complete, lineCount: lines.length, selection };
+    const complete = format(lines.length);
+    const content = complete.content + footer;
+    if (lines.length <= 1 || fits(content)) return { ...complete, content, lineCount: lines.length, selection };
 
     let low = 1;
     let high = 1;
@@ -337,11 +341,11 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     }
     while (low < high) {
       const middle = Math.ceil((low + high) / 2);
-      if (fits(format(middle))) low = middle;
+      if (fits(format(middle).content)) low = middle;
       else high = middle - 1;
     }
     return {
-      content: format(low),
+      ...format(low),
       lineCount: low,
       selection: { ...selection, lineOffset: startLine + 1, lineLimit: low },
     };
@@ -367,7 +371,8 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
   }
 
   /**
-   * Format selected lines with line numbers (shared by both read paths)
+   * Number the selected lines (shared by both read paths). Only the model
+   * needs to know the path again, the range and how to go on.
    */
   private formatLinesWithNumbers(
     selectedLines: string[],
@@ -376,7 +381,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     absolutePath: string,
     { lineOffset: offset, lineLimit: limit, columnOffset, columnLimit }: ReadSelection,
     requestedLines: number,
-  ): string {
+  ): { content: string; display: string } {
     const endLine = startLine + selectedLines.length;
     const omitted = requestedLines - selectedLines.length;
 
@@ -394,12 +399,12 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       header += `\n[Showing columns ${columnOffset}-${end} of each selected line; partial lines do not authorize edits]`;
     }
 
-    const formattedLines = selectedLines.map((line, index) => {
+    const display = selectedLines.map((line, index) => {
       const lineNum = startLine + index + 1;
       return `${String(lineNum).padStart(FORMATTING.LINE_NUMBER_WIDTH)}\t${line}`;
-    });
+    }).join('\n');
 
-    return `${header}\n${formattedLines.join('\n')}`;
+    return { content: `${header}\n${display}`, display };
   }
 
   /**
@@ -568,6 +573,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
         : 'unchanged';
     return this.formatSuccessResponse({
       content: `=== ${absolutePath} ===\n[Image attached: original ${describe(original)}; delivered ${describe(delivered)} (${adjustment})]`,
+      display_content: describe(original),
       images: [image.base64],
       files_read: 1,
     });
@@ -581,7 +587,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     selection: ReadSelection,
     allowance: number,
     executionContext?: ToolExecutionContext
-  ): Promise<{ content: string; lineCount: number; accept?: () => void }> {
+  ): Promise<{ content: string; display: string; lineCount: number; accept?: () => void }> {
     const { lineLimit: limit, lineOffset: offset, columnOffset, columnLimit } = selection;
     const absolutePath = await this.resolveReadablePath(filePath, executionContext);
     const registry = this.getExecutionRegistry(executionContext);
@@ -635,7 +641,8 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
         };
         return {
           content: `=== ${absolutePath} ===\n[File unchanged since last read (previous read covered ${cached.lineCount} lines). Content already in conversation context.]${cached.snapshot ? " Snapshot " + cached.snapshot : ""}`,
-          lineCount: 0, // Signal to UI that this is a cache hit
+          display: 'Unchanged since it was last read',
+          lineCount: 0,
           accept,
         };
       }
@@ -650,6 +657,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       if (streamedLines.length === 0 && streamedTotal === 0) {
         return {
           content: `=== ${absolutePath} ===\n[Binary file - content not displayed]`,
+          display: BINARY_DISPLAY,
           lineCount: 0,
         };
       }
@@ -659,7 +667,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
 
       const accept = () => acceptRead(streamedStart, page.lineCount, streamedTotal, true, undefined, page.selection);
 
-      return { content: page.content, lineCount: page.lineCount, accept };
+      return { ...page, accept };
     }
 
     // Read file content (standard path for files < 10MB)
@@ -669,6 +677,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     if (isBinaryContent(content)) {
       return {
         content: `=== ${absolutePath} ===\n[Binary file - content not displayed]`,
+        display: BINARY_DISPLAY,
         lineCount: 0,
       };
     }
@@ -699,7 +708,8 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
             `Try reading from the beginning (offset=1)` +
             (limit ? `, or offset=${lastPageStart} to read the last ${Math.min(limit, totalLines)} lines.` : '.') +
             `]`,
-          lineCount: totalLines,
+          display: `Nothing at line ${offset}, the file has ${plural(totalLines, 'line')}`,
+          lineCount: 0,
         };
       }
     } else {
@@ -718,11 +728,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     const complete = page.lineCount === selectedLines.length;
     const accept = () => acceptRead(startLine, page.lineCount, totalLines, true, complete ? snapshot : undefined, page.selection);
 
-    return {
-      content: page.content,
-      lineCount: page.lineCount,
-      accept,
-    };
+    return { ...page, accept };
   }
 
   /** The file, then what the model reads it for. */

@@ -43,7 +43,10 @@ it('answers a loose name with the exact ID and connection', async () => {
     success: true, models: [{ model: 'qwen4:35b-a3b-nvfp4', connection: 'ollama', images: true }],
   });
   expect(names(await run({ query: 'Qwen 4' }))).toEqual(['qwen4:35b-a3b-nvfp4']);
-  expect(names(await run({ query: 'llama' }))).toEqual([]);
+  expect(result.display_content).toBe('qwen4:35b-a3b-nvfp4 · ollama');
+  const nothing = await run({ query: 'llama' });
+  expect(names(nothing)).toEqual([]);
+  expect(nothing.display_content).toBe('No matching models');
 });
 
 it('lists every enabled connection, keeps failures visible and hides secrets', async () => {

@@ -70,6 +70,7 @@ describe('LintTool', () => {
       expect(result.files[0].checker_available).toBe(true);
       expect(result.files[0].checker).toBe('json');
       expect(result.files[0].passed).toBe(true);
+      expect(result.display_content).toMatch(/test\.json: no problems$/);
     });
 
     it('should detect JSON syntax errors', async () => {
@@ -136,6 +137,8 @@ describe('LintTool', () => {
       expect(error.line).toBeGreaterThan(0);
       expect(error.message).toBeTruthy();
       expect(error.severity).toBe('error');
+      expect(result.display_content).toContain(`error.json:${error.line}`);
+      expect(result.display_content).toContain(`error: ${error.message}`);
     });
   });
 });
@@ -207,6 +210,7 @@ describe('FormatTool', () => {
       expect(result.success).toBe(true);
       expect(result.total_changes).toBe(0);
       expect(result.files[0].changes_made).toBe(false);
+      expect(result.display_content).toMatch(/formatted\.json: no changes$/);
     });
 
     it('should format multiple files', async () => {

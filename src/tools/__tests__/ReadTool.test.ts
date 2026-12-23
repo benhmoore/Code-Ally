@@ -300,12 +300,14 @@ describe('ReadTool', () => {
       const first = await readTool.execute({ file_path: tailFile, offset: -2, limit: 2 });
       expect(first.success).toBe(true);
       expect(first.content).toContain('Line 3');
+      expect(first).toMatchObject({ display_content: '     3\tLine 3\n     4\tLine 4', total_lines: 2 });
 
       // Keep the read cache but clear authorization state so the cache-hit path
       // must reconstruct the exact range it represents.
       readStateManager.reset();
       const cached = await readTool.execute({ file_path: tailFile, offset: -2, limit: 2 });
       expect(cached.content).toContain('File unchanged since last read');
+      expect(cached).toMatchObject({ display_content: 'Unchanged since it was last read', total_lines: 0 });
       expect(readStateManager.validateLinesRead(tailFile, 3, 4).success).toBe(true);
       expect(readStateManager.validateLinesRead(tailFile, 1, 2).success).toBe(false);
     });
@@ -348,6 +350,7 @@ describe('ReadTool', () => {
 
       expect(result.success).toBe(true);
       expect(result.content).toContain('Binary file');
+      expect(result.display_content).toBe('Binary file, not shown');
     });
 
     it('should only deduplicate unchanged reads within the same agent scope', async () => {

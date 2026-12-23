@@ -157,6 +157,7 @@ export class WebSearchTool extends BaseTool {
         provider: searchProvider,
         result_count: results.length,
         results: formattedResults,
+        display_content: results.map(({ title, url }) => `${title}\n${url}`).join('\n\n') || 'No results',
       });
 
     } catch (error) {

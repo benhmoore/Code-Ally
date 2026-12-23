@@ -219,6 +219,7 @@ export class GlobTool extends BaseTool {
 
       return this.formatSuccessResponse({
         content, // Human-readable output for LLM
+        ...(!content && { display_content: 'No matches' }),
         files: filePaths, // Structured data
         total_matches: totalMatches,
         limited_results: limitedResults,
