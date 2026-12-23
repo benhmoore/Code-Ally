@@ -33,7 +33,7 @@ describe('options', () => {
     [['--ready-file', '/tmp/ally.ready'], { readyFile: '/tmp/ally.ready' }],
     [['--permission-mode', 'auto'], { permissionMode: 'auto' }],
     [['--allowed-tools', 'Read, Bash(git diff:*) ,'], { allowedTools: ['Read', 'Bash(git diff:*)'] }],
-    [['--durable-objective'], { durableObjective: true }],
+    [['--until-complete'], { untilComplete: true }],
     [['--init'], { init: true }],
     [['--config-show'], { configShow: true }],
     [['--config-show', 'model'], { configShow: 'model' }],

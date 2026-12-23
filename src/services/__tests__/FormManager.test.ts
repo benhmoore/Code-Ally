@@ -127,7 +127,7 @@ describe('FormManager', () => {
       const policy = new RunPolicyManager({
         interaction: 'none',
         execution: 'headless',
-        completion: 'durable_objective',
+        completion: 'reported',
         authorizationPresetId: 'test',
       });
       const automaticForms = new FormManager(activityStream, policy);

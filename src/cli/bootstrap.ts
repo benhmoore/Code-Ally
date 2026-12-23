@@ -136,7 +136,7 @@ async function buildFoundation(launch: Launch): Promise<Foundation> {
   const runPolicy = new RunPolicyManager({
     interaction: headless ? 'none' : 'human',
     execution: headless ? 'headless' : 'terminal',
-    completion: headless || options.durableObjective ? 'durable_objective' : 'chat',
+    completion: headless || options.untilComplete ? 'reported' : 'chat',
     authorizationPresetId: config.permission_mode === 'allow-all' ? 'allow-all'
       : headless ? 'deny-by-default' : 'interactive',
   });

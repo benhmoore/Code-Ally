@@ -91,7 +91,7 @@ cmd_start() {
   # A lab run gives Ally work to finish. Nobody answers when a reply stops
   # halfway, so Ally goes on until it reports the work as complete or blocked.
   # Use --chat for conversational probes.
-  [[ $reported -eq 1 ]] && words+=(--durable-objective)
+  [[ $reported -eq 1 ]] && words+=(--until-complete)
   [[ ${#extra[@]} -gt 0 ]] && words+=("${extra[@]}")
   dir="$(cd "$dir" && pwd)" || die "bad --dir"
   command -v ally >/dev/null || die "ally not on PATH"

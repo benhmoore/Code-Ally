@@ -123,7 +123,7 @@ describe('ally-lab session selection', () => {
   });
 
   it.each([
-    { args: ['--', '--resume', 'session_resumed'], runs: 'ally --permission-mode allow-all --durable-objective --resume session_resumed', resumed: 'session_resumed\n' },
+    { args: ['--', '--resume', 'session_resumed'], runs: 'ally --permission-mode allow-all --until-complete --resume session_resumed', resumed: 'session_resumed\n' },
     { args: ['--chat', '--', '--resume=session_resumed'], runs: 'ally --permission-mode allow-all --resume=session_resumed', resumed: 'session_resumed\n' },
     { args: ['--manual', '--chat'], runs: 'ally', resumed: undefined },
   ])('starts $runs and records which session it resumes', async ({ args, runs, resumed }) => {

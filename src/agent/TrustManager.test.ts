@@ -131,7 +131,7 @@ describe('TrustManager', () => {
       tm.setRunPolicyManager(new RunPolicyManager({
         interaction: 'none',
         execution: 'headless',
-        completion: 'durable_objective',
+        completion: 'reported',
         authorizationPresetId: 'test',
       }));
 
@@ -202,7 +202,7 @@ describe('TrustManager', () => {
       tm.setRunPolicyManager(new RunPolicyManager({
         interaction: 'none',
         execution: 'headless',
-        completion: 'durable_objective',
+        completion: 'reported',
         authorizationPresetId: 'test',
       }));
 

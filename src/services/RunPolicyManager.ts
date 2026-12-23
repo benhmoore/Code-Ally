@@ -1,7 +1,7 @@
 export type InteractionMode = 'human' | 'none';
 export type ExecutionMode = 'terminal' | 'headless';
 /** A chat turn ends with any reply. Otherwise the agent goes on until it reports completion. */
-export type CompletionMode = 'chat' | 'durable_objective';
+export type CompletionMode = 'chat' | 'reported';
 
 export interface RunPolicy {
   interaction: InteractionMode;

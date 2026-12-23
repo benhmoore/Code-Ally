@@ -1099,7 +1099,7 @@ export class Agent {
 
     const services = ServiceRegistry.getInstance();
     const supervisor = services.get('run_supervisor');
-    if (supervisor && !this.config.isDelegatedAgent && services.get('run_policy_manager')?.getPolicy().completion === 'durable_objective') {
+    if (supervisor && !this.config.isDelegatedAgent && services.get('run_policy_manager')?.getPolicy().completion === 'reported') {
       let run = supervisor.active;
       // Only a person sets an objective. A turn that something else woke goes on with the run there is.
       if (!run && !executionContext?.taskWake && !executionContext?.agentMessage) {
@@ -1629,7 +1629,7 @@ export class Agent {
     // invariant at runtime for defense in depth.
     const runtimeRegistry = ServiceRegistry.getInstance();
     const runPolicyManager = runtimeRegistry.get('run_policy_manager');
-    if (runPolicyManager?.getPolicy().completion !== 'durable_objective') {
+    if (runPolicyManager?.getPolicy().completion !== 'reported') {
       excludeTools.push(...COMPLETION_TOOLS);
     }
     const planModeManager = runtimeRegistry.get('plan_mode_manager');

@@ -16,14 +16,14 @@ describe('RunPolicyManager', () => {
     const manager = new RunPolicyManager({
       interaction: 'human',
       execution: 'terminal',
-      completion: 'durable_objective',
+      completion: 'reported',
       authorizationPresetId: 'allow-all',
     });
 
     manager.setTerminalAutoAllow(true);
     expect(manager.getPolicy()).toMatchObject({
       interaction: 'none',
-      completion: 'durable_objective',
+      completion: 'reported',
       authorizationPresetId: 'ui-auto',
     });
 
@@ -31,7 +31,7 @@ describe('RunPolicyManager', () => {
     expect(manager.getPolicy()).toEqual({
       interaction: 'human',
       execution: 'terminal',
-      completion: 'durable_objective',
+      completion: 'reported',
       authorizationPresetId: 'allow-all',
     });
   });
@@ -57,7 +57,7 @@ describe('RunPolicyManager', () => {
     const unattended = new RunPolicyManager({
       interaction: 'none',
       execution: 'headless',
-      completion: 'durable_objective',
+      completion: 'reported',
       authorizationPresetId: 'deny-by-default',
     });
     unattended.setTerminalAutoAllow(true);

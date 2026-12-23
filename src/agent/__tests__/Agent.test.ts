@@ -354,7 +354,7 @@ describe('Agent - Interruption Handling', () => {
       }
       supervisor = new RunSupervisor();
       provide('run_supervisor', supervisor);
-      provide('run_policy_manager', new RunPolicyManager({ ...DEFAULT_INTERACTIVE_RUN_POLICY, completion: 'durable_objective' }));
+      provide('run_policy_manager', new RunPolicyManager({ ...DEFAULT_INTERACTIVE_RUN_POLICY, completion: 'reported' }));
       runAgent = new Agent(mockModelClient,
         new ToolManager([new CompleteObjectiveTool(activityStream), new BlockObjectiveTool(activityStream)]), activityStream,
         { config: mockConfig, isDelegatedAgent: false });

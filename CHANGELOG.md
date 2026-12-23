@@ -143,6 +143,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Esc goes back one step in questions, permission requests and plans too: from
   what you typed to the options, and from a question to the one before. Ally asks
   before Esc would discard something you entered.
+- `--durable-objective` is now `--until-complete`: Ally goes on until it reports that
+  the work is complete or blocked. In a conversation, a background result that arrives
+  after that gets an answer of its own instead of the earlier report again.
 - Type over any option to answer in your own words.
 - A permission request from an agent names the agent.
 - Filtering `/config` finds single settings, and filtering `/help` finds single
