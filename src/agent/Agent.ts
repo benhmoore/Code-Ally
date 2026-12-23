@@ -1462,7 +1462,9 @@ export class Agent {
     this.interruptionManager.markRequestAsInterrupted();
     if (!this.invocationState.agentEndEmitted) {
       const changedFiles = !failed && await this.hasChangedFiles();
-      this.conversationManager.recordMark({ kind: 'interrupted', text, ...(failed && { failed }), ...(changedFiles && { changedFiles }) });
+      // An agent is done once it stops, so it does not ask what to do instead.
+      const said = this.config.isDelegatedAgent && !failed ? 'Interrupted.' : text;
+      this.conversationManager.recordMark({ kind: 'interrupted', text: said, ...(failed && { failed }), ...(changedFiles && { changedFiles }) });
       this.emitAgentEnd(true, cause);
     }
     return text;

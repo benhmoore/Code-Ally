@@ -147,6 +147,8 @@ describe('typed model outcome reaches the fleet', () => {
     const task = await launch();
     expect(task.status).toBe('cancelled');
     expect(task.error).toBeFalsy();
+    // Nobody is left there to be told what to do instead.
+    expect(task.completedView?.marks).toEqual([expect.objectContaining({ kind: 'interrupted', text: 'Interrupted.' })]);
     expect(task.completedView?.messages.some(message => message.metadata?.isError)).toBe(false);
   });
 
