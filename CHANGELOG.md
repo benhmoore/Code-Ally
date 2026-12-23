@@ -315,6 +315,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read access to a path outside the project that you named in a message ends with
   the conversation. `/clear` takes it away, and after `/resume` or `/rewind` Ally
   can read what the messages now in the conversation name.
+- Waiting to try a request again no longer prints a Node warning over the screen when
+  the machine is busy.
 - Ctrl+U and Ctrl+W clear and shorten the filter of a list and the text to find, as
   they do in text fields.
 - The question before exiting follows the work that runs. It named commands that had
