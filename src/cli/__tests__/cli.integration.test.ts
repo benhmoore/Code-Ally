@@ -32,9 +32,10 @@ beforeAll(async () => {
       return;
     }
     // A run without a person goes on until the model reports that it is done, and what it says then is the answer.
-    const answer = { tool_calls: [{
-      index: 0, id: 'done', type: 'function', function: { name: 'complete-objective', arguments: '{"summary":"Fixture answer"}' },
-    }] };
+    const report = asked.at(-1)?.includes('cannot be done')
+      ? { name: 'block-objective', arguments: '{"reason":"No access"}' }
+      : { name: 'complete-objective', arguments: '{"summary":"Fixture answer"}' };
+    const answer = { tool_calls: [{ index: 0, id: 'done', type: 'function', function: report }] };
     if (stream) {
       response.setHeader('content-type', 'text/event-stream');
       response.end(`data: ${JSON.stringify({ choices: [{ delta: answer, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
@@ -128,8 +129,14 @@ describe('ally', { timeout: 60_000 }, () => {
     expect(await saved()).toMatchObject({ todos: [{ task: 'Write it' }], additional_directories: [added] });
   });
 
-  it('exits as interrupted when a signal ends the run', async () => {
-    expect(await ally(...provider(), '--once', 'never answered', '--no-session')).toMatchObject({ code: 130 });
+  it('exits with a code of its own when the work is blocked', async () => {
+    expect(await ally(...provider(), '--once', 'this cannot be done', '--no-session')).toEqual({ code: 2, stdout: 'No access\n', stderr: '' });
+  });
+
+  it('exits as interrupted when a signal ends the run, and says so in the result', async () => {
+    const { code, stdout } = await ally(...provider(), '--once', 'never answered', '--no-session', '--output-format', 'json');
+    expect(code).toBe(130);
+    expect(JSON.parse(stdout)).toMatchObject({ is_error: true, outcome: { kind: 'cancelled' } });
   });
 });
 
