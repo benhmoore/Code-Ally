@@ -31,6 +31,9 @@ export const CORE_TOOL_NAMES: readonly string[] = [
   'glob',
   'todo-write',
   'send-message',
+  // Saving is a side effect of another request, so nothing would prompt a search
+  // for it. Delegated agents and runs without a memory service never have it.
+  'memory',
   // Sub-agent protocol tools: excluded at runtime for root agents, but never
   // deferred when present, since a delegated agent must be able to report.
   'complete-objective',

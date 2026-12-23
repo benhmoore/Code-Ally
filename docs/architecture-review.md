@@ -36,7 +36,9 @@ Small and medium models need bounded context and compact schemas at either targe
 Model names do not establish provider capabilities, sampling behavior, or context capacity.
 
 The ordinary coding core is `read`, `write`, `apply-patch`, `bash`, `grep`, `glob`, and `todo-write`.
-`tool-search` exposes deferred capabilities such as memory, scheduling, and delegation when available.
+The main agent also always has `memory`: saving is a side effect of another request, so the model would not search for it.
+Its prompt section is present exactly when the tool is.
+`tool-search` exposes deferred capabilities such as web access, scheduling, and delegation when available.
 Required tools and explicit discovery can expand the exposed surface within agent restrictions.
 Discovery and request assembly share eligibility: a search result must be exposable on the next request.
 If discovery is unavailable, permitted capabilities remain reachable through their schemas.

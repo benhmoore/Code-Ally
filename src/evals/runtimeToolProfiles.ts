@@ -16,6 +16,9 @@ import type { Config, FunctionDefinition } from '../types/index.js';
 /** Tools hidden from an interactive root agent by the durable-run policy. */
 const DURABLE_ROOT_EXCLUSIONS = DURABLE_OBJECTIVE_TOOLS;
 
+/** An interactive root Ally before any work, which always has project memory. */
+export const ROOT_TOOL_CONTEXT: RuntimeToolSelectionContext = { planModeActive: false, hasMemory: true };
+
 /**
  * Produce the same built-in schemas an interactive root Ally receives.
  * Contextual MCP/plugin tools are intentionally a separate profile because
@@ -24,7 +27,7 @@ const DURABLE_ROOT_EXCLUSIONS = DURABLE_OBJECTIVE_TOOLS;
 export function createRuntimeCoreToolDefinitions(
   config: Readonly<Config> = DEFAULT_CONFIG,
 ): FunctionDefinition[] {
-  return createRuntimeCoreToolDefinitionsForContext({ planModeActive: false }, config);
+  return createRuntimeCoreToolDefinitionsForContext(ROOT_TOOL_CONTEXT, config);
 }
 
 export function createRuntimeCoreToolDefinitionsForContext(

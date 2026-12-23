@@ -23,6 +23,7 @@ export interface RuntimeToolSelectionContext {
   hasPersistentAgent?: boolean;
   hasToolResults?: boolean;
   hasCheckpoint?: boolean;
+  hasMemory?: boolean;
 }
 
 /**
@@ -37,6 +38,7 @@ export function getRuntimeToolEligibilityExclusions(context: RuntimeToolSelectio
   if (!context.planModeActive) exclusions.push('write-plan', 'exit-plan-mode');
   if (!context.hasPersistentAgent) exclusions.push('send-message');
   if (!context.hasToolResults) exclusions.push('cleanup-call');
+  if (!context.hasMemory) exclusions.push('memory');
   if (!context.hasCheckpoint) exclusions.push('read-checkpoint', 'read-history');
 
   const hasKnownShell = tasks.some(task => task.kind === 'shell');

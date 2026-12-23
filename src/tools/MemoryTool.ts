@@ -18,18 +18,21 @@ import {
   MEMORY_TYPES,
   MemoryValidationError,
   MemoryRecord,
+  savedOn,
 } from '../services/MemoryService.js';
 
-const ACTIONS = ['save', 'update', 'delete', 'recall', 'list'] as const;
+const ACTIONS = ['save', 'forget', 'recall'] as const;
 type MemoryAction = (typeof ACTIONS)[number];
+
+const isFilled = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+
+const TYPE_MEANINGS = 'user: who they are. feedback: how they want work done. project: constraints and decisions. reference: where to find something.';
 
 export class MemoryTool extends BaseTool {
   readonly name = 'memory';
   readonly description =
-    'Persist or recall cross-session preferences, feedback, non-obvious constraints, and references. Do not save facts derivable from the repository or current-turn details.';
+    'Keep facts for later sessions. save stores one, replacing the memory with that name. forget deletes one. recall reads one by name, finds some by query, or lists all when given neither.';
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
-  // Hide the raw result preview; the one-line subtext carries the display.
-  // The model still receives the full result content.
   // Only the main assistant curates long-term memory; sub-agents never see this tool.
   readonly mainAgentOnly = true;
 
@@ -38,54 +41,30 @@ export class MemoryTool extends BaseTool {
   }
 
   validateArgs(args: Record<string, unknown>): { valid: boolean; error?: string; error_type?: string; suggestion?: string } | null {
-    const action = args.action;
-    if (typeof action !== 'string' || !ACTIONS.includes(action as MemoryAction)) {
-      return {
-        valid: false,
-        error: `Invalid or missing action. Expected one of: ${ACTIONS.join(', ')}.`,
-        error_type: 'validation_error',
-        suggestion: 'Example: action="save", name="use-npm-not-yarn", description="...", type="project", body="..."',
-      };
+    const invalid = (error: string, suggestion: string) => ({ valid: false, error, error_type: 'validation_error', suggestion });
+
+    if (!ACTIONS.includes(args.action as MemoryAction)) {
+      return invalid(
+        `Invalid or missing action. Expected one of: ${ACTIONS.join(', ')}.`,
+        'Example: action="save", name="package-manager", description="...", type="project", body="..."',
+      );
     }
 
-    if (action === 'save' || action === 'update') {
-      const missing = ['name', 'description', 'type', 'body'].filter(
-        field => typeof args[field] !== 'string' || (args[field] as string).trim() === '',
-      );
+    if (args.action === 'save') {
+      const missing = ['name', 'description', 'type', 'body'].filter(field => !isFilled(args[field]));
       if (missing.length > 0) {
-        return {
-          valid: false,
-          error: `Memory ${action} requires non-empty: ${missing.join(', ')}.`,
-          error_type: 'validation_error',
-          suggestion: 'Provide name (kebab-case), description (one line), type, and body.',
-        };
+        return invalid(
+          `Memory save requires non-empty: ${missing.join(', ')}.`,
+          'Provide name (kebab-case), description (one line), type, and body.',
+        );
       }
       if (!MEMORY_TYPES.includes(args.type as MemoryType)) {
-        return {
-          valid: false,
-          error: `Invalid type "${String(args.type)}". Expected one of: ${MEMORY_TYPES.join(', ')}.`,
-          error_type: 'validation_error',
-          suggestion: 'user = who the user is; feedback = how to work; project = project facts; reference = external pointers.',
-        };
+        return invalid(`Invalid type "${String(args.type)}". Expected one of: ${MEMORY_TYPES.join(', ')}.`, TYPE_MEANINGS);
       }
     }
 
-    if (action === 'delete' && (typeof args.name !== 'string' || args.name.trim() === '')) {
-      return {
-        valid: false,
-        error: 'Memory delete requires a name.',
-        error_type: 'validation_error',
-        suggestion: 'Pass the name of the memory to remove (see action="list").',
-      };
-    }
-
-    if (action === 'recall' && (typeof args.name !== 'string' || args.name.trim() === '') && (typeof args.query !== 'string' || args.query.trim() === '')) {
-      return {
-        valid: false,
-        error: 'Memory recall requires either a name or a query.',
-        error_type: 'validation_error',
-        suggestion: 'Pass name="..." for an exact entry, or query="..." to search by relevance.',
-      };
+    if (args.action === 'forget' && !isFilled(args.name)) {
+      return invalid('Memory forget requires a name.', 'Pass the name of the memory to forget. action="recall" alone lists them.');
     }
 
     return null;
@@ -100,32 +79,12 @@ export class MemoryTool extends BaseTool {
         parameters: {
           type: 'object',
           properties: {
-            action: {
-              type: 'string',
-              enum: [...ACTIONS],
-              description: 'Memory operation.',
-            },
-            name: {
-              type: 'string',
-              description: 'Kebab-case id; required except for query recall and list.',
-            },
-            description: {
-              type: 'string',
-              description: 'One-line index summary; required for save/update.',
-            },
-            type: {
-              type: 'string',
-              enum: [...MEMORY_TYPES],
-              description: 'Memory category; required for save/update.',
-            },
-            body: {
-              type: 'string',
-              description: 'Markdown fact; required for save/update.',
-            },
-            query: {
-              type: 'string',
-              description: 'Relevance query for recall.',
-            },
+            action: { type: 'string', enum: [...ACTIONS] },
+            name: { type: 'string', description: 'Kebab-case topic, such as package-manager.' },
+            description: { type: 'string', description: 'save: the fact in one line. Later sessions always see this line.' },
+            type: { type: 'string', enum: [...MEMORY_TYPES], description: `save: ${TYPE_MEANINGS}` },
+            body: { type: 'string', description: 'save: the whole fact and why it holds.' },
+            query: { type: 'string', description: 'recall: words to look for.' },
           },
           required: ['action'],
         },
@@ -151,21 +110,18 @@ export class MemoryTool extends BaseTool {
       );
     }
 
-    const action = args.action as MemoryAction;
-
     try {
-      switch (action) {
+      switch (args.action as MemoryAction) {
         case 'save':
-        case 'update':
-          return await this.handleSave(memoryService, args);
-        case 'delete':
-          return await this.handleDelete(memoryService, args);
+          return await this.save(memoryService, args);
+        case 'forget':
+          return await this.forget(memoryService, args.name);
         case 'recall':
-          return await this.handleRecall(memoryService, args);
-        case 'list':
-          return await this.handleList(memoryService);
+          return isFilled(args.name) || isFilled(args.query)
+            ? await this.recall(memoryService, args)
+            : await this.listAll(memoryService);
         default:
-          return this.formatErrorResponse(`Unknown action "${action}".`, 'validation_error');
+          return this.formatErrorResponse(`Unknown action "${args.action}".`, 'validation_error');
       }
     } catch (error) {
       if (error instanceof MemoryValidationError) {
@@ -175,55 +131,52 @@ export class MemoryTool extends BaseTool {
     }
   }
 
-  private async handleSave(memoryService: MemoryService, args: any): Promise<ToolResult> {
+  private async save(memoryService: MemoryService, args: any): Promise<ToolResult> {
     const { name, created } = await memoryService.save({
       name: args.name,
       description: args.description,
       type: args.type,
       body: args.body,
     });
+    const related = created ? await memoryService.related(name) : [];
+    const action = created ? 'saved' : 'updated';
 
     return this.formatSuccessResponse({
-      action: created ? 'saved' : 'updated',
+      action,
       name,
-      content: `Memory ${created ? 'saved' : 'updated'}: ${name}`,
+      content: [
+        `Memory ${action}: ${name}`,
+        ...(related.length > 0
+          ? ['Still saved on the same topic:', ...related.map(indexLine), 'Forget each of these that is now wrong or says the same.']
+          : []),
+      ].join('\n'),
     });
   }
 
-  private async handleDelete(memoryService: MemoryService, args: any): Promise<ToolResult> {
-    const removed = await memoryService.delete(args.name);
-    if (!removed) {
-      return this.formatErrorResponse(
-        `No memory named "${args.name}".`,
-        'validation_error',
-        'Use action="list" to see existing memories.',
-      );
+  private async forget(memoryService: MemoryService, name: string): Promise<ToolResult> {
+    if (!await memoryService.delete(name)) {
+      return this.formatErrorResponse(`No memory named "${name}".`, 'validation_error', 'action="recall" alone lists the existing memories.');
     }
-    return this.formatSuccessResponse({ action: 'deleted', name: args.name, content: `Memory deleted: ${args.name}` });
+    return this.formatSuccessResponse({ action: 'forgotten', name, content: `Memory forgotten: ${name}` });
   }
 
-  private async handleRecall(memoryService: MemoryService, args: any): Promise<ToolResult> {
-    const records = await memoryService.recall({ name: args.name, query: args.query });
-    if (records.length === 0) {
-      return this.formatSuccessResponse({
-        action: 'recall',
-        count: 0,
-        content: args.name ? `No memory named "${args.name}".` : 'No memories matched.',
-      });
-    }
+  private async recall(memoryService: MemoryService, { name, query }: { name?: string; query?: string }): Promise<ToolResult> {
+    const records = await memoryService.recall({ name, query });
+    const none = name ? `No memory named "${name}".` : 'No memories matched.';
     return this.formatSuccessResponse({
       action: 'recall',
       count: records.length,
-      content: records.map(formatRecord).join('\n\n'),
+      content: records.map(formatRecord).join('\n\n') || none,
     });
   }
 
-  private async handleList(memoryService: MemoryService): Promise<ToolResult> {
+  private async listAll(memoryService: MemoryService): Promise<ToolResult> {
     const records = await memoryService.list();
-    const content = records.length === 0
-      ? 'No memories yet.'
-      : records.map(r => `- ${r.name} (${r.type}): ${r.description}`).join('\n');
-    return this.formatSuccessResponse({ action: 'list', count: records.length, content });
+    return this.formatSuccessResponse({
+      action: 'recall',
+      count: records.length,
+      content: records.map(indexLine).join('\n') || 'No memories yet.',
+    });
   }
 
   /**
@@ -232,18 +185,13 @@ export class MemoryTool extends BaseTool {
    * so the display stays terse instead of echoing prose.
    */
   formatSubtext(args: Record<string, any>): string | null {
-    const target = args.name || args.query;
     switch (args.action) {
       case 'save':
-        return target ? `wrote ${target}` : 'wrote';
-      case 'update':
-        return target ? `updated ${target}` : 'updated';
-      case 'delete':
-        return target ? `forgot ${target}` : 'forgot';
+        return args.name ? `saved ${args.name}` : 'saved';
+      case 'forget':
+        return args.name ? `forgot ${args.name}` : 'forgot';
       case 'recall':
-        return target ? `recalled ${target}` : 'recalled';
-      case 'list':
-        return 'listed';
+        return `recalled ${args.name || args.query || 'all'}`;
       default:
         return null;
     }
@@ -254,7 +202,9 @@ export class MemoryTool extends BaseTool {
   }
 }
 
-/** Render a recalled record as frontmatter-free, readable text. */
+const indexLine = (record: MemoryRecord): string => `- ${record.name} (${record.type}): ${record.description}`;
+
+/** A whole memory, with its date because "next month" in it counts from then. */
 function formatRecord(record: MemoryRecord): string {
-  return `## ${record.name} (${record.type})\n${record.description}\n\n${record.body}`;
+  return `## ${record.name} (${record.type}, saved ${savedOn(record)})\n${record.description}\n\n${record.body}`;
 }

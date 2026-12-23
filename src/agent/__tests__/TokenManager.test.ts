@@ -235,6 +235,19 @@ describe('TokenManager', () => {
       expect(tokenManager.allowPromptInjections(50)).toBe(true);
     });
 
+    it('holds the text of a prompt section until the window is rebuilt', async () => {
+      let index = 'one';
+      const read = () => tokenManager.holdPromptText('memory', async () => index);
+      expect(await read()).toBe('one');
+      index = 'two';
+      expect(await read()).toBe('one');
+      tokenManager.resetContextTracking([]);
+      expect(await read()).toBe('two');
+      index = 'three';
+      tokenManager.reset();
+      expect(await read()).toBe('three');
+    });
+
     it('should clear all tracking state', () => {
       const message: Message = {
         id: 'msg-1',

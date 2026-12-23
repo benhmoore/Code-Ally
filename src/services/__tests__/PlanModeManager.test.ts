@@ -62,3 +62,8 @@ it('tells who listens when plan mode begins and ends', () => {
   manager.exitPlanMode();
   expect(heard).toEqual([false, true]);
 });
+
+it('can still remember what the user explains while planning, but not edit the project', () => {
+  expect(manager.isToolAllowed('memory')).toBe(true);
+  expect(manager.isToolAllowed('write')).toBe(false);
+});

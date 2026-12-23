@@ -4,6 +4,7 @@ import {
   createRuntimeCoreToolDefinitionsForContext,
   describeToolProfile,
   normalizeProviderToolDefinitions,
+  ROOT_TOOL_CONTEXT,
 } from '../runtimeToolProfiles.js';
 
 describe('runtime tool profiles', () => {
@@ -11,7 +12,8 @@ describe('runtime tool profiles', () => {
     const definitions = createRuntimeCoreToolDefinitions();
     const profile = describeToolProfile(definitions);
 
-    expect(profile.count).toBe(8);
+    expect(profile.count).toBe(9);
+    expect(profile.names).toContain('memory');
     expect(profile.names).toContain('read');
     expect(profile.names).toContain('tool-search');
     expect(profile.names).not.toContain('ask-user-question');
@@ -25,7 +27,7 @@ describe('runtime tool profiles', () => {
     expect(profile.names).not.toContain('cleanup-call');
     expect(profile.characters).toBeGreaterThan(6_000);
     expect(profile.estimatedTokens).toBeGreaterThan(1_500);
-    expect(profile.estimatedTokens).toBeLessThan(2_200);
+    expect(profile.estimatedTokens).toBeLessThan(2_400);
     expect(profile.sha256).toMatch(/^[a-f0-9]{64}$/);
   });
 
@@ -42,10 +44,10 @@ describe('runtime tool profiles', () => {
 
   it('activates intent-specific schemas without changing the canonical catalog', () => {
     const definitions = createRuntimeCoreToolDefinitionsForContext({
-      planModeActive: false,
+      ...ROOT_TOOL_CONTEXT,
       latestUserText: 'Schedule the test suite daily at 9 AM',
     }, undefined, ['scheduled-tasks']);
     expect(definitions.map(item => item.function.name)).toContain('scheduled-tasks');
-    expect(definitions).toHaveLength(9);
+    expect(definitions).toHaveLength(10);
   });
 });

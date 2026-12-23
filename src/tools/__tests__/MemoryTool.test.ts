@@ -54,9 +54,14 @@ describe('MemoryTool', () => {
       expect(result?.valid).toBe(false);
     });
 
-    it('requires a name or query for recall', () => {
-      expect(tool.validateArgs({ action: 'recall' })?.valid).toBe(false);
-      expect(tool.validateArgs({ action: 'recall', query: 'hi' })).toBeNull();
+    it.each(['update', 'delete', 'list'])('has no action called %s', action => {
+      expect(tool.validateArgs({ action, name: 'x', description: 'd', type: 'project', body: 'b' })?.error).toContain('save, forget, recall');
+    });
+
+    it('requires a name for forget and nothing for recall', () => {
+      expect(tool.validateArgs({ action: 'forget' })?.valid).toBe(false);
+      expect(tool.validateArgs({ action: 'forget', name: 'x' })).toBeNull();
+      expect(tool.validateArgs({ action: 'recall' })).toBeNull();
     });
 
     it('accepts a well-formed save', () => {
@@ -65,57 +70,54 @@ describe('MemoryTool', () => {
   });
 
   describe('execution', () => {
-    it('saves a memory and reports created', async () => {
-      const result = await tool.execute(
-        { action: 'save', name: 'use-npm', description: 'use npm', type: 'project', body: 'npm only' },
-        undefined, undefined, false, false, ctx,
-      );
-      expect(result.success).toBe(true);
-      expect(result.action).toBe('saved');
-      expect((await service.recall({ name: 'use-npm' }))[0].body).toBe('npm only');
+    const run = (args: Record<string, unknown>, context = ctx) => tool.execute(args, undefined, undefined, false, false, context);
+    const save = (name: string, description: string) => run({ action: 'save', name, description, type: 'project', body: `${description}.` });
+
+    it('saves a memory', async () => {
+      const result = await save('use-npm', 'npm only');
+      expect(result).toMatchObject({ success: true, action: 'saved' });
+      expect((await service.recall({ name: 'use-npm' }))[0].body).toBe('npm only.');
     });
 
-    it('updates an existing memory (action=updated)', async () => {
-      await service.save({ name: 'pref', description: 'old', type: 'user', body: 'old' });
-      const result = await tool.execute(
-        { action: 'update', name: 'pref', description: 'new', type: 'user', body: 'new' },
-        undefined, undefined, false, false, ctx,
-      );
-      expect(result.action).toBe('updated');
+    it('replaces the memory with the same name', async () => {
+      await save('release-day', 'Releases go out on Thursdays');
+      const result = await save('release-day', 'Releases go out on Tuesdays');
+      expect(result).toMatchObject({ action: 'updated', content: 'Memory updated: release-day' });
+      expect((await service.list()).map(({ description }) => description)).toEqual(['Releases go out on Tuesdays']);
     });
 
-    it('recalls by relevance', async () => {
-      await service.save({ name: 'npm-tooling', description: 'use npm not yarn', type: 'project', body: 'details' });
-      const result = await tool.execute(
-        { action: 'recall', query: 'npm' },
-        undefined, undefined, false, false, ctx,
-      );
-      expect(result.success).toBe(true);
-      expect(result.count).toBe(1);
-      expect(result.content).toContain('npm-tooling');
+    it('names an older memory on the same topic, and only then', async () => {
+      await save('release-day', 'Releases go out on Thursdays');
+      expect((await save('database', 'Postgres runs in a container')).content).toBe('Memory saved: database');
+      const { content } = await save('tuesday-release-day', 'Releases go out on Tuesdays');
+      expect(content).toContain('- release-day (project): Releases go out on Thursdays');
+      expect(content).not.toContain('database');
     });
 
-    it('deletes a memory and errors when it is missing', async () => {
-      await service.save({ name: 'temp', description: 'd', type: 'project', body: 'b' });
-      const ok = await tool.execute({ action: 'delete', name: 'temp' }, undefined, undefined, false, false, ctx);
-      expect(ok.success).toBe(true);
-
-      const missing = await tool.execute({ action: 'delete', name: 'temp' }, undefined, undefined, false, false, ctx);
-      expect(missing.success).toBe(false);
+    it('recalls by relevance, with the day it was saved', async () => {
+      await save('npm-tooling', 'use npm not yarn');
+      await save('release-day', 'Releases go out on Thursdays');
+      const result = await run({ action: 'recall', query: 'npm' });
+      expect(result).toMatchObject({ success: true, count: 1 });
+      expect(result.content).toBe('## npm-tooling (project, saved 2026-01-01)\nuse npm not yarn\n\nuse npm not yarn.');
     });
 
-    it('lists memories', async () => {
-      await service.save({ name: 'a', description: 'first', type: 'project', body: 'b' });
-      const result = await tool.execute({ action: 'list' }, undefined, undefined, false, false, ctx);
-      expect(result.count).toBe(1);
-      expect(result.content).toContain('a (project): first');
+    it('recalls the whole index without a name or query', async () => {
+      expect((await run({ action: 'recall' })).content).toBe('No memories yet.');
+      await save('a', 'first');
+      await save('b', 'second');
+      expect(await run({ action: 'recall' })).toMatchObject({ count: 2, content: '- a (project): first\n- b (project): second' });
+    });
+
+    it('forgets a memory and errors when it is missing', async () => {
+      await save('temp', 'short-lived');
+      expect((await run({ action: 'forget', name: 'temp' })).success).toBe(true);
+      expect(await service.list()).toEqual([]);
+      expect((await run({ action: 'forget', name: 'temp' })).success).toBe(false);
     });
 
     it('fails cleanly when the memory service is unavailable', async () => {
-      const result = await tool.execute(
-        { action: 'list' },
-        undefined, undefined, false, false, contextWith(null),
-      );
+      const result = await run({ action: 'recall' }, contextWith(null));
       expect(result.success).toBe(false);
       expect(result.error).toContain('Memory service is not available');
     });
@@ -131,15 +133,13 @@ describe('MemoryTool', () => {
     });
   });
 
-  describe('formatSubtext', () => {
-    it('renders a terse fixed phrase for saves', () => {
-      expect(tool.formatSubtext({ action: 'save', name: 'use-npm' })).toBe('wrote use-npm');
-    });
-    it('renders a terse fixed phrase for recall', () => {
-      expect(tool.formatSubtext({ action: 'recall', query: 'npm' })).toBe('recalled npm');
-    });
-    it('ignores the model-supplied description', () => {
-      expect(tool.formatSubtext({ action: 'list', description: 'some verbose prose from the model' })).toBe('listed');
-    });
+  it.each([
+    [{ action: 'save', name: 'use-npm', description: 'some verbose prose from the model' }, 'saved use-npm'],
+    [{ action: 'forget', name: 'use-npm' }, 'forgot use-npm'],
+    [{ action: 'recall', name: 'use-npm' }, 'recalled use-npm'],
+    [{ action: 'recall', query: 'npm' }, 'recalled npm'],
+    [{ action: 'recall' }, 'recalled all'],
+  ])('describes %j in a few fixed words', (args, subtext) => {
+    expect(tool.formatSubtext(args)).toBe(subtext);
   });
 });

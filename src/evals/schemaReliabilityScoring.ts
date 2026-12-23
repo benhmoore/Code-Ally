@@ -14,6 +14,9 @@ export const SCHEMA_SCENARIOS = [
   'batched_glob',
 ] as const;
 
+/** Asks for a capability whose schema an ordinary request does not carry. */
+export const SCHEDULE_REQUEST = 'Schedule `npm test` to run 30 minutes from now under the no-permissions preset. Use a concise title.';
+
 export function scoreSchemaReliability(scenario: typeof SCHEMA_SCENARIOS[number], response: LLMResponse, config: Readonly<Config> = DEFAULT_CONFIG, definitions?: readonly FunctionDefinition[]) {
   const callNamed = (value: LLMResponse, name: string) => value.tool_calls?.find(call => call.function.name === name);
   const repositoryPath = (value: unknown) => typeof value === 'string' ? value.replaceAll('\\', '/').replace(/^.*\/Code-Ally\//, '').replace(/^\.\//, '') : undefined;
@@ -66,7 +69,7 @@ export function scoreSchemaReliability(scenario: typeof SCHEMA_SCENARIOS[number]
     const call = callNamed(response, 'memory');
     const args = call?.function.arguments ?? {};
     functionalScore = Number(Boolean(call))
-      + Number(args.action === 'save' || args.action === 'update')
+      + Number(args.action === 'save')
       + Number(typeof args.name === 'string' && args.name.length > 0)
       + Number(typeof args.body === 'string' && /pnpm/i.test(args.body))
       + Number(args.type === 'feedback' || args.type === 'user' || args.type === 'project');
