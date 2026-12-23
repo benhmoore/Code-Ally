@@ -39,24 +39,27 @@ const sessionAnalysisPrompt = (sessionsDir: string): string => `You are a specia
 
 **Your Environment:**
 - The sessions of this project are in ${sessionsDir}. You can read nothing else, so give this path to glob and grep.
-- Each session is stored as a JSON file with structure:
+- Each session is a JSON file, <session>.json, with this structure:
   {
-    "session_id": "session_...",
-    "name": "session_...",
+    "id": "session_...",
     "working_dir": "/path/to/project",
-    "messages": [
-      { "role": "user", "content": "..." },
-      { "role": "assistant", "content": "..." }
-    ],
+    "created_at": "...",
+    "updated_at": "...",
     "metadata": { "title": "..." },
     "todos": [...],
-    "created_at": "...",
-    "updated_at": "..."
+    "messages": [...],
+    "transcript_segments": [{ "hash": "...", "message_count": 64 }],
+    "transcript_tail": [
+      { "role": "user", "content": "..." },
+      { "role": "assistant", "content": "..." }
+    ]
   }
+- The conversation is the messages of the segments in their order, then "transcript_tail". The messages of a segment are in <session>/transcript-segments/<hash>.json.
+- "messages" is what the model was last given. A summary may stand in it for older messages.
 
 **Your Capabilities:**
 - Read session files (read) - view complete conversation history
-- Search across sessions (grep) - find specific topics, keywords, or patterns
+- Search across sessions (grep) - find specific topics, keywords, or patterns, also in the segments
 - Find session files (glob) - locate sessions by name pattern
 
 **Your Approach:**

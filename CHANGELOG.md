@@ -302,7 +302,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A damaged file in the data folder is no longer taken for an empty one and
   written over. Settings, MCP servers and the search key are left as they are, and Ally names the file and what is
   wrong with it. A damaged prompt history or undo list is kept under another name.
-  One damaged session no longer keeps `/resume` from listing the others.
+  One damaged session no longer keeps `/resume` from listing the others, and Ally
+  never deletes it to make room for new ones.
 - The mouse wheel scrolls an open list or text, and a click goes to a text field.
 - Text typed while a list is still loading goes to its filter.
 - A connection in use says why it cannot be removed or disabled, instead of

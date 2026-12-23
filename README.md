@@ -6,7 +6,7 @@
 
 Terminal-based AI coding assistant that runs in your CLI. Built with TypeScript, React, and Ink. Heavily inspired by [Claude Code](https://github.com/anthropics/claude-code).
 
-Code Ally gives you an AI that lives where you work—your terminal. It reads your code, runs your commands, and remembers your conversation across sessions. When the built-in tools aren't enough, write your own in Python or Node.js. Delegate independent tasks in parallel.
+Code Ally gives you an AI that lives where you work—your terminal. It reads your code, runs your commands, and remembers your conversation across sessions. When the built-in tools aren't enough, connect an MCP server or add a skill. Delegate independent tasks in parallel.
 
 ## Feature Spotlight
 
@@ -737,7 +737,7 @@ hooks under `hooks` in `config.json`. See [docs/hooks.md](docs/hooks.md).
 
 ## MCP Servers
 
-Ally connects to servers that implement [MCP revision `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28). Their tools show up as `mcp-<server>-<tool>`. Upgrade older servers before connecting. For a server that used the legacy `sse` transport, change its configuration to `http` and use the server's Streamable HTTP endpoint.
+Ally connects to servers that implement [MCP revision `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28). They run as a local process or behind a Streamable HTTP endpoint. Their tools show up as `mcp-<server>-<tool>`.
 
 **Connect by URL:** give Ally the link, or run the command yourself.
 

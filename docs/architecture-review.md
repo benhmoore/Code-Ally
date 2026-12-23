@@ -18,7 +18,7 @@ Provider clients own translation from internal messages to provider requests.
 
 Admission and asynchronous preparation share cancellation and cleanup ownership.
 Each turn releases its inference resources once during cleanup.
-Idle model-generated messages are opt-in and yield to foreground work.
+Idle work, such as naming the session, yields to foreground work.
 Shutdown stops producers before draining persistence and closing transports.
 These rules apply to both interactive and headless execution.
 
