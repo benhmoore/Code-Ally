@@ -44,7 +44,9 @@ describe('StatusIndicator layout invariant', () => {
     const idle = (columns: number, props = {}) => renderToString(
       <TerminalContext.Provider value={deriveWidths(columns, 30)}><IdleStatus {...props}/></TerminalContext.Provider>, { columns });
     expect(idle(100)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find · ctrl\+o details$/);
-    expect(idle(100, { completed: true, agentName: 'review' })).toContain('✓ Completed · review');
+    expect(idle(100, { outcome: 'done', agentName: 'review' })).toContain('✓ Completed · review');
+    expect(idle(100, { outcome: 'error', agentName: 'review' })).toContain('✕ Failed · review');
+    expect(idle(100, { outcome: 'cancelled', agentName: 'review' })).toContain('⊘ Canceled · review');
     expect(idle(44, { noModel: true })).toContain('No model yet · /config setup');
     expect(idle(44)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find$/);
   });

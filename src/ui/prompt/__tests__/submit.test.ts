@@ -312,6 +312,21 @@ describe('what comes with a message', () => {
     expect(ui.conversation().at(-1)![1]).toMatch(/^Not sent, because an image could not be read: .*↑ to edit the message\.$/);
   });
 
+  it('is shown with the message when an interrupt comes before the agent has it', async () => {
+    let loaded!: () => void;
+    vi.mocked(ModelCapabilitiesIndex.getInstance().load).mockReturnValue(new Promise(resolve => { loaded = resolve; }));
+    const ui = setup();
+    const sent = ui.submit('hello');
+    await tick();
+    ui.agent.getSession().cancel();
+    loaded();
+    await sent;
+    expect(ui.agent.sendMessage).not.toHaveBeenCalled();
+    expect(ui.conversation()).toEqual([
+      ['user', 'hello'], ['assistant', 'Not sent, because it was interrupted. Press ↑ to edit the message.', { isError: true }],
+    ]);
+  });
+
   it('moves the list of things to do along when it is a file', async () => {
     const todos = [{ id: 't1', status: 'pending' }, { id: 't2', status: 'pending' }];
     const todo_manager = { getInProgressTodo: vi.fn((): unknown => null), getNextPendingTodo: () => todos[0], getTodos: () => todos, setTodos: vi.fn() };

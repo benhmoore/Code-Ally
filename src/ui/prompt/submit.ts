@@ -124,6 +124,10 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
     const { agent } = route;
     if (!taskWake) grantUserReferencedPaths(text);
 
+    const showUnsent = (reason: string) => {
+      show(route, { role: 'user', content: text });
+      showError(route, `Not sent, because ${reason}. Press ↑ to edit the message.`);
+    };
     // A model that cannot see an image can still be told about its file.
     const images = await supportsImages(route) ? mentions.filter(({ kind }) => kind === 'image') : [];
     const attached = mentions.filter(mention => !images.includes(mention));
@@ -137,12 +141,14 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
           ...await Promise.all([...new Set(images.map(({ path }) => resolvePath(path)))].map(path => fileToBase64(path))),
         ];
       } catch (error) {
-        show(route, { role: 'user', content: text });
-        showError(route, `Not sent, because an image could not be read: ${formatError(error)}. Press ↑ to edit the message.`);
+        showUnsent(`an image could not be read: ${formatError(error)}`);
         return;
       }
     }
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      if (!taskWake) showUnsent('it was interrupted');
+      return;
+    }
 
     // They would compete with this turn for the model.
     registry.get('idle_message_generator')?.cancel();

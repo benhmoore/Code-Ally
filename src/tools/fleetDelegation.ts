@@ -127,6 +127,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     }
     task.status = status;
     task.endTime = Date.now();
+    task.inputQueue?.leaveUnsent();
     if (p.publishCompletion !== false && p.parentAgent && p.messaging) {
       p.messaging.publishCompletion(task, p.parentAgent);
     }

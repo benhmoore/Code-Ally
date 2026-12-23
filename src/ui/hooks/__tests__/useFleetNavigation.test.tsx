@@ -130,9 +130,14 @@ describe('the list of agents', () => {
       useKeys('composer', (_action, { input }) => { seen.composer.push(input); return true; });
       return null;
     }
-    const press = mount(<ActivityProvider activityStream={new ActivityStream()}><Harness/><Owner scope="app"/></ActivityProvider>);
+    const stream = new ActivityStream();
+    const press = mount(<ActivityProvider activityStream={stream}><Harness/><Owner scope="app"/></ActivityProvider>);
+    const change = (update: () => void) => {
+      update();
+      stream.emit({ id: 'change', type: ActivityEventType.AGENT_END, timestamp: Date.now() });
+    };
     const open = async () => { await press(); seen.fleet.handleEnterFleet(); await press(); };
-    return { press, open, seen, cancelTask };
+    return { press, open, seen, cancelTask, change };
   }
   const tasks: Task[] = [{ id: 'one', status: 'done' }, { id: 'two', status: 'running' }, { id: 'three', status: 'running' }];
 
@@ -170,6 +175,20 @@ describe('the list of agents', () => {
     expect(seen.fleet).toMatchObject({ fleetFocused: true, fleetSelectedIndex: 0 });
     await press(KEY.up);
     expect(seen.fleet.fleetFocused).toBe(false);
+  });
+
+  it('stays on the selected agent while others come and go', async () => {
+    const list = [...tasks];
+    const { press, open, seen, cancelTask, change } = setup(list);
+    await open();
+    change(() => { list.shift(); });
+    await vi.waitFor(() => expect(seen.fleet.backgroundAgents).toHaveLength(2));
+    expect(seen.fleet.fleetSelectedIndex).toBe(1);
+    await press('x');
+    expect(cancelTask).toHaveBeenCalledExactlyOnceWith('two');
+    change(() => { list.shift(); });
+    await vi.waitFor(() => expect(seen.fleet.backgroundAgents).toHaveLength(1));
+    expect(seen.fleet).toMatchObject({ fleetFocused: true, fleetSelectedIndex: 0 });
   });
 
   it('stops an agent, and goes back when it was in view', async () => {

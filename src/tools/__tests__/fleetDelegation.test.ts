@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runFleetDelegation, type FleetDelegationParams } from '../fleetDelegation.js';
 import { BackgroundAgentManager } from '../../services/BackgroundAgentManager.js';
+import { ConversationInputQueue } from '../../services/ConversationInputQueue.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { ActivityEventType } from '../../types/index.js';
 
@@ -45,6 +46,23 @@ describe('delegation settlement ownership', () => {
     expect(task.status).toBe('cancelled');
     expect(task.result).toMatch(/Files edited with edit tools:\n- mesh\.ts/);
     expect(task.result).toMatch(/Latest check commands:\n- error npm test/);
+  });
+
+  it('says that a message paused by the interrupt that ended the run was not sent', async () => {
+    const params = fixture();
+    const queue = new ConversationInputQueue(() => false);
+    params.subAgent.getInputQueue = () => queue;
+    const execute = vi.fn();
+    params.run = async () => {
+      void queue.enqueue('for later', execute, { pausable: true });
+      params.manager.cancelTask(params.manager.listTasks()[0]!.id);
+      return 'stopping';
+    };
+    const task = params.manager.getTask((await runFleetDelegation(params)).taskId)!;
+    await task.promise;
+    expect(task.status).toBe('cancelled');
+    expect(execute).not.toHaveBeenCalled();
+    expect(queue.getSnapshot()).toEqual([expect.objectContaining({ text: 'for later', status: 'not_sent' })]);
   });
 
   it('returns immediately while retaining ownership through slow cleanup', async () => {

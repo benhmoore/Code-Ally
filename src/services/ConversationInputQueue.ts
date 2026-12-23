@@ -3,7 +3,7 @@ import { generateMessageId } from '../utils/id.js';
 export interface PendingConversationInput {
   readonly id: string;
   readonly text: string;
-  /** Paused by an interrupt until `resume`, or left over when the conversation closed. */
+  /** Paused by an interrupt until `resume`, or left over when the conversation ended. */
   readonly status?: 'paused' | 'not_sent';
 }
 
@@ -157,9 +157,20 @@ export class ConversationInputQueue {
     this.drain();
   }
 
+  /** The conversation has ended before what a person queued. It stays for them to take back, and never runs. */
+  leaveUnsent(): void {
+    for (const operation of this.pending) {
+      if (!operation.pausable) continue;
+      operation.input = { ...operation.input, status: 'not_sent' };
+      operation.settle();
+    }
+    this.publish();
+  }
+
   private setPaused(paused: boolean): void {
     for (const operation of this.pending) {
-      const { id, text } = operation.input;
+      const { id, text, status } = operation.input;
+      if (status === 'not_sent') continue;
       operation.input = { id, text, ...(paused && { status: 'paused' as const }) };
     }
     this.publish();

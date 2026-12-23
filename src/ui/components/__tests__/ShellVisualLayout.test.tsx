@@ -117,6 +117,15 @@ describe('terminal presentation', () => {
     expect(summary({}, 'search')).not.toContain('manage');
   });
 
+  it('leaves the way to the list of agents out where it does not fit', () => {
+    const agents = (['running', 'error', 'cancelled'] as const).map((status, index) =>
+      ({ id: `agent-${index}`, agentType: 'task', taskPrompt: 'Review code', status, startTime: 0, tokens: 0 })) as BackgroundAgentInfo[];
+    const summary = (columns: number) =>
+      frame(<AgentFleetView agents={agents} focused={false} selectedIndex={0} activeAgentId="main"/>, columns, 24, 'composer')[0]!.trim();
+    expect(summary(80)).toBe('3 agents · 1 running · 1 failed · 1 canceled · ↓ manage');
+    expect(summary(50)).toBe('3 agents · 1 running · 1 failed · 1 canceled');
+  });
+
   it('shortens the target of a call and never its outcome', () => {
     const lines = frame(<ToolCallDisplay toolCall={{ id: 'write', toolName: 'write', status: 'awaiting_user', startTime: 0,
       arguments: { description: 'Save the results of the survey for later' } }}/>, 44, 16);

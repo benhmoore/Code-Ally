@@ -5,6 +5,7 @@ import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { AmbientHints, hint } from '../keys/KeyHints.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
+import type { BackgroundAgentStatus } from '@services/BackgroundAgentManager.js';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 import { StatusIndicator } from './StatusIndicator.js';
 import { useConversationSelector, selectActivity, shallowEqual, type ConversationSnapshot, type ConversationSource } from '../hooks/useConversationSelector.js';
@@ -29,17 +30,25 @@ const IDLE_HINTS = [hint('transcript', 'pageUp', 'history'), hint('composer', 'f
 /** Between the state and the hints. */
 const GAP = 2;
 
+/** How the run of an agent ended. */
+const OUTCOMES = {
+  done: `${GLYPHS.done} Completed`,
+  error: `${GLYPHS.failed} Failed`,
+  cancelled: `${GLYPHS.canceled} Canceled`,
+} as const satisfies Record<Exclude<BackgroundAgentStatus, 'running'>, string>;
+
 interface IdleStatusProps {
   agentName?: string;
-  completed?: boolean;
+  /** The conversation has ended, and how. */
+  outcome?: keyof typeof OUTCOMES;
   /** Nothing can answer yet, which comes before anything else there is to say. */
   noModel?: boolean;
 }
 
-export function IdleStatus({ agentName, completed, noModel }: IdleStatusProps) {
+export function IdleStatus({ agentName, outcome, noModel }: IdleStatusProps) {
   const theme = useTheme();
   const width = useInnerWidth() - 1;
-  const state = noModel ? 'No model yet · /config setup' : `${completed ? `${GLYPHS.done} Completed` : `${GLYPHS.waiting} Ready`}${agentName ? ` · ${agentName}` : ''}`;
+  const state = noModel ? 'No model yet · /config setup' : `${outcome ? OUTCOMES[outcome] : `${GLYPHS.waiting} Ready`}${agentName ? ` · ${agentName}` : ''}`;
   return (
     <Box paddingX={1} columnGap={GAP} justifyContent="space-between">
       <Text {...(noModel ? theme.warning : theme.muted)} wrap="truncate-end">{state}</Text>

@@ -135,7 +135,8 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
       canceled && canceled + ' canceled',
     ].filter(Boolean).join(' · ') || 'done';
     const head = `${plural(agents.length, 'agent')} · ${summary}`;
-    const manage = manageable ? liveManage.map(item => ` · ${hintText(item)}`).join('') : '';
+    const hints = manageable ? liveManage.map(item => ` · ${hintText(item)}`).join('') : '';
+    const manage = visibleLength(head + hints) <= rowWidth ? hints : '';
     const models = [...new Set(runningAgents.flatMap(agent => agent.model ? [stripAnsi(agent.model)] : []))].join(', ');
     const modelText = models && visibleLength(head + manage) + visibleLength(models) + 3 <= rowWidth
       ? ' · ' + models : '';

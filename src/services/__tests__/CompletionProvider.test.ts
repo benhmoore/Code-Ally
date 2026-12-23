@@ -9,6 +9,7 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { CompletionProvider } from '../CompletionProvider.js';
+import { applyCompletion } from '../../ui/utils/completionUtils.js';
 
 // Import commands to trigger their static initialization blocks
 // These register metadata with CommandRegistry
@@ -367,11 +368,32 @@ describe('CompletionProvider', () => {
     });
 
     it('leave Enter to a shell command, whatever its last word is', async () => {
-      const completions = await provider.getCompletions('!ls sr', 6);
-      expect(completions.every(({ settled }) => settled)).toBe(true);
+      expect(await complete('!ls', 'sr')).toEqual([{ value: 'src/', settled: true }]);
       const commands = await provider.getCompletions('!l', 2);
       expect(commands.length).toBeGreaterThan(0);
       expect(commands.every(({ settled }) => settled)).toBe(true);
+    });
+
+    it('are escaped in a shell command, and go on behind an escaped space', async () => {
+      await fs.mkdir(join(tempDir, 'my dir (old)'));
+      await fs.writeFile(join(tempDir, 'my dir (old)', "it's.md"), '');
+      let input = `!cat ${tempDir}/my`;
+      for (const expected of [`!cat ${tempDir}/my\\ dir\\ \\(old\\)/`, `!cat ${tempDir}/my\\ dir\\ \\(old\\)/it\\'s.md `]) {
+        const [completion] = await provider.getCompletions(input, input.length);
+        input = applyCompletion(input, completion!, true).text;
+        expect(input).toBe(expected);
+      }
+    });
+
+    it('can be the command itself', async () => {
+      const input = `!${tempDir}/src/in`;
+      expect(await provider.getCompletions(input, input.length)).toMatchObject([{ value: 'index.ts', type: 'file' }]);
+    });
+
+    it('are hidden ones only after a dot', async () => {
+      await fs.writeFile(join(tempDir, 'src', '.env'), '');
+      expect((await complete('!ls', 'src/')).map(({ value }) => value)).toEqual(['ui/', 'index.ts']);
+      expect((await complete('!ls', 'src/.e')).map(({ value }) => value)).toEqual(['.env']);
     });
   });
 

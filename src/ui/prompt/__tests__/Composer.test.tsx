@@ -131,6 +131,15 @@ describe('the draft', () => {
     await ui.press();
     expect(ui.frame()).toContain('unsent');
   });
+
+  it('does not bring back an earlier prompt that nobody is left to read', async () => {
+    const onOpenFleet = vi.fn();
+    const ui = compose({ finished: true, history: history('older'), onOpenFleet });
+    await ui.press(KEY.up);
+    expect(ui.frame()).toBe('');
+    await ui.press(KEY.down);
+    expect(onOpenFleet).toHaveBeenCalledOnce();
+  });
 });
 
 describe('history', () => {

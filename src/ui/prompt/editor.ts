@@ -73,7 +73,12 @@ function target(text: string, cursor: number, to: Motion): number {
   switch (to) {
     case 'left': return previousBoundary(text, cursor);
     case 'right': return nextBoundary(text, cursor);
-    case 'wordLeft': return cursor - /\S*\s*$/.exec(text.slice(0, cursor))![0].length;
+    case 'wordLeft': {
+      // Step by step: a pattern for the end of a text is tried from every place in it.
+      let start = text.slice(0, cursor).trimEnd().length;
+      while (start > 0 && /\S/.test(text[start - 1]!)) start--;
+      return start;
+    }
     case 'wordRight': return cursor + /^\S*\s*/.exec(text.slice(cursor))![0].length;
     case 'lineStart': return lineStart(text, cursor);
     case 'lineEnd': return lineEnd(text, cursor);

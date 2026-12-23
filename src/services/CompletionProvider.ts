@@ -80,6 +80,9 @@ export interface CompletionContext {
   lineStart: string;
 }
 
+/** What a shell takes for something else than a character of a name. */
+const SHELL_SPECIAL = /[\s!"#$&'()*;<>?[\\\]^`{|}]/g;
+
 function formatMentionPath(relativePath: string, isDirectory: boolean): string {
   const pathWithSuffix = isDirectory && !relativePath.endsWith('/')
     ? `${relativePath}/`
@@ -128,7 +131,7 @@ export class CompletionProvider {
     const { mode, prefix } = parsePrompt(input);
     // The cursor is still in front of what the prefix selects.
     if (cursorPosition < prefix) return [];
-    const context = this.parseContext(input, cursorPosition, prefix);
+    const context = this.parseContext(input, cursorPosition, prefix, mode === 'shell');
     const suggestions = mode === 'command' ? await this.getCommandCompletions(context, child)
       : mode === 'shell' ? await this.getBashCompletions(context)
         : mode === 'chat' && context.currentWord.startsWith('@') ? await this.getFuzzyFilePathCompletions(context) : [];
@@ -138,11 +141,13 @@ export class CompletionProvider {
   /**
    * Parse the input to understand completion context
    */
-  private parseContext(input: string, cursorPosition: number, prefix: number): CompletionContext {
+  private parseContext(input: string, cursorPosition: number, prefix: number, shell: boolean): CompletionContext {
+    // In a shell, an escaped space is part of a word.
+    const isBoundary = (index: number) => /\s/.test(input[index]!) && !(shell && input[index] === ' ' && input[index - 1] === '\\');
     let wordStart = cursorPosition;
     let wordEnd = cursorPosition;
-    while (wordStart > prefix && !this.isWordBoundary(input[wordStart - 1]!)) wordStart--;
-    while (wordEnd < input.length && !this.isWordBoundary(input[wordEnd]!)) wordEnd++;
+    while (wordStart > prefix && !isBoundary(wordStart - 1)) wordStart--;
+    while (wordEnd < input.length && !isBoundary(wordEnd)) wordEnd++;
 
     const currentWord = input.slice(wordStart, wordEnd);
 
@@ -157,13 +162,6 @@ export class CompletionProvider {
       currentWord,
       lineStart,
     };
-  }
-
-  /**
-   * Check if character is a word boundary
-   */
-  private isWordBoundary(char: string): boolean {
-    return /\s/.test(char);
   }
 
   /**
@@ -748,28 +746,24 @@ export class CompletionProvider {
 
   /**
    * Get bash completions (for !bash syntax)
+   *
+   * Enter runs what is typed, so every one is settled: another command is not
+   * a completion of it.
    */
   private async getBashCompletions(context: CompletionContext): Promise<Suggestion[]> {
-    const parts = context.lineStart.split(/\s+/).filter(p => p.length > 0);
-
-    // Count words (including partial word at cursor)
-    const hasTrailingSpace = /\s$/.test(context.lineStart);
-    const wordCount = hasTrailingSpace ? parts.length + 1 : parts.length;
-
-    // Enter runs what is typed: another command is not a completion of it.
-    const settled = (suggestions: Suggestion[]) => suggestions.map(suggestion => ({ ...suggestion, settled: true }));
-
-    if (wordCount === 0) return [];
-    // First word - complete command name from PATH
-    if (wordCount === 1) return settled(await this.getCommandNameCompletions(parts[0] ?? ''));
-
-    // Subsequent words - complete file paths
-    // Check if current word looks like a file path or is empty
-    if (this.looksLikeFilePath(context.currentWord) || context.currentWord === '') {
-      return settled(await this.getFileCompletions(context));
+    const { lineStart, cursorPosition, wordStart, currentWord: word } = context;
+    const isFirst = wordStart === cursorPosition - lineStart.length;
+    if (isFirst && !word) return [];
+    if (isFirst && !word.includes('/')) {
+      return (await this.getCommandNameCompletions(word)).map(suggestion => ({ ...suggestion, settled: true }));
     }
-
-    return [];
+    const files = await this.getFileCompletions({ ...context, currentWord: word.replace(/\\(.)/g, '$1') });
+    return files.map(suggestion => ({
+      ...suggestion,
+      insertText: suggestion.value.replace(SHELL_SPECIAL, '\\$&'),
+      replaceStart: wordStart + word.lastIndexOf('/') + 1,
+      settled: true,
+    }));
   }
 
   /**
@@ -886,7 +880,8 @@ export class CompletionProvider {
       const replaceStart = context.wordStart + lastSeparator + 1;
 
       for (const entry of entries) {
-        if (entry.name.startsWith(searchPattern) || searchPattern === '') {
+        // Hidden ones are offered once a dot is typed, as in a shell.
+        if (searchPattern ? entry.name.startsWith(searchPattern) : !entry.name.startsWith('.')) {
           const isDir = entry.isDirectory() || (entry.isSymbolicLink() && classifyPath(`${baseDir}/${entry.name}`) === 'directory');
           // Only a directory leads anywhere when one is asked for.
           if (accepts === 'directory' && !isDir) continue;
@@ -979,27 +974,6 @@ export class CompletionProvider {
       logger.debug(`Unable to read PATH directories: ${formatError(error)}`);
       return [];
     }
-  }
-
-  /**
-   * Check if string looks like a file path
-   */
-  private looksLikeFilePath(str: string): boolean {
-    if (!str) return false;
-
-    // Absolute path
-    if (str.startsWith('/')) return true;
-
-    // Home directory
-    if (str.startsWith('~')) return true;
-
-    // Relative path with separator (check for both / and \)
-    if (str.includes('/') || str.includes('\\')) return true;
-
-    // Current or parent directory
-    if (str.startsWith('.') || str.startsWith('..')) return true;
-
-    return false;
   }
 
   /**

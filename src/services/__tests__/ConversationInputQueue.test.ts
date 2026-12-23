@@ -111,6 +111,25 @@ describe('an interrupt', () => {
     expect(shown(queue)).toEqual([]);
   });
 
+  it('leaves what is paused unsent when the conversation ends there, to be taken back but never run', async () => {
+    const { queue, order, turn, execute } = running();
+    const one = queue.enqueue('one', execute, pausable);
+    await tick();
+    queue.interrupt();
+    await turn;
+    queue.leaveUnsent();
+    await one;
+    expect(shown(queue)).toEqual([['one', 'not_sent']]);
+    // The queue lives on with an agent that is kept for later work.
+    queue.resume();
+    await queue.enqueue('more work', execute);
+    queue.interrupt();
+    await queue.whenIdle();
+    expect(order).toEqual(['turn', 'more work']);
+    expect(shown(queue)).toEqual([['one', 'not_sent']]);
+    expect(queue.remove(queue.getSnapshot()[0]!.id)?.text).toBe('one');
+  });
+
   it('lets the next message go first, and what was paused after it', async () => {
     const { queue, order, turn, execute } = running();
     const one = queue.enqueue('one', execute, pausable);

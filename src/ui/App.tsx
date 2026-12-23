@@ -236,7 +236,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const displayed = useConversationSelector(conversationSource, selectActivity, shallowEqual);
 
   const promptEmpty = draft.text === '';
-  const interrupt = () => interruptTurn(foregroundAgent, activityStream);
+  // An agent in view stops alone, unless a request is in front, which can be from any of them.
+  const interrupt = () => interruptTurn(foregroundAgent, isChildSelected && !dialogs.requests.length ? undefined : activityStream);
   const isRunning = () => !completedChild && foregroundAgent.getSession().isRunning();
   useConversationKeys({
     isRunning, interrupt, promptEmpty,
@@ -248,6 +249,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       const last = promptEmpty ? queue.getSnapshot().at(-1) : undefined;
       const text = last && queue.remove(last.id)?.text;
       if (!text) return;
+      fleet.handleExitFleet();
       // Nobody is left to send it to here, and the main prompt can hold a draft.
       const target = completedChild ? 'main' : state.activeAgentId;
       changeDraft(target, current => edit(current, { type: 'replace', text: [current.text, text].filter(Boolean).join('\n') }));
@@ -360,7 +362,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         onPermissionModeCycle={() => permission.cycle(true)}
       >
         {terminalRows >= 14 && !Object.values(displayed).some(Boolean) && (
-          <IdleStatus completed={completedChild} noModel={!displayedModel}
+          <IdleStatus outcome={selectedTask?.status === 'running' ? undefined : selectedTask?.status} noModel={!displayedModel}
             agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined}/>
         )}
         <QueuedMessages inputs={pendingInput} promptEmpty={promptEmpty}/>

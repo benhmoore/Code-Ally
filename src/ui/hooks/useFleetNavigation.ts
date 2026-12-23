@@ -38,7 +38,9 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
   const isChildSelected = activeAgentId !== 'main';
   const completedChild = !!selectedTask && selectedTask.status !== 'running';
   const [fleetFocused, setFleetFocused] = useState(false);
-  const [fleetSelectedIndex, setFleetSelectedIndex] = useState(0);
+  // By id, because the list changes while it is open. Main, the first row, stands in for one that is gone.
+  const [fleetSelected, setFleetSelected] = useState('main');
+  const fleetSelectedIndex = 1 + backgroundAgents.findIndex(task => task.id === fleetSelected);
   const conversationSource = useMemo(() => {
     if (!isChildSelected) return primaryAgent.getSession();
     if (completedChild) return frozenConversation(selectedTask?.completedView);
@@ -68,12 +70,12 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     returnToPrimaryConversation();
     actions.setActiveAgentId('main');
   }, [returnToPrimaryConversation, actions]);
-  /** Open the list on the agent in view, or else on the one most likely wanted. The first row is main. */
+  /** Open the list on the agent in view, or else on the one most likely wanted. */
   const handleEnterFleet = useCallback(() => {
     if (!backgroundAgents.length) return;
-    const viewed = backgroundAgents.findIndex(task => task.id === activeAgentId);
-    const running = backgroundAgents.findIndex(task => task.status === 'running');
-    setFleetSelectedIndex(1 + (viewed >= 0 ? viewed : Math.max(0, running)));
+    const { id } = backgroundAgents.find(task => task.id === activeAgentId)
+      ?? backgroundAgents.find(task => task.status === 'running') ?? backgroundAgents[0]!;
+    setFleetSelected(id);
     setFleetFocused(true);
   }, [backgroundAgents, activeAgentId]);
   const handleExitFleet = useCallback(() => {
@@ -112,14 +114,15 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     },
     [backgroundAgents, activeAgentId, returnToMain]
   );
+  const selectRow = (index: number) => setFleetSelected(backgroundAgents[Math.min(index, backgroundAgents.length) - 1]?.id ?? 'main');
   // The prompt stays on screen, and gets every key the list has no use for.
   useKeys('fleet', action => {
     switch (action) {
       case 'up':
         if (fleetSelectedIndex === 0) handleExitFleet();
-        else setFleetSelectedIndex(fleetSelectedIndex - 1);
+        else selectRow(fleetSelectedIndex - 1);
         return true;
-      case 'down': setFleetSelectedIndex(Math.min(backgroundAgents.length, fleetSelectedIndex + 1)); return true;
+      case 'down': selectRow(fleetSelectedIndex + 1); return true;
       case 'open': handleEnterAgent(fleetSelectedIndex); return true;
       case 'stop': handleKillAgent(fleetSelectedIndex); return true;
       case 'leave': handleExitFleet(); return true;
@@ -127,7 +130,6 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     }
   }, fleetFocused);
   useEffect(() => {
-    setFleetSelectedIndex(index => Math.min(index, backgroundAgents.length));
     if (!backgroundAgents.length) setFleetFocused(false);
     if (isChildSelected && !selectedTask) returnToMain();
   }, [backgroundAgents.length, isChildSelected, selectedTask, returnToMain]);

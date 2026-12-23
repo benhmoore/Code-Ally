@@ -26,6 +26,13 @@ describe('moving', () => {
     expect(show(edit(at(before), { type: 'move', to }))).toBe(after);
   });
 
+  it('goes back a word at once in a line without spaces, such as an encoded file', () => {
+    const text = `${'x'.repeat(100_000)} y`;
+    const start = performance.now();
+    expect(edit(editorState(text), { type: 'move', to: 'wordLeft' }).cursor).toBe(100_001);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('never stops inside a character', () => {
     const family = '👩‍👩‍👧';
     expect(show(edit(at(`a${family}|b`), { type: 'move', to: 'left' }))).toBe(`a|${family}b`);

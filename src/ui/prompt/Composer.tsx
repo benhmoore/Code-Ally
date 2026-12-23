@@ -1,5 +1,5 @@
 /** Where a message is written: the text, its history, its suggestions and the keys that send it. */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Box } from 'ink';
 import type { Agent } from '@agent/Agent.js';
 import { IMAGE_PREVIEW } from '@config/constants.js';
@@ -58,7 +58,8 @@ export function Composer({
   const rows = useTerminalRows();
   const { innerWidth } = useTerminalDimensions();
   const attachedImages = useAttachedImages(draft.text);
-  const { mode } = parsePrompt(draft.text);
+  // Looking for mentions reads the disk, and a reply streaming in renders the prompt again and again.
+  const { mode } = useMemo(() => parsePrompt(draft.text), [draft.text]);
 
   const recall = usePromptHistory(history, draft, onDraftChange);
   const submit = (intent: SubmitIntent, text = draft.text): void => {
@@ -92,7 +93,8 @@ export function Composer({
   // Behind it: the arrows arrive here from the first and the last row.
   useKeys('composer', action => {
     if (action === 'up') {
-      recall.older();
+      // An earlier prompt has nobody to go to.
+      if (!finished) recall.older();
       return true;
     }
     if (action !== 'down') return false;
