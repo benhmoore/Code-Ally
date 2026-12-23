@@ -44,20 +44,22 @@ function mountRegion(tracking = true) {
   const first = vi.fn();
   const second = vi.fn();
 
-  const instance = render(
-    <PointerProvider input={input} tracking={tracking} write={write} terminalRows={() => 30}>
+  // Handlers and settings are new on every render, as they are in the app.
+  const view = () => (
+    <PointerProvider input={input} tracking={tracking} write={sequence => write(sequence)} terminalRows={() => 30}>
       <Box flexDirection="column">
         <Text>Choose</Text>
-        <Clickable onPress={first}>
+        <Clickable onPress={() => first()}>
           <Text>first option</Text>
         </Clickable>
-        <Clickable onPress={second}>
+        <Clickable onPress={() => second()}>
           <Text>second option</Text>
         </Clickable>
       </Box>
-    </PointerProvider>,
-    { stdout: new FakeStdout() as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false }
+    </PointerProvider>
   );
+  const instance = render(view(),
+    { stdout: new FakeStdout() as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
   mounted.push(instance);
 
   // The terminal only reports clicks once tracking is on, so a click waits
@@ -70,7 +72,7 @@ function mountRegion(tracking = true) {
     source.emit('data', '\x1b[13;1R');
   };
 
-  return { written, first, second, click, source };
+  return { written, first, second, click, source, redraw: () => instance.rerender(view()) };
 }
 
 describe('PointerProvider', () => {
@@ -127,6 +129,22 @@ describe('PointerProvider', () => {
 
     await click(12, 1);
     await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(1));
+  });
+
+  it('counts a click that the app redraws in the middle of', async () => {
+    const { first, written, source, redraw } = mountRegion();
+    await vi.waitFor(() => expect(written).toContain(MOUSE_TRACKING_ENABLE));
+
+    source.emit('data', '\x1b[<0;3;11M');
+    redraw();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    source.emit('data', '\x1b[<0;3;11m');
+    await vi.waitFor(() => expect(written).toContain('\x1b[6n'));
+    source.emit('data', '\x1b[13;1R');
+
+    await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(1));
+    // Tracking stayed on throughout.
+    expect(written).not.toContain(MOUSE_TRACKING_DISABLE);
   });
 
   it('ignores clicks outside every target and buttons other than the left one', async () => {

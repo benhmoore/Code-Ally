@@ -43,6 +43,7 @@ export interface PointerProviderProps {
   children: React.ReactNode;
 }
 
+const stdoutRows = (): number => process.stdout.rows || 24;
 const writeToStdout = (sequence: string): void => {
   if (process.stdout.isTTY) {
     process.stdout.write(sequence);
@@ -53,11 +54,15 @@ export const PointerProvider: React.FC<PointerProviderProps> = ({
   input,
   tracking,
   write = writeToStdout,
-  terminalRows = () => process.stdout.rows || 24,
+  terminalRows = stdoutRows,
   children,
 }) => {
   const targets = useRef(new Map<React.RefObject<DOMElement | null>, PressHandler>());
   const resolving = useRef(false);
+  // Read when an event arrives. A redraw between a press and its release must not
+  // subscribe again, which would forget the press.
+  const terminal = useRef({ write, terminalRows });
+  terminal.current = { write, terminalRows };
 
   const register = useCallback((ref: React.RefObject<DOMElement | null>, onPress: PressHandler) => {
     targets.current.set(ref, onPress);
@@ -71,15 +76,15 @@ export const PointerProvider: React.FC<PointerProviderProps> = ({
     if (!input || !tracking) {
       return;
     }
-    write(MOUSE_TRACKING_ENABLE);
+    const enable = () => terminal.current.write(MOUSE_TRACKING_ENABLE);
+    enable();
     // Resuming a stopped process resets the terminal's modes, this one included.
-    const resume = () => write(MOUSE_TRACKING_ENABLE);
-    process.on('SIGCONT', resume);
+    process.on('SIGCONT', enable);
     return () => {
-      process.off('SIGCONT', resume);
-      write(MOUSE_TRACKING_DISABLE);
+      process.off('SIGCONT', enable);
+      terminal.current.write(MOUSE_TRACKING_DISABLE);
     };
-  }, [input, tracking, write]);
+  }, [input, tracking]);
 
   useEffect(() => {
     if (!input || !tracking) {
@@ -96,6 +101,7 @@ export const PointerProvider: React.FC<PointerProviderProps> = ({
       if (!region) {
         return;
       }
+      const { write, terminalRows } = terminal.current;
       const cursor = await input.requestCursorPosition(write);
       const top = liveRegionTop(cursor.row, region.height, terminalRows());
       const onPress = hitTest(mounted, event.row - top, event.column - 1);
@@ -120,7 +126,7 @@ export const PointerProvider: React.FC<PointerProviderProps> = ({
           resolving.current = false;
         });
     });
-  }, [input, tracking, write, terminalRows]);
+  }, [input, tracking]);
 
   const registry = useMemo(() => ({ register }), [register]);
 
