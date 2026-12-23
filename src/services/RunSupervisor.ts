@@ -9,7 +9,6 @@ export interface CompletionClaim {
 }
 export type RunOutcome =
   | ({ kind: 'completed' } & CompletionClaim)
-  | { kind: 'retryable_failure'; error: string }
   | { kind: 'blocked'; reason: string }
   | { kind: 'cancelled'; reason: string }
   | { kind: 'failed'; error: string };

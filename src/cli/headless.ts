@@ -9,8 +9,6 @@ const EXIT_CODES: Record<RunOutcome['kind'], number> = {
   completed: 0,
   failed: 1,
   blocked: 2,
-  // EX_TEMPFAIL: trying again can help.
-  retryable_failure: 75,
   cancelled: 130,
 };
 

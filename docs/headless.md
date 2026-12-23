@@ -126,7 +126,6 @@ From the run outcome, the same mapping every automatic run uses.
 | `completed` | 0 |
 | `failed` | 1 |
 | `blocked` | 2 |
-| `retryable_failure` | 75 |
 | `cancelled` | 130 |
 
 With stream-json input the exit code comes from the last turn.
