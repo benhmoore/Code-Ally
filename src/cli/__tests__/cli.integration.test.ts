@@ -32,10 +32,12 @@ beforeAll(async () => {
       return;
     }
     // A run without a person goes on until the model reports that it is done, and what it says then is the answer.
-    const report = asked.at(-1)?.includes('cannot be done')
+    const report = asked.at(-1)?.includes('with a list') && !body.includes('"role":"tool"')
+      ? { name: 'todo-write', arguments: '{"todos":[{"content":"Write it","status":"completed"}]}' }
+      : asked.at(-1)?.includes('cannot be done')
       ? { name: 'block-objective', arguments: '{"reason":"No access"}' }
       : { name: 'complete-objective', arguments: '{"summary":"Fixture answer"}' };
-    const answer = { tool_calls: [{ index: 0, id: 'done', type: 'function', function: report }] };
+    const answer = { tool_calls: [{ index: 0, id: report.name, type: 'function', function: report }] };
     if (stream) {
       response.setHeader('content-type', 'text/event-stream');
       response.end(`data: ${JSON.stringify({ choices: [{ delta: answer, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
@@ -53,10 +55,11 @@ afterAll(async () => {
 });
 
 const ally = (...args: string[]) => allyIn(join(home, 'data'), ...args);
-function allyIn(data: string, ...args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+const allyIn = (data: string, ...args: string[]) => allyAt(root, data, ...args);
+function allyAt(cwd: string, data: string, ...args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((done, reject) => {
-    const child = spawn(process.execPath, ['--import', 'tsx', join(root, 'src/cli.ts'), ...args], {
-      cwd: root, env: { ...process.env, HOME: home, ALLY_DATA_DIR: data, NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(root, 'src/cli.ts'), ...args], {
+      cwd, env: { ...process.env, TSX_TSCONFIG_PATH: join(root, 'tsconfig.json'), HOME: home, ALLY_DATA_DIR: data, NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     interrupt = () => { child.kill('SIGINT'); };
     let stdout = '', stderr = '';
@@ -131,6 +134,17 @@ describe('ally', { timeout: 60_000 }, () => {
 
   it('exits with a code of its own when the work is blocked', async () => {
     expect(await ally(...provider(), '--once', 'this cannot be done', '--no-session')).toEqual({ code: 2, stdout: 'No access\n', stderr: '' });
+  });
+
+  it('goes on with a session that kept a list in an empty folder', async () => {
+    const empty = await mkdtemp(join(home, 'empty-'));
+    const data = join(home, 'listed');
+    const run = (...args: string[]) => allyAt(empty, data, ...provider(), ...args);
+    expect(await run('--once', 'work with a list', '--session-id', 'listed')).toMatchObject({ code: 0 });
+    const [file = ''] = (await readdir(data, { recursive: true })).filter(name => name.endsWith('listed.json'));
+    expect(JSON.parse(await readFile(join(data, file), 'utf8'))).toMatchObject({ todos: [{ task: 'Write it' }] });
+    expect(await run('--once', 'the second message', '--resume', 'listed')).toMatchObject({ code: 0 });
+    expect(asked.at(-1)).toContain('work with a list');
   });
 
   it('exits as interrupted when a signal ends the run, and says so in the result', async () => {

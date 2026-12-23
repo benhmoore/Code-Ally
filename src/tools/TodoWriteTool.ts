@@ -18,7 +18,6 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { TodoManager, TodoStatus } from '../services/TodoManager.js';
 import { formatError } from '../utils/errorUtils.js';
-import { autoSaveTodos } from '../utils/todoUtils.js';
 
 /**
  * Todo item as provided by the agent (without ID)
@@ -202,9 +201,6 @@ export class TodoWriteTool extends BaseTool {
     // Replace the todo list
     todoManager.setTodos(todoItems);
 
-    // Auto-save to session
-    await autoSaveTodos(todoItems);
-
     // The list itself is already in the model's per-turn context, so the
     // result only confirms the change and points at what comes next.
     const count = (status: TodoStatus) => todoItems.filter(todo => todo.status === status).length;
@@ -232,9 +228,6 @@ export class TodoWriteTool extends BaseTool {
    */
   private async handleClear(todoManager: TodoManager): Promise<ToolResult> {
     const clearedCount = todoManager.clearTodos(true);
-
-    // Auto-save empty list to session
-    await autoSaveTodos([]);
 
     const message =
       clearedCount === 0

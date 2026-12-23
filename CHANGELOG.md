@@ -301,6 +301,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`.
 
 ### Fixed
+- A session in a folder where Ally recognizes no kind of project could not be saved
+  or opened any more once Ally had made a todo list in it.
 - When a command, watch or agent ended after `/resume` had opened another
   session, Ally replied to it there. The result now waits for the session that
   started the work, and Ally replies when that one is open again.
