@@ -236,6 +236,10 @@ describe('a resumed conversation', () => {
     const config = { ...DEFAULT_CONFIG, model: 'fixture' };
     const agent = new Agent(model as never, tools, stream, { config }, undefined, new PermissionManager(trust));
     await agent.sendMessage('Fix the notes');
+    // Approved, and stopped by the user after it had begun.
+    replies.push({ tool_calls: [request('stopped', 'bash', { command: 'echo begun; sleep 30', description: 'Wait for it' })] });
+    stream.subscribe(E.TOOL_OUTPUT_CHUNK, event => { if (event.id === 'stopped') agent.interrupt({ kind: 'user_cancel' }); });
+    await agent.sendMessage('Now wait');
     await agent.cleanup();
     trust.cleanup();
     await sessions.forceSave();
@@ -250,17 +254,18 @@ describe('a resumed conversation', () => {
     const resumed = new ConversationViewStore(new ActivityStream(), () => prepareConversationResume(saved).state.transcript, reconstruct);
 
     const entriesOf = (store: ConversationViewStore, expanded: boolean) => {
-      const { messages, activeToolCalls } = store.getSnapshot();
-      return timeline({ messages, calls: activeToolCalls, expanded }).map(({ key, type, timestamp }) => ({ key, type, timestamp }));
+      const { messages, activeToolCalls, marks } = store.getSnapshot();
+      return timeline({ messages, calls: activeToolCalls, marks, expanded }).map(({ key, type, timestamp }) => ({ key, type, timestamp }));
     };
     const drawn = (store: ConversationViewStore, columns: number, expandTools: boolean) => {
-      const { messages, activeToolCalls } = store.getSnapshot();
+      const { messages, activeToolCalls, marks } = store.getSnapshot();
       return renderToString(
         <TerminalContext.Provider value={deriveWidths(columns, 200)}>
-          <ConversationView messages={messages} activeToolCalls={activeToolCalls} transcriptViewKey={0} expandTools={expandTools}/>
+          <ConversationView messages={messages} activeToolCalls={activeToolCalls} marks={marks} transcriptViewKey={0} expandTools={expandTools}/>
         </TerminalContext.Provider>, { columns });
     };
-    expect(entriesOf(resumed, false).map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message', 'call', 'call', 'thought', 'message']);
+    expect(entriesOf(resumed, false).map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message', 'call', 'call', 'thought', 'message', 'message', 'call', 'mark']);
+    expect(drawn(resumed, 100, true)).toContain('begun');
     for (const expanded of [false, true]) {
       expect(entriesOf(resumed, expanded)).toEqual(entriesOf(live, expanded));
       for (const columns of [100, 44]) expect(drawn(resumed, columns, expanded)).toBe(drawn(live, columns, expanded));

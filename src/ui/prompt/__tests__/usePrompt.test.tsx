@@ -82,6 +82,19 @@ it('says what was put there until it is edited, and brings back what is cleared'
   expect(read().drafts.get('main').text).toBe('Saved prompt!');
 });
 
+it('gives back the draft that a rewind or a saved prompt was put over', async () => {
+  const { act, look, read } = await setup();
+  await act(prompt => prompt.drafts.replace('main', 'half written'));
+  await look('agent-one');
+  await act(prompt => prompt.drafts.replace('agent-one', 'for the agent'));
+  await act(prompt => prompt.drafts.insert('An earlier message'));
+  await look('main');
+  expect(read().drafts.get('main').text).toBe('An earlier message');
+  await act(prompt => prompt.drafts.set('main', edit(prompt.drafts.get('main'), { type: 'undo' })));
+  expect(read().drafts.get('main').text).toBe('half written');
+  expect(read().drafts.get('agent-one').text).toBe('for the agent');
+});
+
 it('sends to the conversation in view, and an answer to the agent that asked', async () => {
   const { act, look } = await setup();
   await look('agent-one');
