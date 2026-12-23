@@ -45,9 +45,7 @@ describe('SessionRuntime', () => {
     const next = runtime.submit('next', { mode: 'follow_up' });
     await tick();
     expect(execute).not.toHaveBeenCalled();
-    const pending = runtime.getSnapshot().pendingInputs[0]!;
-    expect(runtime.editPending(pending.id, 'edited')).toBe(true);
-    expect(runtime.getSnapshot().pendingInputs[0]?.text).toBe('edited');
+    expect(runtime.getSnapshot().pendingInputs[0]?.text).toBe('next');
     const idle = vi.fn();
     const waiting = runtime.whenIdle().then(idle);
     input.drain();
@@ -55,9 +53,9 @@ describe('SessionRuntime', () => {
     expect(idle).not.toHaveBeenCalled();
     release();
     expect(await first).toEqual({ kind: 'completed', value: 'published' });
-    expect(await next).toEqual({ kind: 'completed', value: 'edited' });
+    expect(await next).toEqual({ kind: 'completed', value: 'next' });
     await waiting;
-    expect(execute).toHaveBeenCalledExactlyOnceWith('edited', undefined);
+    expect(execute).toHaveBeenCalledExactlyOnceWith('next', undefined);
   });
 
   it('serializes internal deliveries without exposing them for recall or as unsent drafts', async () => {

@@ -807,8 +807,6 @@ export interface ToolExecutionContext {
    * agent. It lets go of the work it waits for, which goes on.
    */
   waitSignal?: AbortSignal;
-  /** Form response data from user interaction (populated after form submission) */
-  formResponse?: Record<string, any>;
   /**
    * Shared output allowance for one assistant tool-call group. Non-truncatable
    * tools enforce their assigned ceiling before accepting prepared output.

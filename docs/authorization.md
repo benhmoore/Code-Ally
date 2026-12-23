@@ -26,9 +26,8 @@ For each tool call, in order:
 1. `--disallowed-tools` match: denied. This always wins, including over an
    allow entry for the same tool, and it is checked for every call, including
    tools that never ask for confirmation.
-2. An allowed shell command rule: allowed.
-3. `--allowed-tools` match: allowed.
-4. Otherwise: the ordinary permission flow decides, exactly as if no flags
+2. `--allowed-tools` match: allowed.
+3. Otherwise: the ordinary permission flow decides, exactly as if no flags
    were given. The permission mode, session trust and the interactive prompt
    all still apply.
 
@@ -37,7 +36,7 @@ one call, **Allow this target** the same file or command for the session, and
 **Allow this tool until the task ends** ordinary use of that tool in the
 workspace until Ally finishes responding. None of them overrides step 1.
 
-Step 4 has no prompt to fall back on in a headless run, so a tool that
+Step 3 has no prompt to fall back on in a headless run, so a tool that
 requires confirmation and is not named by `--allowed-tools` is refused with
 `Automatic run cannot request permission for <tool>`. Name every tool an
 unattended run needs; a partial allow list reads as a working config and fails

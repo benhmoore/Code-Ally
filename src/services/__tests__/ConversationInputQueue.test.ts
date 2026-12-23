@@ -4,7 +4,7 @@ import { ConversationInputQueue } from '../ConversationInputQueue.js';
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
 describe('ConversationInputQueue', () => {
-  it('waits for the complete turn boundary, preserves FIFO, and exposes editing/removal', async () => {
+  it('waits for the complete turn boundary, preserves FIFO, and exposes removal', async () => {
     let busy = true;
     const queue = new ConversationInputQueue(() => busy);
     const execute = vi.fn(async () => {});
@@ -13,14 +13,13 @@ describe('ConversationInputQueue', () => {
     const three = queue.enqueue('three', execute);
     await tick();
     expect(execute).not.toHaveBeenCalled();
-    const [first, second] = queue.getSnapshot();
-    expect(queue.edit(first!.id, 'revised')).toBe(true);
+    const [, second] = queue.getSnapshot();
     expect(queue.remove(second!.id)?.text).toBe('two');
-    expect(queue.getSnapshot().map(input => input.text)).toEqual(['revised', 'three']);
+    expect(queue.getSnapshot().map(input => input.text)).toEqual(['one', 'three']);
     busy = false;
     queue.drain();
     await Promise.all([one, two, three]);
-    expect(execute.mock.calls.map(call => call[0])).toEqual(['revised', 'three']);
+    expect(execute.mock.calls.map(call => call[0])).toEqual(['one', 'three']);
   });
 
   it('never overlaps asynchronous preparation and continues after failure', async () => {
@@ -173,18 +172,17 @@ describe('an interrupt', () => {
     expect(execute).toHaveBeenCalledExactlyOnceWith('early', expect.any(AbortSignal));
   });
 
-  it('leaves paused messages open to editing and removal', async () => {
+  it('leaves paused messages open to removal', async () => {
     const { queue, turn, execute } = running();
     const one = queue.enqueue('one', execute, pausable);
     void queue.enqueue('two', execute, pausable);
     await tick();
     queue.interrupt();
     await turn;
-    const [first, second] = queue.getSnapshot();
-    expect(queue.edit(second!.id, 'edited')).toBe(true);
+    const [first] = queue.getSnapshot();
     expect(queue.remove(first!.id)?.text).toBe('one');
     await one;
-    expect(shown(queue)).toEqual([['edited', 'paused']]);
+    expect(shown(queue)).toEqual([['two', 'paused']]);
   });
 });
 

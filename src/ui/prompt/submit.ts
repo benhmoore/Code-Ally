@@ -202,7 +202,6 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
 
   /** Do what a prompt says, once it is its turn. */
   const perform = (route: ConversationRoute): Execute => async (text, signal) => {
-    // The text can have been edited in the queue.
     const prompt = parsePrompt(text);
     switch (prompt.mode) {
       case 'command': return runCommand(prompt.text.trim(), route);

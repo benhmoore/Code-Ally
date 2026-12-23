@@ -100,8 +100,7 @@ export function policyFromFlags(flags: RunAuthorizationFlags): RunAuthorizationP
 
 /**
  * Allow-list matcher for shell commands. Exhaustive by design: only the two
- * literal match kinds grant anything, and every other value - an unknown kind,
- * a typo, a rule smuggled into a hand-edited store - returns false. There is
+ * literal match kinds grant anything, and every other value returns false. There is
  * no regex branch, because a regex allow-rule fails open.
  */
 function matchesCommandRules(command: string, rules: readonly CommandRule[]): boolean {

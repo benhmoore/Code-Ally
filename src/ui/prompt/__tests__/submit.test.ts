@@ -137,14 +137,6 @@ describe('where a prompt goes', () => {
     expect(ui.notify).toHaveBeenCalledOnce();
   });
 
-  it('is decided again for a queued prompt that was edited', async () => {
-    const ui = setup({ busy: true });
-    void ui.submit('hello', 'queue');
-    ui.session.editPending(ui.session.getSnapshot().pendingInputs[0]!.id, '!ls');
-    await ui.endTurn();
-    expect(ui.done).toEqual(['bash ls']);
-  });
-
   it('is the conversation it was written in, which is told apart by its agent', async () => {
     const ui = setup({ busy: true, id: 'child-call' });
     await ui.submit('change the task');

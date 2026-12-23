@@ -114,8 +114,6 @@ export class SessionRuntime {
   }
   /** Send what an interrupt paused. */
   resumePending(): void { this.deps.input.resume(); }
-  editPending(id: string, text: string): boolean { return this.deps.input.edit(id, text); }
-  removePending(id: string): PendingConversationInput | undefined { return this.deps.input.remove(id); }
   whenIdle(): Promise<void> { return this.deps.input.whenIdle(); }
 
   resume(state: SessionResumeState): void {

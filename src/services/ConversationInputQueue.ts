@@ -8,7 +8,7 @@ export interface PendingConversationInput {
 }
 
 export interface EnqueueOptions {
-  /** Not from a person, so it does not belong in the editable queue. */
+  /** Not from a person, so it does not belong in the queue that is shown. */
   internal?: boolean;
   /** An interrupt pauses it instead of discarding it. Only for a sender who can resume it. */
   pausable?: boolean;
@@ -89,14 +89,6 @@ export class ConversationInputQueue {
     this.publish();
     this.drain();
     return completion;
-  }
-
-  edit(id: string, text: string): boolean {
-    const operation = this.pending.find(item => item.input.id === id);
-    if (!operation || !text.trim()) return false;
-    operation.input = { ...operation.input, text };
-    this.publish();
-    return true;
   }
 
   remove(id: string): PendingConversationInput | undefined {
@@ -224,7 +216,7 @@ export class ConversationInputQueue {
   }
 
   private publish(): void {
-    // Only human follow-ups belong in the editable queue.
+    // Only human follow-ups belong in the queue that is shown.
     this.snapshot = this.pending.filter(operation => !operation.internal).map(operation => operation.input);
     this.listeners.forEach(listener => listener());
   }
