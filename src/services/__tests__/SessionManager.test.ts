@@ -10,6 +10,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { SessionManager } from '../SessionManager.js';
 import { Message } from '@shared/index.js';
+import { markRecord } from '@utils/conversationMarks.js';
 
 describe('SessionManager', () => {
   let tempDir: string;
@@ -452,6 +453,37 @@ describe('SessionManager', () => {
       ]);
       expect((await sessionManager.getSessionsInfo()).find(info => info.session_id === 'discussion'))
         .toMatchObject({ display_name: 'Review the code', lastUserMessage: 'Apply the fix' });
+    });
+
+    it('counts what was said, wherever in a long conversation it is saved', async () => {
+      const turn = (index: number): Message[] => [
+        { id: `u${index}`, role: 'user', content: `Question ${index}`, timestamp: index },
+        ...Array.from({ length: 40 }, (_, call): Message[] => [
+          { id: `a${index}-${call}`, role: 'assistant', content: '', timestamp: index, tool_calls: [{ id: `c${index}-${call}`, type: 'function', function: { name: 'read', arguments: {} } }] },
+          { id: `t${index}-${call}`, role: 'tool', content: 'text', timestamp: index, tool_call_id: `c${index}-${call}` },
+        ]).flat(),
+        markRecord({ kind: 'interrupted', text: 'Stopped' }),
+        { id: `r${index}`, role: 'assistant', content: `Answer ${index}`, timestamp: index },
+      ];
+      await sessionManager.createSession('long');
+      await sessionManager.saveSession('long', [...turn(1), ...turn(2), ...turn(3), ...turn(4).slice(0, -1)]);
+      const expected = { display_name: 'Question 1', lastUserMessage: 'Question 4', message_count: 7 };
+      expect((await sessionManager.getSessionsInfo())[0]).toMatchObject(expected);
+
+      // An older version saved no summary of the parts it had archived.
+      const file = join(tempDir, 'long.json');
+      const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
+      expect(manifest.transcript_segments.length).toBeGreaterThan(1);
+      for (const ref of manifest.transcript_segments) delete ref.discussion;
+      await fs.writeFile(file, JSON.stringify(manifest));
+      expect((await sessionManager.getSessionsInfo())[0]).toMatchObject(expected);
+    });
+
+    it('takes a session for empty in which nothing was said', async () => {
+      await sessionManager.createSession('records');
+      await sessionManager.saveSession('records', [], [markRecord({ kind: 'rewind' })]);
+      await sessionManager.createSession('open');
+      expect((await sessionManager.getSessionsInfoByDirectory()).map(info => info.session_id)).toEqual(['open']);
     });
 
     it('names a session it cannot read and lists the others', async () => {

@@ -305,7 +305,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The review of a new MCP server shows its whole command, and JSON copied from
   the documentation of a server is accepted for one server too.
 - The session kept by `/rewind` is named after its last message, and `/resume`
-  leaves out sessions without messages.
+  leaves out sessions without messages. The number of messages in `/resume` and
+  `ally --session-list` no longer includes tool calls and their results.
 - Interruptions and rewinds are part of the saved conversation. They are still there
   after a resume, and no longer appear in another session that is opened later.
 - A command or an agent that ends while another session is open is saved in the

@@ -1,7 +1,8 @@
 import { checkFinding, isModelOnlyToolOutput } from '../utils/toolResultContent.js';
-import { isAgentDelegationTool } from '../config/constants.js';
+import { isAgentDelegationTool, TEXT_LIMITS } from '../config/constants.js';
 import { createTwoFilesPatch } from 'diff';
 import { isActualUserMessage, isAgentMessage } from '../utils/messagePersistence.js';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 import type { Message, ToolCallState } from '../types/index.js';
 import { isFinishedToolStatus } from '../utils/toolStatus.js';
 
@@ -82,6 +83,31 @@ export function sessionDiscussion(messages: readonly Message[]): Message[] {
   }
   return result;
 }
+
+/** What was said in part of a conversation, as far as a list of conversations needs to know. */
+export interface Discussion {
+  /** Messages, as the user would count them. */
+  count: number;
+  /** The start of the first and of the last prompt. */
+  first?: string;
+  last?: string;
+}
+
+/** The start of a message, on one line. */
+const previewOf = ({ content }: Message): string => truncateAnsiToWidth(content.trim().replace(/\s+/g, ' '), TEXT_LIMITS.SESSION_TITLE_MAX);
+
+export function summarizeDiscussion(messages: readonly Message[]): Discussion {
+  const said = sessionDiscussion(messages);
+  const prompts = said.filter(({ role }) => role === 'user');
+  return { count: said.length, ...(prompts.length && { first: previewOf(prompts[0]!), last: previewOf(prompts.at(-1)!) }) };
+}
+
+/** The discussion of parts that follow each other. */
+export const joinDiscussions = (parts: readonly Discussion[]): Discussion => ({
+  count: parts.reduce((sum, { count }) => sum + count, 0),
+  first: parts.find(({ first }) => first !== undefined)?.first,
+  last: parts.findLast(({ last }) => last !== undefined)?.last,
+});
 
 // A background update may be visible in chat without being a prompt the user
 // submitted. Pickers and interruption recovery need the latter.

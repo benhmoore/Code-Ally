@@ -16,10 +16,10 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { createHash } from 'crypto';
 import { getProjectSessionsDir } from '../config/paths.js';
-import { Session, SessionInfo, Message, IService, type StartedWork, type TaskEnd, type TranscriptPage } from '../types/index.js';
+import { Session, SessionInfo, Message, IService, type StartedWork, type TaskEnd, type TranscriptPage, type TranscriptSegmentRef } from '../types/index.js';
 import { generateShortId } from '../utils/id.js';
 import type { TodoItem } from './TodoManager.js';
-import { sessionDiscussion } from './conversationBounds.js';
+import { joinDiscussions, summarizeDiscussion, type Discussion } from './conversationBounds.js';
 import { logger } from './Logger.js';
 import { TEXT_LIMITS, BUFFER_SIZES } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
@@ -57,9 +57,6 @@ interface AutoSaveSnapshot {
   failed?: boolean;
   readMessages?: () => readonly Message[];
 }
-
-/** The start of a message, on one line. */
-const previewOf = ({ content }: Message): string => truncateAnsiToWidth(content.trim().replace(/\s+/g, ' '), 60);
 
 export class SessionManager implements IService {
   private static readonly TRANSCRIPT_SEGMENT_MESSAGES = 64;
@@ -277,7 +274,7 @@ export class SessionManager implements IService {
 
   private async readTranscriptSegment(
     sessionName: string,
-    ref: { hash: string; message_count: number },
+    ref: TranscriptSegmentRef,
   ): Promise<Message[]> {
     if (!/^[a-f0-9]{64}$/.test(ref.hash) || !Number.isSafeInteger(ref.message_count) || ref.message_count < 1) {
       throw new Error('Invalid transcript segment reference');
@@ -295,9 +292,11 @@ export class SessionManager implements IService {
   private async storeTranscriptSegment(
     sessionName: string,
     messages: readonly Message[],
-  ): Promise<{ hash: string; message_count: number }> {
+  ): Promise<TranscriptSegmentRef> {
     const snapshot = structuredClone(messages);
-    const ref = { hash: this.transcriptHash(snapshot), message_count: snapshot.length };
+    const ref: TranscriptSegmentRef = {
+      hash: this.transcriptHash(snapshot), message_count: snapshot.length, discussion: summarizeDiscussion(snapshot),
+    };
     try {
       await this.readTranscriptSegment(sessionName, ref);
     } catch (error) {
@@ -1000,74 +999,41 @@ export class SessionManager implements IService {
    * @returns Array of SessionInfo objects sorted by modification time (newest first)
    */
   async getSessionsInfo(): Promise<SessionInfo[]> {
-    const sessionNames = await this.listSessions();
-
-    // Read only manifests plus a bounded recent page. Session selection must
-    // not hydrate every immutable transcript segment in every session.
-    const sessions = await Promise.all(
-      // One that is damaged or of a newer version is named as such, and does not keep the others from being listed.
-      sessionNames.map(async name => {
-        try {
-          const session = await this.loadSessionManifest(name);
-          const recent = session ? await this.getTranscriptPage(name, undefined, 20, 64 * 1024) : null;
-          return session ? { session, recent } : null;
-        } catch (error) {
-          logger.warn(`[SESSION] Could not read ${name}:`, error);
-          return { name, unreadable: formatError(error) };
-        }
-      })
-    );
-
-    // Filter out null results and process sessions
-    const infos: Array<SessionInfo & { timestamp: number }> = [];
-
-    for (const entry of sessions) {
-      if (!entry) continue;
-      if (entry.unreadable !== undefined) {
-        const { name, unreadable } = entry;
-        infos.push({ session_id: name, display_name: name, last_modified_timestamp: 0, message_count: 0, working_dir: '', timestamp: 0, unreadable });
-        continue;
+    // One that is damaged or of a newer version is named as such, and does not keep the others from being listed.
+    const infos = await Promise.all((await this.listSessions()).map(async (name): Promise<SessionInfo | null> => {
+      try {
+        const session = await this.loadSessionManifest(name);
+        return session && this.describeSession(name, session);
+      } catch (error) {
+        logger.warn(`[SESSION] Could not read ${name}:`, error);
+        return { session_id: name, display_name: name, last_modified_timestamp: 0, message_count: 0, working_dir: '', unreadable: formatError(error) };
       }
-      const { session, recent } = entry;
+    }));
+    return infos.filter(info => info !== null).sort((a, b) => b.last_modified_timestamp - a.last_modified_timestamp);
+  }
 
-      // Session lists describe what the user sees, not the compacted wire window.
-      const messages = recent?.messages ?? session.transcript_tail ?? session.messages ?? [];
+  private async describeSession(name: string, session: Session): Promise<SessionInfo> {
+    const { count, first, last } = await this.discussionOf(name, session);
+    return {
+      session_id: session.id,
+      display_name: session.metadata?.title
+        || (first ? truncateAnsiToWidth(first, TEXT_LIMITS.COMMAND_DISPLAY_MAX) : count ? '(conversation)' : '(no messages)'),
+      last_modified_timestamp: new Date(session.updated_at).getTime(),
+      message_count: count,
+      working_dir: session.working_dir,
+      lastUserMessage: last,
+    };
+  }
 
-      const discussion = sessionDiscussion(messages);
-      const lastMessage = discussion.findLast(({ role }) => role === 'user');
-      const lastUserMessage = lastMessage && previewOf(lastMessage);
-
-      // Determine display name - prefer title, fallback to first message snippet
-      let displayName = session.metadata?.title;
-      if (!displayName) {
-        const firstUserMessage = discussion.find(msg => msg.role === 'user');
-        if (firstUserMessage) {
-          const content = firstUserMessage.content.trim();
-          const cleanContent = content.replace(/\s+/g, ' ');
-          displayName = truncateAnsiToWidth(cleanContent, TEXT_LIMITS.COMMAND_DISPLAY_MAX);
-        } else {
-          displayName = recent?.totalMessages ? '(conversation)' : '(no messages)';
-        }
-      }
-
-      const updatedAt = new Date(session.updated_at);
-
-      infos.push({
-        session_id: session.id,
-        display_name: displayName,
-        last_modified_timestamp: updatedAt.getTime(),
-        message_count: recent?.totalMessages ?? messages.length,
-        working_dir: session.working_dir,
-        lastUserMessage,
-        timestamp: updatedAt.getTime(),
-      });
-    }
-
-    // Sort by actual timestamp (newest first)
-    infos.sort((a, b) => b.timestamp - a.timestamp);
-
-    // Remove internal sorting timestamp from final result
-    return infos.map(({ timestamp, ...info }) => info);
+  /** What was said in the whole conversation, which its manifest tells unless an older version wrote it. */
+  private async discussionOf(name: string, session: Session): Promise<Discussion> {
+    const archived = (session.transcript_segments ?? []).map(async ref => {
+      // Damage far back does not keep the session from being opened, so not from being listed either.
+      const read = () => this.readTranscriptSegment(name, ref).catch(() => []);
+      return ref.discussion ?? summarizeDiscussion(await read());
+    });
+    const recent = session.transcript_tail ?? session.transcript ?? session.messages ?? [];
+    return joinDiscussions([...await Promise.all(archived), summarizeDiscussion(recent)]);
   }
 
   /**
@@ -1334,10 +1300,9 @@ export class SessionManager implements IService {
       await this.storeTranscriptSegment(name, await this.readTranscriptSegment(sourceName, ref));
     }
     const now = new Date().toISOString();
-    const last = sessionDiscussion((await this.getTranscriptPage(sourceName, undefined, 20, 64 * 1024)).messages)
-      .findLast(({ role }) => role === 'user');
+    const { last } = await this.discussionOf(sourceName, source);
     // One rewind after another would otherwise pile the prefix up.
-    const subject = (source.metadata?.title ?? (last ? previewOf(last) : sourceName)).replace(/^(Before rewind: )+/, '');
+    const subject = (source.metadata?.title ?? last ?? sourceName).replace(/^(Before rewind: )+/, '');
     const title = `Before rewind: ${subject}`;
     const branch: Session = {
       ...structuredClone(source), id: name, name, title, created_at: now, updated_at: now,

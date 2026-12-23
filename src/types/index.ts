@@ -8,6 +8,7 @@ import type { ModelProvider } from '../config/providers.js';
 import type { PermissionMode } from '../security/PermissionMode.js';
 import type { PermissionDecision } from '../security/PermissionDecision.js';
 import type { SessionUsageTotals } from '../services/SessionUsage.js';
+import type { Discussion } from '../services/conversationBounds.js';
 export type { PermissionDecision } from '../security/PermissionDecision.js';
 
 
@@ -758,7 +759,7 @@ export interface Session {
   /** Full display history. `messages` is the compactable active model window. */
   transcript?: Message[];
   /** Immutable content-addressed chunks backing the older visible transcript. */
-  transcript_segments?: Array<{ hash: string; message_count: number }>;
+  transcript_segments?: TranscriptSegmentRef[];
   /** Bounded mutable suffix; older complete chunks live in transcript_segments. */
   transcript_tail?: Message[];
   /** Latest committed context checkpoint, persisted independently of messages. */
@@ -789,10 +790,18 @@ export interface Session {
   usage?: SessionUsageTotals;
 }
 
+export interface TranscriptSegmentRef {
+  hash: string;
+  message_count: number;
+  /** What was said in it, so that a list need not open it. Older sessions lack it. */
+  discussion?: Discussion;
+}
+
 export interface SessionInfo {
   session_id: string;
   display_name: string;
   last_modified_timestamp: number;
+  /** What was said, without tool calls, results and other records. */
   message_count: number;
   working_dir: string;
   lastUserMessage?: string;
