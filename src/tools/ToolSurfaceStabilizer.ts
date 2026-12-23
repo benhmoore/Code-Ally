@@ -41,8 +41,8 @@ import { TOOL_SEARCH_TOOL_NAME, type ToolExposureResult } from './ToolExposurePo
  *
  * FIXED FOR THE RUN (never sent, so not listed here; they stay excluded by the
  * Agent before the stabilizer sees the universe): delegated-agent exclusions
- * (todo tools, main-agent-only tools), run-policy exclusions (durable
- * objective tools, interactive tools and plan-mode entry in automatic runs),
+ * (todo tools, main-agent-only tools), run-policy exclusions (completion
+ * tools in a chat, interactive tools and plan-mode entry in automatic runs),
  * the agent's allowedTools restriction, and trust-manager disallow patterns.
  * Prompt-intent heuristics (watch, sessions) are not state;
  * they only decide catalogue vs transmitted for NEW additions and are sticky

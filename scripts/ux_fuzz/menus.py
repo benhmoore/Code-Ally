@@ -5,7 +5,7 @@ MENUS = {
     "help": "Help", "config": "Settings", "model": "Primary model", "connections": "Model connections",
     "resume": "Resume session", "rewind": "Rewind conversation", "undo": "Undo a file change", "todo": "Todos",
     "processes": "Background commands", "memory": "Project memory", "skill": "Skills", "mcp": "MCP servers",
-    "run": "objectives", "instructions": "instructions", "project": "Project instructions", "debug": "Diagnostics",
+    "instructions": "instructions", "project": "Project instructions", "debug": "Diagnostics",
 }
 
 

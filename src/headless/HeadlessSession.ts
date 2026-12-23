@@ -275,7 +275,7 @@ export class HeadlessSession {
 
   private readOutcome(): RunOutcome {
     const read = this.deps.getOutcome
-      ?? (() => ServiceRegistry.getInstance().get('run_supervisor')?.getOutcome());
+      ?? (() => ServiceRegistry.getInstance().get('run_supervisor')?.outcome);
     return read() ?? UNTYPED_OUTCOME;
   }
 }

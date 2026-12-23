@@ -13,7 +13,7 @@
 #
 # Agent entry points:
 #   ally-lab start --dir ~/minecraft-clone     # launch detached
-#                  [--chat]                    # opt out of durable completion
+#                  [--chat]                    # a reply ends the turn, as in a chat
 #   ally-lab hook [tmux-session]               # adopt a session the human started
 #   ally-lab say "Build a minecraft clone..."  # send a message
 #   ally-lab peek 80                           # read the rendered screen
@@ -74,13 +74,13 @@ stop_session() {
 
 cmd_start() {
   # The bash of macOS takes an empty array for an unset variable, so this one is never empty.
-  local dir="$PWD" fresh=0 manual=0 durable=1 words=(ally) extra=()
+  local dir="$PWD" fresh=0 manual=0 reported=1 words=(ally) extra=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --dir) dir="$2"; shift 2 ;;
       --fresh) fresh=1; shift ;;
       --manual) manual=1; shift ;;
-      --chat) durable=0; shift ;;
+      --chat) reported=0; shift ;;
       --) shift; extra=("$@"); break ;;
       *) die "unknown start option: $1 (ally flags go after --)" ;;
     esac
@@ -88,10 +88,10 @@ cmd_start() {
   # Labs run unattended stretches; a permission prompt silently stalls the
   # experiment. Allow everything by default; pass --manual to keep prompts.
   [[ $manual -eq 0 ]] && words+=(--permission-mode allow-all)
-  # A lab run is an objective evaluation by default. Keep the interactive TUI
-  # and interjection channel, but require structured completion instead of
-  # accepting unsupported final prose. Use --chat for conversational probes.
-  [[ $durable -eq 1 ]] && words+=(--durable-objective)
+  # A lab run gives Ally work to finish. Nobody answers when a reply stops
+  # halfway, so Ally goes on until it reports the work as complete or blocked.
+  # Use --chat for conversational probes.
+  [[ $reported -eq 1 ]] && words+=(--durable-objective)
   [[ ${#extra[@]} -gt 0 ]] && words+=("${extra[@]}")
   dir="$(cd "$dir" && pwd)" || die "bad --dir"
   command -v ally >/dev/null || die "ally not on PATH"

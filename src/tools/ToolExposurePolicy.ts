@@ -31,8 +31,8 @@ export const CORE_TOOL_NAMES: readonly string[] = [
   'glob',
   'todo-write',
   'send-message',
-  // Sub-agent protocol tools: excluded at runtime for root agents, but never
-  // deferred when present, since a delegated agent must be able to report.
+  // Withheld from a chat, but never deferred when present: a run that has to
+  // report its completion cannot end without them.
   'complete-objective',
   'block-objective',
 ];

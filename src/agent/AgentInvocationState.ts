@@ -13,7 +13,11 @@
  * adding it to `defaults()` fails the unit test.
  */
 
+import type { Run } from '../services/RunSupervisor.js';
+
 export interface AgentInvocationStateValues {
+  /** The run this turn works on, if its completion has to be reported. */
+  run?: Run;
   /** Number of internal generation recoveries in the current turn. */
   recoveryAttempts: number;
   /** Consecutive fully successful tool batches since the last recovery. */
@@ -32,6 +36,7 @@ export interface AgentInvocationStateValues {
 
 function defaults(): AgentInvocationStateValues {
   return {
+    run: undefined,
     recoveryAttempts: 0,
     recoverySuccessStreak: 0,
     unfinishedWorkContinuations: 0,
@@ -43,6 +48,7 @@ function defaults(): AgentInvocationStateValues {
 }
 
 export class AgentInvocationState implements AgentInvocationStateValues {
+  run?: Run;
   recoveryAttempts!: number;
   recoverySuccessStreak!: number;
   unfinishedWorkContinuations!: number;

@@ -126,7 +126,6 @@ describe('BashTool', () => {
       expect(result.return_code).toBe(1);
       expect(result.content).toBe('');
       expect(result.stderr).toBe('');
-      expect(bashTool.effectOutcomeFor(args, result)).toBe('failed');
     });
 
     it('does not hide a failed pipeline stage behind a successful formatter', async () => {
@@ -178,7 +177,6 @@ describe('BashTool', () => {
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
       expect(result.transitioned).not.toBe(true);
-      expect(bashTool.effectOutcomeFor({ command: 'sleep 10' }, result)).toBe('unknown');
     }, 10000); // Increase test timeout
 
     it('accepts an explicit infinite timeout without scheduling Infinity', async () => {

@@ -141,9 +141,7 @@ async function buildFoundation(launch: Launch): Promise<Foundation> {
       : headless ? 'deny-by-default' : 'interactive',
   });
   registry.registerInstance('run_policy_manager', runPolicy);
-  const supervisor = new RunSupervisor();
-  await supervisor.initialize();
-  registry.registerInstance('run_supervisor', supervisor);
+  registry.registerInstance('run_supervisor', new RunSupervisor());
 
   return { ...launch, registry, activityStream, runPolicy };
 }

@@ -76,7 +76,6 @@ describe('what is hard to reverse', () => {
     memory_service: { recall: async ({ name }: { name: string }) => name === 'idea' ? [{ name }] : [], delete: change },
     mcp_server_manager: { getServerConfig: (name: string) => name === 'demo' ? {} : undefined, removeServerConfig: change },
     bash_process_manager: { getProcess: (id: string) => id === 'p1' ? { status: 'running', command: 'sleep 100' } : undefined, killProcess: change },
-    run_supervisor: { listResumableRuns: async () => [{ runId: 'r1', objective: 'Ship it' }], resumeRun: change },
   }, { clearConversation });
 
   it.each([
@@ -87,7 +86,6 @@ describe('what is hard to reverse', () => {
     ['/memory REMOVE idea', 'Remove memory "idea"?', 'Remove'],
     ['/mcp remove demo', 'Remove server "demo"?', 'Remove'],
     ['/processes stop p1', 'Stop this command?', 'Stop'],
-    ['/run resume r1', 'Resume this objective?', 'Resume'],
     ['/clear', 'Clear this conversation?', 'Clear'],
   ])('%s asks first', async (input, question, verb) => {
     expect(await run(input)).toMatchObject({ kind: 'confirm', question: { question, verb, effect: expect.stringMatching(/\.$/) } });
@@ -97,7 +95,7 @@ describe('what is hard to reverse', () => {
 
   it.each([
     '/config reset nosuch', '/memory remove nosuch', '/mcp remove nosuch',
-    '/processes stop nosuch', '/run resume nosuch',
+    '/processes stop nosuch',
   ])('%s asks nothing about what is not there', async input => {
     expect(await run(input)).toMatchObject({ kind: 'error', message: expect.stringContaining('"nosuch"') });
   });

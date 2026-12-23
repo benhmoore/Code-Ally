@@ -65,9 +65,9 @@ Pending persistence must retain admitted messages even after the visible tail ev
 Rewind changes the active branch without mixing pending appends from the previous branch.
 Retention and deletion drain pending saves through the same serialized session owner.
 
-`RunSupervisor` uses the run journal to track durable objectives and execution recovery.
-If a tool’s outcome is unknown, recovery checks external state before retrying.
-A model's completion statement remains a claim; independent evidence determines verified completion.
+`RunSupervisor` keeps the objective and outcome of an automatic run in memory.
+Such a run goes on until the agent reports completion or a blocker; text alone does not end it.
+Completion is refused while todos or required background work are open. The report remains a claim that nothing verifies.
 
 Provider projection defines which message data actually travels on the wire.
 Native Ollama requests preserve native thinking and tool association fields while excluding UI metadata.
@@ -93,7 +93,7 @@ Shared text validation rejects invalid UTF-8, NUL text, and malformed Unicode in
 Transformed output is validated too; escaped payload repair cannot bypass that boundary.
 Valid BOMs, literal replacement characters, and newline encodings retain their byte identity outside edits.
 Preview and execution use the same source and argument snapshot.
-The finalizer owns atomic compare-and-swap, cancellation at publication, read-cache updates, journaling, and undo.
+The finalizer owns atomic compare-and-swap, cancellation at publication, read-cache updates, and undo.
 Invocation cleanup releases prepared state after denial, interruption, failure, or success.
 
 Manual, Auto, and Allow-all have one configuration and runtime owner.

@@ -50,3 +50,8 @@ export function capabilitiesRequireConfirmation(
 ): boolean {
   return capabilities.some(capability => CONFIRMED_CAPABILITIES.has(capability));
 }
+
+/** Whether an invocation with `capabilities` leaves everything as it was. */
+export function capabilitiesOnlyRead(capabilities: readonly ToolCapability[]): boolean {
+  return capabilities.every(capability => capability === ToolCapability.FsRead || capability === ToolCapability.Network);
+}

@@ -1,9 +1,10 @@
-export const DURABLE_OBJECTIVE_TOOLS = ['objective-state', 'complete-objective', 'block-objective', 'reconcile-effect'] as const;
-
 import { selectExposedTools, type ToolExposureInput, type ToolExposureResult } from './ToolExposurePolicy.js';
 import { matchesAnyToolGlob } from './toolNameAliases.js';
 import type { FunctionDefinition } from '../types/index.js';
 import type { BackgroundTask } from '../services/BackgroundTaskRegistry.js';
+
+/** How a run ends that goes on until its completion is reported. A chat does not have them. */
+export const COMPLETION_TOOLS = ['complete-objective', 'block-objective'] as const;
 
 const WATCH_INTENT = /\b(watch|monitor|notify\s+me|poll|wait\s+until|when\s+.+\s+(?:appears|changes|finishes|is\s+ready))\b/i;
 const SESSION_INTENT = /\b(?:session|conversation)\s+history\b|\b(?:past|previous|earlier|prior|last)\s+(?:session|conversation|discussion)\b|\bwhat\s+did\s+we\b/i;

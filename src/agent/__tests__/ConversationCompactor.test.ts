@@ -147,7 +147,7 @@ function structuredClient() {
       return {
         role: 'assistant',
         content: JSON.stringify(proposalFromState({
-          objective: { text: 'Complete the durable objective.', sourceMessageIds: [firstId] },
+          objective: { text: 'Complete the objective.', sourceMessageIds: [firstId] },
           currentRequest: { text: 'Continue from the latest evidence.', sourceMessageIds: [lastId] },
           userDirections: [],
           userConstraints: [],

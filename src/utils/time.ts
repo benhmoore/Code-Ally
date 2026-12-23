@@ -104,15 +104,3 @@ export function formatMessageTime(timestamp?: number): string {
   const date = new Date(timestamp);
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
-
-/** A date and time, wherever one is written out. */
-export function formatDateTime(at: Date | string | number): string {
-  try {
-    return new Intl.DateTimeFormat('en-US', {
-      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    }).format(new Date(at));
-  } catch {
-    // Not every text is a date.
-    return UNKNOWN_DATE;
-  }
-}

@@ -185,7 +185,6 @@ Type to filter a long list: in `/config` that finds single settings, and in
 | `/undo` | Undo file changes |
 | `/compact [instructions]` | Summarize the conversation to free context |
 | `/clear` | Clear the conversation |
-| `/run` | See and resume interrupted objectives |
 | `/exit` | Exit Ally |
 
 ### Models and settings

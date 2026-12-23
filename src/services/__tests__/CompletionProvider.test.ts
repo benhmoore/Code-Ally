@@ -66,9 +66,9 @@ describe('CompletionProvider', () => {
     });
 
     it('inserts the id of what is found by its name', async () => {
-      const services = { run_supervisor: { listResumableRuns: async () => [{ runId: 'r-1', objective: 'Ship the parser', status: 'blocked' }] } };
-      expect(await complete('/run resume parser', services)).toEqual([expect.objectContaining({
-        value: 'Ship the parser', insertText: 'r-1', replaceStart: 12, replaceEnd: 18,
+      const services = { bash_process_manager: { listProcesses: () => [{ id: 'p-1', command: 'npm run parser', status: 'running', startTime: Date.now() }] } };
+      expect(await complete('/processes stop parser', services)).toEqual([expect.objectContaining({
+        value: 'npm run parser', insertText: 'p-1', replaceStart: 16, replaceEnd: 22,
       })]);
     });
 

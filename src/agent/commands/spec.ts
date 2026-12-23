@@ -26,7 +26,6 @@ export type CompletionSource =
   | 'mcp-server'
   | 'memory'
   | 'model'
-  | 'objective'
   | 'path'
   | 'process'
   | 'session'

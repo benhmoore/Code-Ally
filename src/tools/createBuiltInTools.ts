@@ -1,4 +1,3 @@
-import { ObjectiveStateTool } from './ObjectiveStateTool.js';
 import type { Config } from '../types/index.js';
 import type { ActivityStream } from '../services/ActivityStream.js';
 import type { BaseTool } from './BaseTool.js';
@@ -28,7 +27,6 @@ import { McpSetupTool } from './McpSetupTool.js';
 import { ReadTool } from './ReadTool.js';
 import { ReadCheckpointTool } from './ReadCheckpointTool.js';
 import { ReadHistoryTool } from './ReadHistoryTool.js';
-import { ReconcileEffectTool } from './ReconcileEffectTool.js';
 import { SessionsTool } from './SessionsTool.js';
 import { SkillTool } from './SkillTool.js';
 import { StageChangesTool } from './StageChangesTool.js';
@@ -63,9 +61,7 @@ export function createBuiltInTools(
     new WaitTool(activityStream),
     new WatchTool(activityStream),
     new CompleteObjectiveTool(activityStream),
-    new ObjectiveStateTool(activityStream),
     new BlockObjectiveTool(activityStream),
-    new ReconcileEffectTool(activityStream),
     new ReadTool(activityStream),
     new ReadCheckpointTool(activityStream),
     new ReadHistoryTool(activityStream),

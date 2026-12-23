@@ -302,7 +302,7 @@ describe('exact edit candidate', () => {
     const allowed = { agentId: 'agent-a' } as ToolExecutionContext;
     expect((await tool.execute(args(file), undefined, undefined, false, false, allowed)).success).toBe(true);
   });
-  it('uses the real journal and supports undo through the underlying mutation pipeline', async () => {
+  it('records the change and supports undo through the underlying mutation pipeline', async () => {
     const sessions = join(root, 'sessions');
     await mkdir(sessions);
     const patches = new PatchManager({

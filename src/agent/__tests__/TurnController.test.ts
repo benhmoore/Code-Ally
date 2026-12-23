@@ -73,7 +73,7 @@ describe('TurnController', () => {
   });
 });
 
-it('keeps no-progress admission bounded across budget epochs and repeated successful results', () => {
+it('keeps no-progress admission bounded across renewed budgets and repeated successful results', () => {
   const turn = new TurnController({ maxModelCalls: 1, maxToolCalls: 10, maxCallsWithoutProgress: 2 });
   turn.start();
   expect(turn.recordProgress('read:unchanged')).toBe(true);

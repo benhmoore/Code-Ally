@@ -264,6 +264,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formulas between single dollar signs are drawn like the others. Prices are left alone.
 
 ### Removed
+- Saved objectives: `/run`, and the tools with which Ally recorded criteria and commands
+  with an unknown result. An automatic run still goes on until Ally reports that the work
+  is complete or blocked, and nothing about it is saved. The folders `runs` in
+  `~/.ally/projects` are no longer read and can be deleted.
 - Profiles, with every `--profile` option. There is one setup, whose files are
   directly in `~/.ally`: `config.json`, `instructions.md`, `mcp-config.json` and
   `mcp-credentials.json`. `/instructions` edits what applies to every project. The
@@ -347,8 +351,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A command that needed approval keeps its place when it finishes.
 - The details of an edit no longer report a failed check for errors that were there before.
 - `read` no longer counts the end of the last line as another line.
-- API keys in errors from a server are left out of sessions, run journals and reports
-  of agents.
+- API keys in errors from a server are left out of sessions, results for scripts and
+  reports of agents.
 - `glob` finds files in a project that is itself inside a folder such as `build` or `dist`.
 - `grep` context lines between two matches were attributed to the first one,
   which could give them wrong line numbers and count lines Ally never saw, even

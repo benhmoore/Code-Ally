@@ -17,7 +17,6 @@ import { projectCommand } from './ProjectCommand.js';
 import { renameCommand } from './RenameCommand.js';
 import { resumeCommand } from './ResumeCommand.js';
 import { rewindCommand } from './RewindCommand.js';
-import { runCommand } from './RunCommand.js';
 import { skillCommand } from './SkillCommand.js';
 import { todoCommand } from './TodoCommand.js';
 import { undoCommand } from './UndoCommand.js';
@@ -41,7 +40,6 @@ export const createCommandRegistry = (): CommandRegistry => new CommandRegistry(
   renameCommand,
   resumeCommand,
   rewindCommand,
-  runCommand,
   skillCommand,
   todoCommand,
   undoCommand,

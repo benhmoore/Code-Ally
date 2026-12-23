@@ -70,7 +70,7 @@ const PERMISSION_OPTIONS = {
   allowedTools: value('<names>', 'Tools to use without asking, with commas between them. * stands for any text', list),
   disallowedTools: value('<names>', 'Tools that are never used', list),
   settings: value('<file>', 'JSON file with a hooks key, for this run only'),
-  durableObjective: flag('Go on until the objective is reported complete or blocked'),
+  durableObjective: flag('Go on until Ally reports that the work is complete or blocked'),
 };
 
 const SCRIPT_OPTIONS = {

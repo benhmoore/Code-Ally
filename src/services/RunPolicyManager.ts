@@ -1,5 +1,6 @@
 export type InteractionMode = 'human' | 'none';
 export type ExecutionMode = 'terminal' | 'headless';
+/** A chat turn ends with any reply. Otherwise the agent goes on until it reports completion. */
 export type CompletionMode = 'chat' | 'durable_objective';
 
 export interface RunPolicy {
@@ -57,8 +58,8 @@ export class RunPolicyManager {
    * Apply the terminal UI's temporary auto-allow mode without erasing the
    * completion contract selected at process startup. Authorization,
    * interactivity, and completion are independent policy dimensions: turning
-   * Shift-Tab auto-allow off must not turn an explicitly durable interactive
-   * objective back into ordinary chat.
+   * Shift-Tab auto-allow off must not turn a run whose completion has to be
+   * reported back into ordinary chat.
    */
   setTerminalAutoAllow(enabled: boolean): void {
     if (enabled === this.terminalAutoAllow) return;

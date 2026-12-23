@@ -2,7 +2,7 @@
  * Agent tests - focusing on interruption handling
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { Agent } from '../Agent.js';
 import { ToolManager } from '@tools/ToolManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
@@ -12,7 +12,11 @@ import { ActivityEventType, type Message, type Config, type ToolExecutionContext
 import { AGENT_CONFIG } from '../../config/constants.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { WaitTool } from '../../tools/WaitTool.js';
+import { BlockObjectiveTool } from '../../tools/BlockObjectiveTool.js';
 import { CompleteObjectiveTool } from '../../tools/CompleteObjectiveTool.js';
+import { RunSupervisor } from '../../services/RunSupervisor.js';
+import { TodoManager } from '../../services/TodoManager.js';
+import type { TurnController } from '../TurnController.js';
 import { RunPolicyManager, DEFAULT_INTERACTIVE_RUN_POLICY } from '../../services/RunPolicyManager.js';
 
 describe('Agent - Interruption Handling', () => {
@@ -322,103 +326,123 @@ describe('Agent - Interruption Handling', () => {
     expect(agent.isProcessing()).toBe(false);
   });
 
-  describe('System Reminder Injection', () => {
-    it.each([
-      { content: 'The answer.', rejectFirst: false },
-      { content: '', rejectFirst: false },
-      { content: 'The answer.', rejectFirst: true },
-    ])('stops only at accepted completion (%j)', async ({ content, rejectFirst }) => {
-      const registry = ServiceRegistry.getInstance();
-      const previousSupervisor = registry.get('run_supervisor');
-      const previousPolicy = registry.get('run_policy_manager');
-      let active: any;
-      let claims = 0;
-      registry.registerInstance('run_policy_manager', new RunPolicyManager({
-        ...DEFAULT_INTERACTIVE_RUN_POLICY, completion: 'durable_objective',
-      }));
-      registry.registerInstance('run_supervisor', {
-        isRunning: () => active?.status === 'running',
-        startRun: async (objective: string) => (active = { runId: 'terminal-run', objective, status: 'running' }),
-        getActiveRun: () => active,
-        claimComplete: async (claim: import('../../services/RunSupervisor.js').CompletionClaim) => {
-          if (rejectFirst && claims++ === 0) return { accepted: false, blockers: ['Verification still required'] };
-          active.status = 'completed';
-          active.outcome = { kind: 'completed', ...claim };
-          return { accepted: true, blockers: [] };
-        },
-        acquireExecution: () => ({ toolPrepared: vi.fn(), toolStarted: vi.fn(), toolFinished: vi.fn(), release: vi.fn() }),
-      } as any);
-      const completionAgent = new Agent(mockModelClient,
-        new ToolManager([new CompleteObjectiveTool(activityStream)]), activityStream,
-        { config: mockConfig, isDelegatedAgent: false });
-      const completionResponse = {
-        role: 'assistant', content,
-        tool_calls: [{ id: 'complete', type: 'function', function: {
-          name: 'complete-objective', arguments: { summary: 'Accepted answer.' },
-        } }],
-      } as any;
-      vi.mocked(mockModelClient.send).mockResolvedValueOnce(completionResponse);
-      if (rejectFirst) vi.mocked(mockModelClient.send).mockResolvedValueOnce({
-        ...completionResponse,
-        tool_calls: [{ ...completionResponse.tool_calls[0], id: 'complete-retry' }],
-      });
-      try {
-        expect(await completionAgent.sendMessage('Answer the question')).toBe(content || 'Accepted answer.');
-        expect(mockModelClient.send).toHaveBeenCalledTimes(rejectFirst ? 2 : 1);
-        expect(completionAgent.getTurnSnapshot().state).toBe('completed');
-        expect(completionAgent.getMessages().filter(message => message.role === 'tool')).toHaveLength(rejectFirst ? 2 : 1);
-      } finally {
-        registry.registerInstance('run_supervisor', previousSupervisor as any);
-        registry.registerInstance('run_policy_manager', previousPolicy as any);
-      }
+  describe('a run whose completion has to be reported', () => {
+    let supervisor: RunSupervisor;
+    let runAgent: Agent;
+    let requests: Message[][];
+    const reply = (content: string, ...tools: [string, Record<string, unknown>][]) => ({
+      role: 'assistant' as const, content,
+      ...(tools.length && { tool_calls: tools.map(([name, args], index) => ({
+        id: `call-${requests.length}-${index}`, type: 'function' as const, function: { name, arguments: args },
+      })) }),
     });
-
-    it('identifies the current objective at admission and continuation across successive runs', async () => {
-      const registry = ServiceRegistry.getInstance();
-      const previousSupervisor = registry.get('run_supervisor');
-      const previousPolicy = registry.get('run_policy_manager');
-      let running = false;
-      let sequence = 0;
-      let active = { runId: '', objective: '' };
-      const requests: Message[][] = [];
-      registry.registerInstance('run_policy_manager', new RunPolicyManager({
-        ...DEFAULT_INTERACTIVE_RUN_POLICY, completion: 'durable_objective',
-      }));
-      registry.registerInstance('run_supervisor', {
-        isRunning: () => running,
-        startRun: async (objective: string) => {
-          running = true;
-          active = { runId: `run-${++sequence}`, objective };
-          return active;
-        },
-        getActiveRun: () => active,
-        recordProgress: vi.fn().mockResolvedValue(undefined),
-      } as any);
+    const complete: [string, Record<string, unknown>] = ['complete-objective', { summary: 'Accepted answer.' }];
+    const answerWith = (...replies: ReturnType<typeof reply>[]) => {
       mockModelClient.send = vi.fn(async (messages: readonly Message[]) => {
         requests.push(structuredClone([...messages]));
-        if (requests.length % 2 === 0) running = false;
-        return { role: 'assistant' as const, content: 'The requested work is finished.' };
+        return replies[requests.length - 1] ?? reply('', complete);
       });
-      try {
-        await agent.sendMessage('Build the project');
-        await agent.sendMessage('Review it without editing files');
-        expect(requests).toHaveLength(4);
-        for (const [index, messages] of requests.entries()) {
-          const reminders = messages.filter(message => message.role === 'system'
-            && message.content.includes('Active durable run:'));
-          const latest = reminders.at(-1)!;
-          const runNumber = index < 2 ? 1 : 2;
-          expect(latest.content).toContain(`Active durable run: run-${runNumber}`);
-          expect(latest.content).toContain(runNumber === 1
-            ? 'Build the project' : 'Review it without editing files');
-          expect(latest.content).toContain('Completion of an earlier run does not complete this objective');
-        }
-      } finally {
-        registry.registerInstance('run_supervisor', previousSupervisor as any);
-        registry.registerInstance('run_policy_manager', previousPolicy as any);
+    };
+    const provide = (name: string, service: unknown) =>
+      ServiceRegistry.getInstance().registerInstance(name as never, service as never);
+    const previous = new Map<string, unknown>();
+
+    beforeEach(() => {
+      requests = [];
+      for (const name of ['run_supervisor', 'run_policy_manager', 'todo_manager']) {
+        previous.set(name, ServiceRegistry.getInstance().get(name as never));
+      }
+      supervisor = new RunSupervisor();
+      provide('run_supervisor', supervisor);
+      provide('run_policy_manager', new RunPolicyManager({ ...DEFAULT_INTERACTIVE_RUN_POLICY, completion: 'durable_objective' }));
+      runAgent = new Agent(mockModelClient,
+        new ToolManager([new CompleteObjectiveTool(activityStream), new BlockObjectiveTool(activityStream)]), activityStream,
+        { config: mockConfig, isDelegatedAgent: false });
+    });
+    afterEach(() => { for (const [name, service] of previous) provide(name, service); });
+
+    it.each(['The answer.', ''])('ends with an accepted completion, said as %j', async content => {
+      answerWith(reply(content, complete));
+      expect(await runAgent.sendMessage('Answer the question')).toBe(content || 'Accepted answer.');
+      expect(requests).toHaveLength(1);
+      expect(runAgent.getTurnSnapshot().state).toBe('completed');
+      expect(supervisor.outcome).toMatchObject({ kind: 'completed', summary: 'Accepted answer.' });
+    });
+
+    it('goes on after a completion with an open todo', async () => {
+      const todos = new TodoManager(activityStream);
+      const setTodo = (status: 'in_progress' | 'completed') =>
+        todos.setTodos([{ id: 'one', task: 'Test it', status }]);
+      setTodo('in_progress');
+      provide('todo_manager', todos);
+      answerWith(reply('', complete));
+      const { send } = mockModelClient;
+      mockModelClient.send = vi.fn(async (...args: Parameters<typeof send>) => {
+        if (requests.length === 1) setTodo('completed');
+        return send(...args);
+      });
+      expect(await runAgent.sendMessage('Build it')).toBe('Accepted answer.');
+      const results = runAgent.getMessages().filter(({ role }) => role === 'tool').map(({ content }) => content);
+      expect(results).toEqual([expect.stringContaining('1 todo item(s) remain incomplete'), expect.stringContaining('accepted as complete')]);
+    });
+
+    it('ends as blocked, and makes no call that comes after the end', async () => {
+      answerWith(reply('', ['block-objective', { reason: 'No access' }], complete));
+      expect(await runAgent.sendMessage('Publish it')).toBe('No access');
+      expect(supervisor.outcome).toEqual({ kind: 'blocked', reason: 'No access' });
+      expect(runAgent.getMessages().filter(({ role }) => role === 'tool').at(-1)?.content).toContain('The run has ended');
+    });
+
+    it('names the objective at the start and after every reply that does not end it', async () => {
+      answerWith(reply('I am done.'), reply('', complete), reply('I am done.'), reply('', complete));
+      await runAgent.sendMessage('Build the project');
+      await runAgent.sendMessage('Review it without editing files');
+      expect(requests).toHaveLength(4);
+      for (const [index, messages] of requests.entries()) {
+        const latest = messages.findLast(({ role, content }) => role === 'system' && content.includes('Objective of this run:'))!;
+        expect(latest.content).toContain(index < 2 ? 'Build the project' : 'Review it without editing files');
+        expect(latest.content).toContain('Completion of an earlier run does not complete this objective');
       }
     });
 
+    it('goes on with a fresh budget when the model calls of a turn are used up', async () => {
+      const turns = (runAgent as unknown as { turnController: TurnController }).turnController;
+      const renew = vi.spyOn(turns, 'rollover');
+      Object.assign((turns as unknown as { limits: object }).limits, { maxModelCalls: 1 });
+      answerWith(reply('Halfway.'), reply('', complete));
+      expect(await runAgent.sendMessage('Build it')).toBe('Accepted answer.');
+      expect(renew).toHaveBeenCalledOnce();
+      expect(supervisor.outcome?.kind).toBe('completed');
+    });
+
+    it('ends as blocked when replies bring no progress', async () => {
+      const turns = (runAgent as unknown as { turnController: TurnController }).turnController;
+      Object.assign((turns as unknown as { limits: object }).limits, { maxCallsWithoutProgress: 2 });
+      answerWith(reply('Soon.'), reply('Very soon.'));
+      await runAgent.sendMessage('Build it');
+      expect(requests).toHaveLength(2);
+      expect(supervisor.outcome).toMatchObject({ kind: 'blocked', reason: expect.stringContaining('no new successful tool evidence') });
+    });
+
+    it('fails with a turn that fails, so that the next message has an objective of its own', async () => {
+      mockModelClient.send = vi.fn().mockRejectedValue(new Error('The model is gone'));
+      await expect(runAgent.sendMessage('Build it')).rejects.toThrow('The model is gone');
+      expect(supervisor.outcome).toEqual({ kind: 'failed', error: 'The model is gone' });
+      answerWith(reply('', complete));
+      await runAgent.sendMessage('Try again');
+      expect(requests[0]!.findLast(({ content }) => content.includes('Objective of this run:'))?.content).toContain('Try again');
+    });
+
+    it('answers a background result after the end without another run', async () => {
+      answerWith(reply('', complete), reply('The server stopped.'));
+      await runAgent.sendMessage('Start the server');
+      const wake = { taskWake: [{ kind: 'arrival' as const, from: 'command' as const, status: 'done' as const, subject: 'npm start' }] };
+      expect(await runAgent.sendMessage('npm start ended', wake)).toBe('The server stopped.');
+      expect(supervisor.active).toBeUndefined();
+    });
+  });
+
+  describe('System Reminder Injection', () => {
     it('records terminal model errors as failed and resets on the next user turn', async () => {
       vi.mocked(mockModelClient.send).mockResolvedValueOnce({
         role: 'assistant', content: 'Provider request failed', error: true,

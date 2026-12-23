@@ -229,7 +229,7 @@ it('has a page for every surface', () => {
   const requests = [
     { kind: 'sessions' }, { kind: 'model', role: 'ally' }, { kind: 'connections' }, { kind: 'config' }, { kind: 'mcp' },
     { kind: 'skills' }, { kind: 'memory' }, { kind: 'todos' }, { kind: 'processes' },
-    { kind: 'objectives' }, { kind: 'rewind' }, { kind: 'undo' },
+    { kind: 'rewind' }, { kind: 'undo' },
     { kind: 'projectInstructions' }, { kind: 'instructions' }, { kind: 'diagnostics' }, { kind: 'help' },
     { kind: 'setup' }, { kind: 'project' },
     { kind: 'page', page: page('report', () => ({ kind: 'report', title: 'Report', body: { text: '' } })) },

@@ -24,7 +24,7 @@ describe('SessionPersistence.replaceConversation', () => {
     registry.registerInstance('session_manager', {
       getCurrentSession: () => 'session-1', autoSaveFromOwner: autoSave, forceSave,
     } as never);
-    const conversation = new ConversationManager({ initialMessages: [{ role: 'user', content: 'durable objective' }] });
+    const conversation = new ConversationManager({ initialMessages: [{ role: 'user', content: 'saved request' }] });
     return { owner: new SessionPersistence(conversation as never, 'test-agent'), forceSave };
   }
 

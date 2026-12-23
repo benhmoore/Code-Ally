@@ -41,7 +41,7 @@ import { ToolManager } from '../tools/ToolManager.js';
 import { ConversationOperationQueue } from './ConversationOperationQueue.js';
 import { requestOutputLimit, toolSchemaBudget } from './context/ContextBudget.js';
 import { deferredToolCatalogueMessage, type DeferredToolInfo } from '../tools/ToolExposurePolicy.js';
-import { DURABLE_OBJECTIVE_TOOLS, selectRuntimeToolSurface, needsTemporalContext } from '../tools/runtimeToolSelection.js';
+import { COMPLETION_TOOLS, selectRuntimeToolSurface, needsTemporalContext } from '../tools/runtimeToolSelection.js';
 import { PLAN_MODE_TOOLS, ToolSurfaceStabilizer, earlySurfaceTools } from '../tools/ToolSurfaceStabilizer.js';
 import { resolvePromptStabilityMode } from '../config/promptStability.js';
 import { SystemPromptLatch } from '../prompts/SystemPromptLatch.js';
@@ -97,7 +97,7 @@ import {
   createResponseLoopContinuationReminder,
   createToolLoopContinuationReminder,
   createSystemReminder,
-  createActiveObjectiveReminder,
+  createObjectiveReminder,
 } from '../utils/messageUtils.js';
 import { CONTEXT_THRESHOLDS, TOOL_NAMES } from '../config/toolDefaults.js';
 import { STRUCTURED_OUTPUT_TOOL } from '../tools/StructuredOutputTool.js';
@@ -1095,16 +1095,18 @@ export class Agent {
     const { parentCallId, maxDuration, thoroughness } = executionContext ?? {};
     this.activeExecutionContext = { parentCallId, maxDuration, thoroughness };
     let objectiveReminder: Message | undefined;
+    this.invocationState.run = undefined;
 
-    if (!this.config.isDelegatedAgent && !executionContext?.taskWake && !executionContext?.agentMessage) {
-      const registry = ServiceRegistry.getInstance();
-      const policyManager = registry.get('run_policy_manager');
-      const supervisor = registry.get('run_supervisor');
-      const policy = policyManager?.getPolicy();
-      if (policy?.completion === 'durable_objective' && supervisor && !supervisor.isRunning()) {
-        const run = await supervisor.startRun(message, policy);
-        objectiveReminder = createActiveObjectiveReminder(run, true);
+    const services = ServiceRegistry.getInstance();
+    const supervisor = services.get('run_supervisor');
+    if (supervisor && !this.config.isDelegatedAgent && services.get('run_policy_manager')?.getPolicy().completion === 'durable_objective') {
+      let run = supervisor.active;
+      // Only a person sets an objective. A turn that something else woke goes on with the run there is.
+      if (!run && !executionContext?.taskWake && !executionContext?.agentMessage) {
+        run = supervisor.start(message);
+        objectiveReminder = createObjectiveReminder(message, true);
       }
+      this.invocationState.run = run;
     }
 
     // Reset all invocation-scoped state when a pooled agent is reused.
@@ -1191,7 +1193,7 @@ export class Agent {
         this.interruptionManager.clearWasInterrupted();
       }
 
-      // The initiating user message is a durable run boundary. Commit it before
+      // The message that starts a turn has to outlast a crash. Save it before
       // making an endpoint request so a crash cannot strand an unrecorded prompt.
       await this.sessionPersistence.commitTurnStart();
 
@@ -1333,7 +1335,9 @@ export class Agent {
         // because they return successfully with interrupted:true rather than throwing
         return await this.handleInterruption();
       }
-      this.recordTurnFailure(formatError(error));
+      const failure = formatError(error);
+      this.recordTurnFailure(failure);
+      if (!this.config.isDelegatedAgent) ServiceRegistry.getInstance().get('run_supervisor')?.fail(failure);
       throw error;
     } finally {
       // Emit AGENT_END for this agent's lifecycle (ensures cleanup even on unhandled errors).
@@ -1358,7 +1362,7 @@ export class Agent {
     const message = failed ? cause.reason : PERMISSION_MESSAGES.USER_FACING_INTERRUPTION;
 
     if (!this.config.isDelegatedAgent) {
-      await ServiceRegistry.getInstance().get('run_supervisor')?.cancel(message);
+      ServiceRegistry.getInstance().get('run_supervisor')?.cancel(message);
     }
 
     this.turnController.finish(cause?.kind === 'activity_timeout' && this.config.isDelegatedAgent ? 'failed' : 'interrupted', message);
@@ -1626,7 +1630,7 @@ export class Agent {
     const runtimeRegistry = ServiceRegistry.getInstance();
     const runPolicyManager = runtimeRegistry.get('run_policy_manager');
     if (runPolicyManager?.getPolicy().completion !== 'durable_objective') {
-      excludeTools.push(...DURABLE_OBJECTIVE_TOOLS);
+      excludeTools.push(...COMPLETION_TOOLS);
     }
     const planModeManager = runtimeRegistry.get('plan_mode_manager');
     if (runPolicyManager && !runPolicyManager.isInteractionAvailable()) {
@@ -1754,28 +1758,19 @@ export class Agent {
     // fills the context window. Returns a plain text response with no tool calls,
     // so the loop terminates gracefully on the next processing pass.
     if (!this.turnController.beginModelCall()) {
-      const snapshot = this.turnController.snapshot();
-
-      const registry = ServiceRegistry.getInstance();
-      const runPolicy = registry.get('run_policy_manager')?.getPolicy();
-      const runSupervisor = registry.get('run_supervisor');
-      if (snapshot.terminationReason === 'no_progress') {
+      const { run } = this.invocationState;
+      if (this.turnController.snapshot().terminationReason === 'no_progress') {
         const content = this.getBudgetStopMessage();
-        if (!this.config.isDelegatedAgent && runSupervisor?.isRunning()) await runSupervisor.block(content);
+        if (run) ServiceRegistry.getInstance().get('run_supervisor')?.block(content);
         return { role: 'assistant', content };
       }
-      if (!this.config.isDelegatedAgent && runPolicy?.completion === 'durable_objective' && runSupervisor?.isRunning()) {
+      if (run && !run.outcome) {
+        // The run goes on with a fresh budget. The limit on calls without progress still applies.
         this.turnController.rollover();
-        await runSupervisor.rolloverEpoch(snapshot.terminationReason ?? 'round_trip_budget');
         await this.checkAutoCompaction();
-        if (this.turnController.beginModelCall()) {
-          logger.info('[AGENT]', this.instanceId, 'Rolled durable objective into a new safety-budget epoch');
-        } else {
-          await runSupervisor.block('Unable to begin a new safety-budget epoch');
-          return { role: 'assistant', content: 'The durable objective could not start a new execution epoch.', error: true };
-        }
+        this.turnController.beginModelCall();
+        logger.info('[AGENT]', this.instanceId, 'Renewed the safety budget of the run');
       } else {
-
         // Explain once. Any of the turn's many continuation/retry paths can
         // re-enter here after the budget trips; without this guard each one
         // appends another copy of the same notice.
@@ -2184,7 +2179,7 @@ export class Agent {
       const reason = response.error_message || response.content || 'Non-retryable model endpoint error';
       this.recordTurnFailure(reason);
       if (!this.config.isDelegatedAgent) {
-        await ServiceRegistry.getInstance().get('run_supervisor')?.block(
+        ServiceRegistry.getInstance().get('run_supervisor')?.block(
           response.content || response.error_message || 'Non-retryable model endpoint error'
         );
       }
@@ -2268,21 +2263,18 @@ export class Agent {
     if (context.getTerminalResponse?.() !== undefined) return result;
 
     if (!this.config.isDelegatedAgent && result.trim()) {
-      const registry = ServiceRegistry.getInstance();
-      const supervisor = registry.get('run_supervisor');
-      const policy = registry.get('run_policy_manager')?.getPolicy();
+      const { run } = this.invocationState;
       const todoBaseline = new Set(this.invocationState.todoBaselineIds);
-      const unfinishedTodos = registry.get('todo_manager')
+      const unfinishedTodos = ServiceRegistry.getInstance().get('todo_manager')
         ?.getTodos()
         .filter(todo => todo.status !== 'completed' && !todoBaseline.has(todo.id)) ?? [];
       const decision = decideContinuation({
-        durableObjective: policy?.completion === 'durable_objective' && supervisor?.isRunning(),
+        unreportedObjective: run && !run.outcome,
         unfinishedWork: unfinishedTodos.length > 0
           && this.invocationState.unfinishedWorkContinuations < AGENT_CONFIG.MAX_UNFINISHED_WORK_CONTINUATIONS,
       });
-      if (supervisor && decision === 'objective') {
-        await supervisor.recordProgress(result);
-        this.conversationManager.addMessage(createActiveObjectiveReminder(supervisor.getActiveRun()!));
+      if (run && decision === 'objective') {
+        this.conversationManager.addMessage(createObjectiveReminder(run.objective));
         const continuation = await this.getLLMResponse(executionContext);
         return await this.processLLMResponse(continuation, executionContext);
       }
@@ -2356,7 +2348,7 @@ export class Agent {
         },
       });
 
-      await ServiceRegistry.getInstance().get('run_supervisor')?.block(message);
+      ServiceRegistry.getInstance().get('run_supervisor')?.block(message);
       return message;
     }
 
@@ -2401,17 +2393,11 @@ export class Agent {
   }
 
   private buildResponseContext(executionContext: AgentExecutionContext): ResponseContext {
-    const registry = ServiceRegistry.getInstance();
-    const supervisor = !this.config.isDelegatedAgent
-      && registry.get('run_policy_manager')?.getPolicy().completion === 'durable_objective'
-      ? registry.get('run_supervisor') : undefined;
-    const runId = supervisor?.getActiveRun()?.runId;
+    const { run } = this.invocationState;
     return {
       getTerminalResponse: () => {
         if (this.turnController.isBudgetExhausted()) return this.getBudgetStopMessage();
-        const run = supervisor?.getActiveRun();
-        if (!runId || run?.runId !== runId) return undefined;
-        const outcome = run.outcome;
+        const outcome = run?.outcome;
         switch (outcome?.kind) {
           case 'completed': return outcome.summary;
           case 'blocked':

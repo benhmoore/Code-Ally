@@ -95,11 +95,6 @@ export class McpSetupTool extends BaseTool {
     return commandLine([args.command, ...rest]);
   }
 
-  /** A failed remote setup is rolled back. A local command may have had other effects. */
-  effectOutcomeFor(args: Record<string, any>, result: ToolResult): 'succeeded' | 'failed' | 'unknown' {
-    return !result.success && args.url ? 'failed' : super.effectOutcomeFor(args, result);
-  }
-
   getFunctionDefinition(): FunctionDefinition {
     const strings = (description: string) => ({ type: 'array' as const, items: { type: 'string' as const }, description });
     return {

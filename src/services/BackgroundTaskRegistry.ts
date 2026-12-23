@@ -46,7 +46,7 @@ export interface BackgroundTask {
   error: string | null;
   /** Whether completion should auto-wake the idle main agent */
   watched: boolean;
-  /** Whether durable completion must wait for settlement and result delivery */
+  /** Whether a run may only complete after this settled and its result was delivered */
   blocksCompletion: boolean;
   /** A settled result remains pending independently of auto-wake preferences. */
   resultPending: boolean;
@@ -232,8 +232,8 @@ export class BackgroundTaskRegistry {
    *
    * Consumption and wake acknowledgement are one lifecycle transition. Keeping
    * them together prevents a completed result from being marked consumed while
-   * a stale UI wake remains queued, which could otherwise race durable
-   * completion and restart an already-completed objective.
+   * a stale UI wake remains queued, which could otherwise race the
+   * completion of a run and wake an agent whose objective is complete.
    */
   drainCompletedAgentResults(ownerId?: string): BackgroundAgentTask[] {
     const tasks = this.agentManager.drainCompletedResults(ownerId);

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry, ScopedServiceRegistryProxy } from '@services/ServiceRegistry.js';
 import type { ParameterSchema, ToolExecutionContext, ToolResult } from '@shared/index.js';
+import { capabilitiesOnlyRead } from '../ToolCapability.js';
 import { StructuredOutputTool, STRUCTURED_OUTPUT_TOOL } from '../StructuredOutputTool.js';
 
 const SCHEMA: ParameterSchema = {
@@ -61,7 +62,7 @@ describe('StructuredOutputTool', () => {
 
   it('needs no confirmation and reports no effect', () => {
     expect(tool.requiresConfirmation(VALID)).toBe(false);
-    expect(tool.effectFor(VALID)).toBe('read_only');
+    expect(capabilitiesOnlyRead(tool.capabilitiesFor(VALID))).toBe(true);
   });
 
   it('stores a payload that matches the schema', async () => {

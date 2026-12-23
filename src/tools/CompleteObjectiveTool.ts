@@ -10,11 +10,11 @@ interface CompleteObjectiveArgs {
   remaining_risks?: string[];
 }
 
-/** Structured terminal claim for automatic, durable objectives. */
+/** Ends a run that goes on until its completion is reported. */
 export class CompleteObjectiveTool extends BaseTool {
   readonly name = 'complete-objective';
   readonly description =
-    'Mark the durable objective complete only after all required work, background dependencies, todos, and verification are finished. Ordinary prose does not complete an automatic run.';
+    'Report the objective of this run as complete, only after all required work, background tasks, todos, and verification are finished. Ordinary prose does not end the run.';
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
   readonly mainAgentOnly = true;
   readonly visibleInChat = false;
@@ -53,21 +53,21 @@ export class CompleteObjectiveTool extends BaseTool {
   protected async executeImpl(args: CompleteObjectiveArgs): Promise<ToolResult> {
     const supervisor = ServiceRegistry.getInstance().get('run_supervisor');
     if (!supervisor) return this.formatErrorResponse('RunSupervisor is unavailable', 'system_error');
-    const result = await supervisor.claimComplete({
+    const blockers = supervisor.complete({
       summary: args.summary,
       evidence: args.evidence ?? [],
       remainingRisks: args.remaining_risks ?? [],
     });
-    if (!result.accepted) {
+    if (blockers.length) {
       return this.formatErrorResponse(
-        `Completion rejected: ${result.blockers.join('; ')}`,
+        `Completion rejected: ${blockers.join('; ')}`,
         'validation_error',
         'Finish the listed work before claiming completion.',
-        { blockers: result.blockers }
+        { blockers }
       );
     }
     return this.formatSuccessResponse({
-      content: 'Durable objective accepted as complete.',
+      content: 'Objective accepted as complete.',
       summary: args.summary,
       evidence: args.evidence ?? [],
       remaining_risks: args.remaining_risks ?? [],

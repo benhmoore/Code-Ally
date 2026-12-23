@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatDateTime, formatDuration, formatElapsed, formatRelativeTime } from '../time.js';
+import { formatDuration, formatElapsed, formatRelativeTime } from '../time.js';
 
 describe('time', () => {
   describe('formatDuration', () => {
@@ -113,11 +113,7 @@ describe('time', () => {
     });
   });
 
-  it('writes a date out', () => {
-    expect(formatDateTime(new Date(2026, 11, 24, 9, 5))).toBe('Dec 24, 2026, 09:05');
-  });
-
-  it.each([formatDateTime, formatRelativeTime])('says so when there is no date', format => {
-    expect(format('not a date')).toBe('unknown date');
+  it('says so when there is no date', () => {
+    expect(formatRelativeTime('not a date')).toBe('unknown date');
   });
 });

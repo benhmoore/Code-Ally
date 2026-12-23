@@ -95,7 +95,7 @@ const guidance =
   'Pending calls have not run. Do not repeat or bypass them. Continue reads, task tracking and edits to files the pending calls do not use. Hold edits that a pending command should not include. Withdraw obsolete calls with cancel-approval. Otherwise end the response without tool calls to wait for results.';
 
 /** One per orchestrator. A prompt suspends the original invocation, including
- * its prepared preview and journal lease. Only the owning turn can resume it. */
+ * its prepared preview. Only the owning turn can resume it. */
 export class ApprovalQueue {
   private readonly pending = new Set<Pending>();
   private changed = latch<void>();

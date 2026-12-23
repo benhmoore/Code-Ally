@@ -48,8 +48,8 @@ import { checkFinding, displayRecord, renderToolResult, resolveDisplayContent, t
 import { FormCancelledError } from '../services/FormManager.js';
 import { FileInteractionTracker } from '../services/FileInteractionTracker.js';
 import type { BaseTool } from '../tools/BaseTool.js';
-import { RunPersistenceError } from '../services/RunSupervisor.js';
-import type { RunExecution } from '../services/RunExecution.js';
+import { capabilitiesOnlyRead } from '../tools/ToolCapability.js';
+import type { Run } from '../services/RunSupervisor.js';
 
 function snapshotToolArguments(args: Record<string, any>): Record<string, any> {
   const copy = structuredClone(args);
@@ -68,7 +68,7 @@ const MAX_TARGET_LENGTH = 500;
 
 /** Work that no waiting call can depend on. */
 const isHarmless = (tool: BaseTool, args: Record<string, unknown>) =>
-  tool.effectFor(args) === 'read_only' || (TOOL_NAMES.TODO_MANAGEMENT_TOOLS as readonly string[]).includes(tool.name);
+  capabilitiesOnlyRead(tool.capabilitiesFor(args)) || (TOOL_NAMES.TODO_MANAGEMENT_TOOLS as readonly string[]).includes(tool.name);
 
 /**
  * Safe tools that can run concurrently
@@ -138,6 +138,8 @@ export class ToolOrchestrator {
   >();
   private parentCallId?: string; // Parent context for nested agents
   private cycleDetectionResults: Map<string, CycleInfo> = new Map();
+  /** The run the current calls belong to. Once it has ended, those that are left do not start. */
+  private run?: Run;
 
   /**
    * Orchestrator-originated guidance (runtime status,
@@ -294,6 +296,7 @@ export class ToolOrchestrator {
 
     // Store cycles for later use in result formatting
     this.cycleDetectionResults = cycles || new Map();
+    this.run = ServiceRegistry.getInstance().get('run_supervisor')?.active;
 
     const outputBudget = this.createBatchOutputBudget(toolCalls);
 
@@ -455,7 +458,6 @@ export class ToolOrchestrator {
         }
 
         if (settledResult.status === 'rejected') {
-          if (settledResult.reason instanceof RunPersistenceError) throw settledResult.reason;
           // Check if this is a permission denial
           if (isPermissionDeniedError(settledResult.reason)) {
             logger.debug('[TOOL_ORCHESTRATOR] Permission denied in concurrent execution, stopping group');
@@ -601,15 +603,6 @@ export class ToolOrchestrator {
       // Return results (filter out any nulls that shouldn't exist but TypeScript requires)
       return successfulResults.filter((r): r is ToolResult => r !== null);
     } catch (error) {
-      if (error instanceof RunPersistenceError) {
-        this.emitEvent({
-          id: groupId,
-          type: ActivityEventType.TOOL_CALL_END,
-          timestamp: Date.now(),
-          parentId: this.parentCallId,
-          data: { groupExecution: true, toolCount: toolCalls.length, success: false, error: error.message },
-        });
-      }
       // Emit error event (with parent context if nested)
       this.emitEvent({
         id: groupId,
@@ -875,10 +868,7 @@ export class ToolOrchestrator {
     let validationFailed = false; // Track if validation failed (already emitted TOOL_CALL_END)
     let hookBlocked = false; // Track if a PreToolUse hook blocked (already emitted TOOL_CALL_END)
     let executionStartTime: number | undefined; // Track execution start time for session persistence
-    let journaledEffect: ReturnType<BaseTool['effectFor']> | undefined;
-    let toolResultObserved = false;
-    let toolExecutionAdmitted = false;
-    let runExecution: RunExecution | undefined;
+    const { run } = this;
     const scopedRegistry = this.agent.getScopedRegistry?.();
     const executionContext: ToolExecutionContext = {
       ...(scopedRegistry ? { registryScope: scopedRegistry } : {}),
@@ -899,7 +889,10 @@ export class ToolOrchestrator {
         result = previous;
         return result;
       }
-      runExecution = ServiceRegistry.getInstance().get('run_supervisor')?.acquireExecution();
+      if (run?.outcome) {
+        result = createStructuredError('The run has ended, so this call was not made.', 'interrupted', toolName, args);
+        return result;
+      }
       // The run's disallow list is a refusal, not a confirmation gate, so it is
       // evaluated for every call. Tools that never require confirmation never
       // reach the permission manager, and withholding a schema does not stop a
@@ -1095,25 +1088,15 @@ export class ToolOrchestrator {
         if (this.agent.getTurnInterruptionSignal?.()?.aborted || this.agent.getToolAbortSignal()?.aborted ||
           this.toolManager.getTool(toolName) !== tool ||
           process.cwd() !== approvalDirectory ||
-          (runExecution && (!registry.get('run_supervisor')?.isRunning() ||
-            registry.get('run_supervisor')?.getActiveRun()?.runId !== runExecution.runId)) ||
+          run?.outcome ||
           (plan?.isActive() && !plan.isToolAllowed(toolName))) {
           result = createStructuredError('The approved operation is no longer current.', 'interrupted', toolName);
           return result;
         }
       }
 
-      if (tool) {
-        journaledEffect = tool.effectFor(args);
-        await runExecution?.toolPrepared(id, toolName, journaledEffect, args);
-      }
-
       // Emit execution start event (timer starts NOW, after permission granted or if no permission needed)
       executionStartTime = Date.now();
-      if (journaledEffect) {
-        await runExecution?.toolStarted(id, toolName, journaledEffect);
-      }
-      toolExecutionAdmitted = true;
       this.emitEvent({
         id,
         type: ActivityEventType.TOOL_EXECUTION_START,
@@ -1137,7 +1120,6 @@ export class ToolOrchestrator {
         this.agent.getAgentName(), // scope duplicate detection by agent
         executionContext
       );
-      toolResultObserved = true;
       if (tool) this.activateTools(tool.companionTools(result));
 
       // PostToolUse hooks cannot undo the call. Whatever they say, block
@@ -1152,11 +1134,6 @@ export class ToolOrchestrator {
         if (notes.length > 0) {
           result.content = [result.content, ...notes].filter(Boolean).join('\n\n');
         }
-      }
-
-      if (journaledEffect && toolExecutionAdmitted) {
-        const outcome = tool?.effectOutcomeFor(args, result) ?? (result.success ? 'succeeded' : 'unknown');
-        await runExecution?.toolFinished(id, toolName, journaledEffect, outcome, result.error);
       }
 
       // Store execution start time for session persistence
@@ -1196,13 +1173,6 @@ export class ToolOrchestrator {
         }
       }
     } catch (error) {
-      // A journal failure is an execution-infrastructure fault, not evidence
-      // that the tool failed. Never reclassify an observed effect or attempt
-      // another journal write through the same failed persistence boundary.
-      if (error instanceof RunPersistenceError) {
-        if (!toolResultObserved) result = createStructuredError(error.message, 'system_error', toolName, args);
-        throw error;
-      }
       if (gate.signal.reason instanceof ApprovalWithdrawn) {
         result = createStructuredError(gate.signal.reason.message, 'approval_cancelled', toolName);
         return result;
@@ -1283,11 +1253,6 @@ export class ToolOrchestrator {
         result = createStructuredError(formatError(error), 'system_error', toolName, args);
       }
 
-      if (journaledEffect && toolExecutionAdmitted) {
-        const outcome = tool?.effectOutcomeFor(args, result) ?? (result.success ? 'succeeded' : 'unknown');
-        await runExecution?.toolFinished(id, toolName, journaledEffect, outcome, formatError(error));
-      }
-
       // Store execution start time for session persistence (error case)
       if (executionStartTime !== undefined) {
         (result as any)._executionStartTime = executionStartTime;
@@ -1325,11 +1290,7 @@ export class ToolOrchestrator {
           });
         }
       } finally {
-        try {
-          tool?.releasePreparedInvocation?.(args);
-        } finally {
-          await runExecution?.release();
-        }
+        tool?.releasePreparedInvocation?.(args);
       }
     }
 

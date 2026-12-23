@@ -112,34 +112,6 @@ export abstract class BaseTool {
     return false;
   }
 
-  /** Recovery contract used by the durable run journal. */
-  effectFor(args: Record<string, any>): 'read_only' | 'idempotent' | 'non_idempotent' | 'reconcilable' {
-    const capabilities = this.capabilitiesFor(args);
-    if (
-      capabilities.includes(ToolCapability.ShellExec) ||
-      capabilities.includes(ToolCapability.RemoteEffect) ||
-      capabilities.includes(ToolCapability.ProcessControl)
-    ) {
-      return 'non_idempotent';
-    }
-    if (capabilities.includes(ToolCapability.FsWrite)) return 'reconcilable';
-    if (capabilities.includes(ToolCapability.AppStateWrite)) return 'idempotent';
-    return 'read_only';
-  }
-
-  /**
-   * Classify the observed outcome for durable-run recovery.
-   *
-   * A failed non-idempotent operation is unknown by default because a remote
-   * or process-level failure may arrive after the effect was applied. Tools
-   * may narrow a structured failure to `failed` when they directly observed a
-   * definitive outcome.
-   */
-  effectOutcomeFor(args: Record<string, any>, result: ToolResult): 'succeeded' | 'failed' | 'unknown' {
-    if (result.success) return 'succeeded';
-    return this.effectFor(args) === 'non_idempotent' ? 'unknown' : 'failed';
-  }
-
   /**
    * Whether an invocation must be confirmed by the user.
    *

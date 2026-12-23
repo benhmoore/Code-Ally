@@ -6,15 +6,12 @@ import { createBuiltInTools } from '../tools/createBuiltInTools.js';
 import {
   getRuntimeToolEligibilityExclusions,
   selectRuntimeToolSurface,
-  DURABLE_OBJECTIVE_TOOLS,
+  COMPLETION_TOOLS,
   type RuntimeToolSelectionContext,
 } from '../tools/runtimeToolSelection.js';
 import { toolSchemaBudget } from '../agent/context/ContextBudget.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import type { Config, FunctionDefinition } from '../types/index.js';
-
-/** Tools hidden from an interactive root agent by the durable-run policy. */
-const DURABLE_ROOT_EXCLUSIONS = DURABLE_OBJECTIVE_TOOLS;
 
 /**
  * Produce the same built-in schemas an interactive root Ally receives.
@@ -49,7 +46,7 @@ export function createRuntimeAvailableToolDefinitions(
   const stream = new ActivityStream();
   const manager = new ToolManager(createBuiltInTools(stream, config));
   return manager.getFunctionDefinitions([
-    ...DURABLE_ROOT_EXCLUSIONS,
+    ...COMPLETION_TOOLS,
     ...getRuntimeToolEligibilityExclusions(context),
   ]);
 }

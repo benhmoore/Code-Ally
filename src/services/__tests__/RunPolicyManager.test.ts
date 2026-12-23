@@ -12,7 +12,7 @@ describe('RunPolicyManager', () => {
     expect(manager.isInteractionAvailable()).toBe(false);
   });
 
-  it('preserves an explicit durable completion contract across UI auto-allow toggles', () => {
+  it('still asks for a reported completion after UI auto-allow toggles', () => {
     const manager = new RunPolicyManager({
       interaction: 'human',
       execution: 'terminal',

@@ -1,10 +1,9 @@
-/** The surfaces of work in progress: background commands, todos, memories and objectives. */
+/** The surfaces of work in progress: background commands, todos and memories. */
 import { describe, expect, it, vi } from 'vitest';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityEventType } from '@shared/index.js';
 import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { memoryPage } from '../memory.js';
-import { objectivesPage } from '../objectives.js';
 import { processesPage } from '../processes.js';
 import { todosPage } from '../todos.js';
 import { exitPage } from '../exit.js';
@@ -119,31 +118,5 @@ describe('memory', () => {
     body = record.body;
     await at.choose('confirm');
     expect(remove).toHaveBeenCalledWith('work');
-  });
-});
-
-describe('objectives', () => {
-  const item = { runId: 'run-1', objective: 'Review changes', status: 'blocked', updatedAt: 123, nextAction: 'Read notes' };
-
-  it('resumes one after a review and says how to continue', async () => {
-    const resumeRun = vi.fn(async () => item);
-    const at = walk(objectivesPage(contextOf({ run_supervisor: { listResumableRuns: async () => [item], resumeRun } })));
-    await at.choose('run-1');
-    expect(await at.page()).toMatchObject({ title: 'Resume this objective?', body: { text: 'Review changes\n\nNext step: Read notes' } });
-    await at.choose('cancel');
-    expect(resumeRun).not.toHaveBeenCalled();
-    await at.choose('run-1', 'confirm');
-    expect(resumeRun).toHaveBeenCalledExactlyOnceWith('run-1');
-    const shown = await at.page();
-    expect(JSON.stringify([shown, at.notices])).toMatch(/message/i);
-  });
-
-  it('needs another review when the objective changed', async () => {
-    const resumeRun = vi.fn();
-    const listResumableRuns = vi.fn().mockResolvedValueOnce([item]).mockResolvedValueOnce([item]).mockResolvedValue([{ ...item, nextAction: 'Delete notes' }]);
-    const at = walk(objectivesPage(contextOf({ run_supervisor: { listResumableRuns, resumeRun } })));
-    await at.choose('run-1', 'confirm');
-    expect(await at.problem()).toContain('changed in the meantime');
-    expect(resumeRun).not.toHaveBeenCalled();
   });
 });

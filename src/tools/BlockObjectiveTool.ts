@@ -4,11 +4,11 @@ import type { FunctionDefinition, ToolResult } from '../types/index.js';
 import type { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 
-/** Explicit terminal state for a durable objective with no safe automatic path. */
+/** Ends a run that cannot go on without a person. */
 export class BlockObjectiveTool extends BaseTool {
   readonly name = 'block-objective';
   readonly description =
-    'Stop a durable objective as blocked only when no safe automatic alternative remains, configuration/authentication is permanently invalid, or an unsafe side effect has an unknown outcome.';
+    'Stop this run as blocked, only when no safe automatic alternative remains or configuration/authentication is permanently invalid.';
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
   readonly mainAgentOnly = true;
   readonly visibleInChat = false;
@@ -37,7 +37,7 @@ export class BlockObjectiveTool extends BaseTool {
   protected async executeImpl(args: { reason: string }): Promise<ToolResult> {
     const supervisor = ServiceRegistry.getInstance().get('run_supervisor');
     if (!supervisor) return this.formatErrorResponse('RunSupervisor is unavailable', 'system_error');
-    await supervisor.block(args.reason);
-    return this.formatSuccessResponse({ content: 'Durable objective marked blocked.', reason: args.reason });
+    supervisor.block(args.reason);
+    return this.formatSuccessResponse({ content: 'Objective marked as blocked.', reason: args.reason });
   }
 }

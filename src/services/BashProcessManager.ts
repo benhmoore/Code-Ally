@@ -132,7 +132,7 @@ export interface ProcessInfo {
   exitSignal: NodeJS.Signals | null;
   /** Signal requested through killProcess while termination is in flight */
   terminationSignal: NodeJS.Signals | null;
-  /** Whether this background process is an explicit durable-objective dependency */
+  /** Whether a run may only complete after this process ended */
   blocksCompletion: boolean;
   /** Unix timestamp when process exited (null while running) */
   exitTime: number | null;

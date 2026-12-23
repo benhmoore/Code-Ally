@@ -8,7 +8,6 @@ import { helpPage } from './help.js';
 import { instructionsPage, projectInstructionsPage } from './instructions.js';
 import { addServerPage, mcpPage } from './mcp.js';
 import { memoryPage } from './memory.js';
-import { objectivesPage } from './objectives.js';
 import { processesPage } from './processes.js';
 import { projectPage } from './project.js';
 import { rewindPage } from './rewind.js';
@@ -29,7 +28,6 @@ export function surfacePages(request: OpenRequest, context: SurfaceContext): rea
     case 'memory': return [memoryPage(context)];
     case 'todos': return [todosPage(context)];
     case 'processes': return [processesPage(context)];
-    case 'objectives': return [objectivesPage(context)];
     case 'rewind': return [rewindPage(context)];
     case 'undo': return [undoPage(context)];
     case 'setup': return [setupPage(context)];

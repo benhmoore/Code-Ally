@@ -45,7 +45,7 @@ Every turn ends with exactly one `result`.
   by `--disallowed-tools` is absent from it.
 - `subtype` is `success` for a completed outcome, `error_during_execution` for
   a turn stopped by an interrupt, and `error` otherwise.
-- `outcome` is the run supervisor's typed outcome, untouched.
+- `outcome` says how the run ended, as in [Exit codes](#exit-codes).
 - A completed `outcome` retains the submitted `summary`, optional `evidence`,
   and optional `remainingRisks`. These describe the agent's claim, not an
   independent certification that the work is correct.

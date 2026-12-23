@@ -56,10 +56,8 @@ it.each(['allow', 'ask', 'deny'] as const)(
     const tool = {
       runPreview: async () => {},
       requiresConfirmation: () => true,
-      effectFor: () => undefined,
       capabilitiesFor: () => [],
       getFunctionDefinition: () => ({ function: { parameters: { type: 'object', properties: {} } } }),
-      effectOutcomeFor: () => 'succeeded',
       getShellCommand: () => undefined,
       formatSubtext: () => null,
     };

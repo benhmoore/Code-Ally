@@ -26,8 +26,7 @@ function buildOrchestrator(executeTool: ReturnType<typeof vi.fn>) {
     getTool: () => ({
       runPreview: vi.fn(),
       requiresConfirmation: () => false, companionTools: () => [],
-      effectFor: () => undefined,
-      effectOutcomeFor: () => 'succeeded',
+      capabilitiesFor: () => [],
     }),
     executeTool,
     validateBeforePermission: vi.fn(),

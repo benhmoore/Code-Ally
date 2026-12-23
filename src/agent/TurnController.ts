@@ -78,7 +78,7 @@ export class TurnController {
     if (this.progressFingerprints.has(fingerprint)) return false;
     this.progressFingerprints.add(fingerprint);
     // A turn is already bounded by its execution budget; retain enough history
-    // to reject repeated successful reads throughout several execution epochs.
+    // to reject repeated successful reads throughout several budgets.
     if (this.progressFingerprints.size > 4096) this.progressFingerprints.delete(this.progressFingerprints.values().next().value!);
     this.callsWithoutProgress = 0;
     return true;
@@ -113,7 +113,7 @@ export class TurnController {
     this.toolCalls += Math.max(0, count);
   }
 
-  /** Begin a fresh safety-budget epoch without ending the durable objective. */
+  /** Begin a fresh safety budget without ending the run. */
   rollover(): void {
     this.modelCalls = 0;
     this.toolCalls = 0;

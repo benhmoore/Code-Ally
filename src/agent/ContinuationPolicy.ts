@@ -11,7 +11,7 @@ export interface ContinuationInputs {
   terminal?: boolean;
   unmetRequirements?: boolean;
   hasToolCalls?: boolean;
-  durableObjective?: boolean;
+  unreportedObjective?: boolean;
   unfinishedWork?: boolean;
 }
 
@@ -19,7 +19,7 @@ export function decideContinuation(input: ContinuationInputs): ContinuationDecis
   if (input.terminal) return 'terminal';
   if (input.hasToolCalls) return 'tools';
   if (input.unmetRequirements) return 'requirements';
-  if (input.durableObjective) return 'objective';
+  if (input.unreportedObjective) return 'objective';
   if (input.unfinishedWork) return 'unfinished_work';
   return 'complete';
 }

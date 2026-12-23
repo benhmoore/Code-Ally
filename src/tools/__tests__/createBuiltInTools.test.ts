@@ -10,7 +10,7 @@ describe('createBuiltInTools', () => {
 
     expect(tools.map(tool => tool.name)).toEqual([
       'bash', 'bash-output', 'kill-shell', 'terminal', 'cancel-agent', 'wait', 'watch',
-      'complete-objective', 'objective-state', 'block-objective', 'reconcile-effect', 'read', 'read-checkpoint', 'read-history', 'write',
+      'complete-objective', 'block-objective', 'read', 'read-checkpoint', 'read-history', 'write',
       'apply-patch', 'glob', 'grep', 'ls', 'tool-search', 'tree', 'agent',
       'list-models', 'send-message', 'cleanup-call', 'todo-write', 'sessions',
       'lint', 'format', 'stage-changes', 'ask-user-question', 'web-fetch', 'web-search',
@@ -22,7 +22,7 @@ describe('createBuiltInTools', () => {
   it('produces the expected interactive Ally schema surface', () => {
     const manager = new ToolManager(createBuiltInTools(new ActivityStream(), DEFAULT_CONFIG));
     const definitions = manager.getFunctionDefinitions(
-      ['complete-objective', 'objective-state', 'block-objective', 'reconcile-effect'],
+      ['complete-objective', 'block-objective'],
     );
 
     expect(definitions).toHaveLength(35);

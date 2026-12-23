@@ -107,11 +107,6 @@ export function getProjectPlansDir(projectDir: string = process.cwd()): string {
   return join(getProjectDataDir(projectDir), 'plans');
 }
 
-/** Durable execution journals for project-scoped objectives. */
-export function getProjectRunsDir(projectDir: string = process.cwd()): string {
-  return join(getProjectDataDir(projectDir), 'runs');
-}
-
 /**
  * Project instruction filenames, in order of precedence (highest first).
  *

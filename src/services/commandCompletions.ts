@@ -77,9 +77,6 @@ const COMPLETERS: Record<CompletionSource, Completer> = {
     return containing(typed, groupModels(await discover(config, undefined, API_TIMEOUTS.OLLAMA_MODEL_LIST_TIMEOUT))
       .map(([value, names]) => ({ value, description: names.join(', ') })));
   },
-  objective: async (typed, { registry }) =>
-    containing(typed, (await registry.get('run_supervisor')?.listResumableRuns() ?? [])
-      .map(({ runId, objective, status }) => ({ value: objective, insertText: runId, description: status }))),
   path: (typed, context) => {
     // Files that Ally touched come first, until a path is typed.
     const recent = /[/\\]|^[.~]/.test(typed) ? [] : recentFiles(typed, context.registry);
