@@ -70,7 +70,8 @@ it('names what Enter does with the selected row, and nothing while it would do n
   };
   await vi.waitFor(() => expect(f.frame()).toContain('↑↓ move · enter allow · shift+tab mode (Auto) · esc deny'));
   await press('\x1b[B', 'enter deny');
-  await press('\x1b[B', '↑↓ move · shift+tab mode');
+  await press('\x1b[H', 'enter allow');
+  await press('\x1b[F', '↑↓ move · shift+tab mode');
   await press('use yarn', 'enter send');
 });
 

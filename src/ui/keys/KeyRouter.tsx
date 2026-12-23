@@ -85,11 +85,11 @@ class Router {
     return this.reachable().find(scope => binds(scope, chord) && this.in(scope).length > 0);
   }
 
-  /** Whether a chord gets as far as a scope: nothing ahead has a meaning for it or covers the scope. */
+  /** Whether a chord gets to an owner in a scope: nothing ahead has a meaning for it or covers the scope. */
   reaches(scope: Scope, chord: string): boolean {
     const reachable = this.reachable();
     const place = reachable.indexOf(scope);
-    return place >= 0 && !reachable.slice(0, place).some(ahead => binds(ahead, chord) && this.in(ahead).length > 0);
+    return place >= 0 && this.in(scope).length > 0 && !reachable.slice(0, place).some(ahead => binds(ahead, chord) && this.in(ahead).length > 0);
   }
 
   private in(scope: Scope): Registration[] {

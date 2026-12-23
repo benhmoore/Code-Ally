@@ -67,6 +67,14 @@ describe('questions', () => {
     expect(hints(press.frame())).toBe('enter submit · space toggle · esc cancel');
   });
 
+  it('offer Space only where it chooses something', async () => {
+    const { press } = ask(questions([{ header: 'Checks', question: 'Which?', options: THREE, multiSelect: true }]));
+    await press(KEY.up);
+    expect(hints(press.frame())).toContain('space toggle');
+    await press('\x1b[F');
+    expect(hints(press.frame())).toBe('↑↓ move · enter submit · esc cancel');
+  });
+
   it('show a custom answer and give its text, not the row it was typed on', async () => {
     const { press, onAnswer } = ask(questions([
       { header: 'Colour', question: 'Which colour?', options: THREE }, { header: 'Name', question: 'What name?' },

@@ -365,6 +365,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `grep` context lines between two matches were attributed to the first one,
   which could give them wrong line numbers and count lines Ally never saw, even
   in another file, as read before an edit.
+- Hints name only keys that do something: `pgup history` when there is more to scroll,
+  `enter next` when there is another match, and `space toggle` where Space chooses.
+- Home and End go to the first and last answer of a permission or plan request, as they
+  do in other lists.
 
 ## [0.1.0] - 2025-11-25
 

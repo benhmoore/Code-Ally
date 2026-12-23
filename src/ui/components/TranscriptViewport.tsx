@@ -21,6 +21,8 @@ const NEW_ACTIVITY = 'New activity below';
 const HINT_GAP = 2;
 const BROWSING_HINTS = [hint('transcript', ['pageUp', 'pageDown']), hint('browsing', 'latest')];
 const FIND_HINTS = [hint('search', 'next'), hint('search', 'close')];
+/** There is no next one. */
+const FEW_HINTS = FIND_HINTS.slice(1);
 
 interface Anchor {
   key: string;
@@ -80,6 +82,8 @@ export function TranscriptViewport<T extends { key: string }>({
   const matchIndex = Math.max(0, chosen ? matches.findIndex(match => sameMatch(match, chosen)) : 0);
   const match = query ? matches[matchIndex] : undefined;
   const [, remeasured] = useState(0);
+  /** There is more than the window shows, at its latest end. */
+  const [overflows, setOverflows] = useState(false);
   // Written only after layout, so a render sees the previous frame's facts.
   const [memory] = useState(() => ({
     heights: new Map<string, Measurement>(),
@@ -149,6 +153,7 @@ export function TranscriptViewport<T extends { key: string }>({
       else if (windowSize > 8 && heights.slice(-windowSize / 2).reduce((sum, h) => sum + h, 0) >= rows * 2) {
         setWindowSize(size => size / 2);
       }
+      setOverflows(total + active > layout.liveRows);
       memory.newestKey = entries.at(-1)?.key;
     }
     memory.keys = entries.map(entry => entry.key);
@@ -325,7 +330,7 @@ export function TranscriptViewport<T extends { key: string }>({
   useKeys('browsing', action => action === 'latest' && follow(), browsing);
   // Search starts from the composer, so it cannot open behind a dialog that would take its text.
   useKeys('composer', action => action === 'find' && find());
-  useKeys('transcript', action => action === 'pageUp' ? page(-1) : action === 'pageDown' && page(1));
+  useKeys('transcript', action => action === 'pageUp' ? page(-1) : action === 'pageDown' && page(1), browsing || overflows);
 
   const items = entries.slice(start, end).map((entry, offset) => {
     const above = browsing && start + offset < index;
@@ -368,7 +373,7 @@ export function TranscriptViewport<T extends { key: string }>({
           <Text wrap="truncate-start">Find {query}{typing && <Text {...theme.cursor}> </Text>}</Text>
         </Box>
         <Box flexShrink={0}><Text {...theme.muted}>{matches.length ? matchIndex + 1 : 0}/{matches.length}</Text></Box>
-        <Box flexShrink={0}><AmbientHints hints={FIND_HINTS} width={Math.floor(width / 2)}/></Box>
+        <Box flexShrink={0}><AmbientHints hints={matches.length > 1 ? FIND_HINTS : FEW_HINTS} width={Math.floor(width / 2)}/></Box>
       </Box>
     ) : browsing && !held && <Box columnGap={HINT_GAP} width={width} height={1} paddingX={1}>
       {hasNewer && <Box flexShrink={1}><Text {...theme.info} wrap="truncate-end">{NEW_ACTIVITY}</Text></Box>}
