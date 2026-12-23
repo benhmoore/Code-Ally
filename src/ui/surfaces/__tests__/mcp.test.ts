@@ -101,6 +101,9 @@ it('takes the command that starts a server as it would be typed in a shell', asy
   expect((await at.draft())?.fields.value?.error).toBe('Enter a URL or the command that starts the server');
   await at.type('TOKEN=x node /tmp/nothing.js --flag "a b"');
   expect(await at.title()).toBe('Add "mine"?');
+  expect(await at.page()).toMatchObject({ body: { sections: [{ title: 'mine', rows: [
+    { label: 'Command', value: "node /tmp/nothing.js --flag 'a b'" }, { label: 'Environment', value: 'TOKEN' }, { label: 'Settings' },
+  ] }] } });
   await at.choose('save');
   expect(await saved()).toEqual({ mine: { transport: 'stdio', command: 'node', args: ['/tmp/nothing.js', '--flag', 'a b'], env: { TOKEN: 'x' } } });
 });

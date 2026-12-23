@@ -150,10 +150,14 @@ describe('parseServerText', () => {
     ['A=1 B="x y" ./serve', { transport: 'stdio', command: './serve', args: [], env: { A: '1', B: 'x y' } }],
     ['command=npx args=-y,@scope/server', { transport: 'stdio', command: 'npx', args: ['-y', '@scope/server'] }],
     ['{"command": "serve"}', { transport: 'stdio', command: 'serve' }],
+    ['{"mcpServers": {"docs": {"command": "serve"}}}', { transport: 'stdio', command: 'serve' }],
   ])('reads %s', (text, config) => expect(parseServerText(text)).toMatchObject({ ok: true, config }));
 
   it.each([
     ['{"foo":1}', 'Enter a URL or the command that starts the server'],
+    ['{"mcpServers": {"a": {"command": "x"}, "b": {"command": "y"}}}', expect.stringMatching(/^There are 2 servers in it/)],
+    ['https://host.test/mcp --header x', '"https://host.test/mcp --header x" is not a URL'],
+    ['htps://host.test/mcp', 'The URL must start with http:// or https://, not htps:'],
     ['A=1', 'Enter a URL or the command that starts the server'],
     ['node "a b', 'A " is not closed'],
     ['{broken', expect.stringMatching(/^That is not valid JSON/)],

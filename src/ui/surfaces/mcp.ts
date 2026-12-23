@@ -8,7 +8,7 @@ import { MCPServerStatus, type MCPToolDefinition } from '@mcp/types.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { formatError } from '@utils/errorUtils.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
-import { plural, SEPARATOR, joined } from '@utils/format.js';
+import { plural, SEPARATOR } from '@utils/format.js';
 import { commandLine } from '@utils/shellWords.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
 
@@ -153,13 +153,17 @@ function reviewServers(registry: ServiceRegistry, servers: Record<string, MCPSer
   }
   const names = entries.map(([name]) => name).join(', ');
   return page('server', () => ({
-    kind: 'list',
+    kind: 'report',
     title: entries.length === 1 ? `Add "${names}"?` : `Add ${entries.length} servers?`,
     text: 'A server runs with your permissions, so add only servers you trust.',
-    facts: entries.map(([name, config]) => ({
-      label: name,
-      value: joined(config.command ? commandLine([config.command, ...config.args ?? []]) : new URL(config.url!).host, settings(config)),
-    })),
+    // In full, however long: this is what someone agrees to run.
+    body: { sections: entries.map(([name, config]) => ({ title: name, rows: [
+      config.command
+        ? { label: 'Command', value: commandLine([config.command, ...config.args ?? []]) }
+        : { label: 'Host', value: new URL(config.url!).host },
+      ...(config.env ? [{ label: 'Environment', value: Object.keys(config.env).join(', ') }] : []),
+      { label: 'Settings', value: settings(config) },
+    ] })) },
     rows: [
       { id: 'cancel', label: 'Cancel', run: { label: 'cancel', run: async () => ({ to: 'back' }) } },
       { id: 'save', label: 'Add', run: { label: 'add', run: async () => {

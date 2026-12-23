@@ -371,9 +371,18 @@ const KEY_VALUE = /^(command|args|url|transport|type|env|headers?|autoStart|requ
  */
 export function parseServerText(text: string): ParseResult {
   const typed = text.trim();
-  if (/^https?:\/\//i.test(typed)) return parseServerObject({ url: typed });
+  // Another scheme is a URL too, which says that it cannot be used.
+  if (/^[a-z][\w+.-]*:\/\//i.test(typed)) return parseServerObject({ url: typed });
   try {
-    if (typed.startsWith('{')) return parseServerObject(JSON.parse(typed));
+    if (typed.startsWith('{')) {
+      const described = JSON.parse(typed) as Record<string, unknown>;
+      // Documentation gives servers with a name each. This one has its name already.
+      const named = described.mcpServers ?? described.servers;
+      if (typeof named !== 'object' || named === null) return parseServerObject(described);
+      const servers = Object.values(named);
+      return servers.length === 1 ? parseServerObject(servers[0])
+        : { ok: false, errors: [`There are ${servers.length} servers in it. Add them with "Import JSON" in /mcp`], warnings: [] };
+    }
     const words = shellWords(typed);
     if (words[0] && KEY_VALUE.test(words[0])) return parseKeyValuePairs(words);
     const first = words.findIndex(word => !/^[A-Za-z_]\w*=/.test(word));
@@ -424,6 +433,8 @@ export function validateConfig(config: MCPServerConfig): { errors: string[]; war
       errors.push('This type of server needs a URL');
     } else {
       try {
+        // It would encode the spaces and take what was typed after the address for a part of it.
+        if (/\s/.test(url)) throw new TypeError('Invalid URL');
         const parsed = new URL(url);
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
           errors.push(`The URL must start with http:// or https://, not ${parsed.protocol}`);
