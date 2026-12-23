@@ -41,6 +41,7 @@ export const processesCommand: CommandSpec = {
           question: 'Stop this command?',
           effect: 'It is asked to end, and what it has not saved is lost.',
           verb: 'Stop',
+          danger: true,
           details: { text: found.command },
         }, async () => processes.killProcess(id, 'SIGTERM') ? notice('Asked the command to stop') : failure('The command could not be stopped'));
       },

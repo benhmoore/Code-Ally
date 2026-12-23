@@ -7,6 +7,7 @@ import { walk } from './helpers/walk.js';
 const confirmation = () => ({
   question: 'Delete prompt "Release notes"?',
   effect: 'It cannot be recovered.',
+  danger: true,
   verb: 'Delete',
   run: vi.fn(async () => ({ to: 'root' as const, notice: 'Deleted' })),
 });

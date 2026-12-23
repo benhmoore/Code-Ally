@@ -139,7 +139,7 @@ function connectionPage(endpoints: Endpoints, initialName: string, selected?: st
           settingName('api_key'), { secret: true, hint: key ? 'It replaces the saved key' : undefined },
           { label: 'save', run: text => change({ api_key: text }) }) } },
         ...(key ? [{ id: 'forget', label: 'Remove the API key…', danger: true, unavailable: locked, open: { verb: 'review', page: confirm({
-          question: `Remove the API key of "${name}"?`, effect: 'It is deleted from your settings.', verb: 'Remove',
+          question: `Remove the API key of "${name}"?`, effect: 'It is deleted from your settings.', verb: 'Remove', danger: true,
           run: () => change({ api_key: null }),
         }) } }] : []),
         { id: 'toggle', label: entry.disabled ? 'Enable' : 'Disable', unavailable: needed, detail: entry.disabled ? undefined : 'It is also taken off the lists of backups.',
@@ -149,6 +149,7 @@ function connectionPage(endpoints: Endpoints, initialName: string, selected?: st
           question: `Remove connection "${name}"?`,
           effect: 'Its address and key are deleted from your settings.',
           verb: 'Remove',
+          danger: true,
           run: async () => ({ to: 'root', notice: await save(endpoints, name) }),
         }) } },
       ],
@@ -194,7 +195,7 @@ const detailsPage = (endpoints: Endpoints, provider: ModelProvider): PageSource 
       const problem = problemOf(await discoverConnection(entry, signal));
       signal.throwIfAborted();
       return problem
-        ? { to: 'page', page: confirm({ question: `Add "${entry.name}" anyway?`, effect: `${problem}.`, verb: 'Add', run: () => add(entry) }) }
+        ? { to: 'page', page: confirm({ question: `Add "${entry.name}" anyway?`, effect: `${problem}.`, verb: 'Add', danger: false, run: () => add(entry) }) }
         : add(entry);
     } },
   };

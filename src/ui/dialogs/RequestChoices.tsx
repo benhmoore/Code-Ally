@@ -1,5 +1,6 @@
 /** The rows a permission or plan request is answered with. A row may take the text that goes with its answer. */
 import React from 'react';
+import { Text } from 'ink';
 import { truncateAnsiToWidth } from '@utils/terminalText.js';
 import { Clickable } from '../components/Clickable.js';
 import { ERROR_GUTTER, ErrorText } from '../components/ErrorText.js';
@@ -21,6 +22,8 @@ export interface RequestChoice<Id extends string> {
   label: string;
   /** Lower case, for the footer. */
   verb: string;
+  /** It loses something, and is shown in red as the rows of a page are. */
+  danger?: boolean;
   /** It is answered in words. Only the last one can be. */
   takesText?: boolean;
 }
@@ -109,7 +112,9 @@ export function RequestChoices<Id extends string>({ state: { choices, entry, wri
             />
           ) : (
             <SelectionIndicator isSelected={index === entry.option}>
-              {truncateAnsiToWidth((choice.takesText && entry.text.trim()) || choice.label, Math.max(1, width - 2))}
+              <Text {...(choice.danger && theme.danger)}>
+                {truncateAnsiToWidth((choice.takesText && entry.text.trim()) || choice.label, Math.max(1, width - 2))}
+              </Text>
             </SelectionIndicator>
           )}
         </Clickable>

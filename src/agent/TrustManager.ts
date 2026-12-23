@@ -13,6 +13,7 @@ import type { PermissionMode } from '../security/PermissionMode.js';
 import type { PermissionPolicyService, PermissionEvaluation } from '../services/PermissionPolicyService.js';
 import type { PermissionDecision } from '../security/PermissionDecision.js';
 import { editTargets } from '../utils/editTargets.js';
+import type { FileDiff } from '../utils/diffUtils.js';
 import { isProtectedWorkspaceWriteTarget, resolveWorkspaceTarget } from '../security/WorkspaceActionPaths.js';
 
 export interface PermissionContext {
@@ -23,6 +24,8 @@ export interface PermissionContext {
   agentId?: string;
   /** That agent works for Ally, and is not Ally itself. */
   delegated?: boolean;
+  /** What the call would do to files, where that is known. */
+  change?: readonly FileDiff[];
   onDecision?: (decision: PermissionDecision) => void;
   requiresConfirmation: boolean;
   workspaceRoot: string;
@@ -413,7 +416,7 @@ export class TrustManager {
     explanation?: PermissionDecision['explanation'],
     onPrompt?: PermissionContext['onPrompt'],
     workspaceRoot = process.cwd(),
-    asking?: Pick<PermissionContext, 'agentId' | 'delegated'>
+    asking?: Pick<PermissionContext, 'agentId' | 'delegated' | 'change'>
   ): Promise<boolean> {
     // Detect command sensitivity tier
     const tier = this.getCommandSensitivity(toolName, path);
@@ -616,7 +619,7 @@ export class TrustManager {
     explanation?: PermissionDecision['explanation'],
     onPrompt?: PermissionContext['onPrompt'],
     workspaceRoot = process.cwd(),
-    asking?: Pick<PermissionContext, 'agentId' | 'delegated'>
+    asking?: Pick<PermissionContext, 'agentId' | 'delegated' | 'change'>
   ): Promise<PermissionChoice> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
@@ -680,6 +683,7 @@ export class TrustManager {
           decisionReason,
           explanation,
           options,
+          change: asking?.change,
           delegated: asking?.delegated,
           agentId: asking?.agentId,
         },

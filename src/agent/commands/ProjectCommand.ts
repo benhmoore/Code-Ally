@@ -47,6 +47,7 @@ export const projectCommand: CommandSpec = {
           question: 'Remove ALLY.md?',
           effect: `${displayPath(file)} is deleted from this project.`,
           verb: 'Remove',
+          danger: true,
         }, async () => {
           await rm(file);
           return notice(`Removed ${displayPath(file)}`);

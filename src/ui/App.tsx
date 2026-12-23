@@ -249,6 +249,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       ownerId={`${foregroundAgentId}:${foregroundAgent.getInstanceId()}`}
       source={conversationSource}
       hidden={dialogs.requests[0] !== undefined && isWaiting(dialogs.requests[0])}
+      asked={dialogs.requests.length > 0}
       activityStream={isChildSelected ? foregroundAgent.getActivityStream() : undefined}
       child={isChildSelected}
       hasDraft={!prompt.isEmpty}
@@ -293,6 +294,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         )}
         agents={backgroundAgents}
         modelClient={foregroundAgent.getModelClient()}
+        config={effectiveConfig}
         permissionMode={permission.effectiveMode}
         requestedPermissionMode={state.config.permission_mode}
         onPermissionModeCycle={() => permission.cycle(true)}

@@ -12,6 +12,7 @@ export const clearCommand: CommandSpec = {
       question: 'Clear this conversation?',
       effect: 'Its saved history is deleted for good.',
       verb: 'Clear',
+      danger: true,
     }, async () => {
       // It is saved before the view is emptied, so a failure leaves both as they are.
       await route.agent.clearConversation();

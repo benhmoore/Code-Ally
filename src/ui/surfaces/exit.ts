@@ -24,6 +24,7 @@ export const exitPage = (registry: ServiceRegistry, exit: () => void): PageSourc
         question: work ? `Exit and stop ${work.summary}?` : 'Exit Ally?',
         effect: work ? 'What runs in the background ends together with Ally.' : 'Nothing runs in the background any more.',
         verb: 'Exit',
+        danger: work !== undefined,
         details: work && { text: work.subjects.join('\n') },
         run: async () => {
           exit();

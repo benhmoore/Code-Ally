@@ -1,14 +1,9 @@
 /** Shows the pages of a surface. Everything a page can look like or respond to is here. */
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Box, Text } from 'ink';
-import { stripVTControlCharacters } from 'node:util';
 import type { Config } from '@shared/index.js';
-import type { Style } from '@utils/terminalStyle.js';
-import { visibleLength, wrapAnsiText } from '@utils/terminalText.js';
-import { DiffList, diffSettings } from '../components/DiffDisplay.js';
 import { ErrorText, ERROR_GUTTER } from '../components/ErrorText.js';
 import { InteractiveSurface } from '../components/InteractiveSurface.js';
-import { MarkdownText } from '../transcript/markdown/blocks.js';
 import { useSurfaceRows } from '../contexts/SurfaceViewportContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
@@ -17,18 +12,14 @@ import { useKeys } from '../keys/KeyRouter.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { typedOnto } from '../prompt/typedText.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { selectorText } from '../utils/formatters.js';
 import { surfaceFrame } from '../utils/layout.js';
 import { Fields, formHints, stepOf } from './Fields.js';
-import type { Fact, ListPage, Page, PageSource } from './page.js';
-import type { ReportBody, ReportSection } from '@shared/surface.js';
+import type { ListPage, Page, PageSource } from './page.js';
+import { clean, Labeled, prose, ReportBodyView } from './ReportBodyView.js';
 import { PageStack, type PageHost, type PageState } from './pageStack.js';
 import { FILTER_FROM, rowsInView, type RowsInView } from './rows.js';
 import { SelectList, type SelectListProps } from './SelectList.js';
-
-const clean = (text: string) => stripVTControlCharacters(text);
-const prose = (text: string | undefined, width: number) => wrapAnsiText(clean(text ?? ''), width).join('\n');
 
 export interface PageViewProps extends PageHost {
   /** The page to show, behind it the ones Esc goes back to. */
@@ -85,7 +76,7 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
           <Fields {...shown} draft={state.draft} scope="surface" active={!state.waiting}
             onChange={change => stack.write(change)} onEnter={() => stack.submit()}/>
         )
-        : <Body body={shown.body} config={config} width={width}/>}
+        : <ReportBodyView body={shown.body} config={config} width={width}/>}
     </InteractiveSurface>
   );
 }
@@ -140,46 +131,6 @@ function Preamble({ page: { text, facts = [] }, width }: { page: Page; width: nu
       )}
     </>
   );
-}
-
-function Body({ body, config, width }: { body: ReportBody; config?: Partial<Config>; width: number }) {
-  if ('diffs' in body) {
-    return <DiffList files={body.diffs} {...diffSettings(config)} reservedColumns={2} hyperlinks={terminalHyperlinksEnabled(config)}/>;
-  }
-  if ('markdown' in body) return <MarkdownText content={body.markdown} width={width} hyperlinks={terminalHyperlinksEnabled(config)}/>;
-  if ('sections' in body) return <Sections sections={body.sections} width={width}/>;
-  return <Text>{prose(body.text, width)}</Text>;
-}
-
-/** The labels share a column, and what is said about them wraps beside it. */
-function Labeled({ rows, width, column = labelColumn(rows, width), lines, tone }: {
-  rows: readonly Fact[];
-  width: number;
-  column?: number;
-  /** The most that one of them takes; all of it unless given. */
-  lines?: number;
-  tone?: Style;
-}) {
-  const beside = width - column - 2;
-  return rows.map(({ label, value }) => (
-    <Box key={label} columnGap={2}>
-      <Box width={column} flexShrink={0}><Text {...tone}>{prose(label, column)}</Text></Box>
-      <Text>{lines === undefined ? prose(value, beside) : selectorText(clean(value), beside, lines)}</Text>
-    </Box>
-  ));
-}
-
-const labelColumn = (rows: readonly Fact[], width: number): number =>
-  Math.min(Math.max(0, ...rows.map(({ label }) => visibleLength(label))), Math.floor(width * 2 / 5));
-
-function Sections({ sections, width }: { sections: readonly ReportSection[]; width: number }) {
-  const column = labelColumn(sections.flatMap(({ rows }) => rows), width);
-  return sections.map(({ title, rows }, index) => (
-    <React.Fragment key={title}>
-      <Box marginTop={index ? 1 : 0}><Text bold>{title}</Text></Box>
-      <Labeled rows={rows} width={width} column={column}/>
-    </React.Fragment>
-  ));
 }
 
 /** What is going on, or why it did not happen. */

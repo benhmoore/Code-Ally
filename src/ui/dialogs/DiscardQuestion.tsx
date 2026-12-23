@@ -16,7 +16,7 @@ export function DiscardQuestion({ effect, verb, onStay, onDiscard }: {
   onDiscard: () => void;
 }) {
   const choices = useRequestChoices(
-    [{ id: 'stay', label: 'Cancel', verb: 'cancel' }, { id: 'discard', label: verb, verb: verb.toLowerCase() }],
+    [{ id: 'stay', label: 'Cancel', verb: 'cancel' }, { id: 'discard', label: verb, verb: verb.toLowerCase(), danger: true }],
     id => (id === 'discard' ? onDiscard : onStay)(),
     onStay,
   );

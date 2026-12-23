@@ -53,7 +53,7 @@ it('keeps a long plan path, title and all approval controls within a 40 by 12 te
     await settle();
     const frame = stdout.frames.at(-1)!.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
     expect(frame).toContain('Plan ready for review');
-    expect(frame).toContain('# Fixture plan');
+    expect(frame).toMatch(/^ *Fixture plan/m);
     expect(frame).toContain('Approve and compact context');
     expect(frame).toContain('Reject');
     expect(frame).toContain('Tell Ally what to change…');

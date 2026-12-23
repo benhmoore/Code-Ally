@@ -289,6 +289,26 @@ describe('permission operation inspection', () => {
     await vi.waitFor(() => expect(f.frame()).toContain('\\x1b[2Jdanger\\u202e'));
     expect(f.stdout.frames.join('')).not.toContain('\x1b[2J');
   });
+
+  it('names the only file of a change once', async () => {
+    const f = mount({ ...base, toolName: 'write', command: undefined, path: '/work/a.ts', arguments: { file_path: '/work/a.ts', content: 'one' },
+      change: [{ path: '/work/a.ts', before: '', after: 'one\n' }] } as never, undefined, 80, 30);
+    await vi.waitFor(() => expect(f.frame()).toContain('1 addition'));
+    expect(f.frame().match(/a\.ts/g)).toHaveLength(1);
+  });
+
+  it('shows what an edit changes in every file, and not the arguments of the tool', async () => {
+    const f = mount({ ...base, toolName: 'apply-patch', command: undefined, arguments: { patch: '@@ -1 +1 @@' }, change: [
+      { path: '/work/a.ts', before: 'one\r\ntwo\r\n', after: 'one\r\n2\x1b[2J\r\n' }, { path: '/work/b.ts', before: 'three\n', after: 'four\n' },
+    ] } as never, undefined, 80, 30);
+    await vi.waitFor(() => expect(f.frame()).toMatch(/a\.ts[\s\S]*two[\s\S]*2\\x1b\[2J[\s\S]*b\.ts[\s\S]*four/));
+    expect(f.frame()).not.toContain('@@ -1');
+    // Neither file is the target of the request, so each is named.
+    expect(f.frame()).toMatch(/1 addition · 1 deletion · .*a\.ts/);
+    // The ends of lines on Windows are no part of the change.
+    expect(f.frame()).not.toContain('\\x0d');
+    expect(f.frame()).not.toContain('\\r');
+  });
 });
 
 describe('command explanation', () => {

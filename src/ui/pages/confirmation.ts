@@ -6,10 +6,10 @@
  */
 import { page, type Confirmation, type Page, type PageSource, type Row } from './page.js';
 
-export function confirmationPage({ question, effect, verb, details, abortable, progress, run }: Confirmation): Page {
+export function confirmationPage({ question, effect, verb, danger, details, abortable, progress, run }: Confirmation): Page {
   const rows: Row[] = [
     { id: 'cancel', label: 'Cancel', run: { label: 'cancel', run: async () => ({ to: 'back' }) } },
-    { id: 'confirm', label: verb, danger: true, run: { label: verb.toLowerCase(), abortable, progress, run: (_, signal) => run(signal) } },
+    { id: 'confirm', label: verb, danger, run: { label: verb.toLowerCase(), abortable, progress, run: (_, signal) => run(signal) } },
   ];
   return details
     ? { kind: 'report', title: question, text: effect, body: details, rows }

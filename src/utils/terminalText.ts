@@ -359,3 +359,10 @@ export function truncateMiddle(text: string, width: number): string {
   const tail = lastCells(text, end);
   return `${truncateAnsiToWidth(text, room - visibleLength(tail), '')}…${tail}`;
 }
+
+/** Text with its control and direction characters written out, so that it cannot look like something else. */
+export const showControls = (text: string): string =>
+  text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, character => {
+    const code = character.charCodeAt(0);
+    return code <= 0xff ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u${code.toString(16).padStart(4, '0')}`;
+  });

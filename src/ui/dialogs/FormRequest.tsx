@@ -13,7 +13,11 @@ import { DiscardQuestion } from './DiscardQuestion.js';
 import { queueFacts } from './requestInbox.js';
 import { useRequestForm } from './useRequestForm.js';
 import { plural } from '@utils/format.js';
+import { parseInline } from '../transcript/markdown/inline.js';
 import type { RequestAnswer } from './DialogController.js';
+
+/** A model writes its questions in Markdown. They read as text here, without the marks. */
+const plain = (text: string) => parseInline(text).map(segment => segment.text).join('');
 
 /** Why an entered value cannot be used, going by the rules of the tool. */
 function problemOf({ type, validation: rules = {} }: FormField, text: string): string | undefined {
@@ -46,13 +50,13 @@ function fieldsOf(schema: FormSchema, initialValues: FormValues = {}): Field[] {
   for (const field of schema.fields) {
     if (field.type === 'label') {
       const note = field.description || (field.default == null ? '' : String(field.default));
-      if (note) text.push(note);
+      if (note) text.push(plain(note));
       continue;
     }
     const step = field.label || field.name;
     const initial = initialValues[field.name] ?? field.default;
     const base = {
-      id: field.name, step, label: field.description || step, optional: !field.required,
+      id: field.name, step, label: plain(field.description || step), optional: !field.required,
       ...(text.length && { text: text.join('\n\n') }),
     };
     text = [];
@@ -64,7 +68,7 @@ function fieldsOf(schema: FormSchema, initialValues: FormValues = {}): Field[] {
       fields.push({
         ...base, kind: 'choice', many: field.multiSelect, custom: field.allowCustom,
         initial: field.choices?.filter(({ value }) => wanted.includes(value)).map(({ value }) => value),
-        options: field.choices?.map(({ value, label, description }) => ({ id: value, label, detail: description })) ?? [],
+        options: field.choices?.map(({ value, label, description }) => ({ id: value, label: plain(label), detail: description && plain(description) })) ?? [],
       });
     } else {
       fields.push({
@@ -119,8 +123,8 @@ export function FormRequest({ request: { schema, initialValues }, queueLength, a
   const field = fields[draft.focus];
   const step = stepOf(form, draft) ?? [field?.step !== schema.title && field?.step];
   // A single question is often the description of its form as well.
-  const description = schema.description && schema.description !== field?.label
-    ? wrapAnsiText(schema.description, width) : [];
+  const about = plain(schema.description ?? '');
+  const description = about && about !== field?.label ? wrapAnsiText(about, width) : [];
   // A long one is read by scrolling, so that the fields keep their place.
   const pinned = description.length <= Math.max(2, Math.floor(terminalRows / 4));
   const text = description.length > 0 && <Text>{description.join('\n')}</Text>;

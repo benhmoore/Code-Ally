@@ -99,7 +99,7 @@ const serverPage = (registry: ServiceRegistry, name: string): PageSource => ({
             } catch (error) {
               // The page itself says why.
               if (signal.aborted || !manager.getServerStatus(name).error) throw error;
-              return { to: 'stay', notice: `Could not connect to ${name}` };
+              return { to: 'stay', notice: `Could not connect to ${name}`, failed: true };
             } finally {
               signal.removeEventListener('abort', cancel);
             }

@@ -86,7 +86,7 @@ function reviewPage(file: string, mode: Mode, existing: string | undefined, proj
       kind: 'report',
       title: 'Create ALLY.md?',
       text: 'Ally reads it at the start of every conversation in this project.',
-      body: { text: content },
+      body: { markdown: content },
       rows: [
         { id: 'create', label: 'Create', run: { label: 'create', run: write } },
         { id: 'back', label: 'Go back and change it', run: { label: 'back', run: async () => ({ to: 'back' }) } },
@@ -97,6 +97,7 @@ function reviewPage(file: string, mode: Mode, existing: string | undefined, proj
     question: mode === 'add' ? 'Add this section to ALLY.md?' : 'Replace ALLY.md?',
     effect: mode === 'add' ? 'It goes at the end, and the rest stays as it is.' : 'Everything that is in it now is deleted.',
     verb: mode === 'add' ? 'Add' : 'Replace',
+    danger: mode === 'replace',
     details: { diffs: [{ path: displayPath(file), before: existing ?? '', after: content }] },
     run: write,
   });

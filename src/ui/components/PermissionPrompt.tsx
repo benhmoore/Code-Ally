@@ -2,7 +2,7 @@
 import React, { useMemo, useRef } from 'react';
 import { Box, Text } from 'ink';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
-import type { PermissionDecision, PermissionPhase } from '../../types/index.js';
+import type { Config, PermissionDecision, PermissionPhase } from '../../types/index.js';
 import { PERMISSION_MODE_LABELS, type PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
@@ -10,6 +10,7 @@ import { footerHints, hint } from '../keys/KeyHints.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { TextLines } from './TextLines.js';
+import { ReportBodyView } from '../pages/ReportBodyView.js';
 import { DiscardQuestion } from '../dialogs/DiscardQuestion.js';
 import { queueFacts } from '../dialogs/requestInbox.js';
 import { READABLE_ROWS, RequestChoices, shownChoices, useRequestChoices } from '../dialogs/RequestChoices.js';
@@ -18,9 +19,10 @@ import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useCommandExplanation } from '../hooks/useCommandExplanation.js';
 import { surfaceFrame } from '../utils/layout.js';
-import { commandSummary, permissionChoiceLabel, permissionChoiceVerb, visiblePermissionText } from '../utils/permissionPresentation.js';
+import { commandSummary, permissionChoiceLabel, permissionChoiceVerb } from '../utils/permissionPresentation.js';
 import { selectorText } from '../utils/formatters.js';
-import { stripAnsi, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
+import { showControls, stripAnsi, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
+import type { FileDiff } from '@utils/diffUtils.js';
 import { displayPath } from '@utils/pathUtils.js';
 import { joined, SEPARATOR } from '@utils/format.js';
 
@@ -30,6 +32,8 @@ export interface PermissionRequest {
   path?: string;
   command?: string;
   arguments?: Record<string, unknown>;
+  /** What the operation does to files. It says all that the arguments do, and is shown instead. */
+  change?: readonly FileDiff[];
   sensitivity: SensitivityTier;
   options: PermissionChoice[];
   decisionReason?: string;
@@ -47,6 +51,7 @@ export interface PermissionPromptProps {
   /** The agent that asks, as it is called in the list of agents. Ally itself has no need to say so. */
   asker?: string;
   modelClient?: ModelClient;
+  config?: Partial<Config>;
   /** False while another request is in front of this one. */
   visible?: boolean;
   /** Whether answers are taken yet; see useArmed. */
@@ -75,7 +80,7 @@ function operationDetails(request: PermissionRequest, hasCommand: boolean): { se
   const settings: string[] = [];
   const details: string[] = [];
   if (typeof args.working_dir === 'string') {
-    (hasCommand ? settings : details).push(`In: ${visiblePermissionText(args.working_dir)}`);
+    (hasCommand ? settings : details).push(`In: ${showControls(args.working_dir)}`);
   }
   for (const [key, value] of Object.entries(args)) {
     if ((key === 'command' && hasCommand) || (key === 'working_dir' && typeof value === 'string')) continue;
@@ -88,11 +93,11 @@ function operationDetails(request: PermissionRequest, hasCommand: boolean): { se
     }
     const label = key.replace(/_/g, ' ').replace(/^./, character => character.toUpperCase());
     const text = typeof value === 'string' ? value
-      // Each file's patch reads as a diff, not as an escaped string.
+      // Without a preview, each file's patch still reads as a diff and not as an escaped string.
       : key === 'files' && request.toolName === 'apply-patch' && Array.isArray(value)
         ? value.map(file => `\n${file?.file_path}\n${file?.patch}`).join('\n')
         : JSON.stringify(value, null, 2);
-    details.push(`${visiblePermissionText(label)}: ${visiblePermissionText(text ?? String(value))}`);
+    details.push(`${showControls(label)}: ${showControls(text ?? String(value))}`);
   }
   return { settings: settings.join(joined(' ', ' ')), details: details.join('\n') };
 }
@@ -101,7 +106,7 @@ function operationDetails(request: PermissionRequest, hasCommand: boolean): { se
 const Command = React.memo(function Command({ command, width }: { command: string; width: number }) {
   const theme = useTheme();
   const gutter = width >= 4 ? '│ ' : '';
-  return visiblePermissionText(command).split('\n').map((line, index) => (
+  return showControls(command).split('\n').map((line, index) => (
     <Box key={index} flexDirection="column">
       {wrapAnsiText(line, width - gutter.length, { preserveWhitespace: true }).map((part, row) => {
         const highlighted = SyntaxHighlighter.getInstance().highlight(part, { language: 'bash' });
@@ -115,6 +120,7 @@ export function PermissionPrompt({
   request,
   asker,
   modelClient,
+  config,
   visible = true,
   armed = true,
   permissionMode = 'manual',
@@ -136,7 +142,7 @@ export function PermissionPrompt({
     admission.current = { request, id: request.requestId, mode: requestedPermissionMode };
   }
   const width = Math.max(1, useContentWidth() - 2);
-  const tool = visiblePermissionText(request.toolName);
+  const tool = showControls(request.toolName);
   // Which tool asks says more than that this is a permission, which the choices show too.
   const title = joined('Permission', tool);
   const frame = surfaceFrame(useTerminalRows());
@@ -149,15 +155,16 @@ export function PermissionPrompt({
   const explanation = typeof request.explanation === 'object'
     ? { ...request.explanation, text: commandSummary(request.explanation) ?? 'Unavailable' }
     : request.explanation ?? manualExplanation;
-  const target = request.path && visiblePermissionText(displayPath(request.path)).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
+  const target = request.path && showControls(displayPath(request.path)).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
   // The end of a long path says at a glance which file it is. The whole path is in front of the details then.
   const longTarget = Boolean(target && visibleLength(target) > width);
   const targetLabel = longTarget ? target?.split(/[\\/]/).filter(Boolean).at(-1) || target : target;
+  const namesFile = request.change?.length === 1 && Boolean(request.path) && displayPath(request.change[0]!.path) === displayPath(request.path!);
   const { settings, details } = useMemo(() => {
-    const { settings, details } = operationDetails(request, Boolean(command));
+    const { settings, details } = request.change ? { settings: '', details: '' } : operationDetails(request, Boolean(command));
     return {
       settings,
-      details: [longTarget && target, details || (!command && !target && tool)].filter(Boolean).join('\n'),
+      details: [longTarget && target, details || (!command && !target && !request.change && tool)].filter(Boolean).join('\n'),
     };
   }, [request, tool, command, target, longTarget]);
 
@@ -170,7 +177,7 @@ export function PermissionPrompt({
     return true;
   };
   const showMode = admission.current.mode !== requestedPermissionMode && fits(wrapAnsiText(MODE_NOTE, width).length);
-  const reason = visiblePermissionText(request.decisionReason ?? '');
+  const reason = showControls(request.decisionReason ?? '');
   const reasonRows = [2, 1].find(rows => reason && wrapAnsiText(reason, width).length >= rows && fits(rows)) ?? 0;
   const phaseNote = request.phase && PHASE_NOTES[request.phase];
   const showPhase = phaseNote !== undefined && fits(1);
@@ -197,7 +204,7 @@ export function PermissionPrompt({
     <InteractiveSurface
       title={visibleLength(title) <= width ? title : tool}
       tone="warning"
-      meta={[asker && visiblePermissionText(asker), ...queueFacts(queueLength)]}
+      meta={[asker && showControls(asker), ...queueFacts(queueLength)]}
       head={<>
         {target && <Text bold wrap="truncate-start">{targetLabel}</Text>}
         {reasonRows > 0 && <Text {...(command && theme.muted)}>{selectorText(reason, width, reasonRows)}</Text>}
@@ -205,7 +212,7 @@ export function PermissionPrompt({
         {showMode && <Text {...theme.muted}>{MODE_NOTE}</Text>}
       </>}
       heading={showHeading ? scrolled => (
-        <Text bold wrap="truncate-end">{scrolled ? visiblePermissionText(command).split('\n')[0] : 'Command'}</Text>
+        <Text bold wrap="truncate-end">{scrolled ? showControls(command).split('\n')[0] : 'Command'}</Text>
       ) : undefined}
       choices={<>
         {pinEffect && (
@@ -228,6 +235,7 @@ export function PermissionPrompt({
       {command !== undefined && <Command command={command} width={width}/>}
       {settings && <Box paddingLeft={command !== undefined ? 2 : 0}><Text {...theme.muted}>{settings}</Text></Box>}
       {details && <TextLines text={details} width={width} preserveWhitespace/>}
+      {request.change && <ReportBodyView body={{ diffs: request.change }} config={config} width={width} named={namesFile}/>}
       {canExplain && !pinEffect && (
         <Text {...(!ready && theme.muted)}>{warning || EFFECT}{SEPARATOR}{effect}</Text>
       )}

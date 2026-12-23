@@ -191,7 +191,7 @@ export class PageStack {
     if (asked) return asked;
     const unsaved = [...this.drafts.values()].find(({ form, draft }) => isChanged(form.fields, draft));
     return unsaved && {
-      question: 'Discard what you entered?', effect: `"${unsaved.form.title}" is not saved.`, verb: 'Discard',
+      question: 'Discard what you entered?', effect: `"${unsaved.form.title}" is not saved.`, verb: 'Discard', danger: true,
     };
   }
 
@@ -349,13 +349,18 @@ export class PageStack {
     const result = next.to === 'report' ? next.markdown : next.remark;
     if (result) this.host.report(result);
     // What only leads on has done nothing yet, and is not followed any more.
-    else if (next.notice || !['page', 'surface'].includes(next.to)) this.host.notify(next.notice ?? `Finished: ${label}`);
+    else if (next.notice || !['page', 'surface'].includes(next.to)) this.notify(next, `Finished: ${label}`);
     if (!this.closed) this.retry();
+  }
+
+  private notify({ notice, failed }: Next, otherwise?: string): void {
+    const text = notice ?? otherwise;
+    if (text) this.host.notify(text, ...(failed ? [{ failed }] : []));
   }
 
   /** `step` tells the way there from others, and `label` is what was chosen. */
   private follow(next: Next, step: string, label: string): void {
-    if (next.notice) this.host.notify(next.notice);
+    this.notify(next);
     if (next.remark) this.host.report(next.remark);
     switch (next.to) {
       case 'stay':

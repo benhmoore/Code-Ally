@@ -108,6 +108,7 @@ export function moveQuestion(entry: Connection, next: Partial<Pick<Connection, '
     question: `Change the ${what} of "${entry.name}"?`,
     effect: `Its saved API key is deleted, because it is for the ${what} it has now.`,
     verb: 'Change',
+    danger: true,
   };
 }
 

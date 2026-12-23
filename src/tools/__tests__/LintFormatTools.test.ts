@@ -277,13 +277,16 @@ describe('FormatTool', () => {
   });
 
   describe('previewChanges', () => {
-    it('should not throw errors', async () => {
-      const jsonPath = path.join(tmpDir, 'test.json');
-      await fs.writeFile(jsonPath, '{"test":true}', 'utf-8');
-
-      await expect(
-        formatTool.previewChanges({ file_paths: [jsonPath] }, 'test-call-id')
-      ).resolves.not.toThrow();
+    it('has every file in it, or says nothing', async () => {
+      const files = await Promise.all(['a.json', 'b.json'].map(async name => {
+        const file = path.join(tmpDir, name);
+        await fs.writeFile(file, '{"test":true}', 'utf-8');
+        return file;
+      }));
+      const change = await formatTool.runPreview({ file_paths: files }, 'call');
+      expect(change?.files.map(file => file.path)).toEqual(files);
+      expect(change!.files.every(({ before, after }) => before !== after)).toBe(true);
+      expect(await formatTool.runPreview({ file_paths: [...files, path.join(tmpDir, 'gone.json')] }, 'call')).toBeUndefined();
     });
   });
 });

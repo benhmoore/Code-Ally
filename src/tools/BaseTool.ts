@@ -21,7 +21,8 @@ import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
 import { logger } from '../services/Logger.js';
 import { FormManager, FormCancelledError } from '../services/FormManager.js';
-import { createUnifiedDiff } from '../utils/diffUtils.js';
+import { combineFileDiffs, createUnifiedDiff, type ChangePreview } from '../utils/diffUtils.js';
+import { displayPath } from '../utils/pathUtils.js';
 import { renderToolResult, toModelToolResult } from '../utils/toolResultContent.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import { ReadStateManager } from '../services/ReadStateManager.js';
@@ -270,26 +271,23 @@ export abstract class BaseTool {
     return this.invocationState.getStore()?.params ?? {};
   }
 
-  /** Run preview logic with the same invocation isolation as execution. */
-  async runPreview(args: any, callId?: string, executionContext?: ToolExecutionContext): Promise<void> {
+  /**
+   * Work out what a call would change, before anyone is asked about it. The
+   * conversation shows it, and whoever has to approve the call gets the same.
+   */
+  async runPreview(args: any, callId?: string, executionContext?: ToolExecutionContext): Promise<ChangePreview | undefined> {
     await this.validateFilesystemArgs(args);
-    await this.invocationState.run({ callId, executionContext, params: {} }, () => this.previewChanges(args, callId));
+    return this.invocationState.run({ callId, executionContext, params: {} }, async () => {
+      // Without a preview the call can still run, and says itself what is wrong with it.
+      const change = await this.previewChanges(args).catch(() => undefined);
+      if (change?.files.some(({ before, after }) => before !== after)) this.emitDiffPreview(change);
+      return change;
+    });
   }
 
-  /**
-   * Preview changes before execution (e.g., show diff for file edits)
-   *
-   * Called by ToolOrchestrator BEFORE permission checks, allowing users
-   * to see what will change before authorizing the operation.
-   *
-   * Override this in tools that modify files to emit diff previews.
-   *
-   * @param args - Tool-specific parameters
-   * @param callId - Tool call ID for event emission
-   */
-  async previewChanges(_args: any, _callId?: string): Promise<void> {
-    // Default: no preview
-    // Override in subclasses that need to show previews
+  /** Override this in tools that modify files. Every file belongs in it, or there is no preview. */
+  protected async previewChanges(_args: any): Promise<ChangePreview | undefined> {
+    return undefined;
   }
 
   /**
@@ -508,60 +506,25 @@ export abstract class BaseTool {
     return this.formManager.requestForm(this.name, schema, initialValues, this.currentCallId);
   }
 
-  /**
-   * Emit a diff preview for file changes
-   * Shows user what will change before applying modifications
-   */
-  protected emitDiffPreview(
-    oldContent: string,
-    newContent: string,
-    filePath: string,
-    operationType: 'apply-patch' | 'write' | 'format' = 'apply-patch',
-    editsCount?: number,
-    combined?: { patch: string; fileCount: number }
-  ): void {
-    if (!this.currentCallId) {
-      logger.warn(`[${this.name}] Cannot emit diff preview: no currentCallId set`);
-      return;
-    }
-
+  private emitDiffPreview({ files, edits }: ChangePreview): void {
+    const changed = files.filter(({ before, after }) => before !== after);
+    const [first] = changed;
+    if (!this.currentCallId || !first) return;
     this.emitEvent({
       id: this.currentCallId,
       type: ActivityEventType.DIFF_PREVIEW,
       timestamp: Date.now(),
       data: {
         toolName: this.name,
-        oldContent,
-        newContent,
-        filePath,
-        operationType,
-        editsCount,
-        ...combined,
+        filePath: first.path,
+        operationType: this.name,
+        editsCount: edits,
+        ...(changed.length === 1 ? { oldContent: first.before, newContent: first.after } : {
+          oldContent: '', newContent: '', fileCount: changed.length,
+          patch: combineFileDiffs(changed.map(({ path, before, after }) => ({ label: displayPath(path), diff: createUnifiedDiff(before, after, path) }))),
+        }),
       },
     });
-  }
-
-  /**
-   * Helper for safely generating and emitting a diff preview
-   * Catches errors silently to avoid disrupting the preview flow
-   *
-   * @param filePath - Path to the file being modified
-   * @param generatePreview - Async function that reads file and generates preview content
-   * @param operationType - Type of operation being performed
-   * @param editsCount - Optional number of edits being applied
-   */
-  protected async safelyEmitDiffPreview(
-    filePath: string,
-    generatePreview: () => Promise<{ oldContent: string; newContent: string }>,
-    operationType: 'apply-patch' | 'write' | 'format' = 'apply-patch',
-    editsCount?: number
-  ): Promise<void> {
-    try {
-      const { oldContent, newContent } = await generatePreview();
-      this.emitDiffPreview(oldContent, newContent, filePath, operationType, editsCount);
-    } catch {
-      // Silently fail preview - let actual execute handle errors
-    }
   }
 
   /**

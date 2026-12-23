@@ -44,6 +44,7 @@ const changePage = (undo: UndoCoordinator, { patch_number, file_path }: UndoFile
       question: `Undo the change to ${displayPath(file_path)}?`,
       effect: EFFECTS[change.outcome],
       verb: 'Undo',
+      danger: true,
       details: { diffs: [change] },
       run: async () => {
         await undo.undoPatch(patch_number);

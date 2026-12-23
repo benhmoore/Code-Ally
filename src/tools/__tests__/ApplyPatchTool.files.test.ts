@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { ApplyPatchTool } from '../ApplyPatchTool.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
+import { ActivityEventType } from '../../types/index.js';
 import { ReadStateManager } from '../../services/ReadStateManager.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import {
@@ -130,10 +131,12 @@ it.each([
 it('previews every file in one diff', async () => {
   const a = await fixture('a.txt', 'one\n');
   const b = await fixture('b.txt', 'two\n');
-  const emit = vi.spyOn(tool as any, 'emitDiffPreview');
-  await tool.previewChanges({ files: [change(a, 'one', 'ONE'), change(b, 'two', 'TWO')] }, 'call');
-  expect(emit).toHaveBeenCalledTimes(1);
-  const preview = emit.mock.calls[0]!.at(-1) as { patch: string; fileCount: number };
+  const previews: any[] = [];
+  stream.subscribe(ActivityEventType.DIFF_PREVIEW, ({ data }) => { previews.push(data); });
+  const proposed = await tool.runPreview({ files: [change(a, 'one', 'ONE'), change(b, 'two', 'TWO')] }, 'call');
+  expect(proposed).toEqual({ edits: 2, files: [{ path: a, before: 'one\n', after: 'ONE\n' }, { path: b, before: 'two\n', after: 'TWO\n' }] });
+  expect(previews).toHaveLength(1);
+  const [preview] = previews;
   expect(preview.fileCount).toBe(2);
   expect(preview.patch).toContain('+ONE');
   expect(preview.patch).toContain('+TWO');

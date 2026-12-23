@@ -168,7 +168,7 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
       })),
     })),
     leaving: () => needsSetup(manager.getConfig())
-      ? { question: 'Leave setup?', effect: 'Ally cannot answer until a model is chosen.', verb: 'Leave' }
+      ? { question: 'Leave setup?', effect: 'Ally cannot answer until a model is chosen.', verb: 'Leave', danger: false }
       : undefined,
   };
 }

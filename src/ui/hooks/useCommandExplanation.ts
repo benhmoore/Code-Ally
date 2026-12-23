@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { visiblePermissionText } from '../utils/permissionPresentation.js';
+import { showControls } from '@utils/terminalText.js';
 
 const EXPLANATION_TIMEOUT_MS = 15_000;
 const EXPLAIN_COMMAND = [
@@ -52,7 +52,7 @@ export function useCommandExplanation(
           const json = result.content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
           const parsed = JSON.parse(json) as { summary?: unknown; effect?: unknown } | null;
           if (typeof parsed?.summary === 'string') {
-            const text = visiblePermissionText(parsed.summary).replace(/\s+/g, ' ').trim();
+            const text = showControls(parsed.summary).replace(/\s+/g, ' ').trim();
             if (text && text.length <= 240) {
               setExplanation({ requestId, value: { text, mayMakeChanges: parsed.effect === 'may_change_state' } });
               return;

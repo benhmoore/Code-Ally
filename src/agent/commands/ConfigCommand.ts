@@ -92,7 +92,7 @@ async function changeSearch(key: SearchConfigField, value: unknown, context: Com
   if (!valid) return failure(error ?? `This is not a value of ${key}`);
   const effect = searchKeyLoss(await readSearchConfiguration(searchStoreOf(context)), key, coercedValue);
   const save = () => saveSearch(key, coercedValue, context);
-  return effect ? ask({ question: 'Change the search provider?', effect, verb: 'Change' }, save) : save();
+  return effect ? ask({ question: 'Change the search provider?', effect, verb: 'Change', danger: true }, save) : save();
 }
 
 async function saveSearch(key: SearchConfigField, coercedValue: unknown, context: CommandContext): Promise<CommandResult> {
@@ -140,6 +140,7 @@ async function reset(key: string | undefined, context: CommandContext): Promise<
     question: 'Reset all settings?',
     effect: 'They go back to the defaults, and saved model connections and their keys are deleted. Web search settings are kept.',
     verb: 'Reset',
+    danger: true,
   }, () => resetAll(context));
   if (key === 'model_connections') return failure('Manage model servers with /connections');
   const manager = settingsOf(context);
@@ -151,6 +152,7 @@ async function reset(key: string | undefined, context: CommandContext): Promise<
     question: `Reset "${settingName(setting)}"?`,
     effect: `It goes from ${formatConfigValue(setting, current[setting])} back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}. ${effect}`.trim(),
     verb: 'Reset',
+    danger: true,
   }, act);
   if (isSearchConfigField(setting)) {
     const current = await readSearchConfiguration(searchStoreOf(context));

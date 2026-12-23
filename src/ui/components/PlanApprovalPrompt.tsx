@@ -3,9 +3,10 @@ import { basename } from 'node:path';
 import React from 'react';
 import { Text } from 'ink';
 import type { PlanApprovalResponse } from '@services/PlanModeManager.js';
+import type { Config } from '@shared/index.js';
 import { footerHints } from '../keys/KeyHints.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
-import { TextLines } from './TextLines.js';
+import { ReportBodyView } from '../pages/ReportBodyView.js';
 import { DiscardQuestion } from '../dialogs/DiscardQuestion.js';
 import { queueFacts } from '../dialogs/requestInbox.js';
 import { READABLE_ROWS, RequestChoices, shownChoices, useRequestChoices, type RequestChoice } from '../dialogs/RequestChoices.js';
@@ -24,6 +25,7 @@ export interface PlanApprovalRequest {
 
 export interface PlanApprovalPromptProps {
   request: PlanApprovalRequest;
+  config?: Partial<Config>;
   /** Agent requests waiting, this one included. */
   queueLength?: number;
   /** Whether answers are taken yet; see useArmed. */
@@ -38,7 +40,7 @@ const CHOICES: readonly RequestChoice<PlanApprovalResponse['choice']>[] = [
   { id: 'feedback', label: 'Tell Ally what to change…', verb: 'send', takesText: true },
 ];
 
-export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onAnswer }: PlanApprovalPromptProps) {
+export function PlanApprovalPrompt({ request, config, queueLength = 1, armed = true, onAnswer }: PlanApprovalPromptProps) {
   const theme = useTheme();
   const width = Math.max(1, useContentWidth() - 2);
   const rows = surfaceFrame(useTerminalRows()).rows(true);
@@ -59,7 +61,7 @@ export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onA
       dimmed={!armed}
       hints={footerHints('request', { move: true, enter: choices.verb, leave: choices.hasBack ? 'back' : 'reject' })}
     >
-      <TextLines text={request.planContent} width={width} preserveWhitespace/>
+      <ReportBodyView body={{ markdown: request.planContent }} config={config} width={width}/>
     </InteractiveSurface>
   );
 }

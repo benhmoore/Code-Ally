@@ -34,7 +34,7 @@ it('starts from what is known, and shows the file before it creates it', async (
     expect.objectContaining({ id: 'name', initial: 'demo' }), expect.objectContaining({ id: 'language', initial: 'Rust' }),
   ]) });
   await fill(at);
-  expect(await at.page()).toMatchObject({ title: 'Create ALLY.md?', body: { text: expect.stringContaining('cargo test\ncargo clippy') } });
+  expect(await at.page()).toMatchObject({ title: 'Create ALLY.md?', body: { markdown: expect.stringContaining('cargo test\ncargo clippy') } });
   await expect(readFile(file)).rejects.toThrow();
   await at.choose('create');
   expect(await readFile(file, 'utf8')).toContain('**Name**: demo');

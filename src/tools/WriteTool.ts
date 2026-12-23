@@ -13,6 +13,8 @@ import { formatError } from '../utils/errorUtils.js';
 import { checkFileAfterModification } from '../utils/fileCheckUtils.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { fileMutationCoordinator } from '../services/FileMutationCoordinator.js';
+import type { ChangePreview } from '../utils/diffUtils.js';
+import { existsSync } from 'node:fs';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
@@ -85,32 +87,11 @@ export class WriteTool extends BaseTool {
     };
   }
 
-  async previewChanges(args: any, callId?: string): Promise<void> {
-    await super.previewChanges(args, callId);
-
-    const filePath = args.file_path as string;
-    const content = args.content as string;
-
-    if (!filePath || content === undefined) {
-      return; // Skip preview if invalid args
-    }
-
-    const absolutePath = resolvePath(filePath);
-
-    await this.safelyEmitDiffPreview(
-      absolutePath,
-      async () => {
-        // Check if file exists
-        try {
-          await fs.access(absolutePath);
-          return { oldContent: '[File exists - write will fail]', newContent: content };
-        } catch {
-          // File doesn't exist - show as new file creation
-          return { oldContent: '', newContent: content };
-        }
-      },
-      'write'
-    );
+  protected override async previewChanges({ file_path, content }: any): Promise<ChangePreview | undefined> {
+    if (!file_path || typeof content !== 'string') return undefined;
+    const path = resolvePath(file_path);
+    // Writing over a file is refused, so there is no change to show.
+    return existsSync(path) ? undefined : { files: [{ path, before: '', after: content }] };
   }
 
   protected async executeImpl(

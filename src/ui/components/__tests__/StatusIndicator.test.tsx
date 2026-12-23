@@ -227,8 +227,9 @@ describe('selected conversation work status', () => {
       startTime: 0,
     });
     const stream = new ActivityStream();
-    const view = (calls: ToolCallState[], thinking = true) => (
+    const view = (calls: ToolCallState[], thinking = true, asked = false) => (
       <ConversationStatus
+        asked={asked}
         source={frozenConversation({ ...EMPTY_CONVERSATION, isThinking: thinking, activeToolCalls: calls })}
         activityStream={stream}
       />
@@ -248,6 +249,9 @@ describe('selected conversation work status', () => {
       await see('Running tools');
       instance.rerender(view([{ ...call('ask-user-question'), status: 'awaiting_user' }]));
       await see('◌ Waiting for you');
+      // The dialog says so itself.
+      instance.rerender(view([{ ...call('ask-user-question'), status: 'awaiting_user' }], true, true));
+      await vi.waitFor(() => expect(stripAnsi(stdout.frames.at(-1) ?? '')).not.toContain('Waiting for you'));
       instance.rerender(view([call('wait', { task_ids: ['shell-one'] })]));
       await see('Waiting');
       expect(stripAnsi(stdout.frames.at(-1) ?? '')).not.toContain('Waiting for agent');

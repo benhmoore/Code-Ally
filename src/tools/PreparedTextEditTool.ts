@@ -11,7 +11,7 @@ import { resolvePath, displayPath } from '../utils/pathUtils.js';
 import { validateIsFile } from '../utils/pathValidator.js';
 import { type AppliedModelPatch } from '../utils/patchApplier.js';
 import { checkFilesAfterModification } from '../utils/fileCheckUtils.js';
-import { combineFileDiffs, createUnifiedDiff } from '../utils/diffUtils.js';
+import { combineFileDiffs, type ChangePreview } from '../utils/diffUtils.js';
 import { linesOf } from '../utils/fileUtils.js';
 import { editTargets } from '../utils/editTargets.js';
 import { formatError } from '../utils/errorUtils.js';
@@ -94,27 +94,15 @@ export abstract class PreparedTextEditTool extends BaseTool {
     }
   }
 
-  async previewChanges(args: Record<string, unknown>, callId?: string): Promise<void> {
-    await super.previewChanges(args, callId);
-    try {
-      const context = this.currentExecutionContext;
-      if (context?.turnInterruptionSignal?.aborted) throw new Error('Edit preview interrupted');
-      const prepared = await this.prepare(args, context);
-      if (context?.turnInterruptionSignal?.aborted) throw new Error('Edit preview interrupted');
-      const [first] = prepared;
-      const hunkCount = prepared.reduce((total, edit) => total + edit.hunkCount, 0);
-      if (prepared.length === 1) {
-        this.emitDiffPreview(first!.originalContent, first!.modifiedContent, first!.absolutePath, 'apply-patch', hunkCount);
-      } else {
-        this.emitDiffPreview('', '', first!.absolutePath, 'apply-patch', hunkCount, {
-          patch: this.combinedDiff(prepared, prepared.map(edit =>
-            createUnifiedDiff(edit.originalContent, edit.modifiedContent, edit.absolutePath))),
-          fileCount: prepared.length,
-        });
-      }
-    } catch {
-      // Execution returns the actionable validation error.
-    }
+  protected override async previewChanges(args: Record<string, unknown>): Promise<ChangePreview> {
+    const context = this.currentExecutionContext;
+    context?.turnInterruptionSignal?.throwIfAborted();
+    const prepared = await this.prepare(args, context);
+    context?.turnInterruptionSignal?.throwIfAborted();
+    return {
+      files: prepared.map(({ absolutePath, originalContent, modifiedContent }) => ({ path: absolutePath, before: originalContent, after: modifiedContent })),
+      edits: prepared.reduce((total, { hunkCount }) => total + hunkCount, 0),
+    };
   }
 
   private combinedDiff(edits: readonly Readonly<PreparedTextEdit>[], diffs: readonly string[]): string {

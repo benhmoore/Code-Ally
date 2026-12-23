@@ -23,6 +23,7 @@ const askToSave = (what: string, save: () => CommandResult): CommandResult => as
   question: `Save ${what} to a file?`,
   effect: 'Keys and tokens are taken out. It can still include private prompts, code and tool output.',
   verb: 'Save',
+  danger: false,
 }, async () => save());
 
 const saved = (file: string, contents: string): CommandResult => report(`Saved ${contents} to \`${displayPath(file)}\``);

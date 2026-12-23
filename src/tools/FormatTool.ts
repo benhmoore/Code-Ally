@@ -14,6 +14,7 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ensureRegistryInitialized, getDefaultRegistry } from '../checkers/CheckerRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
+import type { ChangePreview } from '../utils/diffUtils.js';
 import { displayPath } from '../utils/pathUtils.js';
 import { API_TIMEOUTS, BUFFER_SIZES, FORMATTING } from '../config/constants.js';
 import { logger } from '../services/Logger.js';
@@ -79,25 +80,13 @@ export class FormatTool extends BaseTool {
     };
   }
 
-  async previewChanges(args: any, _callId?: string): Promise<void> {
-    const filePaths = args.file_paths as string[];
-    if (!filePaths || !Array.isArray(filePaths)) {
-      return;
-    }
-
-    // Generate previews for each file
-    for (const filePath of filePaths) {
-      await this.safelyEmitDiffPreview(
-        filePath,
-        async () => {
-          const absPath = path.resolve(filePath);
-          const oldContent = await fs.readFile(absPath, 'utf-8');
-          const newContent = await this.formatFileContent(absPath, oldContent);
-          return { oldContent, newContent };
-        },
-        'format'
-      );
-    }
+  protected override async previewChanges({ file_paths }: any): Promise<ChangePreview | undefined> {
+    if (!Array.isArray(file_paths)) return undefined;
+    return { files: await Promise.all(file_paths.map(async (file: string) => {
+      const absolutePath = path.resolve(file);
+      const before = await fs.readFile(absolutePath, 'utf-8');
+      return { path: absolutePath, before, after: await this.formatFileContent(absolutePath, before) };
+    })) };
   }
 
   protected async executeImpl(args: any): Promise<ToolResult> {

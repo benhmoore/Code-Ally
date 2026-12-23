@@ -17,7 +17,7 @@ import { plural, SEPARATOR } from '@utils/format.js';
 import type { Theme } from '../theme/theme.js';
 import type { Style } from '@utils/terminalStyle.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { stripAnsi, truncateAnsiToWidth, wrapAnsiText, truncateMiddle } from '@utils/terminalText.js';
+import { showControls, stripAnsi, truncateAnsiToWidth, wrapAnsiText, truncateMiddle } from '@utils/terminalText.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { fileHyperlink } from '../utils/fileLinks.js';
@@ -39,6 +39,8 @@ export interface DiffDisplayProps {
   newContent: string;
   /** File path for display */
   filePath?: string;
+  /** The file is named right above, so that the heading only says how much changes. */
+  named?: boolean;
   /** Files the patch covers, when more than one. Each then gets its own heading. */
   fileCount?: number;
   /** Maximum lines to display per hunk/edit (0 = no limit) */
@@ -170,11 +172,12 @@ export function pairDiffRows(lines: readonly DiffLine[]): DiffRow[] {
  * Generates and displays a unified diff between old and new file content.
  */
 export const DiffDisplay: React.FC<DiffDisplayProps> = ({
-  oldContent,
-  newContent,
+  oldContent: before,
+  newContent: after,
   patch,
   tooLarge,
   filePath = 'file',
+  named = false,
   fileCount = 1,
   maxLinesPerHunk = 10,
   wrapLines = false,
@@ -199,7 +202,8 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
 
   const diffLines = useMemo(() => {
     if (tooLarge) return [];
-    if (patch) return parseDiffLines(patch);
+    if (patch) return parseDiffLines(showControls(patch.replace(/\r\n/g, '\n')));
+    const [oldContent, newContent] = readable(before, after);
     const generatedLines = generateDiffLines(oldContent, newContent, filePath, contextLines);
 
     return applySyntaxHighlightingToDiffLines(generatedLines, oldContent, newContent, filePath, {
@@ -207,7 +211,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
       theme: resolvedSyntaxTheme,
       maxBytes: maxHighlightBytes,
     });
-  }, [patch, tooLarge, oldContent, newContent, filePath, contextLines, syntaxHighlightEnabled, resolvedSyntaxTheme, maxHighlightBytes]);
+  }, [patch, tooLarge, before, after, filePath, contextLines, syntaxHighlightEnabled, resolvedSyntaxTheme, maxHighlightBytes]);
 
   // Group lines into hunks
   const hunks = useMemo(() => groupIntoHunks(diffLines), [diffLines]);
@@ -230,12 +234,12 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   if (deletions > 0) parts.push(plural(deletions, 'deletion'));
   if (!tooLarge && !additions && !deletions) return null;
   const summary = tooLarge ? 'Diff too large to preview' : parts.join(SEPARATOR);
-  const shownPath = truncateMiddle(displayPath(filePath), Math.max(12, renderWidth - summary.length - 3));
+  const shownPath = truncateMiddle(showControls(displayPath(filePath)), Math.max(12, renderWidth - summary.length - 3));
   const target = fileCount > 1 ? plural(fileCount, 'file') : hyperlinks ? fileHyperlink(shownPath, filePath) : shownPath;
   return (
     <Box flexDirection="column">
       <Text {...theme.muted} wrap="truncate-end">
-        {summary}{SEPARATOR}{target}
+        {summary}{!named && <>{SEPARATOR}{target}</>}
       </Text>
 
       {/* Render each hunk separately */}
@@ -258,6 +262,13 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   );
 };
 
+/** Both sides as they can be shown. Where every line ends the Windows way, that is no change and is left out. */
+function readable(before: string, after: string): [string, string] {
+  const windows = ![before, after].some(text => /(^|[^\r])\n/.test(text));
+  const shown = (text: string) => showControls(windows ? text.replace(/\r\n/g, '\n') : text);
+  return [shown(before), shown(after)];
+}
+
 /** The user's settings for diffs, wherever one is shown. */
 export const diffSettings = (config: Partial<Config> | undefined) => ({
   contextLines: config?.diff_display_context_lines,
@@ -275,7 +286,7 @@ export function DiffList({ files, ...settings }: { files: readonly FileDiff[] } 
   return (
     <Box flexDirection="column" rowGap={1}>
       {files.map(({ path, before, after }) => before === after
-        ? <Text key={path} {...theme.muted} wrap="truncate-end">No changes{SEPARATOR}{displayPath(path)}</Text>
+        ? <Text key={path} {...theme.muted} wrap="truncate-end">No changes{SEPARATOR}{showControls(displayPath(path))}</Text>
         : <DiffDisplay key={path} {...settings} oldContent={before} newContent={after} filePath={path} maxLinesPerHunk={0}/>)}
     </Box>
   );

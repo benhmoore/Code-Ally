@@ -144,6 +144,13 @@ export interface FileDiff {
   after: string;
 }
 
+/** What a call would change, in full. */
+export interface ChangePreview {
+  files: readonly FileDiff[];
+  /** Separate edits in them. */
+  edits?: number;
+}
+
 /**
  * Diff statistics
  */

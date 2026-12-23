@@ -10,7 +10,7 @@ import { action, service, type CommandContext, type CommandSpec } from './spec.j
 
 /** Asked once before a model is used that may not be there. */
 export const doubtfulModelQuestion = (model: string, doubt: string): Question =>
-  ({ question: `Use "${model}" anyway?`, effect: doubt, verb: 'Use it' });
+  ({ question: `Use "${model}" anyway?`, effect: doubt, verb: 'Use it', danger: false });
 
 interface ModelArgs {
   model?: string;

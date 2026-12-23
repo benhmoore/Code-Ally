@@ -39,5 +39,7 @@ export interface Question {
   effect: string;
   /** Repeats the verb of the question. */
   verb: string;
+  /** Something is lost, deleted or stopped. The answer is then shown in red. */
+  danger: boolean;
   details?: ReportBody;
 }

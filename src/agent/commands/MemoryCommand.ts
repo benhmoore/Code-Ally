@@ -53,6 +53,7 @@ export const memoryCommand: CommandSpec = {
           question: `Remove memory "${name}"?`,
           effect: 'Ally will no longer know this in new conversations.',
           verb: 'Remove',
+          danger: true,
           details: { markdown: [record.description, record.body].filter(Boolean).join('\n\n') },
         }, async () => await memory.delete(name) ? notice(`Removed ${name}`) : missing(name));
       },

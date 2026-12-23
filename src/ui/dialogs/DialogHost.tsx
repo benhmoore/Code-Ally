@@ -9,6 +9,7 @@ import React from 'react';
 import { Box } from 'ink';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
+import type { Config } from '@shared/index.js';
 import { agentFleetLabels } from '../components/AgentFleetView.js';
 import { PermissionPrompt } from '../components/PermissionPrompt.js';
 import { PlanApprovalPrompt } from '../components/PlanApprovalPrompt.js';
@@ -22,6 +23,7 @@ import { useArmed } from './useArmed.js';
 interface RequestViewProps {
   agents?: BackgroundAgentInfo[];
   modelClient?: ModelClient;
+  config?: Partial<Config>;
   permissionMode?: PermissionMode;
   requestedPermissionMode?: PermissionMode;
   onPermissionModeCycle?: () => void;
@@ -78,7 +80,7 @@ function askerOf(agentId: string | undefined, agents: BackgroundAgentInfo[]): st
   return agentFleetLabels(agents)[at] ?? 'Another agent';
 }
 
-function RequestView({ item, dialogs, front, armed, agents = [], modelClient, ...permission }: RequestViewProps & {
+function RequestView({ item, dialogs, front, armed, agents = [], modelClient, config, ...permission }: RequestViewProps & {
   item: AgentRequest;
   dialogs: DialogController;
   front: boolean;
@@ -87,11 +89,11 @@ function RequestView({ item, dialogs, front, armed, agents = [], modelClient, ..
   const shared = { armed, queueLength: dialogs.requests.length };
   switch (item.kind) {
     case 'permission':
-      return <PermissionPrompt {...shared} {...permission} request={item.request} modelClient={modelClient} visible={front}
+      return <PermissionPrompt {...shared} {...permission} request={item.request} modelClient={modelClient} config={config} visible={front}
         asker={item.request.delegated ? askerOf(item.request.agentId, agents) : undefined}
         onAnswer={(choice, instruction) => dialogs.answer(item, { choice, instruction })}/>;
     case 'plan':
-      return <PlanApprovalPrompt {...shared} request={item.request} onAnswer={answer => dialogs.answer(item, answer)}/>;
+      return <PlanApprovalPrompt {...shared} config={config} request={item.request} onAnswer={answer => dialogs.answer(item, answer)}/>;
     case 'form':
       return <FormRequest {...shared} request={item.request} onAnswer={answer => dialogs.answer(item, answer)}/>;
   }

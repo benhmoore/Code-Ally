@@ -999,9 +999,7 @@ export class ToolOrchestrator {
       }
       // Preview changes (e.g., diffs) BEFORE permission check
       // Tool call now exists in state, so diff can attach to it
-      if (tool) {
-        await tool.runPreview(args, id, executionContext);
-      }
+      const change = await tool?.runPreview(args, id, executionContext);
 
       // Validate before requesting permission (fail fast on invalid states)
       if (tool && tool.requiresConfirmation(args)) {
@@ -1047,6 +1045,7 @@ export class ToolOrchestrator {
           task: rootAgent?.getPermissionTask?.(),
           agentId: this.agent.getInstanceId?.(),
           delegated: this.config.isDelegatedAgent,
+          change: change?.files,
           reviewModel: rootAgent?.getModelClient?.(),
           signal: AbortSignal.any([gate.signal, ...[this.agent.getToolAbortSignal(), executionContext.turnInterruptionSignal]
             .filter((signal): signal is AbortSignal => !!signal)]),

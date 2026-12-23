@@ -37,7 +37,7 @@ function act(verb: ServerAction, name: string, context: CommandContext): Command
   if (!serversOf(context).getServerConfig(name)) return failure(`No MCP server "${name}". Use /mcp to see them.`);
   const run = async () => notice(await runServerAction(context.registry, verb, name));
   return verb === 'remove'
-    ? ask({ question: `Remove server "${name}"?`, effect: 'It is disconnected and deleted from your settings.', verb: 'Remove' }, run)
+    ? ask({ question: `Remove server "${name}"?`, effect: 'It is disconnected and deleted from your settings.', verb: 'Remove', danger: true }, run)
     : run();
 }
 

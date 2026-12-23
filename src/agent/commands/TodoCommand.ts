@@ -68,6 +68,7 @@ export const todoCommand: CommandSpec = {
           question: all ? 'Clear all todos?' : 'Clear completed todos?',
           effect: `${plural(cleared.length, 'todo')} will be removed from the list${unfinished ? `, ${unfinished} of them unfinished` : ''}.`,
           verb: 'Clear',
+          danger: true,
           details: { markdown: cleared.map(({ status, task }) => `- [${status === 'completed' ? 'x' : ' '}] ${task}`).join('\n') },
         }, async () => notice(`Cleared ${plural(todos.clearTodos(!!all), 'todo')}`));
       },

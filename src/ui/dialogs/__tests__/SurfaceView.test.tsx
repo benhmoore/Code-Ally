@@ -15,7 +15,7 @@ function show(request: OpenRequest, services: Record<string, unknown> = {}, geom
 
 it('draws a surface that is made of pages', async () => {
   const run = vi.fn(async () => ({ to: 'close' as const, notice: 'Cleared' }));
-  const { press, close, notify } = show({ kind: 'page', page: confirm({ question: 'Clear this conversation?', effect: 'Its history is deleted.', verb: 'Clear', run }) });
+  const { press, close, notify } = show({ kind: 'page', page: confirm({ question: 'Clear this conversation?', effect: 'Its history is deleted.', verb: 'Clear', danger: true, run }) });
   await press(KEY.down, KEY.enter);
   expect(run).toHaveBeenCalledOnce();
   expect(notify).toHaveBeenCalledWith('Cleared');

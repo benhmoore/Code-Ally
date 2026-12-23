@@ -140,6 +140,8 @@ export interface Verb<T> {
 /** Where a finished action leads. */
 export type Next = {
   notice?: string;
+  /** The notice says that it did not happen. */
+  failed?: boolean;
   /** What needs more attention than a notice, which is short and soon gone. It joins the conversation. */
   remark?: string;
 } & (

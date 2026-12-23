@@ -215,7 +215,7 @@ describe('acting', () => {
       { id: 'clear', label: 'Delete all…', run: { label: 'review', run: () => reading.promise } },
     ]))]);
     await press(KEY.enter, KEY.escape);
-    reading.resolve({ to: 'page', page: confirm({ question: 'Delete all?', effect: '', verb: 'Delete', run: vi.fn() }) });
+    reading.resolve({ to: 'page', page: confirm({ question: 'Delete all?', effect: '', verb: 'Delete', danger: true, run: vi.fn() }) });
     await press();
     expect(press.frame()).toContain('Home');
     expect(notify).not.toHaveBeenCalled();
@@ -251,7 +251,7 @@ describe('acting', () => {
 
   it.each([KEY.enter, KEY.escape])('does nothing when a question is answered with Cancel or Escape', async key => {
     const run = vi.fn();
-    const { press, close } = show(confirm({ question: 'Clear this conversation?', effect: 'Its history is deleted.', verb: 'Clear', run }));
+    const { press, close } = show(confirm({ question: 'Clear this conversation?', effect: 'Its history is deleted.', verb: 'Clear', danger: true, run }));
     expect(press.frame()).toContain('> Cancel');
     expect(hints(press.frame())).toBe('↑↓ move · enter cancel · esc close');
     await press(key);
@@ -343,7 +343,7 @@ describe('typing', () => {
   it('says what closing means when the page that started it knows', async () => {
     let asks = true;
     const { press, close } = show({ ...page('name', () => form(async () => ({ to: 'close' }))),
-      leaving: () => asks ? { question: 'Leave setup?', effect: 'Nothing can answer yet.', verb: 'Leave' } : undefined });
+      leaving: () => asks ? { question: 'Leave setup?', effect: 'Nothing can answer yet.', verb: 'Leave', danger: false } : undefined });
     await press(KEY.escape);
     expect(press.frame()).toContain('Leave setup?');
     await press(KEY.escape);
@@ -422,6 +422,7 @@ describe('reports', () => {
       const { press } = show(confirm({
         question: 'Undo the change to notes.txt?',
         effect: 'The file will be deleted.',
+        danger: true,
         verb: 'Undo',
         details: { diffs: [
           { path: '/tmp/very-long-fixture-directory-name/complete-filename-FIRST.txt',

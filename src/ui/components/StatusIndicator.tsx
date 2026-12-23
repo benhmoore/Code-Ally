@@ -39,6 +39,8 @@ interface StatusIndicatorProps {
   activeToolCalls?: ToolCallState[];
   /** Draw nothing but keep the timing. A request in front already says what the agent waits for. */
   hidden?: boolean;
+  /** A request is in front, which itself says that the user is waited for. */
+  asked?: boolean;
   activityStream?: ActivityStream;
   /** The conversation is one of an agent, which Escape leaves and Ctrl+C stops. */
   child?: boolean;
@@ -113,6 +115,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   isRunningCommand = false,
   activeToolCalls = [],
   hidden = false,
+  asked = false,
   activityStream: selectedActivityStream,
   child = false,
   hasDraft = false,
@@ -232,7 +235,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   const hintWidth = labelWidth - visibleLength(visibleLabel) - HINT_GAP;
   const steering = canWrite ? fitHints(isProcessing ? STEERING_HINTS : WAITING_HINTS, hintWidth) : [];
 
-  if (!active || hidden) return null;
+  if (!active || hidden || (asked && state === AWAITING_USER)) return null;
 
   return (
     <Box paddingLeft={1} paddingRight={RIGHT_GUTTER} width={width} justifyContent="space-between">
