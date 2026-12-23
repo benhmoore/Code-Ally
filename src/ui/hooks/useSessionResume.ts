@@ -86,7 +86,7 @@ function captureSessionRollback(agent: Agent, actions: AppActions): (resume?: Se
   const directories = registry.get('additional_dirs_manager')?.getAdditionalDirectories();
   return async resume => {
     (resume ?? (saved => agent.getSession().resume(saved)))(state);
-    if (todos) registry.get('todo_manager')?.setTodos(todos);
+    if (todos) registry.get('todo_manager')?.restoreTodos(todos);
     if (project !== undefined) registry.get('project_context_detector')?.setCached(project);
     // One that is gone by now cannot be had back, and is no reason to give the conversation up.
     if (directories) await registry.get('additional_dirs_manager')?.replaceDirectories(directories);

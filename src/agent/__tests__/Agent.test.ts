@@ -200,7 +200,7 @@ describe('Agent - Interruption Handling', () => {
       diff_display_color_removed: 'red',
       diff_display_color_added: 'green',
       diff_display_color_modified: 'yellow',
-      tool_result_max_context_percent: 0.2,
+      tool_result_max_context_percent: 20,
       tool_result_min_tokens: 200,
       setup_completed: true,
     };
@@ -254,6 +254,15 @@ describe('Agent - Interruption Handling', () => {
       config: mockConfig,
       isDelegatedAgent: false,
     });
+  });
+
+  it('saves the session when todos change outside a turn, but not when they come from it', () => {
+    const save = vi.spyOn((agent as any).sessionPersistence, 'autoSave').mockResolvedValue(undefined);
+    const update = (data: { todos: []; saved?: boolean }) => activityStream.emit({ id: 'todos', type: ActivityEventType.TODO_UPDATE, timestamp: 0, data });
+    update({ todos: [], saved: true });
+    expect(save).not.toHaveBeenCalled();
+    update({ todos: [] });
+    expect(save).toHaveBeenCalledOnce();
   });
 
   it('delivers watch output to the model without echoing it as a prompt, including on resume', async () => {

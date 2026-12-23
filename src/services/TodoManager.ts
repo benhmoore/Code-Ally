@@ -32,14 +32,15 @@ export class TodoManager {
   /**
    * Emit a TODO_UPDATE activity event so the UI updates immediately.
    * All mutators that change this.todos must call this after the mutation.
+   * The session is saved with them, unless they were just read from it.
    */
-  private emitUpdate(): void {
+  private emitUpdate(saved = false): void {
     if (this.activityStream) {
       this.activityStream.emit({
         id: `todo-update-${Date.now()}`,
         type: ActivityEventType.TODO_UPDATE,
         timestamp: Date.now(),
-        data: { todos: this.todos },
+        data: { todos: this.todos, saved },
       });
     }
   }
@@ -83,6 +84,13 @@ export class TodoManager {
     this.emitUpdate();
 
     // Log todos when they are updated
+    this.logTodosIfChanged();
+  }
+
+  /** Take over the todos of a session that is opened. */
+  restoreTodos(todos: TodoItem[]): void {
+    this.todos = todos;
+    this.emitUpdate(true);
     this.logTodosIfChanged();
   }
 

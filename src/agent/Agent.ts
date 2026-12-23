@@ -289,7 +289,7 @@ export class Agent {
   private ownsActivityStream: boolean;
 
   // Stream-progress subscriptions feeding the activity watchdog
-  private streamProgressUnsubscribes: Array<() => void> = [];
+  private streamUnsubscribes: Array<() => void> = [];
 
   private readonly turnController = new TurnController({
     maxModelCalls: AGENT_CONFIG.MAX_LLM_ROUNDTRIPS_PER_TURN,
@@ -463,7 +463,7 @@ export class Agent {
     // (the one handed to ModelClient.send) keeps the signal scoped: a delegated
     // agent emits on its own scoped stream, so it can never mask a stalled parent.
     for (const eventType of [ActivityEventType.ASSISTANT_CHUNK, ActivityEventType.THOUGHT_CHUNK] as const) {
-      this.streamProgressUnsubscribes.push(
+      this.streamUnsubscribes.push(
         this.activityStream.subscribe(eventType, (event) => {
           // Synthetic status events (e.g. the "Thinking..." indicator emitted
           // before a request) carry no chunk; only real model output counts.
@@ -474,6 +474,11 @@ export class Agent {
         })
       );
     }
+
+    // The todos belong to the conversation, whoever changes them.
+    if (this.agentDepth === 0) this.streamUnsubscribes.push(
+      this.activityStream.subscribe(ActivityEventType.TODO_UPDATE, ({ data }) => { if (!data.saved) void this.autoSaveSession(); }),
+    );
 
     // Create unified loop detector
     this.loopDetector = new LoopDetector({
@@ -3279,10 +3284,10 @@ export class Agent {
     // Stop activity monitoring
     this.stopActivityMonitoring();
 
-    for (const unsubscribe of this.streamProgressUnsubscribes) {
+    for (const unsubscribe of this.streamUnsubscribes) {
       unsubscribe();
     }
-    this.streamProgressUnsubscribes = [];
+    this.streamUnsubscribes = [];
 
     // Clean up ActivityStream listeners to prevent memory leaks
     // This is critical for long-running sessions with many agents.

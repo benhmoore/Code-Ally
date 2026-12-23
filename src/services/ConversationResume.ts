@@ -67,7 +67,7 @@ export async function resumeConversation(
   // Rejects active or queued work before any shared service changes.
   resume(state);
 
-  registry.get('todo_manager')?.setTodos(data.todos ?? []);
+  registry.get('todo_manager')?.restoreTodos(data.todos ?? []);
   registry.get('project_context_detector')?.setCached(data.projectContext ?? null);
   const problems = await registry.get('additional_dirs_manager')?.replaceDirectories(data.additional_directories ?? []) ?? [];
 

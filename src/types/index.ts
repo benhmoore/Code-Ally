@@ -491,6 +491,8 @@ export type ActivityEventData<T extends ActivityEventType> =
   T extends ActivityEventType.MODEL_USAGE ? ModelUsageActivityData :
   T extends ActivityEventType.THOUGHT_CHUNK ? { chunk?: string; thinking?: boolean } :
   T extends ActivityEventType.THOUGHT_COMPLETE ? { thinking: string } :
+  /** `saved` when they were read from the session. */
+  T extends ActivityEventType.TODO_UPDATE ? { todos: import('../services/TodoManager.js').TodoItem[]; saved?: boolean } :
   T extends ActivityEventType.STATUS_MESSAGE ? {
     message: string;
     severity?: NoticeSeverity;

@@ -52,6 +52,14 @@ describe('TodoManager', () => {
     });
   });
 
+  it('says of restored todos that they are saved already', () => {
+    const updates: unknown[] = [];
+    activityStream.subscribe(ActivityEventType.TODO_UPDATE, ({ data }) => { updates.push(data?.saved ?? false); });
+    todoManager.restoreTodos([todoManager.createTodoItem('Restored')]);
+    todoManager.setTodos([]);
+    expect(updates).toEqual([true, false]);
+  });
+
   describe('getTodos', () => {
     it('should return empty array when no todos', () => {
       expect(todoManager.getTodos()).toEqual([]);
