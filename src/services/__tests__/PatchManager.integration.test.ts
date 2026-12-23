@@ -207,7 +207,16 @@ describe('PatchManager Integration Tests', () => {
 
       // Should fail overall due to partial failure
       expect(result.success).toBe(false);
-      expect(result.failed_operations.length).toBeGreaterThan(0);
+      expect(result.reverted_files).toEqual([file2]);
+      expect(result.failed_operations).toHaveLength(1);
+
+      // What was undone is not offered again, also after a restart; the rest is.
+      const left = async (manager: PatchManager) => (await manager.getPatchesSinceTimestamp(0)).map(({ file_path }) => file_path);
+      expect(await left(patchManager)).toEqual([file1]);
+      const reopened = new PatchManager({ getSessionId: () => testSessionId, sessionsDir: testSessionsDir });
+      await reopened.initialize();
+      expect(await left(reopened)).toEqual([file1]);
+      await reopened.cleanup();
     });
   });
 

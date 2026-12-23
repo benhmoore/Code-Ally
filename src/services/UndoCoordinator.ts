@@ -86,6 +86,13 @@ export interface NetFileChange extends UndoneFile {
   after: string;
 }
 
+/** What going back to an earlier time does to the files that changed since. */
+export interface RewindPreview {
+  files: NetFileChange[];
+  /** Files that something else changed too, so that none of their changes can be undone. */
+  stuck: string[];
+}
+
 /** Tool call statuses that block a rewind */
 const BLOCKING_TOOL_STATUSES = new Set(['executing', 'pending', 'validating']);
 
@@ -190,11 +197,15 @@ export class UndoCoordinator {
   }
 
   /** What restoring the files to an earlier time would change. */
-  async previewRewind(timestamp: number | undefined): Promise<NetFileChange[]> {
-    if (timestamp === undefined || !(await this.patches.getPatchesSinceTimestamp(timestamp)).length) return [];
-    const previews = await this.patches.previewUndoSinceTimestamp(timestamp);
-    if (!previews) throw new Error('The file changes could not be read');
-    return netFileChanges(previews);
+  async previewRewind(timestamp: number | undefined): Promise<RewindPreview> {
+    const patches = timestamp === undefined ? [] : await this.patches.getPatchesSinceTimestamp(timestamp);
+    if (timestamp === undefined || !patches.length) return { files: [], stuck: [] };
+    const previews = await this.patches.previewUndoSinceTimestamp(timestamp) ?? [];
+    const shown = new Set(previews.map(({ file_path }) => file_path));
+    return {
+      files: netFileChanges(previews),
+      stuck: [...new Set(patches.map(({ file_path }) => file_path))].filter(path => !shown.has(path)),
+    };
   }
 
   /**
@@ -233,7 +244,7 @@ export class UndoCoordinator {
   private async restoreFiles(timestamp: number): Promise<Pick<RewindOutcome, 'undoneFiles' | 'failedRestorations'>> {
     try {
       if (!(await this.patches.getPatchesSinceTimestamp(timestamp)).length) return { undoneFiles: [], failedRestorations: [] };
-      const planned = await this.previewRewind(timestamp);
+      const { files: planned } = await this.previewRewind(timestamp);
       const result = await this.patches.undoOperationsSinceTimestamp(timestamp);
       const reverted = new Set(result.reverted_files);
       this.deps.getAgent().noteUndoneFiles([...reverted]);

@@ -256,6 +256,18 @@ describe('rewind', () => {
     await vi.waitFor(() => expect(context.actions.addRewindNotice).toHaveBeenCalledWith(expect.objectContaining({ undoneFiles: [{ path: 'b.ts', outcome: 'restored' }, { path: 'a.ts', outcome: 'deleted' }] })));
   });
 
+  it('names the files that can no longer be undone, beside those that can', async () => {
+    const { at, patches } = setup();
+    patches.previewUndoSinceTimestamp.mockResolvedValue([preview(1, 'a.ts', 'new\n', '')]);
+    await at.choose('m1#0');
+    expect(await at.page()).toMatchObject({ text: expect.stringMatching(/^Can no longer be undone, so left as is: b\.ts\. /), body: { diffs: [{ path: 'a.ts' }] } });
+    await at.choose('cancel');
+    patches.previewUndoSinceTimestamp.mockResolvedValue(null as never);
+    await at.choose('m3#0');
+    expect(await at.page()).toMatchObject({ body: { text: 'Can no longer be undone, so left as is: b.ts.' } });
+    expect(await at.ids()).toEqual(['conversation', 'cancel']);
+  });
+
   it('does not take unreadable file changes for none', async () => {
     const { at, patches } = setup();
     await at.page();

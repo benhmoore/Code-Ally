@@ -90,6 +90,8 @@ export interface PatchManagerConfig {
 const undoesCreation = ({ operation_type }: PatchMetadata, content: string): boolean =>
   operation_type === 'write' && content === '';
 
+const whyNotUndone = ({ file_path }: PatchMetadata) => `${displayPath(file_path)}: it has changed since, or the record of the change is gone`;
+
 /**
  * PatchManager service
  */
@@ -425,7 +427,7 @@ export class PatchManager implements IService {
 
       logger.info(`Undoing ${patchesToUndo.length} operations since timestamp ${timestamp}`);
 
-      const revertedFiles: string[] = [];
+      const reverted: PatchMetadata[] = [];
       const failedOperations: string[] = [];
 
       // Apply patches in reverse order (newest first)
@@ -434,10 +436,10 @@ export class PatchManager implements IService {
         try {
           const success = await this.applyReversePatch(patchEntry);
           if (success) {
-            revertedFiles.push(patchEntry.file_path);
+            reverted.push(patchEntry);
             logger.info(`Reverted ${patchEntry.operation_type} on ${patchEntry.file_path}`);
           } else {
-            const msg = `${displayPath(patchEntry.file_path)}: it has changed since, or the record of the change is gone`;
+            const msg = whyNotUndone(patchEntry);
             failedOperations.push(msg);
             logger.error(`${msg} (patch #${patchEntry.patch_number})`);
           }
@@ -448,21 +450,20 @@ export class PatchManager implements IService {
         }
       }
 
-      // If all succeeded, remove the specific patches from index and delete files
-      if (failedOperations.length === 0) {
-        const patchNumbersToRemove = new Set(patchesToUndo.map(p => p.patch_number));
-        this.indexManager.removePatches(patchNumbersToRemove);
+      // What is undone cannot be undone again, whatever became of the others.
+      if (reverted.length > 0) {
+        this.indexManager.removePatches(new Set(reverted.map(p => p.patch_number)));
         await this.indexManager.saveIndex();
 
-        for (const patchEntry of patchesToUndo) {
+        for (const patchEntry of reverted) {
           await this.fileManager.deletePatchFile(patchEntry.patch_file);
         }
       }
 
-      const overallSuccess = revertedFiles.length > 0 && failedOperations.length === 0;
+      const overallSuccess = reverted.length > 0 && failedOperations.length === 0;
       const result: UndoResult = {
         success: overallSuccess,
-        reverted_files: revertedFiles,
+        reverted_files: reverted.map(p => p.file_path),
         failed_operations: failedOperations,
       };
 
@@ -718,11 +719,8 @@ export class PatchManager implements IService {
 
         return result;
       } else {
-        return this.createUndoError(
-          `Failed to revert ${patchEntry.file_path}`,
-          'undoSinglePatch',
-          [`Failed to revert ${patchEntry.file_path}`]
-        );
+        const msg = whyNotUndone(patchEntry);
+        return this.createUndoError(msg, 'undoSinglePatch', [msg]);
       }
     } catch (error) {
       const msg = `Error reverting patch ${patchNumber}: ${

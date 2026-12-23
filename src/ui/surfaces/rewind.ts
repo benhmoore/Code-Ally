@@ -43,8 +43,11 @@ function filesSince(paths?: readonly string[]): string {
 const targetPage = (context: SurfaceContext, undo: UndoCoordinator, { id, message }: RewindTarget): PageSource =>
   page('file changes', async () => {
     // Without the files the conversation can still be rewound.
-    const files = await undo.previewRewind(message.timestamp).catch(() => undefined);
-    const deleted = files?.filter(({ outcome }) => outcome === 'deleted') ?? [];
+    const preview = await undo.previewRewind(message.timestamp).catch(() => undefined);
+    const { files, stuck } = preview ?? { files: [], stuck: [] };
+    const deleted = files.filter(({ outcome }) => outcome === 'deleted');
+    // Something else changed them too, or the record of the change is gone.
+    const kept = stuck.length ? `Can no longer be undone, so left as is: ${stuck.map(path => displayPath(path)).join(', ')}.` : '';
     const rewind = (restoreFiles: boolean) => async (): Promise<Next> => {
       await performRewind(context, undo, id, restoreFiles);
       return { to: 'close' };
@@ -52,15 +55,17 @@ const targetPage = (context: SurfaceContext, undo: UndoCoordinator, { id, messag
     return {
       kind: 'report',
       title: `Rewind to "${message.content}"?`,
-      text: 'A saved session keeps the current conversation as a branch you can resume. Shell commands and other effects outside tracked files stay.',
-      heading: files?.length ? 'What undoing the files changes' : undefined,
-      body: files?.length ? { diffs: files } : { text: files ? 'No tracked file changes to restore.' : 'The file changes could not be read, so files stay as they are.' },
+      // Named first: a short terminal cuts the end of a long text.
+      text: `${files.length && kept ? `${kept} ` : ''}A saved session keeps the current conversation as a branch you can resume. Shell commands and other effects outside tracked files stay.`,
+      heading: files.length ? 'What undoing the files changes' : undefined,
+      body: files.length ? { diffs: files }
+        : { text: !preview ? 'The file changes could not be read, so files stay as they are.' : kept || 'No tracked file changes to restore.' },
       rows: [
         // Files stay as they are unless they are asked for.
-        { id: 'conversation', label: files?.length ? 'Rewind and keep the files' : 'Rewind',
-          detail: files?.length ? 'The files stay as they are.' : undefined,
+        { id: 'conversation', label: files.length ? 'Rewind and keep the files' : 'Rewind',
+          detail: files.length ? 'The files stay as they are.' : undefined,
           run: { label: 'rewind', run: rewind(false) } },
-        ...(files?.length ? [{ id: 'files', danger: true,
+        ...(files.length ? [{ id: 'files', danger: true,
           label: `Rewind and undo ${plural(files.length, 'file')}${deleted.length ? ` (${deleted.length} deleted)` : ''}`,
           detail: deleted.length ? `Deletes ${deleted.map(({ path }) => displayPath(path)).join(', ')}.` : 'The files change as shown above.',
           run: { label: 'rewind', run: rewind(true) } }] : []),

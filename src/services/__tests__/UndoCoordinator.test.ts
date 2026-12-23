@@ -286,13 +286,16 @@ describe('UndoCoordinator', () => {
       expect(patchManager.getPatchesSinceTimestamp).toHaveBeenCalledOnce();
     });
 
-    it('previews nothing when nothing changed, and fails when that cannot be told', async () => {
+    it('previews nothing when nothing changed, and names the files that cannot be undone', async () => {
       const quiet = makePatchManager();
-      await expect(makeCoordinator(quiet).previewRewind(5)).resolves.toEqual([]);
-      await expect(makeCoordinator(quiet).previewRewind(undefined)).resolves.toEqual([]);
+      await expect(makeCoordinator(quiet).previewRewind(5)).resolves.toEqual({ files: [], stuck: [] });
+      await expect(makeCoordinator(quiet).previewRewind(undefined)).resolves.toEqual({ files: [], stuck: [] });
       expect(quiet.previewUndoSinceTimestamp).not.toHaveBeenCalled();
-      const unreadable = makePatchManager({ getPatchesSinceTimestamp: vi.fn(async () => patches) });
-      await expect(makeCoordinator(unreadable).previewRewind(5)).rejects.toThrow('could not be read');
+      const getPatchesSinceTimestamp = vi.fn(async () => patches);
+      await expect(makeCoordinator(makePatchManager({ getPatchesSinceTimestamp })).previewRewind(5))
+        .resolves.toEqual({ files: [], stuck: ['a.ts', 'b.ts'] });
+      await expect(makeCoordinator(makePatchManager({ getPatchesSinceTimestamp, previewUndoSinceTimestamp: vi.fn(async () => [makePreview(1, 'a.ts')]) })).previewRewind(5))
+        .resolves.toMatchObject({ files: [{ path: 'a.ts' }], stuck: ['b.ts'] });
     });
   });
 
