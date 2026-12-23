@@ -641,12 +641,12 @@ export class MCPServerManager implements IService {
     credentials: MCPServerCredentials,
     oauth?: MCPOAuthSession
   ): Transport {
+    // A profile or a plugin can hold what no form would have let through.
+    const { errors } = validateConfig(config);
+    if (errors.length > 0) throw new MCPError('TRANSPORT_ERROR', errors.join('. '), name);
     if (config.transport === 'stdio') {
-      if (!config.command) {
-        throw new MCPError('TRANSPORT_ERROR', `Server "${name}" has transport 'stdio' but no command specified`, name);
-      }
       const transport = new ServerProcess({
-        command: config.command,
+        command: config.command!,
         args: config.args,
         env: this.createHeadlessEnvironment({ ...config.env, ...credentials.env }),
         stderr: 'pipe',
@@ -665,27 +665,20 @@ export class MCPServerManager implements IService {
       return transport;
     }
 
-    if (config.transport === 'http') {
-      if (!config.url) {
-        throw new MCPError('TRANSPORT_ERROR', `Server "${name}" has transport 'http' but no url specified`, name);
-      }
-      const url = new URL(config.url);
-      const configured = Object.entries({ ...config.headers, ...credentials.headers });
-      // Configured headers may hold secrets, so keep them from other origins such
-      // as the authorization server.
-      const fetchWithHeaders: FetchLike = (input, init) => {
-        if (configured.length === 0 || new URL(String(input)).origin !== url.origin) return fetch(input, init);
-        const headers = new Headers(init?.headers);
-        for (const [key, value] of configured) headers.set(key, value);
-        return fetch(input, { ...init, headers });
-      };
-      return new StreamableHTTPClientTransport(url, {
-        fetch: oauth ? oauth.coalesceRefreshes(fetchWithHeaders) : fetchWithHeaders,
-        authProvider: oauth,
-      });
-    }
-
-    throw new MCPError('TRANSPORT_ERROR', `Server "${name}" uses unsupported transport "${config.transport}". Use stdio or Streamable HTTP (http).`, name);
+    const url = new URL(config.url!);
+    const configured = Object.entries({ ...config.headers, ...credentials.headers });
+    // Configured headers may hold secrets, so keep them from other origins such
+    // as the authorization server.
+    const fetchWithHeaders: FetchLike = (input, init) => {
+      if (configured.length === 0 || new URL(String(input)).origin !== url.origin) return fetch(input, init);
+      const headers = new Headers(init?.headers);
+      for (const [key, value] of configured) headers.set(key, value);
+      return fetch(input, { ...init, headers });
+    };
+    return new StreamableHTTPClientTransport(url, {
+      fetch: oauth ? oauth.coalesceRefreshes(fetchWithHeaders) : fetchWithHeaders,
+      authProvider: oauth,
+    });
   }
 
   /** Maximum time to wait for a single MCP server to close during shutdown. */

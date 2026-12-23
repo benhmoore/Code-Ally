@@ -48,6 +48,8 @@ describe('what a file has to hold', () => {
   it('says which entry is not an object, before anything relies on it', () => {
     expect(() => objectWith({ servers: 'map' })({ servers: { good: {}, bad: null } })).toThrow('entry bad of "servers" is not an object');
     expect(() => objectWith({ servers: 'map' })({ servers: [] })).toThrow('"servers" is not a map');
+    expect(() => objectWith({ tasks: ['id', 'title'] })({ tasks: [{ id: 'a', title: 'A' }, { id: 'b' }] })).toThrow('entry 1 of "tasks" has no "title"');
+    expect(() => objectWith({ tasks: ['id'] })({ tasks: {} })).toThrow('"tasks" is not a list');
     expect(() => mapOf({ bad: 'text' })).toThrow('entry bad of the file is not an object');
   });
 

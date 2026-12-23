@@ -117,6 +117,10 @@ describe('time', () => {
     expect(formatDateTime('2026-12-24T09:05:00Z', 'UTC')).toBe('Dec 24, 2026, 09:05 UTC');
   });
 
+  it('says so when nobody knows the time zone', () => {
+    expect(formatDateTime('2026-12-24T09:05:00Z', 'Mars/Olympus')).toBe('unknown date');
+  });
+
   it.each([formatDateTime, formatRelativeTime])('says so when there is no date', format => {
     expect(format('not a date')).toBe('unknown date');
   });

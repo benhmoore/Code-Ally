@@ -412,7 +412,7 @@ export function validateConfig(config: MCPServerConfig): { errors: string[]; war
   }
 
   if (config.transport === 'stdio') {
-    const command = config.command?.trim();
+    const command = typeof config.command === 'string' && config.command.trim();
     if (!command) {
       errors.push('Enter a URL or the command that starts the server');
     } else {
@@ -428,7 +428,7 @@ export function validateConfig(config: MCPServerConfig): { errors: string[]; war
       warnings.push('The URL is not used, because a command starts this server');
     }
   } else {
-    const url = config.url?.trim();
+    const url = typeof config.url === 'string' && config.url.trim();
     if (!url) {
       errors.push('This type of server needs a URL');
     } else {

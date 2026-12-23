@@ -132,3 +132,15 @@ it('shows what a tool does and takes in full', async () => {
     description, '', '**Arguments**', '', '- **query** (string): What to look for', '- **limit** (number, optional)', '- **order** (one of new, old, optional)',
   ].join('\n') } });
 });
+
+it.each([
+  [{ transport: 'http', url: 5 }, 'This type of server needs a URL'],
+  [{ transport: 'stdio' }, 'Enter a URL or the command that starts the server'],
+  [{ transport: 'sse', url: 'https://old.test' }, 'A server of type "sse" cannot be used. The types are stdio and http'],
+])('says what a server of the profile lacks: %j', async (config, reason) => {
+  await writeFile(file, JSON.stringify({ servers: { odd: config } }));
+  await manager.loadConfig();
+  const at = open();
+  await at.choose('server:odd', 'start');
+  expect(await at.page()).toMatchObject({ meta: 'error', text: reason });
+});

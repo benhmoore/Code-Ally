@@ -107,10 +107,13 @@ export function formatMessageTime(timestamp?: number): string {
 
 /** A date and time, wherever one is written out. With a time zone it is the time there, and says so. */
 export function formatDateTime(at: Date | string | number, timeZone?: string): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return UNKNOWN_DATE;
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    ...(timeZone && { timeZone, timeZoneName: 'short' }),
-  }).format(date);
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      ...(timeZone && { timeZone, timeZoneName: 'short' }),
+    }).format(new Date(at));
+  } catch {
+    // Neither every text is a date nor every name a time zone.
+    return UNKNOWN_DATE;
+  }
 }

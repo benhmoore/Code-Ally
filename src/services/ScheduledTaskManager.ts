@@ -394,10 +394,10 @@ export function computeNextRunAt(schedule: ScheduledTaskSchedule, from: Date = n
 }
 
 /** A file from before schema versioning, or with the older `version: 1`, is brought up to date with its tasks. */
-const tasksAt = <T extends { tasks: unknown[] }>(file: string): JsonFile<T> => new JsonFile(file, contents =>
-  objectWith<T>({ tasks: 'list' })(migrateRecord(contents, SCHEDULED_TASK_SCHEMA)));
-const storeAt = tasksAt<ScheduledTaskStore>;
-const indexAt = tasksAt<ScheduledTaskIndex>;
+const tasksWith = <T extends { tasks: unknown[] }>(...fields: (string & keyof T['tasks'][number])[]) =>
+  (file: string): JsonFile<T> => new JsonFile(file, contents => objectWith<T>({ tasks: fields })(migrateRecord(contents, SCHEDULED_TASK_SCHEMA)));
+const storeAt = tasksWith<ScheduledTaskStore>('id', 'title', 'schedule', 'run_prompt', 'next_run_at', 'last_status');
+const indexAt = tasksWith<ScheduledTaskIndex>('task_id', 'project_dir');
 
 /**
  * Strip anything a persisted record may carry that is no longer code-owned.
