@@ -12,6 +12,7 @@ import { slideWindow } from '../utils/layout.js';
 import {
   edit, editableText, layoutRows, nextBoundary, rowOf, verticalTarget, type EditAction, type EditorState, type Motion, type Span,
 } from './editor.js';
+import { joined } from '@utils/format.js';
 
 const MOTIONS: Partial<Record<EditingAction, { type: 'move' | 'delete' | 'cut'; to: Motion }>> = {
   left: { type: 'move', to: 'left' },
@@ -133,7 +134,7 @@ export function TextInput({
   const below = rows.length - first - size;
   // Text out of sight is counted, where that does not cost the last row of text.
   const hidden = size > 1 && size < surfaceRows
-    ? [first > 0 && `↑ ${first} more`, below > 0 && `↓ ${below} more`].filter(Boolean).join(' · ') : '';
+    ? joined(first > 0 && `↑ ${first} more`, below > 0 && `↓ ${below} more`) : '';
   const focusRef = useSurfaceFocus(isActive, cursorRow - first);
 
   const content = rows.slice(first, first + size).map(({ start, end }, index) => {

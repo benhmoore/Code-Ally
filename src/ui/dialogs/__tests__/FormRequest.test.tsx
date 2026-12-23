@@ -48,7 +48,9 @@ describe('questions', () => {
     ]));
     await press(KEY.down);
     expect(press.frame()).toContain('Questions · 1 of 2 · Colour');
+    expect(hints(press.frame())).toBe('↑↓ move · enter next · esc cancel');
     await press(KEY.tab, 'Fixture');
+    expect(hints(press.frame())).toBe('enter submit · shift+tab previous field · esc cancel');
     expect(press.frame()).toContain('2 of 2 · Name');
     expect(press.frame()).toContain('It is shown in the list.');
     await press(KEY.shiftTab);
@@ -57,6 +59,12 @@ describe('questions', () => {
     expect(press.frame()).toContain('Fixture');
     await press(KEY.enter);
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ data: { Colour: 'Green', Name: 'Fixture' } });
+  });
+
+  it('say on a narrow terminal how to choose several', async () => {
+    const { press } = ask(questions([{ header: 'Checks', question: 'Which?', options: THREE, multiSelect: true }]), { geometry: { columns: 44, rows: 16 } });
+    await press();
+    expect(hints(press.frame())).toBe('enter submit · space toggle · esc cancel');
   });
 
   it('show a custom answer and give its text, not the row it was typed on', async () => {
@@ -87,7 +95,7 @@ describe('questions', () => {
     const { press, onAnswer } = ask(questions([{ header: 'Colours', question: 'Which?', options: THREE, multiSelect: true }]));
     await press(KEY.enter);
     expect(press.frame()).toContain('Choose at least one to continue');
-    expect(hints(press.frame())).toBe('enter submit · space toggle · ↑↓ move · esc cancel');
+    expect(hints(press.frame())).toBe('↑↓ move · enter submit · space toggle · esc cancel');
     await press(KEY.down, KEY.down, ' ', KEY.up, KEY.up, ' ', KEY.down, KEY.down, KEY.down, 'light grey', KEY.enter);
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ data: { Colours: ['Blue', 'Red', 'light grey'] } });
   });
@@ -155,7 +163,7 @@ describe('fields of a tool', () => {
     expect(press.frame()).toContain('Credentials · Value · 2 waiting');
     expect(press.frame()).toContain('Stored encrypted.');
     expect(press.frame()).not.toContain('private');
-    expect(hints(press.frame())).toBe('enter submit · tab next request · esc cancel');
+    expect(hints(press.frame())).toBe('enter submit · esc cancel');
     await press(KEY.escape);
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ cancelled: true });
   });

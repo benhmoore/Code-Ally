@@ -22,7 +22,7 @@ import * as fs from 'fs/promises';
 import { createReadStream } from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
-import { plural } from '../utils/format.js';
+import { plural, joined } from '../utils/format.js';
 
 const BINARY_DISPLAY = 'Binary file, not shown';
 
@@ -737,7 +737,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     if (typeof filePath !== 'string' || filePath.length === 0) {
       return null;
     }
-    return [path.basename(filePath) || filePath, args.description].filter(Boolean).join(' · ');
+    return joined(path.basename(filePath) || filePath, args.description);
   }
 
   /**

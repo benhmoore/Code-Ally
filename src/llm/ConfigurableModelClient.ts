@@ -4,6 +4,7 @@ import type { Connection } from '../config/modelConnections.js';
 import { ModelClient, type ModelClientConfig, type SendOptions } from './ModelClient.js';
 import type { Message } from '../types/index.js';
 import { providerPinsConversation, type ModelProvider } from '../config/providers.js';
+import { SEPARATOR } from '../utils/format.js';
 
 export type TransportFactory = (provider: ModelProvider, config: ModelClientConfig) => ModelClient;
 
@@ -172,7 +173,7 @@ export class ConfigurableModelClient extends ModelClient {
               timestamp: Date.now(),
               parentId: options.parentId,
               data: {
-                message: 'Using ' + name + ' · ' + client.modelName,
+                message: 'Using ' + name + SEPARATOR + client.modelName,
                 route: { connection: name, model: client.modelName, fallback: !!backup },
               },
             });

@@ -103,7 +103,7 @@ describe('what is shown', () => {
     ui.plan('two');
     ui.form('three');
     await armed();
-    expect(ui.press.frame()).toContain('3 pending');
+    expect(ui.press.frame()).toContain('3 waiting · tab next');
     await ui.press(KEY.enter);
     expect(ui.press.frame()).toContain('Plan ready for review');
     await armed();

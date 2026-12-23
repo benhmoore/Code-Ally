@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Text } from 'ink';
 import { describe, expect, it, vi } from 'vitest';
 import { InteractiveSurface } from '../../components/InteractiveSurface.js';
 import { KEY, mountSurface } from '../../components/__tests__/helpers/keys.js';
+import { hint } from '../../keys/KeyHints.js';
 import { Fields } from '../Fields.js';
 import { isChanged, proceed, startForm, valuesOf } from '../formState.js';
 import type { Field, FormPage } from '../page.js';
@@ -12,7 +12,7 @@ function show(fields: readonly Field[], { layout = 'stack' as FormPage['layout']
   function Harness() {
     const [draft, setDraft] = useState(() => startForm(fields));
     return (
-      <InteractiveSurface scrollable title="Edit prompt" footer={<Text>esc close</Text>}>
+      <InteractiveSurface title="Edit prompt" hints={[hint('surface', 'back', 'close')]}>
         <Fields title="Edit prompt" fields={fields} layout={layout} draft={draft} scope="surface" active onChange={setDraft} onEnter={() => {
           const next = proceed(fields, draft);
           setDraft(next.draft);

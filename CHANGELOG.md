@@ -140,6 +140,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requests from Ally wait in a queue and none is lost: permission requests,
   questions and plans appear one at a time, and a confirmation always starts at
   Cancel. Lists, menus and forms all take the same keys.
+- Everything that opens over the prompt has one layout. Its last line says what
+  Enter does with the selected row, and text that does not fit says which rows
+  are in view and which keys scroll it.
+- A list keeps its height while you filter it.
+- Every error starts with `✕`, so it can be told apart without colors.
 - Esc stops the turn and keeps what was already written and what you queued.
   Ctrl+C clears the draft, then stops the turn, then exits on a second press.
 - Every tool call is one row that reads the same live and in a resumed session.

@@ -13,7 +13,7 @@ import type { Config, DiffLayout } from '@shared/index.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
 import type { FileDiff } from '@utils/diffUtils.js';
 import { displayPath } from '@utils/pathUtils.js';
-import { plural } from '@utils/format.js';
+import { plural, SEPARATOR } from '@utils/format.js';
 import type { Theme } from '../theme/theme.js';
 import type { Style } from '@utils/terminalStyle.js';
 import { useTheme } from '../theme/ThemeProvider.js';
@@ -229,13 +229,13 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   if (additions > 0) parts.push(plural(additions, 'addition'));
   if (deletions > 0) parts.push(plural(deletions, 'deletion'));
   if (!tooLarge && !additions && !deletions) return null;
-  const summary = tooLarge ? 'Diff too large to preview' : parts.join(' · ');
+  const summary = tooLarge ? 'Diff too large to preview' : parts.join(SEPARATOR);
   const shownPath = truncateMiddle(displayPath(filePath), Math.max(12, renderWidth - summary.length - 3));
   const target = fileCount > 1 ? plural(fileCount, 'file') : hyperlinks ? fileHyperlink(shownPath, filePath) : shownPath;
   return (
     <Box flexDirection="column">
-      <Text dimColor wrap="truncate-end">
-        {summary} · {target}
+      <Text {...theme.muted} wrap="truncate-end">
+        {summary}{SEPARATOR}{target}
       </Text>
 
       {/* Render each hunk separately */}
@@ -271,10 +271,11 @@ export const diffSettings = (config: Partial<Config> | undefined) => ({
 
 /** What happens to each of several files, in full. */
 export function DiffList({ files, ...settings }: { files: readonly FileDiff[] } & Partial<DiffDisplayProps>) {
+  const theme = useTheme();
   return (
     <Box flexDirection="column" rowGap={1}>
       {files.map(({ path, before, after }) => before === after
-        ? <Text key={path} dimColor wrap="truncate-end">No changes · {displayPath(path)}</Text>
+        ? <Text key={path} {...theme.muted} wrap="truncate-end">No changes{SEPARATOR}{displayPath(path)}</Text>
         : <DiffDisplay key={path} {...settings} oldContent={before} newContent={after} filePath={path} maxLinesPerHunk={0}/>)}
     </Box>
   );
@@ -298,6 +299,7 @@ const DiffHunkDisplay: React.FC<{
   const hiddenCount = truncated ? hunk.lines.length - maxLines : 0;
   const columnWidth = Math.floor((contentWidth - COLUMN_SEPARATOR.length) / 2);
   const marks = useCopyMarks();
+  const theme = useTheme();
 
   return (
     <Box flexDirection="column">
@@ -313,7 +315,7 @@ const DiffHunkDisplay: React.FC<{
             ) : (
               <Box key={idx}>
                 <DiffCell line={row.left} side="left" width={columnWidth} styles={styles} wrap={wrap} />
-                <Text dimColor>
+                <Text {...theme.muted}>
                   {Array(Math.max(...[row.left, row.right].map(line => line ? fitLine(line, columnWidth, wrap).rows.length : 1)))
                     .fill(marks.decoration(COLUMN_SEPARATOR)).join('\n')}
                 </Text>
@@ -323,14 +325,14 @@ const DiffHunkDisplay: React.FC<{
           )}
       {truncated && (
         <Box>
-          <Text dimColor>
+          <Text {...theme.muted}>
             {marks.decoration(`${' '.repeat(FORMATTING.LINE_NUMBER_WIDTH)} │ `)}… {plural(hiddenCount, 'more line')} in this region
           </Text>
         </Box>
       )}
       {!isLast && hunk.lines.length > 0 && (
         <Box>
-          <Text dimColor> </Text>
+          <Text {...theme.muted}> </Text>
         </Box>
       )}
     </Box>
@@ -367,6 +369,7 @@ const DiffCell: React.FC<{
   wrap: boolean;
 }> = ({ line, side, width, styles, wrap }) => {
   const marks = useCopyMarks();
+  const theme = useTheme();
   if (!line) {
     return <Box width={width} />;
   }
@@ -404,7 +407,7 @@ const DiffCell: React.FC<{
   return (
     <Box width={side === 'full' ? undefined : width}>
       {hasLineNumber && (
-        <Text dimColor {...(style.sign?.color ? { color: style.sign.color } : undefined)}>
+        <Text {...theme.muted} {...(style.sign?.color ? { color: style.sign.color } : undefined)}>
           {rows.map((_, row) => marks.decoration(`${row ? ' '.repeat(lineNumDisplay.length) : lineNumDisplay} │ `)).join('\n')}
         </Text>
       )}
@@ -414,7 +417,7 @@ const DiffCell: React.FC<{
         </Text>
       )}
       <Box width={room}>
-        <Text {...content} {...style.fill} dimColor={isDimmed} wrap="truncate">
+        <Text {...content} {...style.fill} {...(isDimmed && theme.muted)} wrap="truncate">
           {(wrap ? marks.rows(rows, text) : rows).join('\n')}
         </Text>
       </Box>

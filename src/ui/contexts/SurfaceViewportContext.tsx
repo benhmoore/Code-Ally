@@ -4,7 +4,7 @@ import type { DOMElement } from 'ink';
 export interface SurfaceViewport {
   /** Columns inside the padding of the surface. */
   columns: number;
-  /** Rows left for the body, between the heading and the footer. */
+  /** Rows the body may take, between what stays above it and what stays below. */
   rows: number;
   inputRows: number;
   focus: (node: DOMElement, row: number) => void;

@@ -9,6 +9,7 @@ import { authorizeAutoReadCommand, type ReadCommandPlan } from '../security/Read
 import { authorizeAutoGrepRead } from '../security/GrepReadBoundary.js';
 
 import type { PermissionDecision } from '../security/PermissionDecision.js';
+import { SEPARATOR } from '../utils/format.js';
 export interface PermissionSnapshot {
   requestedMode: PermissionMode;
   effectiveMode: PermissionMode;
@@ -61,7 +62,7 @@ function describeRead(plan: ReadCommandPlan): string {
       return `${label} ${target}`;
     })
   );
-  return parts.join(' · ').slice(0, 240);
+  return parts.join(SEPARATOR).slice(0, 240);
 }
 
 export class PermissionPolicyService {

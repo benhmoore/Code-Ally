@@ -18,9 +18,10 @@ import { BackgroundAgentInfo } from '../hooks/useBackgroundAgents.js';
 import { BackgroundAgentStatus } from '@services/BackgroundAgentManager.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { hint, hintText, KeyHints } from '../keys/KeyHints.js';
+import { MARKER_ROWS, useListWindow, WindowedList } from './ListWindow.js';
+import { footerHints, hint, hintText, KeyHints } from '../keys/KeyHints.js';
 import { useLiveHints } from '../keys/KeyRouter.js';
-import { formatDisplayName, plural } from '@utils/format.js';
+import { formatDisplayName, plural, SEPARATOR, joined } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { ProgressIndicator } from './ProgressIndicator.js';
@@ -48,7 +49,7 @@ export interface AgentFleetViewProps {
   showDetails?: boolean;
 }
 
-const CURRENT = ' · current';
+const CURRENT = `${SEPARATOR}current`;
 const MANAGE_HINT = [hint('composer', 'down', 'manage')];
 
 function conciseTaskText(value: string): string {
@@ -61,7 +62,7 @@ export function agentFleetLabel(agent: BackgroundAgentInfo): string {
   if (agent.agentType === 'message') return 'Agent message';
   const kind = formatDisplayName(agent.agentType);
   const detail = conciseTaskText(agent.description?.trim() || agent.taskPrompt);
-  return detail ? `${kind} · ${detail}` : kind;
+  return detail ? joined(kind, detail) : kind;
 }
 
 /** Fleet labels remain semantic, with a stable id suffix only for collisions. */
@@ -72,7 +73,7 @@ export function agentFleetLabels(agents: BackgroundAgentInfo[]): string[] {
   return baseLabels.map((label, index) => {
     const agent = agents[index];
     return agent && (counts.get(label) ?? 0) > 1
-      ? `${label} · ${agent.id}`
+      ? joined(label, agent.id)
       : label;
   });
 }
@@ -100,8 +101,8 @@ export function agentFleetSuffix(agent: BackgroundAgentInfo, rowWidth: number, n
   const elapsed = '  ' + formatElapsed(Math.round(((agent.endTime ?? now) - agent.startTime) / 1000));
   const status = agent.stopping ? 'stopping' : agent.status === 'cancelled' ? 'canceled' : agent.status;
   const outcome = status === 'running' ? '' : ' (' + status + ')';
-  const tokens = ' · ' + formatTokens(agent.tokens);
-  const model = agent.model && ' · ' + stripAnsi(agent.model);
+  const tokens = SEPARATOR + formatTokens(agent.tokens);
+  const model = agent.model && SEPARATOR + stripAnsi(agent.model);
   const withModel = model ? [elapsed + model + tokens + outcome, elapsed + model + outcome] : [];
   const full = elapsed + tokens + outcome;
   return withModel.find(suffix => visibleLength(suffix) <= rowWidth - 4 - MODEL_ROW_LABEL_WIDTH)
@@ -118,8 +119,15 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   onOptionPress,
   showDetails = true,
 }) => {
+  const theme = useTheme();
   const rowWidth = Math.max(1, useContentWidth() - 2);
   const liveManage = useLiveHints(MANAGE_HINT);
+  // The main row is above the list, so it can always be seen.
+  const view = useListWindow({
+    count: agents.length,
+    room: agents.length > maxVisible ? maxVisible + MARKER_ROWS : agents.length,
+    selected: selectedIndex - 1,
+  });
   // Nothing to show until at least one background agent exists.
   if (agents.length === 0) {
     return null;
@@ -130,20 +138,20 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
     const running = runningAgents.length;
     const failed = agents.filter(agent => agent.status === 'error').length;
     const canceled = agents.filter(agent => agent.status === 'cancelled').length;
-    const summary = [
+    const summary = joined(
       running && running + ' running',
       failed && failed + ' failed',
-      canceled && canceled + ' canceled',
-    ].filter(Boolean).join(' · ') || 'done';
-    const head = `${plural(agents.length, 'agent')} · ${summary}`;
-    const hints = manageable ? liveManage.map(item => ` · ${hintText(item)}`).join('') : '';
+      canceled && canceled + ' canceled'
+    ) || 'done';
+    const head = joined(plural(agents.length, 'agent'), summary);
+    const hints = manageable ? liveManage.map(item => `${SEPARATOR}${hintText(item)}`).join('') : '';
     const manage = visibleLength(head + hints) <= rowWidth ? hints : '';
     const models = [...new Set(runningAgents.flatMap(agent => agent.model ? [stripAnsi(agent.model)] : []))].join(', ');
     const modelText = models && visibleLength(head + manage) + visibleLength(models) + 3 <= rowWidth
-      ? ' · ' + models : '';
+      ? SEPARATOR + models : '';
     return (
       <Box paddingLeft={1}>
-        <Text dimColor wrap="truncate-end">
+        <Text {...theme.muted} wrap="truncate-end">
           {head}{modelText}{manage}
         </Text>
       </Box>
@@ -152,23 +160,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
 
   const now = Date.now();
 
-  // Windowing over the agent rows (the 'main' row is always shown on top).
-  const total = agents.length;
-  const showScroll = total > maxVisible;
-  let startIdx = 0;
-  let endIdx = total;
-  if (showScroll) {
-    // selectedIndex is 1-based over agents (0 === main).
-    const agentSel = Math.max(0, selectedIndex - 1);
-    const halfWindow = Math.floor(maxVisible / 2);
-    startIdx = Math.max(0, agentSel - halfWindow);
-    endIdx = Math.min(total, startIdx + maxVisible);
-    if (endIdx === total) startIdx = Math.max(0, endIdx - maxVisible);
-  }
-  const visibleAgents = agents.slice(startIdx, endIdx);
   const labels = agentFleetLabels(agents);
-  const hasMoreAbove = startIdx > 0;
-  const hasMoreBelow = endIdx < total;
   const selectedAgent = agents[selectedIndex - 1];
 
   return (
@@ -176,55 +168,48 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
       {/* main row (selectable index 0) */}
       <Clickable onPress={onOptionPress && (() => onOptionPress(0))}>
         <SelectionIndicator isSelected={selectedIndex === 0}>
-          {'  '}main<Text dimColor>{activeAgentId === 'main' && CURRENT}</Text>
+          {'  '}main<Text {...theme.muted}>{activeAgentId === 'main' && CURRENT}</Text>
         </SelectionIndicator>
       </Clickable>
 
-      {hasMoreAbove && (
-        <Text dimColor>  ↑ {startIdx} more</Text>
-      )}
+      <WindowedList window={view}>
+        {agents.slice(view.start, view.end).map((agent, idx) => {
+          const actualIndex = view.start + idx + 1; // +1 for the main row
+          const isSelected = actualIndex === selectedIndex;
+          const isViewed = activeAgentId === agent.id;
+          const label = labels[view.start + idx];
+          const suffix = (isViewed ? CURRENT : '') + agentFleetSuffix(agent, rowWidth - (isViewed ? CURRENT.length : 0), now);
+          const model = agent.model && stripAnsi(agent.model);
+          const detail = isSelected && showDetails ? joined(
+            model && !suffix.includes(model) && model, // The row had no room for it
+            agent.status === 'error' ? agent.error : agent.stopping ? undefined : agent.activity
+          ) : '';
+          // Selection and state take four cells. Reserve the
+          // complete metadata suffix so the semantic label alone is shortened.
+          const visibleLabel = truncateAnsiToWidth(label ?? '', Math.max(1, rowWidth - 4 - visibleLength(suffix)));
 
-      {visibleAgents.map((agent, idx) => {
-        const actualIndex = startIdx + idx + 1; // +1 for the main row
-        const isSelected = actualIndex === selectedIndex;
-        const isViewed = activeAgentId === agent.id;
-        const label = labels[startIdx + idx];
-        const suffix = (isViewed ? CURRENT : '') + agentFleetSuffix(agent, rowWidth - (isViewed ? CURRENT.length : 0), now);
-        const model = agent.model && stripAnsi(agent.model);
-        const detail = isSelected && showDetails ? [
-          model && !suffix.includes(model) && model, // The row had no room for it
-          agent.status === 'error' ? agent.error : agent.stopping ? undefined : agent.activity,
-        ].filter(Boolean).join(' · ') : '';
-        // Selection and state take four cells. Reserve the
-        // complete metadata suffix so the semantic label alone is shortened.
-        const visibleLabel = truncateAnsiToWidth(label ?? '', Math.max(1, rowWidth - 4 - visibleLength(suffix)));
-
-        return (
-          <React.Fragment key={agent.id}>
-            <Clickable onPress={onOptionPress && (() => onOptionPress(actualIndex))}>
-              <SelectionIndicator isSelected={isSelected}>
-                <AgentState status={agent.status}/> {visibleLabel}
-                <Text dimColor>{suffix}</Text>
-              </SelectionIndicator>
-            </Clickable>
-            {detail && (
-              <Text dimColor>    {truncateAnsiToWidth(stripAnsi(detail).replace(/\s+/g, ' ').trim(), Math.max(1, rowWidth - 4))}</Text>
-            )}
-          </React.Fragment>
-        );
-      })}
-
-      {hasMoreBelow && (
-        <Text dimColor>  ↓ {total - endIdx} more</Text>
-      )}
+          return (
+            <React.Fragment key={agent.id}>
+              <Clickable onPress={onOptionPress && (() => onOptionPress(actualIndex))}>
+                <SelectionIndicator isSelected={isSelected}>
+                  <AgentState status={agent.status}/> {visibleLabel}
+                  <Text {...theme.muted}>{suffix}</Text>
+                </SelectionIndicator>
+              </Clickable>
+              {detail && (
+                <Text {...theme.muted}>    {truncateAnsiToWidth(stripAnsi(detail).replace(/\s+/g, ' ').trim(), Math.max(1, rowWidth - 4))}</Text>
+              )}
+            </React.Fragment>
+          );
+        })}
+      </WindowedList>
 
       {/* Contextual hint */}
-      <KeyHints width={rowWidth} hints={[
-        hint('fleet', 'open', 'view'),
-        ...(selectedAgent?.status === 'running' && !selectedAgent.stopping ? [hint('fleet', 'stop')] : []),
-        hint('fleet', ['up', 'down']),
-        hint('fleet', 'leave'),
-      ]}/>
+      <KeyHints width={rowWidth} hints={footerHints('fleet', {
+        move: true,
+        enter: 'view',
+        keys: selectedAgent?.status === 'running' && !selectedAgent.stopping ? [hint('fleet', 'stop')] : [],
+      })}/>
     </Box>
   );
 };

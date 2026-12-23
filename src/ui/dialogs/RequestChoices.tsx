@@ -7,17 +7,22 @@ import { EMPTY_EDITOR, edit, editableText, type EditorState } from '../prompt/ed
 import { TextInput } from '../prompt/TextInput.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
+import { useContentWidth } from '../hooks/useContentWidth.js';
 import type { Action, KeyPress } from '../keys/keymap.js';
 
 export interface RequestChoice<Id extends string> {
   id: Id;
   label: string;
+  /** Lower case, for the footer. */
+  verb: string;
   takesText?: boolean;
 }
 
 export interface RequestChoicesState<Id extends string> {
   choices: readonly RequestChoice<Id>[];
   selected: number;
+  /** What Enter does with the selected row, if anything yet. */
+  verb: string | undefined;
   /** What is written on the row that takes text. */
   draft: EditorState;
   setDraft: (draft: EditorState) => void;
@@ -35,11 +40,13 @@ export function useRequestChoices<Id extends string>(
   const [selected, setSelected] = useState(0);
   const [draft, setDraft] = useState(EMPTY_EDITOR);
   const select = (index: number) => setSelected(Math.max(0, Math.min(choices.length - 1, index)));
+  const text = draft.text.trim();
+  const isReady = (choice: RequestChoice<Id>) => !choice.takesText || text !== '';
   const submit = (index = selected) => {
     const choice = choices[index];
-    const text = draft.text.trim();
-    if (choice && (!choice.takesText || text)) answer(choice.id, text);
+    if (choice && isReady(choice)) answer(choice.id, text);
   };
+  const current = choices[selected];
   /**
    * Text typed on another row is an answer in words. Dropping it would leave
    * the Enter that follows to approve what the user was objecting to.
@@ -55,6 +62,7 @@ export function useRequestChoices<Id extends string>(
   };
   return {
     choices, selected, draft, setDraft,
+    verb: current && isReady(current) ? current.verb : undefined,
     submit: () => submit(),
     press: index => {
       select(index);
@@ -70,13 +78,20 @@ export function useRequestChoices<Id extends string>(
   };
 }
 
-export function RequestChoices<Id extends string>({ state, width, selectedOnly = false }: {
+/** Rows of the body that stay readable, and the one that says where they are in the whole. */
+export const READABLE_ROWS = 2;
+
+/** How many choices are drawn in the rows a request has for its body and its choices: all, or only the one Enter would take. */
+export const shownChoices = (count: number, rows: number): number => rows - READABLE_ROWS < count ? 1 : count;
+
+export function RequestChoices<Id extends string>({ state, rows }: {
   state: RequestChoicesState<Id>;
-  width: number;
-  /** Too short for the list: show only the row Enter would take. */
-  selectedOnly?: boolean;
+  /** For the body and the choices. */
+  rows: number;
 }) {
   const theme = useTheme();
+  const width = Math.max(1, useContentWidth() - 2);
+  const selectedOnly = shownChoices(state.choices.length, rows) < state.choices.length;
   return state.choices.map((choice, index) => (!selectedOnly || index === state.selected) && (
     <Clickable key={choice.id} flexDirection="row" onPress={() => state.press(index)}>
       {choice.takesText && index === state.selected ? (

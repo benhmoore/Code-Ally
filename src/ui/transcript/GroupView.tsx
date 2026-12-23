@@ -8,8 +8,7 @@ import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { CallView } from './Details.js';
 import { fitTargets, type CallGroup } from './groups.js';
-
-const SEPARATOR = ` ${GLYPHS.separator} `;
+import { SEPARATOR } from '@utils/format.js';
 
 export function GroupView({ group, open, width, config, onToggle, onToggleCall }: {
   group: CallGroup;

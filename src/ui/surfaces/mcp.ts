@@ -8,7 +8,7 @@ import { MCPServerStatus } from '@mcp/types.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { formatError } from '@utils/errorUtils.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
-import { plural } from '@utils/format.js';
+import { plural, SEPARATOR, joined } from '@utils/format.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
 
 type Context = Pick<SurfaceContext, 'registry'>;
@@ -22,7 +22,7 @@ function managerOf(registry: ServiceRegistry): MCPServerManager {
 function settings(config: MCPServerConfig): string {
   const { transport, enabled, autoStart, requiresConfirmation } = applyConfigDefaults(config);
   const startup = !enabled ? 'disabled' : autoStart ? 'auto-start' : 'manual start';
-  return [transport, startup, requiresConfirmation ? 'asks before use' : 'does not ask before use'].join(' · ');
+  return [transport, startup, requiresConfirmation ? 'asks before use' : 'does not ask before use'].join(SEPARATOR);
 }
 
 function json(text: string): unknown {
@@ -49,7 +49,7 @@ export const mcpPage = ({ registry }: Context): PageSource => ({
         ...servers.map(({ name, status, toolCount, error }) => ({
           id: `server:${name}`,
           label: name,
-          meta: toolCount === undefined ? status : `${status} · ${plural(toolCount, 'tool')}`,
+          meta: toolCount === undefined ? status : joined(status, plural(toolCount, 'tool')),
           detail: error || settings(manager.getServerConfig(name)!),
           open: { verb: 'open', page: serverPage(registry, name) },
         })),
@@ -136,7 +136,7 @@ function reviewServers(registry: ServiceRegistry, servers: Record<string, MCPSer
     text: 'A server runs with your permissions, so add only servers you trust.',
     facts: entries.map(([name, config]) => ({
       label: name,
-      value: `${config.command ? [config.command, ...config.args ?? []].join(' ') : new URL(config.url!).host} · ${settings(config)}`,
+      value: joined(config.command ? [config.command, ...config.args ?? []].join(' ') : new URL(config.url!).host, settings(config)),
     })),
     rows: [
       { id: 'cancel', label: 'Cancel', run: { label: 'cancel', run: async () => ({ to: 'back' }) } },

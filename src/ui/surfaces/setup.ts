@@ -15,6 +15,7 @@ import { page, type Next, type PageSource, type Row, type Verb } from '../pages/
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
 import { question, type SurfaceContext } from './context.js';
 import { CHECKING_MODEL, keyField, reach, validateEndpoint } from './endpoints.js';
+import { joined } from '@utils/format.js';
 
 const STEPS = ['Provider', 'Server', 'Model', 'Context window', 'Permissions', 'Review'] as const;
 const PERMISSION_DETAILS: Record<PermissionMode, string> = {
@@ -24,7 +25,7 @@ const PERMISSION_DETAILS: Record<PermissionMode, string> = {
 };
 
 /** Every page has the same title, and says which step it is. */
-const step = (name: (typeof STEPS)[number]) => ({ title: 'Setup', meta: `${STEPS.indexOf(name) + 1} of ${STEPS.length} · ${name}` });
+const step = (name: (typeof STEPS)[number]) => ({ title: 'Setup', meta: joined(`${STEPS.indexOf(name) + 1} of ${STEPS.length}`, name) });
 
 export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageSource {
   const manager = registry.getRequired('config_manager');

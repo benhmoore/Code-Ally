@@ -32,7 +32,8 @@ describe('theme', () => {
       expect(style).not.toHaveProperty('backgroundColor');
     }
     expect(theme.focus.bold).toBe(true);
-    expect(theme.danger.bold).toBe(true);
+    // Bold is what tells the selected row from the others.
+    expect(theme.danger).toEqual({});
     expect(theme.cursor.inverse).toBe(true);
   });
 });

@@ -1,23 +1,21 @@
 /** The one list. It fills the rows it is given, scrolls, filters and can be clicked. */
-import React, { useRef } from 'react';
+import React from 'react';
 import { Box, Text } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
 import { visibleLength } from '@utils/terminalText.js';
 import { Clickable } from '../components/Clickable.js';
+import { useListWindow, WindowedList } from '../components/ListWindow.js';
 import { SelectionIndicator } from '../components/SelectionIndicator.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import type { KeyPress } from '../keys/keymap.js';
-import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { selectorText } from '../utils/formatters.js';
-import { slideWindow } from '../utils/layout.js';
 import type { Row } from './page.js';
+import { SEPARATOR, joined } from '@utils/format.js';
 
 /** A list longer than this is worth filtering. */
 export const FILTER_FROM = 9;
-
-const SEPARATOR = ` ${GLYPHS.separator} `;
 /** Rows kept for the list itself before the detail gets any. */
 const LIST_FIRST = 4;
 
@@ -32,8 +30,10 @@ function typedText({ input, key, pasted }: KeyPress): string {
 }
 
 export interface SelectListProps {
-  /** Already filtered. */
+  /** Those that match the filter. */
   rows: readonly Row[];
+  /** With those that do not. They set the height, so that filtering does not move what is around the list. */
+  every?: readonly Row[];
   selected?: Row;
   /** Terminal rows to fill. */
   height: number;
@@ -48,23 +48,18 @@ export interface SelectListProps {
   onFilter?(text: string): void;
 }
 
-export function SelectList({ rows, selected, height, filter, paged = true, busy = false, onSelect, onActivate, onFilter }: SelectListProps) {
+export function SelectList({ rows, every = rows, selected, height, filter, paged = true, busy = false, onSelect, onActivate, onFilter }: SelectListProps) {
   const theme = useTheme();
   const width = Math.max(10, useContentWidth() - 5);
   const index = selected ? rows.indexOf(selected) : -1;
 
   // The same for every row, so that the list does not move with the selection.
-  const longest = Math.max(0, ...rows.map(row => visibleLength(clean(row.detail ?? ''))));
+  const longest = Math.max(0, ...every.map(row => visibleLength(clean(row.detail ?? ''))));
   const filterRow = filter !== undefined && (height > LIST_FIRST || filter !== '') ? 1 : 0;
-  const detailRows = Math.max(0, Math.min(2, Math.ceil(longest / width), height - filterRow - LIST_FIRST));
+  const detailRows = Math.max(0, Math.min(2, Math.ceil(longest / width), height - filterRow - Math.min(LIST_FIRST, every.length)));
   const room = Math.max(1, height - filterRow - detailRows);
-  // Both markers keep their row while there is anything to scroll, so rows do not jump.
-  const markers = rows.length > room && room >= 3;
-  const size = markers ? room - 2 : room;
-  const start = useRef(0);
-  start.current = slideWindow({ start: start.current, size, count: rows.length, selected: Math.max(0, index) });
-  const above = start.current;
-  const below = Math.max(0, rows.length - above - size);
+  const view = useListWindow({ count: rows.length, room, selected: index });
+  const step = view.end - view.start;
 
   useKeys('surface', (action, press) => {
     if (busy) return false;
@@ -73,15 +68,15 @@ export function SelectList({ rows, selected, height, filter, paged = true, busy 
       if (at !== undefined) onSelect(rows[at]!.id);
       return true;
     };
-    const page = (step: number) => {
-      const target = index + step;
-      return go(step > 0 ? usable.find(at => at >= target) ?? usable.at(-1) : usable.findLast(at => at <= target) ?? usable[0]);
+    const page = (by: number) => {
+      const target = index + by;
+      return go(by > 0 ? usable.find(at => at >= target) ?? usable.at(-1) : usable.findLast(at => at <= target) ?? usable[0]);
     };
     switch (action) {
       case 'up': return go(usable.findLast(at => at < index));
       case 'down': return go(usable.find(at => at > index));
-      case 'pageUp': return paged && page(-size);
-      case 'pageDown': return paged && page(size);
+      case 'pageUp': return paged && page(-step);
+      case 'pageDown': return paged && page(step);
       case 'first': return paged && go(usable[0]);
       case 'last': return paged && go(usable.at(-1));
       case 'select':
@@ -110,17 +105,19 @@ export function SelectList({ rows, selected, height, filter, paged = true, busy 
           </Box>
         ) : <Text {...theme.muted} wrap="truncate-end">Type to filter</Text>
       )}
-      {!rows.length && filter && <Text {...theme.muted}>Nothing matches “{filter}”</Text>}
-      {markers && <Text {...theme.muted}>{above > 0 ? `↑ ${above} more` : ' '}</Text>}
-      {rows.slice(above, above + size).map(row => (
-        <Clickable key={row.id} onPress={row.unavailable || busy ? undefined : () => onActivate(row)}>
-          <SelectionIndicator isSelected={row === selected}><RowText row={row} width={width}/></SelectionIndicator>
-        </Clickable>
-      ))}
-      {markers && <Text {...theme.muted}>{below > 0 ? `↓ ${below} more` : ' '}</Text>}
+      <Box flexDirection="column" flexShrink={0} height={Math.max(1, Math.min(every.length, room))}>
+        {!rows.length && filter && <Text {...theme.muted} wrap="truncate-end">Nothing matches “{filter}”</Text>}
+        <WindowedList window={view}>
+          {rows.slice(view.start, view.end).map(row => (
+            <Clickable key={row.id} onPress={row.unavailable || busy ? undefined : () => onActivate(row)}>
+              <SelectionIndicator isSelected={row === selected}><RowText row={row} width={width}/></SelectionIndicator>
+            </Clickable>
+          ))}
+        </WindowedList>
+      </Box>
       {detailRows > 0 && (
         <Box height={detailRows} overflow="hidden" flexShrink={0}>
-          <Text {...theme.muted}>{selected?.detail ? selectorText(clean(selected.detail), width * detailRows) : ' '}</Text>
+          <Text {...theme.muted}>{selectorText(clean(selected?.detail ?? ''), width, detailRows)}</Text>
         </Box>
       )}
     </Box>
@@ -131,7 +128,7 @@ export function SelectList({ rows, selected, height, filter, paged = true, busy 
 function RowText({ row, width }: { row: Row; width: number }) {
   const theme = useTheme();
   const label = clean(row.label);
-  const meta = [row.current && 'current', row.meta, row.unavailable].filter(Boolean).join(SEPARATOR);
+  const meta = joined(row.current && 'current', row.meta, row.unavailable);
   const labelWidth = Math.max(Math.ceil(width * 2 / 3), width - (meta ? visibleLength(meta) + SEPARATOR.length : 0));
   const shown = selectorText(label, labelWidth);
   const left = width - visibleLength(shown) - SEPARATOR.length;

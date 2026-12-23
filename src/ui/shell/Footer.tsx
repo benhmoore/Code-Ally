@@ -20,6 +20,7 @@ import { useTheme } from '../theme/ThemeProvider.js';
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
 import { NoticeLine } from './NoticeLine.js';
 import type { Notice } from './notices.js';
+import { SEPARATOR } from '@utils/format.js';
 
 const MODE_HINT = hintText(hint('composer', 'mode'));
 const EXIT_HINTS = [hint('app', 'interrupt', 'again to exit')];
@@ -62,13 +63,13 @@ export function Footer({ requestedMode, onModeCycle, exitArmed, notice, ...metri
       <Box justifyContent="space-between" columnGap={2}>
         <Clickable onPress={onModeCycle} flexShrink={0} maxWidth={Math.max(1, width - 1)}>
           <Text wrap="truncate-end" {...(unrestricted && theme.danger)}>
-            {planning && <Text {...theme.info} bold>Plan mode<Text {...theme.muted} bold={false}> · </Text></Text>}
+            {planning && <Text {...theme.info} bold>Plan mode<Text {...theme.muted} bold={false}>{SEPARATOR}</Text></Text>}
             <Text bold={unrestricted}>{permissionModeLabel(permission.requestedMode)}</Text>
             {permission.requestedMode !== permission.effectiveMode && ` → ${permissionModeLabel(permission.effectiveMode)}`}
-            {width >= (planning ? 60 : 48) && <Text {...theme.muted}> · {MODE_HINT}</Text>}
+            {width >= (planning ? 60 : 48) && <Text {...theme.muted}>{SEPARATOR}{MODE_HINT}</Text>}
           </Text>
         </Clickable>
-        {exitArmed ? <Box paddingRight={1}><KeyHints inline hints={EXIT_HINTS}/></Box>
+        {exitArmed ? <Box paddingRight={1}><KeyHints hints={EXIT_HINTS}/></Box>
           : notice ? <NoticeLine notice={notice}/>
             : rows >= 9 && <Metrics {...metrics} wide={width >= 58}/>}
       </Box>
@@ -88,17 +89,17 @@ Pick<FooterProps, 'source' | 'model' | 'agentName' | 'diagnostics'> & { wide: bo
   return (
     <Box flexShrink={1} paddingRight={1}>
       <Text {...theme.muted} wrap="truncate-end">
-        {isDebugMode && <Text {...theme.info}>debug · </Text>}
+        {isDebugMode && <Text {...theme.info}>debug{SEPARATOR}</Text>}
         <ActiveModel source={source} model={model}/>
         {wide && <ConversationMetrics source={source} kind="rate"/>}
-        {isDebugMode && ` · ${heapMB} MB · ${tokensUsed.toLocaleString()}${tokensTotal ? `/${tokensTotal.toLocaleString()}` : ''} tokens`}
-        {currentFocus && ` · focus ${currentFocus}`}
+        {isDebugMode && `${SEPARATOR}${heapMB} MB${SEPARATOR}${tokensUsed.toLocaleString()}${tokensTotal ? `/${tokensTotal.toLocaleString()}` : ''} tokens`}
+        {currentFocus && `${SEPARATOR}focus ${currentFocus}`}
         <ConversationMetrics source={source} kind="context"/>
         {wide && usage && <SessionCostMetric usage={usage}/>}
-        {profile !== 'default' && <> · <Text {...theme.accent}>{profile}</Text></>}
-        {processes > 0 && <> · <Text {...theme.accent}>{processes} running</Text></>}
-        {scheduled > 0 && ` · ${scheduled} scheduled`}
-        {agentName && <> · <Text {...theme.accent}>{agentName}</Text></>}
+        {profile !== 'default' && <>{SEPARATOR}<Text {...theme.accent}>{profile}</Text></>}
+        {processes > 0 && <>{SEPARATOR}<Text {...theme.accent}>{processes} running</Text></>}
+        {scheduled > 0 && `${SEPARATOR}${scheduled} scheduled`}
+        {agentName && <>{SEPARATOR}<Text {...theme.accent}>{agentName}</Text></>}
       </Text>
     </Box>
   );

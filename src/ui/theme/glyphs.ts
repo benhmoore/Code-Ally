@@ -8,7 +8,6 @@ export const GLYPHS = {
   canceled: '⊘',
   /** The selected row, or the user's own text. */
   selected: '>',
-  separator: '·',
   /** Belongs to the row above. */
   child: '↳',
   todo: '☐',

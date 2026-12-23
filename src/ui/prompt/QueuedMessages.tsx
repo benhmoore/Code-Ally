@@ -6,7 +6,7 @@ import type { PendingConversationInput } from '@services/ConversationInputQueue.
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { AmbientHints, hint } from '../keys/KeyHints.js';
-import { plural } from '@utils/format.js';
+import { plural, joined } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 
@@ -23,7 +23,7 @@ export function QueuedMessages({ inputs, promptEmpty }: {
   if (!inputs.length) return null;
   const { status } = inputs[0]!;
   const state = status === 'not_sent' ? `${plural(inputs.length, 'message')} not sent`
-    : `${plural(inputs.length, 'queued message')}${status === 'paused' ? ` ${GLYPHS.separator} paused` : ''}`;
+    : joined(plural(inputs.length, 'queued message'), status === 'paused' && 'paused');
   const size = rows >= 30 ? 4 : rows >= 16 ? 2 : 0;
   const more = inputs.length - size;
   return (

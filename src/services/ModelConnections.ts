@@ -16,6 +16,7 @@ import { applyRuntimeConfigUpdates } from './RuntimeConfigSync.js';
 import { createModelConfigCoordinator } from './createModelConfigCoordinator.js';
 import { identityChangeBlock } from './modelIdentity.js';
 import type { ServiceRegistry } from './ServiceRegistry.js';
+import { joined } from '../utils/format.js';
 
 export function notifySelection(registry: ServiceRegistry, patch: Partial<Config>) {
   const data = publicConfigPatch(patch);
@@ -46,7 +47,7 @@ export async function setEffort(registry: ServiceRegistry, role: ModelRole, effo
   await manager.setValues(updates);
   applyRuntimeConfigUpdates(registry, updates);
   notifySelection(registry, updates);
-  return 'Reasoning effort · ' + effortLabel(effort) + ' for ' + target.model + ' on ' + target.connection;
+  return joined('Reasoning effort', effortLabel(effort)) + ' for ' + target.model + ' on ' + target.connection;
 }
 
 export async function setVision(registry: ServiceRegistry, target?: Target, effort?: string) {
@@ -61,7 +62,7 @@ export async function setVision(registry: ServiceRegistry, target?: Target, effo
   await manager.setValues(updates);
   applyRuntimeConfigUpdates(registry, updates);
   notifySelection(registry, updates);
-  return target ? 'Vision model · ' + target.model + ' on ' + target.connection : 'Images now use the primary model.';
+  return target ? joined('Vision model', target.model) + ' on ' + target.connection : 'Images now use the primary model.';
 }
 
 export async function choose(

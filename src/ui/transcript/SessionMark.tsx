@@ -32,7 +32,7 @@ export function RewindMark({ notice: { restoredFiles = [], failedRestorations = 
     <Mark title="Conversation rewound" width={width}>
       {restoredFiles.length > 0 && <Lines width={width} gutter={GUTTER} style={theme.muted}
         text={`Restored ${plural(restoredFiles.length, 'file')}: ${restoredFiles.map(file => displayPath(file)).join(', ')}`}/>}
-      {failedRestorations.map(failure => <Lines key={failure} width={width} gutter={GUTTER} style={theme.danger} text={`Could not restore ${failure}`}/>)}
+      {failedRestorations.map(failure => <Lines key={failure} width={width} gutter={GUTTER} lead={`${GLYPHS.failed} `} style={theme.danger} text={`Could not restore ${failure}`}/>)}
     </Mark>
   );
 }

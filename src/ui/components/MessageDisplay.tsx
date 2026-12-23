@@ -57,7 +57,7 @@ export const MessageDisplay = React.memo(function MessageDisplay({ message, conf
     <Box flexDirection="column">
       {thought && <Lines text={thought} lead={`${GLYPHS.thought} `} width={columns} style={{ ...theme.muted, italic: true }}/>}
       {text && (message.metadata?.isError
-        ? <Lines text={author + text} width={columns} style={theme.danger}/>
+        ? <Lines text={author + text} lead={`${GLYPHS.failed} `} width={columns} style={theme.danger}/>
         : <>
           {author && <Text {...theme.muted} italic>{author}</Text>}
           <MarkdownText content={text} width={columns} hyperlinks={terminalHyperlinksEnabled(config)} streaming={streaming}/>

@@ -73,7 +73,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
     const lines = view(running);
     expect(lines.join('\n').split('claude-opus-5')).toHaveLength(2);
     expect(lines.join('\n')).toContain('Bash npm test');
-    expect(lines.join('\n')).toContain('x stop');
+    expect(lines.join('\n').includes('x stop')).toBe(columns === 80);
     expect(lines.every(line => visibleLength(line) <= columns)).toBe(true);
     const failed = view({ ...running, status: 'error', activity: undefined, error: 'Boom' }).join('\n');
     expect(failed).toContain('Boom');

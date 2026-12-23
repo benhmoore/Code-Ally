@@ -11,9 +11,9 @@
  */
 
 import React from 'react';
-import { Box, Text } from 'ink';
+import { Box } from 'ink';
 import { logger } from '@services/Logger.js';
-import { useTheme } from '../theme/ThemeProvider.js';
+import { ErrorText } from './ErrorText.js';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -30,10 +30,9 @@ interface ErrorBoundaryState {
 }
 
 function RenderError({ label, message }: { label?: string; message: string }) {
-  const theme = useTheme();
   return (
     <Box paddingLeft={2}>
-      <Text {...theme.danger}>Could not draw {label ?? 'this part'}: {message}</Text>
+      <ErrorText>Could not draw {label ?? 'this part'}: {message}</ErrorText>
     </Box>
   );
 }

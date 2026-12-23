@@ -1,4 +1,9 @@
-/** Every question before a destructive action looks the same: Cancel is first and selected. */
+/**
+ * Every question before something is changed or taken away. Cancel is first and
+ * selected, so that Enter pressed too early does nothing. A page that asks and
+ * is not built here keeps to that, unless the row it starts on takes nothing
+ * away: then that row may be the first.
+ */
 import { page, type Confirmation, type Page, type PageSource, type Row } from './page.js';
 
 export function confirmationPage({ question, effect, verb, details, abortable, progress, run }: Confirmation): Page {

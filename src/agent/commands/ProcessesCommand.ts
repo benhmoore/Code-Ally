@@ -1,5 +1,5 @@
 /** Shell commands that go on in the background. */
-import { plural } from '@utils/format.js';
+import { plural, joined } from '@utils/format.js';
 import { formatDuration } from '@utils/time.js';
 import { ask, failure, notice, open, report } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';
@@ -22,7 +22,7 @@ export const processesCommand: CommandSpec = {
         return report([
           `**${plural(running.length, 'background command')}**`, '',
           ...running.map(({ id, command, pid, startTime }) =>
-            `- \`${command.replace(/\s+/g, ' ')}\`\n  ${id} · PID ${pid} · running ${formatDuration(Date.now() - startTime)}`),
+            joined(`- \`${command.replace(/\s+/g, ' ')}\`\n  ${id}`, `PID ${pid}`, `running ${formatDuration(Date.now() - startTime)}`)),
         ].join('\n'));
       },
     }),

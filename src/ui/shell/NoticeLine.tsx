@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box, Text } from 'ink';
+import { ErrorText } from '../components/ErrorText.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import type { Notice } from './notices.js';
 
@@ -8,7 +9,9 @@ export function NoticeLine({ notice }: { notice: Notice }) {
   const theme = useTheme();
   return (
     <Box flexShrink={1} flexGrow={1} justifyContent="flex-end" paddingRight={1}>
-      <Text {...(notice.failed ? theme.danger : theme.info)} wrap="truncate-end">{notice.text}</Text>
+      {notice.failed
+        ? <ErrorText wrap="truncate-end">{notice.text}</ErrorText>
+        : <Text {...theme.info} wrap="truncate-end">{notice.text}</Text>}
     </Box>
   );
 }

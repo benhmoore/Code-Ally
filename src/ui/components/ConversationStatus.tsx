@@ -9,6 +9,7 @@ import type { BackgroundAgentStatus } from '@services/BackgroundAgentManager.js'
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 import { StatusIndicator } from './StatusIndicator.js';
 import { useConversationSelector, selectActivity, shallowEqual, type ConversationSnapshot, type ConversationSource } from '../hooks/useConversationSelector.js';
+import { joined } from '@utils/format.js';
 
 const selectStatus = (view: ConversationSnapshot) => {
   const { isThinking: isProcessing, ...activity } = selectActivity(view);
@@ -48,7 +49,7 @@ interface IdleStatusProps {
 export function IdleStatus({ agentName, outcome, noModel }: IdleStatusProps) {
   const theme = useTheme();
   const width = useInnerWidth() - 1;
-  const state = noModel ? 'No model yet · /config setup' : `${outcome ? OUTCOMES[outcome] : `${GLYPHS.waiting} Ready`}${agentName ? ` · ${agentName}` : ''}`;
+  const state = noModel ? joined('No model yet', '/config setup') : joined(outcome ? OUTCOMES[outcome] : `${GLYPHS.waiting} Ready`, agentName);
   return (
     <Box paddingX={1} columnGap={GAP} justifyContent="space-between">
       <Text {...(noModel ? theme.warning : theme.muted)} wrap="truncate-end">{state}</Text>
@@ -59,5 +60,5 @@ export function IdleStatus({ agentName, outcome, noModel }: IdleStatusProps) {
 
 export function ActiveModel({ source, model }: { source: ConversationSource; model?: string | null }) {
   const fallback = useConversationSelector(source, selectFallback);
-  return <Text>{fallback ? fallback.connection + ' · ' + fallback.model : model || 'no model'}</Text>;
+  return <Text>{fallback ? joined(fallback.connection, fallback.model) : model || 'no model'}</Text>;
 }

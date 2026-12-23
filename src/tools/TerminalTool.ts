@@ -5,7 +5,7 @@ import { KEY_HELP } from '../services/terminalKeys.js';
 import type { TerminalFrame, TerminalSessions } from '../services/TerminalSessions.js';
 import type { FunctionDefinition, ToolResult } from '../types/index.js';
 import { formatError } from '../utils/errorUtils.js';
-import { plural } from '../utils/format.js';
+import { plural, joined } from '../utils/format.js';
 
 const ACTIONS = ['start', 'send', 'screen', 'resize', 'stop'] as const;
 type Action = typeof ACTIONS[number];
@@ -170,7 +170,7 @@ export class TerminalTool extends BaseTool {
     const input = args.action === 'send'
       ? [typeof args.text === 'string' ? JSON.stringify(args.text) : '', ...(Array.isArray(args.keys) ? args.keys : [])].filter(Boolean).join(' ')
       : args.action === 'start' ? '' : String(args.action ?? '');
-    return [input, target].filter(Boolean).join(' · ') || null;
+    return joined(input, typeof target === 'string' && target) || null;
   }
 
   getSubtextParameters(): string[] {

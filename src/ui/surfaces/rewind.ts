@@ -1,7 +1,7 @@
 import type { RewindTarget, UndoCoordinator } from '@services/UndoCoordinator.js';
 import { page, type Next, type PageSource } from '../pages/page.js';
 import { displayPath } from '@utils/pathUtils.js';
-import { plural } from '@utils/format.js';
+import { plural, joined } from '@utils/format.js';
 import { formatMessageTime } from '@utils/time.js';
 import type { SurfaceContext } from './context.js';
 import { undoCoordinator } from './undo.js';
@@ -20,7 +20,7 @@ export function rewindPage(context: SurfaceContext): PageSource {
       selected: targets.at(-1)?.id,
       rows: targets.map((target, index) => ({
         id: target.id,
-        label: `${formatMessageTime(target.message.timestamp)} · ${target.message.content || 'Empty message'}`,
+        label: joined(formatMessageTime(target.message.timestamp), target.message.content || 'Empty message'),
         detail: filesSince(changed?.[index]),
         open: { verb: 'review', page: targetPage(context, undo, target) },
       })),

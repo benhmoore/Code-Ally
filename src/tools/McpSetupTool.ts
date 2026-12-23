@@ -15,7 +15,7 @@ import { deriveServerName, isSecureOrLoopback, parseServerObject } from '../mcp/
 import { addAndConnectServer } from '../mcp/serverActions.js';
 import { formatError } from '../utils/errorUtils.js';
 import { InteractionUnavailableError } from '../services/RunPolicyManager.js';
-import { plural } from '../utils/format.js';
+import { plural, joined } from '../utils/format.js';
 
 const MAX_LISTED_TOOLS = 40;
 const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
@@ -174,7 +174,7 @@ export class McpSetupTool extends BaseTool {
       const listed = tools.slice(0, MAX_LISTED_TOOLS);
       const omitted = tools.length - listed.length;
       return this.formatSuccessResponse({
-        display_content: `Connected '${name}' · ${plural(tools.length, 'tool')}`,
+        display_content: joined(`Connected '${name}'`, plural(tools.length, 'tool')),
         content: [
           `Connected '${name}' and saved it to the user's profile. ${plural(tools.length, 'tool')} available from the next step:`,
           ...listed.map(tool => `- ${tool}`),

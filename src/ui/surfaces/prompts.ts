@@ -5,6 +5,7 @@ import { page, type PageSource, type Row } from '../pages/page.js';
 import { formatMessageTime, formatRelativeTime } from '@utils/time.js';
 import { runCommand, type SurfaceContext } from './context.js';
 import { promptEditorPage } from './promptEditor.js';
+import { joined } from '@utils/format.js';
 
 export const promptsPage = (context: SurfaceContext): PageSource => page('saved prompts', async () => {
   const manager = context.registry.getRequired('prompt_library_manager');
@@ -12,7 +13,7 @@ export const promptsPage = (context: SurfaceContext): PageSource => page('saved 
   const rows: Row[] = prompts.map(prompt => ({
     id: prompt.id,
     label: prompt.title || 'Untitled prompt',
-    meta: [formatRelativeTime(prompt.createdAt), prompt.tags?.join(', ')].filter(Boolean).join(' · '),
+    meta: joined(formatRelativeTime(prompt.createdAt), prompt.tags?.join(', ')),
     detail: prompt.content,
     open: { verb: 'open', page: promptPage(context, prompt) },
   }));
@@ -54,7 +55,7 @@ export const newPromptPage = ({ registry, agent }: SurfaceContext, done: 'root' 
       edit('empty', 'Write a new prompt'),
       ...sent.map((message, index) => edit(
         String(index),
-        `${formatMessageTime(message.timestamp)} · ${message.content || 'Empty message'}`,
+        joined(formatMessageTime(message.timestamp), message.content || 'Empty message'),
         message.content,
       )),
     ],

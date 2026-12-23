@@ -3,6 +3,7 @@ import { credentials, modelEffort, requireConnection, type Target } from '../con
 import { createModelClient } from '../llm/createModelClient.js';
 import type { ModelClient } from '../llm/ModelClient.js';
 import type { Config, Message } from '../types/index.js';
+import { joined } from '../utils/format.js';
 
 const instruction = [
   'Inspect the attached image. Report concrete visual observations relevant to the request, including visible issues and uncertainty.',
@@ -122,7 +123,7 @@ export class VisionInspector {
         }
       } catch {
         if (signal.aborted) return;
-        status('Vision model unavailable · ' + label + '. Check /model vision.', 'warning');
+        status(joined('Vision model unavailable', label) + '. Check /model vision.', 'warning');
         append({
           role: 'user',
           content: 'No visual evidence available for ' + source + '. Image analysis unavailable.',

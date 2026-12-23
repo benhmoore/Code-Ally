@@ -5,7 +5,7 @@ import { isAgentDelegationTool } from '@config/constants.js';
 import { editTargets } from '@utils/editTargets.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
-import { plural } from '@utils/format.js';
+import { plural, joined } from '@utils/format.js';
 import { permissionDecisionText } from '../utils/permissionPresentation.js';
 
 /** Targets named before the rest is a number. */
@@ -126,7 +126,7 @@ export function describeGroup(calls: ToolCallTreeNode[]): CallGroup {
   const { id, mcp } = calls[0]!;
   // A run of one MCP tool can still name it.
   if (mcp && calls.every(call => call.mcp?.label === mcp.label)) {
-    return { id, calls, text: `${mcp.label} · ${plural(calls.length, 'call')}`, targets: [] };
+    return { id, calls, text: joined(mcp.label, plural(calls.length, 'call')), targets: [] };
   }
 
   const servers = new Map<string, Kind>();

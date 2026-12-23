@@ -5,6 +5,7 @@ import { CONTEXT_THRESHOLDS } from '@config/toolDefaults.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { formatSessionCost, type SessionUsageTotals } from '@services/SessionUsage.js';
 import { useConversationSelector, type ConversationSource } from '../hooks/useConversationSelector.js';
+import { SEPARATOR } from '@utils/format.js';
 
 const rate = (view: ConversationViewSnapshot) => view.generationRate;
 const context = (view: ConversationViewSnapshot) => view.contextUsage;
@@ -16,9 +17,9 @@ export const ConversationMetrics = React.memo(function ConversationMetrics({ sou
   const theme = useTheme();
   const value = useConversationSelector(source, kind === 'rate' ? rate : context);
   if (kind === 'rate') return value !== undefined && value > 0
-    ? <Text> · ~{value < 10 ? value.toFixed(1) : Math.round(value)} tok/s</Text> : null;
+    ? <Text>{SEPARATOR}~{value < 10 ? value.toFixed(1) : Math.round(value)} tok/s</Text> : null;
   if (value === undefined || value <= CONTEXT_THRESHOLDS.VISIBILITY) return null;
-  return <Text> · <Text {...(value >= CONTEXT_THRESHOLDS.WARNING ? theme.danger
+  return <Text>{SEPARATOR}<Text {...(value >= CONTEXT_THRESHOLDS.WARNING ? theme.danger
     : value >= CONTEXT_THRESHOLDS.NORMAL ? theme.warning : undefined)}>
     {CONTEXT_THRESHOLDS.MAX_PERCENT - value}% context left
   </Text></Text>;
@@ -33,5 +34,5 @@ export interface SessionUsageSource {
 /** Session cost and cache savings; renders nothing until a cost has been recorded. */
 export const SessionCostMetric = React.memo(function SessionCostMetric({ usage }: { usage: SessionUsageSource }) {
   const text = formatSessionCost(useSyncExternalStore(usage.subscribe, usage.getSnapshot, usage.getSnapshot));
-  return text ? <Text> · {text}</Text> : null;
+  return text ? <Text>{SEPARATOR}{text}</Text> : null;
 });

@@ -2,6 +2,7 @@ import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { render } from './helpers/keys.js';
+import { KeyScope } from '../../keys/KeyRouter.js';
 import { expect, it } from 'vitest';
 import { PlanApprovalPrompt } from '../PlanApprovalPrompt.js';
 class Stdout extends EventEmitter {
@@ -22,7 +23,7 @@ it('allows the complete plan to be reviewed, including wrapped lines beyond the 
   const stdout = new Stdout();
   const stdin = new Stdin();
   const request = { requestId: 'plan', planFilePath: '/tmp/plan.txt', planContent: Array.from({ length: 50 }, (_, i) => `Step ${i + 1}: ${'details '.repeat(9)}`).join('\n') };
-  const instance = render(<PlanApprovalPrompt request={request} onAnswer={() => {}} />, {
+  const instance = render(<KeyScope scope="request"><PlanApprovalPrompt request={request} onAnswer={() => {}} /></KeyScope>, {
     stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream,
     debug: true, exitOnCtrlC: false, patchConsole: false,
   });
@@ -47,7 +48,7 @@ it('keeps a long plan path, title and all approval controls within a 40 by 12 te
   stdout.columns = 40;
   stdout.rows = 12;
   const stdin = new Stdin();
-  const instance = render(<PlanApprovalPrompt request={{ requestId: 'plan', planFilePath: `/tmp/${'long-directory/'.repeat(12)}${'long-plan-name-'.repeat(8)}.md`, planContent: '# Fixture plan\n\nStep one\nStep two' }} onAnswer={() => {}} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, debug: true, exitOnCtrlC: false, patchConsole: false });
+  const instance = render(<KeyScope scope="request"><PlanApprovalPrompt request={{ requestId: 'plan', planFilePath: `/tmp/${'long-directory/'.repeat(12)}${'long-plan-name-'.repeat(8)}.md`, planContent: '# Fixture plan\n\nStep one\nStep two' }} onAnswer={() => {}} /></KeyScope>, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, debug: true, exitOnCtrlC: false, patchConsole: false });
   try {
     await settle();
     const frame = stdout.frames.at(-1)!.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');

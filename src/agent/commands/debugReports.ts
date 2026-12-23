@@ -6,7 +6,7 @@ import type { Agent } from '@agent/Agent.js';
 import { LogLevel, logger, type LogEntry } from '@services/Logger.js';
 import { tokenCounter } from '@services/TokenCounter.js';
 import type { Message, ToolCallState } from '@shared/index.js';
-import { plural } from '@utils/format.js';
+import { plural, joined } from '@utils/format.js';
 import { toolStatusWord } from '@utils/toolStatus.js';
 import { formatDuration, formatRelativeTime } from '@utils/time.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
@@ -34,7 +34,7 @@ const fence = (label: string, text: string) => `${label}\n\n\`\`\`\n${text}\n\`\
 
 /** For the conversation, newest first. */
 export const describeToolCalls = (calls: readonly ToolCallState[]): string => calls.toReversed().map(call => [
-  `**${call.toolName}** ${statusOf(call)} · ${timingOf(call)} · ${formatRelativeTime(call.endTime || call.startTime)}`,
+  joined(`**${call.toolName}** ${statusOf(call)}`, timingOf(call), formatRelativeTime(call.endTime || call.startTime)),
   fence('Arguments', clip(asJson(call.arguments), ARGUMENT_CHARS)),
   call.error && fence('Error', call.result?.error || call.error),
   call.output && fence('Output', clip(call.output, OUTPUT_CHARS)),
@@ -66,7 +66,7 @@ export const describeAgentCalls = (calls: readonly ToolCallState[]): string => c
   const { task_prompt, prompt, context_files } = call.arguments ?? {};
   return [
     HEAVY,
-    `${call.toolName} · ${statusOf(call)} · ${timingOf(call)} · ${new Date(call.startTime).toISOString()}`,
+    joined(call.toolName, statusOf(call), timingOf(call), new Date(call.startTime).toISOString()),
     HEAVY,
     call.agentModel && `Model: ${call.agentModel}\n`,
     Array.isArray(context_files) && context_files.length > 0 && section('CONTEXT FILES', context_files.join('\n')),
@@ -101,7 +101,7 @@ const logEntry = ({ timestamp, level, message }: LogEntry): Entry => ({ timestam
 
 const callEntry = (call: ToolCallState): Entry => ({
   timestamp: call.startTime,
-  title: `TOOL ${call.toolName} · ${statusOf(call)} · ${timingOf(call)}`,
+  title: joined(`TOOL ${call.toolName}`, statusOf(call), timingOf(call)),
   body: [
     `Arguments: ${clip(asJson(call.arguments), ARGUMENT_CHARS)}`,
     call.error && `Error: ${call.error}`,

@@ -54,12 +54,12 @@ export const EDITING = {
 export type EditingAction = keyof typeof EDITING;
 
 const LIST = {
-  up: { keys: ['up'], label: 'move', help: 'Move in a list.' },
-  down: { keys: ['down'], label: 'move', help: 'Move in a list.' },
+  up: { keys: ['up'], label: 'move', help: 'Move in a list, or scroll text that has none.' },
+  down: { keys: ['down'], label: 'move', help: 'Move in a list, or scroll text that has none.' },
   pageUp: { keys: ['pageup'], label: 'scroll', help: 'Page through a list, or through text longer than the window.' },
   pageDown: { keys: ['pagedown'], label: 'scroll', help: 'Page through a list, or through text longer than the window.' },
-  first: { keys: ['home', 'ctrl+a'], label: 'first/last', help: 'Go to the first or last entry.' },
-  last: { keys: ['end', 'ctrl+e'], label: 'first/last', help: 'Go to the first or last entry.' },
+  first: { keys: ['home', 'ctrl+a'], label: 'first/last', help: 'Go to the first or last entry, or to the top or bottom of text.' },
+  last: { keys: ['end', 'ctrl+e'], label: 'first/last', help: 'Go to the first or last entry, or to the top or bottom of text.' },
   select: { keys: ['enter'], label: 'select', help: 'Do what the hint says for the selected entry.' },
   next: { keys: ['tab'], label: 'next', help: 'Go to the next or previous field, or the next waiting request.' },
   previous: { keys: ['shift+tab'], label: 'previous', help: 'Go to the next or previous field, or the next waiting request.' },

@@ -6,10 +6,11 @@ import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
 import { Clickable } from '../components/Clickable.js';
 import { SelectionIndicator } from '../components/SelectionIndicator.js';
 import { edit } from '../prompt/editor.js';
+import { ErrorText, ERROR_GUTTER } from '../components/ErrorText.js';
 import { TextInput } from '../prompt/TextInput.js';
 import { useSurfaceFocus, useSurfaceRows } from '../contexts/SurfaceViewportContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { hint, type Hint } from '../keys/KeyHints.js';
+import { footerHints, hint, type Hint } from '../keys/KeyHints.js';
 import { KeyScope, useKeys } from '../keys/KeyRouter.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
@@ -18,6 +19,7 @@ import {
   answerTo, enter, focusBy, moveTo, onCustom, optionCount, toggle, type FieldDraft, type FormDraft,
 } from './formState.js';
 import type { ChoiceField, Field, FormPage, TextField } from './page.js';
+import { joined } from '@utils/format.js';
 
 /** Rows a text field shows before it scrolls. */
 const TEXT_ROWS = 6;
@@ -35,19 +37,25 @@ const wrapped = (text: string | undefined, width: number): string[] => text ? wr
 export function stepOf({ fields, layout }: Form, { focus }: FormDraft): string | undefined {
   const field = fields[focus];
   return layout === 'steps' && fields.length > 1 && field
-    ? `${focus + 1} of ${fields.length} ${GLYPHS.separator} ${clean(field.step ?? field.label)}`
+    ? joined(`${focus + 1} of ${fields.length}`, clean(field.step ?? field.label))
     : undefined;
 }
 
 /** What the keys do now. `submit` is what Enter does on the last field. */
-export function formHints({ fields }: Form, { focus }: FormDraft, submit: string, scope: FormScope): Hint[] {
+export function formHints({ fields, layout }: Form, { focus }: FormDraft, scope: FormScope, { submit, leave }: { submit: string; leave: string }): Hint[] {
   const field = fields[focus];
-  return [
-    hint(scope, 'select', focus < fields.length - 1 ? 'next' : submit),
-    ...(field?.kind === 'choice' && field.many ? [hint(scope, 'toggle')] : []),
-    ...(fields.length > 1 ? [hint(scope, 'next', 'next field')] : []),
-    ...(field?.kind === 'choice' ? [hint(scope, ['up', 'down'])] : field?.multiline ? [hint(scope, 'newline')] : []),
-  ];
+  const choice = field?.kind === 'choice' ? field : undefined;
+  const multiline = field?.kind === 'text' && field.multiline;
+  return footerHints(scope, {
+    move: choice ? optionCount(choice) > 1 : layout === 'stack' && fields.length > 1 && !multiline,
+    enter: focus < fields.length - 1 ? 'next' : submit,
+    keys: [
+      ...(choice?.many ? [{ ...hint(scope, 'toggle'), essential: true }] : []),
+      ...(multiline ? [hint(scope, 'newline')] : []),
+      ...(focus > 0 ? [hint(scope, 'previous', 'previous field')] : []),
+    ],
+    leave,
+  });
 }
 
 export interface FieldsProps extends Form {
@@ -151,7 +159,7 @@ function FieldView(props: FieldViewProps) {
   const theme = useTheme();
   const width = Math.max(10, useContentWidth() - 2);
   const text = wrapped(field.text, width);
-  const label = field.label === title ? [] : wrapped(field.label + (field.optional ? ` ${GLYPHS.separator} optional` : ''), width);
+  const label = field.label === title ? [] : wrapped(joined(field.label, field.optional && 'optional'), width);
   const note = draft.error ?? (focused ? field.hint : undefined);
   // The label, the cursor and an error stay in view together.
   const ref = useSurfaceFocus(focused && field.kind === 'text');
@@ -162,7 +170,9 @@ function FieldView(props: FieldViewProps) {
       {field.kind === 'text'
         ? <TextValue {...props} field={field}/>
         : <Options {...props} field={field} width={width} above={text.length + (text.length && 1) + label.length + (note ? 1 : 0)}/>}
-      {note && <Text {...(draft.error ? theme.danger : theme.muted)}>{selectorText(clean(note), width * (draft.error ? 2 : 1))}</Text>}
+      {draft.error
+        ? <ErrorText>{selectorText(clean(draft.error), width - ERROR_GUTTER, 2)}</ErrorText>
+        : note && <Text {...theme.muted}>{selectorText(clean(note), width)}</Text>}
     </Box>
   );
 }
@@ -234,7 +244,7 @@ function Options({ field, draft, focused, active, onChange, onEnter, onPress, wi
       ))}
       {reserved > 0 && (
         <Box height={reserved} marginLeft={2} overflow="hidden">
-          <Text {...theme.muted}>{selectorText(clean(field.options[draft.option]?.detail ?? ' '), (width - 2) * reserved)}</Text>
+          <Text {...theme.muted}>{selectorText(clean(field.options[draft.option]?.detail ?? ''), width - 2, reserved)}</Text>
         </Box>
       )}
     </Box>

@@ -3,28 +3,28 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Box, Text } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
 import type { Config } from '@shared/index.js';
-import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
+import { wrapAnsiText } from '@utils/terminalText.js';
 import { DiffList, diffSettings } from '../components/DiffDisplay.js';
+import { ErrorText, ERROR_GUTTER } from '../components/ErrorText.js';
 import { InteractiveSurface } from '../components/InteractiveSurface.js';
 import { MarkdownText } from '../transcript/markdown/blocks.js';
 import { useSurfaceRows } from '../contexts/SurfaceViewportContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
-import { hint, KeyHints, type Hint } from '../keys/KeyHints.js';
+import { footerHints, type Hint } from '../keys/KeyHints.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { selectorText } from '../utils/formatters.js';
+import { surfaceFrame } from '../utils/layout.js';
 import { Fields, formHints, stepOf } from './Fields.js';
-import type { Fact, Page, PageSource, Row } from './page.js';
+import type { Page, PageSource, Row } from './page.js';
 import type { ReportBody } from '@shared/surface.js';
 import { PageStack, type PageHost, type PageState } from './pageStack.js';
 import { filterRows, selectedRow } from './rows.js';
 import { FILTER_FROM, SelectList, type SelectListProps } from './SelectList.js';
-
-/** Below this the rows are needed more than the line that sets a surface apart. */
-const SHORT_TERMINAL = 14;
+import { joined } from '@utils/format.js';
 
 const clean = (text: string) => stripVTControlCharacters(text);
 const prose = (text: string | undefined, width: number) => wrapAnsiText(clean(text ?? ''), width).join('\n');
@@ -51,9 +51,7 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   });
 
   if (!page && state.failure === undefined) {
-    return state.slow ? (
-      <InteractiveSurface title={`Loading ${state.subject}…`} footer={<KeyHints hints={footer(state)}/>}>{null}</InteractiveSurface>
-    ) : null;
+    return state.slow ? <InteractiveSurface title={`Loading ${state.subject}…`} hints={footer(state)}/> : null;
   }
 
   const shown: Page = page ?? unreadable(state);
@@ -63,9 +61,10 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   const selected = selectedRow(visible, state.selected, state.filter ? undefined : 'selected' in shown ? shown.selected : undefined);
   const place = filterable && selected ? `${visible.indexOf(selected) + 1} of ${visible.length}` : undefined;
   const step = shown.kind === 'form' && state.draft ? stepOf(shown, state.draft) : undefined;
-  const meta = [shown.meta && clean(shown.meta), step ?? place].filter(Boolean).join(` ${GLYPHS.separator} `);
+  const meta = joined(shown.meta && clean(shown.meta), step ?? place);
   const list: Omit<SelectListProps, 'height'> = {
     rows: visible,
+    every: rows,
     selected,
     busy: state.waiting !== undefined,
     onSelect: id => stack.select(id),
@@ -75,21 +74,15 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   return (
     <InteractiveSurface
       key={state.id}
-      scrollable
-      hideDivider={terminalRows < SHORT_TERMINAL}
       title={selectorText(clean(shown.title), width)}
       tone={state.failure === undefined ? undefined : 'danger'}
       meta={meta}
-      description={shown.text || shown.facts?.length ? <Preamble text={shown.text} facts={shown.facts} width={width} lines={Math.max(4, Math.floor(terminalRows / 3))}/> : undefined}
-      footer={<>
-        {shown.kind === 'report' && rows.length > 0 && (
-          <Box marginTop={terminalRows < SHORT_TERMINAL ? 0 : 1} flexDirection="column">
-            <SelectList {...list} paged={false} height={Math.min(rows.length + 2, Math.max(2, Math.floor(terminalRows / 3)))}/>
-          </Box>
-        )}
-        <Progress state={state} width={width}/>
-        <KeyHints inline={terminalRows < SHORT_TERMINAL} hints={footer(state, shown, selected, visible)}/>
-      </>}
+      head={<Preamble page={shown} width={width}/>}
+      choices={shown.kind === 'report' && rows.length > 0
+        ? <SelectList {...list} paged={false} height={Math.min(rows.length + 2, Math.max(2, Math.floor(terminalRows / 3)))}/>
+        : undefined}
+      status={<Progress state={state} width={width}/>}
+      hints={footer(state, shown, selected, visible)}
     >
       {shown.kind === 'list' ? rows.length
         ? <FittedList {...list} filter={filterable ? state.filter : undefined} onFilter={text => stack.filter(text)}/>
@@ -107,7 +100,7 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
 function unreadable({ subject, failure }: PageState): Page {
   return {
     kind: 'report',
-    title: `Cannot load ${subject}`,
+    title: `${GLYPHS.failed} Cannot load ${subject}`,
     body: { text: failure ?? '' },
     // Staying reads the page again.
     rows: [{ id: 'retry', label: 'Retry', run: { label: 'retry', run: async () => ({ to: 'stay' }) } }],
@@ -117,18 +110,22 @@ function unreadable({ subject, failure }: PageState): Page {
 const FittedList = (props: Omit<SelectListProps, 'height'>) => <SelectList {...props} height={useSurfaceRows() ?? 1}/>;
 
 /** Text that someone else wrote, such as a server's error, can be any length. The rows need their place. */
-function Preamble({ text = '', facts = [], width, lines }: { text?: string; facts?: readonly Fact[]; width: number; lines: number }) {
+function Preamble({ page: { text, facts = [] }, width }: { page: Page; width: number }) {
+  const theme = useTheme();
+  const terminalRows = useTerminalRows();
   const label = Math.max(0, ...facts.map(fact => fact.label.length));
-  const wrapped = wrapAnsiText(clean(text).replace(/\s+/g, ' ').trim(), width);
   return (
     <>
-      {[...wrapped.slice(0, lines - 1), truncateAnsiToWidth(wrapped.slice(lines - 1).join(' '), width)].filter(Boolean).join('\n')}
-      {facts.map((fact, index) => (
-        <React.Fragment key={fact.label}>
-          {(index > 0 || text) && '\n'}
-          {`${fact.label.padEnd(label)}  ${selectorText(clean(fact.value), width - label - 2)}`}
-        </React.Fragment>
-      ))}
+      {text && <Text>{selectorText(clean(text), width, Math.max(4, Math.floor(terminalRows / 3)))}</Text>}
+      {facts.length > 0 && (
+        <Box flexDirection="column" marginTop={text ? surfaceFrame(terminalRows).gap : 0}>
+          {facts.map(fact => (
+            <Text key={fact.label}>
+              <Text {...theme.muted}>{fact.label.padEnd(label)}</Text>{'  '}{selectorText(clean(fact.value), width - label - 2)}
+            </Text>
+          ))}
+        </Box>
+      )}
     </>
   );
 }
@@ -144,21 +141,17 @@ function Body({ body, config, width }: { body: ReportBody; config?: Partial<Conf
 /** What is going on, or why it did not happen. */
 function Progress({ state: { problem, waiting, slow }, width }: { state: PageState; width: number }) {
   const theme = useTheme();
-  if (problem) return <Text {...theme.danger}>{selectorText(clean(problem), width * 3)}</Text>;
+  if (problem) return <ErrorText>{selectorText(clean(problem), width - ERROR_GUTTER, 3)}</ErrorText>;
   if (!waiting || !slow) return null;
   return <Text {...theme.info}>{waiting.canceling ? 'Canceling' : waiting.progress && clean(waiting.progress)}…</Text>;
 }
 
 function footer(state: PageState, page?: Page, selected?: Row, rows: readonly Row[] = []): Hint[] {
-  const { waiting, slow, filter, failure, first } = state;
+  const { waiting, slow, filter, first } = state;
   // What takes no time to finish does not change the hints.
-  if (waiting && slow) return [hint('surface', 'back', waiting.abortable ? 'cancel' : 'back')];
-  const verb = selected?.open?.verb ?? selected?.run?.label;
-  return [
-    ...(page?.kind === 'form' && state.draft ? formHints(page, state.draft, page.submit.label, 'surface') : []),
-    ...(rows.length > 1 ? [hint('surface', ['up', 'down'])] : []),
-    ...(verb && failure === undefined ? [hint('surface', 'select', verb)] : []),
-    ...(failure === undefined ? [] : [hint('surface', 'retry')]),
-    hint('surface', 'back', filter ? 'clear' : first ? 'close' : 'back'),
-  ];
+  if (waiting && slow) return footerHints('surface', { leave: waiting.abortable ? 'cancel' : 'back' });
+  const leave = filter ? 'clear' : first ? 'close' : 'back';
+  return page?.kind === 'form' && state.draft
+    ? formHints(page, state.draft, 'surface', { submit: page.submit.label, leave })
+    : footerHints('surface', { move: rows.length > 1, enter: selected?.open?.verb ?? selected?.run?.label, leave });
 }

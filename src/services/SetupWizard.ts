@@ -5,6 +5,7 @@ import { API_TIMEOUTS, CONTEXT_SIZES } from '../config/constants.js';
 import type { ProviderModel, CapabilityState } from '../llm/ProviderAdapter.js';
 import { connectionProblem } from '../utils/errorUtils.js';
 import { getModelProvider, type ModelProvider } from '../config/providers.js';
+import { joined } from '../utils/format.js';
 
 export interface SetupConfig {
   provider: ModelProvider;
@@ -69,14 +70,14 @@ export class SetupWizard {
 
   getContextSizeOptions(savedSize?: number): Array<{ value: number; label: string }> {
     const options: Array<{ value: number; label: string }> = [
-      { value: CONTEXT_SIZES.MEDIUM, label: '32K · Recommended starting point' },
-      { value: CONTEXT_SIZES.LARGE, label: '64K · More working context' },
-      { value: CONTEXT_SIZES.XLARGE, label: '128K · Requires more memory' },
-      { value: CONTEXT_SIZES.XXLARGE, label: '256K · Requires more memory' },
-      { value: CONTEXT_SIZES.XXXLARGE, label: '512K · Requires model support and more memory' },
+      { value: CONTEXT_SIZES.MEDIUM, label: joined('32K', 'Recommended starting point') },
+      { value: CONTEXT_SIZES.LARGE, label: joined('64K', 'More working context') },
+      { value: CONTEXT_SIZES.XLARGE, label: joined('128K', 'Requires more memory') },
+      { value: CONTEXT_SIZES.XXLARGE, label: joined('256K', 'Requires more memory') },
+      { value: CONTEXT_SIZES.XXXLARGE, label: joined('512K', 'Requires model support and more memory') },
     ];
     if (savedSize && !options.some(option => option.value === savedSize))
-      options.push({ value: savedSize, label: `${savedSize.toLocaleString()} tokens · Saved setting` });
+      options.push({ value: savedSize, label: joined(`${savedSize.toLocaleString()} tokens`, 'Saved setting') });
     return options;
   }
 }

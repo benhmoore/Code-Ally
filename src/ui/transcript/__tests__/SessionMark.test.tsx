@@ -18,6 +18,6 @@ it('tells what a rewind did to the files, wrapped behind one gutter', () => {
   const notice = { id: 'r', timestamp: 1, targetMessageIndex: 0,
     restoredFiles: ['src/one.ts', 'src/two.ts', 'src/three.ts'], failedRestorations: ['src/four.ts: changed since'] };
   expect(drawn(<RewindMark notice={notice} width={40}/>, 40).slice(1)).toEqual([
-    '↳ Restored 3 files: src/one.ts,', '  src/two.ts, src/three.ts', '↳ Could not restore src/four.ts: changed', '  since',
+    '↳ Restored 3 files: src/one.ts,', '  src/two.ts, src/three.ts', '↳ ✕ Could not restore src/four.ts:', '    changed since',
   ]);
 });

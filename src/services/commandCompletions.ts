@@ -18,6 +18,7 @@ import { settle, type PathArgument, type Suggestion } from './completion.js';
 import { logger } from './Logger.js';
 import { discover, groupModels } from './modelCatalog.js';
 import type { ServiceRegistry } from './ServiceRegistry.js';
+import { SEPARATOR } from '../utils/format.js';
 
 /** Enough to choose from. Typing more finds the rest. */
 const MOST = 20;
@@ -102,7 +103,7 @@ const COMPLETERS: Record<CompletionSource, Completer> = {
     const prompts = await registry.get('prompt_library_manager')?.getPrompts() ?? [];
     const contents = new Map(prompts.map(({ id, content, tags = [] }) => [id, [content, ...tags].join('\n')]));
     return containing(typed, prompts.map(({ id, title, tags = [], createdAt }) =>
-      ({ value: title, insertText: id, description: [formatRelativeTime(createdAt), ...tags].join(' · ') })),
+      ({ value: title, insertText: id, description: [formatRelativeTime(createdAt), ...tags].join(SEPARATOR) })),
     ({ value, insertText = '' }) => [value, insertText, contents.get(insertText)].join('\n'));
   },
   'scheduled-task': async (typed, { registry }) => containing(typed, (await registry.get('scheduled_task_manager')?.listCurrentProject() ?? [])

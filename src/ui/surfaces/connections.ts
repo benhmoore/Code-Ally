@@ -10,6 +10,7 @@ import { page, type Next, type PageSource, type Row, type TextField } from '../p
 import { question, type SurfaceContext } from './context.js';
 import { Endpoints, keyField, live, statusOf, validateEndpoint } from './endpoints.js';
 import { modelsPage } from './model.js';
+import { joined } from '@utils/format.js';
 
 /** What a role does that has no model of its own. */
 const FOLLOWS = 'uses the primary model';
@@ -36,7 +37,7 @@ function connectionsList(endpoints: Endpoints): PageSource {
       ...connections(endpoints.config).map((entry, index): Row => ({
         id: `connection:${entry.name}`,
         label: entry.name,
-        meta: [index === 0 && 'primary', getModelProvider(entry.provider).label, entry.disabled ? 'disabled' : statusOf(endpoints.results.get(entry.name))].filter(Boolean).join(' · '),
+        meta: joined(index === 0 && 'primary', getModelProvider(entry.provider).label, entry.disabled ? 'disabled' : statusOf(endpoints.results.get(entry.name))),
         detail: entry.endpoint,
         open: { verb: 'open', page: connectionPage(endpoints, entry.name) },
       })),
@@ -144,7 +145,7 @@ const testRow = (endpoints: Endpoints, entry: Connection): Row => ({
     const result = await endpoints.check(entry, signal);
     signal.throwIfAborted();
     if (result.error) throw new Error(problemOf(result));
-    return { to: 'stay', notice: `${entry.name} works · ${statusOf(result)}` };
+    return { to: 'stay', notice: joined(`${entry.name} works`, statusOf(result)) };
   } },
 });
 

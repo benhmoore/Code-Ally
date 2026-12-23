@@ -1,85 +1,98 @@
+/**
+ * The one shell of everything that covers the composer: pages, permission
+ * requests, plans and questions.
+ *
+ * From top to bottom: a divider, the title row, the head, the body, the
+ * choices, the status and the hints. Only the body scrolls. The shell shares
+ * out the rows, scrolls what does not fit and says so. What is shown in it
+ * draws no margins, dividers or hints of its own.
+ */
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
+import { SEPARATOR } from '@utils/format.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { SurfaceViewportContext } from '../contexts/SurfaceViewportContext.js';
-import { hint, KeyHints } from '../keys/KeyHints.js';
+import { fitHints, hint, KeyHints, type Hint } from '../keys/KeyHints.js';
 import { RULE } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { KeyScope, useKeyObserver, useKeys, useKeyScope } from '../keys/KeyRouter.js';
+import { surfaceFrame } from '../utils/layout.js';
+import { anchorAt, rowOf, topIn, type ScrollAnchor } from '../utils/scrollAnchor.js';
 
 export interface InteractiveSurfaceProps {
-  /** Omit only when a multi-step workflow renders its own step title. */
-  title?: string;
-  description?: React.ReactNode;
-  children: React.ReactNode;
-  footer?: React.ReactNode;
+  title: string;
   /** How the title reads, when it says more than what the surface is. */
   tone?: Role;
-  /** Extra text shown on the title row, aligned after the title. */
-  meta?: React.ReactNode;
-  /** Keep wizard editors and choices visible within the terminal height. */
-  scrollable?: boolean;
-  /** Omit the decorative divider on very short surfaces. */
-  hideDivider?: boolean;
+  /** Beside the title. */
+  meta?: string;
+  /** Stays above the body: what this is about, and what it does. */
+  head?: React.ReactNode;
+  /** The row right above the body, which can say what is hidden once the body is scrolled. */
+  heading?: (scrolled: boolean) => React.ReactNode;
+  /** The body. */
+  children?: React.ReactNode;
+  /** Stays below the body: what there is to choose. */
+  choices?: React.ReactNode;
+  /** What is going on, or why it did not happen. */
+  status?: React.ReactNode;
+  hints: readonly Hint[];
+  /** The keys do nothing yet. */
+  dimmed?: boolean;
 }
 
-const SCROLL_HINTS = [hint('surface', ['pageUp', 'pageDown'])];
+interface Layout {
+  /** Rows there are for the body. It may grow to these, whatever it has now. */
+  free: number;
+  /** Rows of it that are drawn. */
+  height: number;
+  /** Rows the body has. */
+  content: number;
+  offset: number;
+  /** A cursor or a selection in the body has the arrow keys, and is kept in view. */
+  tracked: boolean;
+}
 
-/**
- * The single visual shell for modal and selector states.
- *
- * Invariants:
- * - no border or minimum height;
- * - one horizontal boundary at the top;
- * - one title row, owned either here or by a multi-step workflow;
- * - workflow-specific content owns no duplicate outer padding or divider;
- * - hints are rendered once, through `footer`.
- */
-export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
-  title,
-  description,
-  children,
-  footer,
-  tone,
-  meta,
-  scrollable = false,
-  hideDivider = false,
-}) => {
-  const columns = Math.max(1, useContentWidth() - 2);
+const heightOf = (node: DOMElement | null): number => node ? measureElement(node).height : 0;
+
+export function InteractiveSurface({ title, tone, meta, head, heading, children, choices, status, hints, dimmed }: InteractiveSurfaceProps) {
   const theme = useTheme();
-  const titleStyle = { ...(tone && theme[tone]), bold: true };
-  const rows = Math.max(4, useTerminalRows() - 2);
-  const heading = useRef<DOMElement>(null);
-  const ending = useRef<DOMElement>(null);
+  const scope = useKeyScope() === 'request' ? 'request' : 'surface';
+  const columns = Math.max(1, useContentWidth() - 2);
+  const terminalRows = useTerminalRows();
+  const rows = Math.max(4, terminalRows - 2);
+  const frame = surfaceFrame(terminalRows);
+  const above = useRef<DOMElement>(null);
+  const below = useRef<DOMElement>(null);
   const body = useRef<DOMElement>(null);
-  const manualScroll = useRef(false);
   const active = useRef<{ node: DOMElement; row: number } | null>(null);
-  // Most surfaces are a divider, a title and a footer around the body. Starting there spares them a second pass.
-  const [layout, setLayout] = useState({ height: Math.max(1, rows - 4), offset: 0, content: rows });
+  // What the user scrolled to. It is kept while the text around it wraps differently.
+  const anchor = useRef<ScrollAnchor | undefined>(undefined);
+  // The frame is known, so most surfaces are right without a second pass.
+  const [layout, setLayout] = useState<Layout>(() => {
+    const free = frame.rows(choices !== undefined);
+    return { free, height: free, content: free, offset: 0, tracked: false };
+  });
+
   const update = useCallback(() => {
-    const headerRows = heading.current ? measureElement(heading.current).height : 0;
-    const footerRows = ending.current ? measureElement(ending.current).height : 0;
-    const height = Math.max(1, rows - headerRows - footerRows);
-    const contentRows = body.current ? measureElement(body.current).height : 0;
-    const focusHeight = active.current?.node ? measureElement(active.current.node).height : 1;
-    let top = 0;
-    let node = active.current?.node;
-    while (node && node !== body.current) {
-      top += node.yogaNode?.getComputedTop() ?? 0;
-      node = node.parentNode;
-    }
-    const focusRow = top + (active.current?.row ?? 0);
+    if (!body.current) return;
+    const content = heightOf(body.current);
+    const free = Math.max(1, rows - heightOf(above.current) - heightOf(below.current));
+    // Text that does not fit also gives up a row to say so.
+    const height = content > free ? Math.max(1, free - 1) : free;
+    const top = active.current ? topIn(body.current, active.current.node) : undefined;
+    const kept = anchor.current && rowOf(body.current, anchor.current);
     setLayout(previous => {
-      let offset = Math.min(previous.offset, Math.max(0, contentRows - height));
-      if (node === body.current && !manualScroll.current) {
-        const start = focusHeight <= height ? top : focusRow;
-        const end = focusHeight <= height ? top + focusHeight : focusRow + 1;
+      let offset = Math.min(kept ?? previous.offset, Math.max(0, content - height));
+      if (top !== undefined && kept === undefined) {
+        const { node, row } = active.current!;
+        const [start, end] = heightOf(node) <= height ? [top, top + heightOf(node)] : [top + row, top + row + 1];
         if (start < offset) offset = start;
         if (end > offset + height) offset = end - height;
       }
-      return previous.height === height && previous.offset === offset && previous.content === contentRows ? previous : { height, offset, content: contentRows };
+      const next: Layout = { free, height, content, offset, tracked: top !== undefined };
+      return (Object.keys(next) as (keyof Layout)[]).every(key => next[key] === previous[key]) ? previous : next;
     });
   }, [rows]);
   const focus = useCallback((node: DOMElement, row: number) => {
@@ -87,54 +100,65 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
     update();
   }, [update]);
   useLayoutEffect(update);
-  // Any other key follows the focused row again.
-  useKeyObserver(({ key }) => { manualScroll.current = key.pageUp || key.pageDown; });
-  useKeys(useKeyScope(), (_action, { key }) => {
-    const { height, content } = layout;
-    if (content <= height) return false;
-    // Without a cursor or a selection to follow, every movement key scrolls.
-    const rows = key.pageUp ? -height : key.pageDown ? height
-      : active.current ? 0
-      : key.upArrow ? -1 : key.downArrow ? 1 : key.home ? -content : key.end ? content : 0;
-    if (!rows) return false;
-    setLayout(previous => ({ ...previous,
-      offset: Math.max(0, Math.min(previous.content - previous.height, previous.offset + rows)) }));
-    return true;
-  }, scrollable);
-  const viewport = useMemo(() => ({ columns, rows: layout.height, inputRows: Math.max(1, layout.height - 2), focus }), [columns, layout.height, focus]);
 
-  if (!scrollable) return (
-    <Box flexDirection="column" paddingX={1}>
-      {!hideDivider && <Text dimColor>{RULE.repeat(columns)}</Text>}
-      {title && <Text wrap="truncate-end"><Text {...titleStyle}>{title}</Text>{meta && <Text dimColor> · {meta}</Text>}</Text>}
-      {description && <Text dimColor>{description}</Text>}
-      <Box flexDirection="column" marginTop={description ? 1 : 0}><KeyScope>{children}</KeyScope></Box>
-      {footer}
-    </Box>
-  );
+  const { free, height, content, offset, tracked } = layout;
+  const scrolls = content > height;
+  // Any other key follows the cursor or the selection again.
+  useKeyObserver(() => { if (tracked) anchor.current = undefined; });
+  // The arrows belong to whatever there is to move in.
+  const arrows = !tracked && choices === undefined;
+  useKeys(scope, action => {
+    const target = action === 'pageUp' ? offset - height
+      : action === 'pageDown' ? offset + height
+      : action === 'first' ? 0
+      : action === 'last' ? content
+      : arrows && action === 'up' ? offset - 1
+      : arrows && action === 'down' ? offset + 1
+      : undefined;
+    // Everything fits, so the keys are free to scroll the conversation.
+    if (target === undefined || !scrolls) return false;
+    anchor.current = anchorAt(body.current!, Math.max(0, Math.min(content - height, target)));
+    update();
+    return true;
+  });
+  const position = `${offset + 1}–${Math.min(content, offset + height)} of ${content}`;
+  const scrollHints = fitHints([
+    ...(arrows ? [hint(scope, ['up', 'down'], 'scroll')] : []),
+    hint(scope, ['pageUp', 'pageDown'], arrows ? 'page' : 'scroll'),
+    // A cursor or a list has its own use for them.
+    ...(tracked ? [] : [hint(scope, ['first', 'last'], 'top/bottom')]),
+  ], columns - position.length - SEPARATOR.length);
+
+  const viewport = useMemo(() => ({ columns, rows: free, inputRows: Math.max(1, free - 2), focus }), [columns, free, focus]);
   return (
     <Box flexDirection="column" paddingX={1} flexShrink={0}>
-      <Box ref={heading} flexDirection="column" flexShrink={0}>
-      {!hideDivider && <Text dimColor>{RULE.repeat(columns)}</Text>}
-      {title && (
+      <Box ref={above} flexDirection="column" flexShrink={0}>
+        {frame.divider && <Text {...theme.muted}>{RULE.repeat(columns)}</Text>}
         <Text wrap="truncate-end">
-          <Text {...titleStyle}>{title}</Text>
-          {meta && <Text dimColor> · {meta}</Text>}
+          <Text {...(tone && theme[tone])} bold>{title}</Text>
+          {meta && <Text {...theme.muted}>{SEPARATOR}{meta}</Text>}
         </Text>
-      )}
-      {description && <Text dimColor>{description}</Text>}
+        {head}
+        {content > 0 && <Box flexDirection="column" marginTop={frame.gap}>{heading?.(offset > 0)}</Box>}
       </Box>
       <SurfaceViewportContext.Provider value={viewport}>
-        <Box height={Math.min(layout.height, layout.content)} maxHeight={layout.height} overflowY="hidden" flexDirection="column" flexShrink={0}>
-          <Box ref={body} position="absolute" top={-layout.offset} width="100%" flexDirection="column">
+        <Box height={Math.min(height, content)} overflowY="hidden" flexDirection="column" flexShrink={0}>
+          <Box ref={body} position="absolute" top={-offset} width="100%" flexDirection="column">
             <KeyScope>{children}</KeyScope>
           </Box>
         </Box>
       </SurfaceViewportContext.Provider>
-      <Box ref={ending} flexDirection="column" flexShrink={0}>
-        {layout.content > layout.height && <KeyHints inline dimmed hints={SCROLL_HINTS}/>}
-        {footer}
+      {scrolls && (
+        <Box>
+          <Text {...theme.muted}>{position}{scrollHints.length > 0 && SEPARATOR}</Text>
+          <KeyHints dimmed hints={scrollHints}/>
+        </Box>
+      )}
+      <Box ref={below} flexDirection="column" flexShrink={0}>
+        {choices && <Box flexDirection="column" marginTop={frame.gap}><KeyScope>{choices}</KeyScope></Box>}
+        {status}
+        {frame.hints && <Box marginTop={frame.gap}><KeyHints dimmed={dimmed} hints={hints}/></Box>}
       </Box>
     </Box>
   );
-};
+}

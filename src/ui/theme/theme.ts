@@ -62,7 +62,8 @@ const WITHOUT_COLOR: Theme = {
   focus: { bold: true },
   success: {},
   warning: { bold: true },
-  danger: { bold: true },
+  // Bold is for the selected row. The words say what is destructive, and a glyph what failed.
+  danger: {},
   info: {},
   userFill: {},
   addedFill: {},

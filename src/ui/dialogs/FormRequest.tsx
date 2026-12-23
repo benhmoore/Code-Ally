@@ -1,17 +1,18 @@
 /** Answer the questions of a tool. What the fields are is up to the tool; they work as they do on any page. */
 import React, { useRef, useState } from 'react';
+import { Box, Text } from 'ink';
 import type { FormField, FormRequest as Request, FormSchema, FormValue, FormValues } from '@shared/index.js';
 import { InteractiveSurface } from '../components/InteractiveSurface.js';
-import { hint, KeyHints } from '../keys/KeyHints.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { Fields, formHints, stepOf } from '../pages/Fields.js';
 import { proceed, startForm, valuesOf, type FormDraft } from '../pages/formState.js';
 import type { Field, Value } from '../pages/page.js';
-import { plural } from '@utils/format.js';
-import { GLYPHS } from '../theme/glyphs.js';
+import { useContentWidth } from '../hooks/useContentWidth.js';
+import { useTerminalRows } from '../hooks/useTerminalRows.js';
+import { wrapAnsiText } from '@utils/terminalText.js';
+import { queueLabel } from './requestInbox.js';
+import { plural, joined } from '@utils/format.js';
 import type { RequestAnswer } from './DialogController.js';
-
-const SEPARATOR = ` ${GLYPHS.separator} `;
 
 /** Why an entered value cannot be used, going by the rules of the tool. */
 function problemOf({ type, validation: rules = {} }: FormField, text: string): string | undefined {
@@ -101,6 +102,8 @@ export interface FormRequestProps {
 export function FormRequest({ request: { schema, initialValues }, queueLength, armed = true, onAnswer }: FormRequestProps) {
   const [fields] = useState(() => fieldsOf(schema, initialValues));
   const [draft, setDraft] = useState(() => startForm(fields));
+  const width = Math.max(1, useContentWidth() - 2);
+  const terminalRows = useTerminalRows();
   // A click both changes and submits before the next render.
   const latest = useRef(draft);
   const write = (next: FormDraft) => {
@@ -127,19 +130,20 @@ export function FormRequest({ request: { schema, initialValues }, queueLength, a
   const field = fields[draft.focus];
   const step = stepOf(form, draft) ?? (field?.step === schema.title ? undefined : field?.step);
   // A single question is often the description of its form as well.
-  const description = schema.description === field?.label ? undefined : schema.description;
+  const description = schema.description && schema.description !== field?.label
+    ? wrapAnsiText(schema.description, width) : [];
+  // A long one is read by scrolling, so that the fields keep their place.
+  const pinned = description.length <= Math.max(2, Math.floor(terminalRows / 4));
+  const text = description.length > 0 && <Text>{description.join('\n')}</Text>;
   return (
     <InteractiveSurface
-      scrollable
       title={schema.title}
-      meta={[step, queueLength > 1 && `${queueLength} waiting`].filter(Boolean).join(SEPARATOR)}
-      description={description}
-      footer={<KeyHints dimmed={!armed} hints={[
-        ...formHints(form, draft, 'submit', 'request'),
-        ...(fields.length < 2 && queueLength > 1 ? [hint('request', 'next', 'next request')] : []),
-        hint('request', 'cancel'),
-      ]}/>}
+      meta={joined(step, queueLabel(queueLength, fields.length > 1))}
+      head={pinned && text}
+      dimmed={!armed}
+      hints={formHints(form, draft, 'request', { submit: 'submit', leave: 'cancel' })}
     >
+      {!pinned && <Box marginBottom={1}>{text}</Box>}
       <Fields {...form} title={schema.title} draft={draft} scope="request" active
         onChange={change => write(change(latest.current))} onEnter={submit}/>
     </InteractiveSurface>

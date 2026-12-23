@@ -1,4 +1,11 @@
-/** Counts, sizes and names as the user reads them. */
+/** Counts, sizes, names and lists of facts as the user reads them. */
+
+/** Between facts that share a line. */
+export const SEPARATOR = ' · ';
+
+/** Facts on one line, without the ones that are empty. */
+export const joined = (...facts: readonly (string | 0 | false | null | undefined)[]): string =>
+  facts.filter(Boolean).join(SEPARATOR);
 
 export const plural = (count: number, noun: string, nouns = `${noun}s`): string =>
   `${count.toLocaleString('en-US')} ${count === 1 ? noun : nouns}`;

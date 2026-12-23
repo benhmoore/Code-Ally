@@ -10,11 +10,9 @@ import { VERSION } from '@utils/version.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import type { ConnectionState } from '../hooks/useProviderDiagnostics.js';
 import { homePath } from '@utils/pathUtils.js';
-import { GLYPHS } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-
-const SEPARATOR = ` ${GLYPHS.separator} `;
+import { SEPARATOR, joined } from '@utils/format.js';
 /** Fewer rows are needed for the prompt and what opens above it. */
 const ROOMY_ROWS = 18;
 
@@ -45,11 +43,11 @@ export function StartScreen({ width, config, connectionState, plugins, mcpServer
   const cwd = process.cwd();
   const model = config?.model;
   const state = connectionState && STATES[connectionState];
-  const connection = [config?.model_connections && settings(config as Config).primary, config?.provider].filter(Boolean).join(SEPARATOR);
-  const extensions = [
+  const connection = joined(config?.model_connections && settings(config as Config).primary, config?.provider);
+  const extensions = joined(
     plugins?.total && `${plugins.active}/${plugins.total} plugins`,
-    mcpServers?.total && `${mcpServers.active}/${mcpServers.total} MCP servers`,
-  ].filter(Boolean).join(SEPARATOR);
+    mcpServers?.total && `${mcpServers.active}/${mcpServers.total} MCP servers`
+  );
 
   const commands = model ? COMMANDS : WITHOUT_MODEL;
   const explained = commands.reduce((sum, [command, what]) => sum + visibleLength(`${command} ${what}`), 4 * (commands.length - 1)) <= width - 1;

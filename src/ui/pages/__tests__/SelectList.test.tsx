@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Text } from 'ink';
 import { describe, expect, it, vi } from 'vitest';
 import { visibleLength } from '@utils/terminalText.js';
 import { mount, KEY } from '../../components/__tests__/helpers/keys.js';
@@ -24,7 +25,7 @@ function Harness({ rows, height = 10, columns = 80, filterable = false, onActiva
   const selected = selectedRow(visible, chosen);
   return (
     <TerminalContext.Provider value={deriveWidths(columns, 30)}>
-      <SelectList rows={visible} selected={selected} height={height} filter={filterable ? filter : undefined}
+      <SelectList rows={visible} every={rows} selected={selected} height={height} filter={filterable ? filter : undefined}
         onSelect={id => { choose(id); onMove?.(id); }} onActivate={onActivate} onFilter={setFilter}/>
     </TerminalContext.Provider>
   );
@@ -118,6 +119,21 @@ describe('filtering', () => {
     expect(press.frame()).toContain('Type to filter');
     expect(press.frame()).toContain('Fix login');
   });
+});
+
+it('keeps its height while it is filtered, so that nothing around it moves', async () => {
+  const rows = many(30).map(row => ({ ...row, detail: `About ${row.label}` }));
+  const press = mount(<><Harness filterable rows={rows} height={12}/><Text>BELOW</Text></>);
+  await press();
+  const below = () => press.frame().split('\n').findIndex(line => line.includes('BELOW'));
+  const before = below();
+  await press('29');
+  expect(press.frame()).toContain('Row 29');
+  expect(press.frame()).toContain('About Row 29');
+  expect(below()).toBe(before);
+  await press('x');
+  expect(press.frame()).toContain('Nothing matches');
+  expect(below()).toBe(before);
 });
 
 it('keeps a row to one line, giving the label most of it', () => {

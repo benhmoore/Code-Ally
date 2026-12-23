@@ -145,9 +145,9 @@ mouse only in dialogs and focused fleet lists.
 
 | Key | Action |
 | --- | --- |
-| `↑↓` | Move in a list. |
+| `↑↓` | Move in a list, or scroll text that has none. |
 | `pgup/pgdn` | Page through a list, or through text longer than the window. |
-| `home/end` | Go to the first or last entry. |
+| `home/end` | Go to the first or last entry, or to the top or bottom of text. |
 | `enter` | Do what the hint says for the selected entry. |
 | `tab/shift+tab` | Go to the next or previous field, or the next waiting request. |
 | `esc` | Go back one step. Denies a permission request. |
@@ -168,7 +168,8 @@ sent to the model: Ally says so and names the closest one. A path such as
 `/tmp/x.log` is an ordinary message.
 
 Open a manager with the bare command, or enter a subcommand directly. In a
-manager, Esc goes back one level. `pgup` and `pgdn` scroll longer reports.
+manager, Esc goes back one level. Text longer than the window says which rows are
+in view and which keys scroll it.
 
 `/help <command>` shows every form of a command. The most used ones are:
 

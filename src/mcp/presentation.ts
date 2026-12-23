@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 import type { MCPPresentation } from '../types/index.js';
-import { plural } from '../utils/format.js';
+import { plural, SEPARATOR } from '../utils/format.js';
 
 function compact(value: string): string {
   const text = stripVTControlCharacters(value.slice(0, 4096)).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
@@ -34,7 +34,7 @@ export function presentMCPResult(label: string, content: string,
     const item = Array.isArray(value) ? value[0] : value;
     const message = record(item) ? item.message ?? item.reason : item;
     const title = key.startsWith('warn') ? 'Warning' : key === 'refusals' ? 'Refusal' : 'Error';
-    alerts.push(title + (typeof message === 'string' && !looksLikeJson(message.trimStart()) ? ' · ' + compact(message) : ' reported'));
+    alerts.push(title + (typeof message === 'string' && !looksLikeJson(message.trimStart()) ? SEPARATOR + compact(message) : ' reported'));
   }
   const outcome = object.outcome ?? object.status;
   if (typeof outcome === 'string' && outcome.trim()) {
@@ -62,7 +62,7 @@ export function presentMCPResult(label: string, content: string,
   if (!parts.length && data === undefined && !looksStructured) parts.push(compact(text));
   return {
     label: compact(label),
-    summary: compact(parts.join(' · ')),
-    ...(alerts.length && { warning: compact(alerts.join(' · ')) }),
+    summary: compact(parts.join(SEPARATOR)),
+    ...(alerts.length && { warning: compact(alerts.join(SEPARATOR)) }),
   };
 }

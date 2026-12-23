@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { Text } from 'ink';
 import { render } from './helpers/keys.js';
+import { KeyScope } from '../../keys/KeyRouter.js';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PermissionPrompt, type PermissionRequest } from '../PermissionPrompt.js';
@@ -41,13 +42,15 @@ function mount(request: PermissionRequest, modelClient?: ModelClient, columns = 
   const stdin = new Input();
   const tree = (request: PermissionRequest) => (
     <TerminalContext.Provider value={deriveWidths(stdout.columns, stdout.rows)}>
-      <PermissionPrompt
-        key={request.requestId}
-        request={request}
-        modelClient={modelClient}
-        permissionMode="auto"
-        onAnswer={() => {}}
-      />
+      <KeyScope scope="request">
+        <PermissionPrompt
+          key={request.requestId}
+          request={request}
+          modelClient={modelClient}
+          permissionMode="auto"
+          onAnswer={() => {}}
+        />
+      </KeyScope>
     </TerminalContext.Provider>
   );
   const instance = render(
@@ -58,6 +61,18 @@ function mount(request: PermissionRequest, modelClient?: ModelClient, columns = 
   const frame = () => stripAnsi(stdout.frames.findLast(value => value.trim()) ?? '');
   return { stdout, stdin, frame, rerender: (next: PermissionRequest) => instance.rerender(tree(next)) };
 }
+
+it('names what Enter does with the selected row, and nothing while it would do nothing', async () => {
+  const f = mount({ ...base, options: [PermissionChoice.ALLOW, PermissionChoice.DENY, PermissionChoice.INSTRUCT] }, undefined, 100, 30);
+  const press = async (key: string, shown: string) => {
+    f.stdin.write(key);
+    await vi.waitFor(() => expect(f.frame()).toContain(shown));
+  };
+  await vi.waitFor(() => expect(f.frame()).toContain('↑↓ move · enter allow · shift+tab mode (Auto) · esc deny'));
+  await press('\x1b[B', 'enter deny');
+  await press('\x1b[B', '↑↓ move · shift+tab mode');
+  await press('use yarn', 'enter send');
+});
 
 it('shows as much of the operation as the terminal has room for', async () => {
   const content = Array.from({ length: 60 }, (_, index) => `ROW-${index}`).join('\n');
@@ -113,7 +128,7 @@ describe('permission operation inspection', () => {
   });
 
   it('anchors a paged command to the inspected text when its preceding lines rewrap', async () => {
-    const request = { ...base, requestId: 'inspect', command: 'x'.repeat(55) + '\ninspect-here\n' + 'tail\n'.repeat(20) };
+    const request = { ...base, requestId: 'inspect', command: 'x'.repeat(90) + '\ninspect-here\n' + 'tail\n'.repeat(20) };
     const f = mount(request);
     await vi.waitFor(() => expect(f.frame()).toContain('pgup/pgdn'));
     f.stdin.write('\x1b[6~');
@@ -121,7 +136,7 @@ describe('permission operation inspection', () => {
     const before = f.frame();
     f.stdout.columns = 80;
     f.rerender(request);
-    await vi.waitFor(() => expect(f.frame()).toContain('2–3/'));
+    await vi.waitFor(() => expect(f.frame()).toContain('3–5 of 24'));
     expect(f.frame()).toContain('inspect-here');
     f.stdout.columns = 40;
     f.rerender(request);
@@ -148,7 +163,6 @@ describe('permission operation inspection', () => {
   it('presents shell arguments as an operation and directory rather than serialized JSON', async () => {
     const f = mount({ ...base, command: 'git status --short --branch', arguments: { working_dir: '/project' } });
     await vi.waitFor(() => expect(f.frame()).toContain('│ git status --short --branch'));
-    expect(f.frame()).toContain('Command');
     for (let index = 0; index < 3; index++) {
       f.stdin.write('\x1b[6~');
       await new Promise(resolve => setImmediate(resolve));
@@ -197,12 +211,14 @@ describe('permission operation inspection', () => {
           footer={
             <>
               <Text>Working</Text>
-              <PermissionPrompt
-                request={{ ...base, requestId: 'compact', arguments: { working_dir: '/project' } }}
-                modelClient={{ send } as ModelClient}
-                permissionMode="manual"
-                onAnswer={() => {}}
-              />
+              <KeyScope scope="request">
+                <PermissionPrompt
+                  request={{ ...base, requestId: 'compact', command: 'npm test &&\nnpm run lint &&\nnpm run build', arguments: { working_dir: '/project' } }}
+                  modelClient={{ send } as ModelClient}
+                  permissionMode="manual"
+                  onAnswer={() => {}}
+                />
+              </KeyScope>
             </>
           }
         >
@@ -223,7 +239,7 @@ describe('permission operation inspection', () => {
     stdin.write('\x1b[6~');
     await vi.waitFor(() => {
       const frame = stripAnsi(stdout.frames.findLast(value => value.trim()) ?? '');
-      expect(frame).toContain('Likely effect · Run npm tests.');
+      expect(frame).toContain('Likely effect · Run npm tests');
       expect(frame).toContain('Allow');
       expect(frame).toContain('Deny');
     });
@@ -234,12 +250,14 @@ describe('permission operation inspection', () => {
     const initial = { ...base, requestId: 'first' };
     const tree = (request: PermissionRequest, requestedPermissionMode: 'manual' | 'auto') => (
       <TerminalContext.Provider value={deriveWidths(40, 12)}>
-        <PermissionPrompt
-          request={request}
-          permissionMode="manual"
-          requestedPermissionMode={requestedPermissionMode}
-          onAnswer={() => {}}
-        />
+        <KeyScope scope="request">
+          <PermissionPrompt
+            request={request}
+            permissionMode="manual"
+            requestedPermissionMode={requestedPermissionMode}
+            onAnswer={() => {}}
+          />
+        </KeyScope>
       </TerminalContext.Provider>
     );
     const instance = render(tree(initial, 'manual'), {

@@ -9,7 +9,7 @@ import type { CompactionNotice } from '../contexts/AppContext.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { hint, hintText } from '../keys/KeyHints.js';
-import { plural } from '@utils/format.js';
+import { plural, joined, SEPARATOR } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { Style } from '@utils/terminalStyle.js';
 import { useTheme } from '../theme/ThemeProvider.js';
@@ -77,7 +77,7 @@ function Details(props: CallViewProps) {
     {prompt && prompt !== callTarget(call) && line(prompt)}
     {/* A skipped check may need the user's config fixed. Failed checks are the model's to fix. */}
     {check?.skipped ? line(`File check skipped: ${stripAnsi(String(check.skipped))}`, theme.warning)
-      : open && check?.passed === false && line(['File check failed', check.errors?.[0]?.message].filter(Boolean).join(': '), theme.danger)}
+      : open && check?.passed === false && line(`${GLYPHS.failed} ${['File check failed', check.errors?.[0]?.message].filter(Boolean).join(': ')}`, theme.danger)}
     {call.diffPreview && config?.diff_display_enabled !== false && (open || applying) && (
       <Box>
         <Box flexShrink={0}><Text>{marks.decoration(' '.repeat(GUTTER.length))}</Text></Box>
@@ -104,7 +104,7 @@ function UserCommandOutput({ call, width }: { call: ToolCallTreeNode; width: num
   return <>
     <Text {...theme.muted}>{rows.slice(0, USER_COMMAND_ROWS).join('\n')}</Text>
     {hidden > 0 && <Text {...theme.muted} wrap="truncate-end">
-      {marks.rule(`${' '.repeat(GUTTER.length)}↓ ${hidden} more · ${hintText(hint('app', 'details', 'shows all'))}`)}
+      {marks.rule(joined(`${' '.repeat(GUTTER.length)}↓ ${hidden} more`, hintText(hint('app', 'details', 'shows all'))))}
     </Text>}
   </>;
 }
@@ -124,7 +124,7 @@ function FailureView({ call, open, output, width }: { call: ToolCallTreeNode; op
   const more = failure.shortened || callOutput(call) ? DETAILS_HINT : '';
   const beside = more && visibleLength(rows.at(-1)!) + visibleLength(more) + 3 <= width;
   return <>
-    <Text {...theme[role]}>{rows.join('\n')}{beside && <Text {...theme.muted}>{marks.decoration(` · ${more}`)}</Text>}</Text>
+    <Text {...theme[role]}>{rows.join('\n')}{beside && <Text {...theme.muted}>{marks.decoration(`${SEPARATOR}${more}`)}</Text>}</Text>
     {more && !beside && <Text {...theme.muted} wrap="truncate-end">{marks.rule(' '.repeat(GUTTER.length) + more)}</Text>}
   </>;
 }

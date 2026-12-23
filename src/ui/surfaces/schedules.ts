@@ -3,6 +3,7 @@ import { formatLastRun, formatSchedule } from '@services/scheduledRuns.js';
 import { ActivityEventType } from '@shared/index.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
 import { onActivity, runCommand, type SurfaceContext } from './context.js';
+import { joined } from '@utils/format.js';
 
 export const schedulesPage = ({ registry }: SurfaceContext): PageSource => ({
   subject: 'scheduled tasks',
@@ -13,7 +14,7 @@ export const schedulesPage = ({ registry }: SurfaceContext): PageSource => ({
     const tasks = await manager.listCurrentProject();
     const run = (action: string, id?: string) => runCommand(registry, scheduleCommand, action, { id }, 'root');
     const rows: Row[] = tasks.map(task => ({
-      id: task.id, label: task.title, meta: `${task.enabled ? 'enabled' : 'disabled'} · ${formatSchedule(task)}`, detail: task.run_prompt,
+      id: task.id, label: task.title, meta: joined(task.enabled ? 'enabled' : 'disabled', formatSchedule(task)), detail: task.run_prompt,
       open: { verb: 'open', page: page('scheduled task', () => ({
         kind: 'report',
         title: task.title,

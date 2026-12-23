@@ -15,6 +15,7 @@
 import React, { useEffect, useState } from 'react';
 import { Text } from 'ink';
 import { AnimationTicker } from '@services/AnimationTicker.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import type { Style } from '@utils/terminalStyle.js';
 
 /** Output within this window reads as live; the label stays at full strength. */
@@ -54,6 +55,7 @@ export interface FreshnessLabelProps {
 }
 
 export const FreshnessLabel: React.FC<FreshnessLabelProps> = ({ text, getSilenceMs, tone: override, dimmed = false }) => {
+  const theme = useTheme();
   const ticker = AnimationTicker.getInstance();
   // Seeded from the current silence rather than defaulting to 'fresh': the first
   // render happens before effects run, and a hardcoded default painted one
@@ -81,5 +83,5 @@ export const FreshnessLabel: React.FC<FreshnessLabelProps> = ({ text, getSilence
 
   // Attributes rather than a grey ramp, which collapses into one shade on
   // 16-color terminals. The breath swings between dim and dim italic.
-  return <Text dimColor={shown !== 'fresh'} italic={shown === 'stale-out'}> {text}</Text>;
+  return <Text {...(shown !== 'fresh' && theme.muted)} italic={shown === 'stale-out'}> {text}</Text>;
 };

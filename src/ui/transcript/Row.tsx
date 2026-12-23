@@ -9,7 +9,7 @@ import { getToolCallTiming } from '@utils/toolTiming.js';
 import { Clickable } from '../components/Clickable.js';
 import { countDiffLines } from '../components/DiffDisplay.js';
 import { ProgressIndicator } from '../components/ProgressIndicator.js';
-import { plural } from '@utils/format.js';
+import { plural, SEPARATOR } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
@@ -20,8 +20,6 @@ import { outcomeOf } from './outcome.js';
 
 /** Time is worth a place on the row once somebody could wonder. */
 export const SHOW_TIME_AFTER_MS = 2000;
-
-const SEPARATOR = ` ${GLYPHS.separator} `;
 /** The target keeps this much before anything behind it is dropped. */
 const MIN_TARGET = 12;
 /** It keeps this much where that is enough to show it whole. */

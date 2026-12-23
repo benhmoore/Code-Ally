@@ -11,6 +11,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
 import { truncateAnsiToWidth } from '../utils/terminalText.js';
+import { joined } from '../utils/format.js';
 
 export class BashOutputTool extends BaseTool {
   readonly name = 'bash-output';
@@ -157,7 +158,7 @@ export class BashOutputTool extends BaseTool {
       label = shellId.startsWith('shell-') ? shellId.substring(6, 14) : shellId;
     }
 
-    return filter ? `${label} · filter ${filter}` : label;
+    return filter ? joined(label, `filter ${filter}`) : label;
   }
 
   /**

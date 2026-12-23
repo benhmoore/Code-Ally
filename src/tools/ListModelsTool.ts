@@ -2,6 +2,7 @@ import { BaseTool } from './BaseTool.js';
 import { settings } from '../config/modelConnections.js';
 import { catalogModels, discover, matchModels, type CatalogModel } from '../services/modelCatalog.js';
 import type { FunctionDefinition, ToolResult } from '../types/index.js';
+import { joined } from '../utils/format.js';
 
 const MAX_MODELS = 60;
 const FALLBACK_OUTPUT_TOKENS = 2048;
@@ -64,7 +65,7 @@ export class ListModelsTool extends BaseTool {
         connections,
         models: shown.map(describe),
         ...(count < matches.length ? { omitted: matches.length - count, hint: 'Narrow the list with query.' } : {}),
-        display_content: shown.map(({ model, connection }) => `${model} · ${connection}`).join('\n') || 'No matching models',
+        display_content: shown.map(({ model, connection }) => joined(model, connection)).join('\n') || 'No matching models',
       });
       const admitted = this.admitCompleteResult(result, budget);
       if (admitted) return admitted;

@@ -11,6 +11,7 @@ import { callName, callTarget } from './call.js';
 import { batchCells, type CallBatch } from './groups.js';
 import { outcomeOf } from './outcome.js';
 import { SHOW_TIME_AFTER_MS } from './Row.js';
+import { SEPARATOR } from '@utils/format.js';
 
 interface BatchProgressProps {
   batch: CallBatch;
@@ -58,9 +59,9 @@ export function BatchProgress({ batch, width, animated = true }: BatchProgressPr
             : <Text key={index} {...theme.muted}>─</Text>;
         })}
         <Text {...theme.muted}> {done}/{batch.calls.length}</Text>
-        {elapsed >= SHOW_TIME_AFTER_MS && <Text {...theme.muted}> · {formatDuration(elapsed)}</Text>}
+        {elapsed >= SHOW_TIME_AFTER_MS && <Text {...theme.muted}>{SEPARATOR}{formatDuration(elapsed)}</Text>}
         {current && <Text>  {callName(current)}</Text>}
-        {target && <Text {...theme.muted}> · {target}</Text>}
+        {target && <Text {...theme.muted}>{SEPARATOR}{target}</Text>}
       </Text>
     </Box>
   );

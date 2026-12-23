@@ -9,6 +9,7 @@ import {
   CONFIG_SUGGESTIONS,
   formatConfigValue,
 } from './metadata.js';
+import { joined } from '../utils/format.js';
 
 const overviewCategories: Record<string, (keyof Config)[]> = {
   Connection: ['provider', 'endpoint', 'model', 'service_model'],
@@ -97,9 +98,9 @@ export function presentConfiguration(config: Readonly<Config>, query?: string): 
   lines.push(
     'Change a value: /config set context_size=32768',
     'Inspect a setting: /config show context_size',
-    'All settings: /config show all · Changes: /config show changed',
-    'Choose a model: /model · Background model: /model background',
-    'Model connections: /connections · Connection setup: /config setup · Reset app settings: /config reset [key]'
+    joined('All settings: /config show all', 'Changes: /config show changed'),
+    joined('Choose a model: /model', 'Background model: /model background'),
+    joined('Model connections: /connections', 'Connection setup: /config setup', 'Reset app settings: /config reset [key]')
   );
   return lines.join('\n');
 }

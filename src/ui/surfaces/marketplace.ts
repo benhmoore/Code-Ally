@@ -5,7 +5,7 @@ import type { MarketplaceInfo } from '../../marketplace/types.js';
 import { confirm } from '../pages/confirmation.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
 import { displayPath } from '@utils/pathUtils.js';
-import { plural } from '@utils/format.js';
+import { plural, joined } from '@utils/format.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
 
 const installedPlugins = (registry: ServiceRegistry) => registry.get('plugin_manager')?.getInstalledPlugins() ?? [];
@@ -49,7 +49,7 @@ const installedPage = (registry: ServiceRegistry): PageSource => page('installed
     rows: plugins.length ? [
       ...plugins.map((plugin): Row => ({
         id: plugin.pluginKey, label: plugin.pluginName,
-        meta: `${plugin.enabled ? 'enabled' : 'disabled'} · v${plugin.version} · ${plugin.marketplace}`,
+        meta: joined(plugin.enabled ? 'enabled' : 'disabled', `v${plugin.version}`, plugin.marketplace),
         open: { verb: 'open', page: pluginPage(registry, plugin.pluginKey) },
       })),
       { id: 'status', label: 'Status of all plugins', run: { label: 'show', run: () => act(registry, 'status') } },
@@ -63,7 +63,7 @@ const pluginPage = (registry: ServiceRegistry, key: string): PageSource => page(
   return {
     kind: 'list',
     title: plugin.pluginName,
-    meta: `v${plugin.version} · ${plugin.enabled ? 'enabled' : 'disabled'}`,
+    meta: joined(`v${plugin.version}`, plugin.enabled ? 'enabled' : 'disabled'),
     facts: [{ label: 'Marketplace', value: plugin.marketplace }],
     rows: [
       { id: 'toggle', label: plugin.enabled ? 'Disable' : 'Enable', run: { label: plugin.enabled ? 'disable' : 'enable', run: () => act(registry, plugin.enabled ? 'disable' : 'enable', { plugin: key }) } },
@@ -86,7 +86,7 @@ const sourcePage = (registry: ServiceRegistry, name: string): PageSource => page
         const existing = installed.find(({ pluginName }) => pluginName === plugin.name);
         return {
           id: `plugin:${plugin.name}`, label: plugin.name, detail: plugin.description,
-          meta: `v${plugin.version}${existing ? ' · installed' : ''}`,
+          meta: joined(`v${plugin.version}`, existing && 'installed'),
           ...(existing
             ? { open: { verb: 'open', page: pluginPage(registry, existing.pluginKey) } }
             : { run: { label: 'install', run: () => act(registry, 'install', { plugin: `${name}/${plugin.name}` }, 'back') } }),

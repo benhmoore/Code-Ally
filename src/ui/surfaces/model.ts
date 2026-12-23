@@ -10,7 +10,7 @@ import { choose, currentTarget, followPrimary, setEffort, setVision } from '@ser
 import { doubtAbout, enabledConnections, groupModels, problemOf } from '@services/modelCatalog.js';
 import { confirm } from '../pages/confirmation.js';
 import type { Next, PageSource, Row, Verb } from '../pages/page.js';
-import { fileSize, plural } from '@utils/format.js';
+import { fileSize, plural, joined } from '@utils/format.js';
 import { question } from './context.js';
 import { CHECKING_MODEL, live, statusOf, type Endpoints } from './endpoints.js';
 
@@ -108,11 +108,11 @@ export function modelsPage({ only, more = [], ...choice }: ModelsPageOptions): P
       const size = sizeOf(model);
       return modelRow({
         id: `model:${model}`, label: model, current,
-        meta: [
+        meta: joined(
           enabled.length > 1 && !only && (current ? `on ${inUse.connection}` : names.join(', ')),
           current && backups.length > 0 && `then ${backups.map(({ name }) => name).join(', ')}`,
-          size && fileSize(size),
-        ].filter(Boolean).join(' · ') || undefined,
+          size && fileSize(size)
+        ) || undefined,
       }, model, names);
     });
     rows.push({ id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(

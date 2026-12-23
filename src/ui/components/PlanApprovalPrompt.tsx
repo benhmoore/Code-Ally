@@ -1,15 +1,18 @@
 /** Read the proposed plan and approve it, send it back with feedback, or reject it. */
 import { basename } from 'node:path';
-import React, { useMemo, useState } from 'react';
-import { Box, Text } from 'ink';
+import React from 'react';
+import { Text } from 'ink';
 import type { PlanApprovalResponse } from '@services/PlanModeManager.js';
-import { wrapAnsiText, truncateAnsiToWidth } from '@utils/terminalText.js';
-import { hint, hintText, KeyHints, listHints } from '../keys/KeyHints.js';
+import { footerHints } from '../keys/KeyHints.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
-import { RequestChoices, useRequestChoices, type RequestChoice } from '../dialogs/RequestChoices.js';
+import { TextLines } from './TextLines.js';
+import { queueLabel } from '../dialogs/requestInbox.js';
+import { READABLE_ROWS, RequestChoices, shownChoices, useRequestChoices, type RequestChoice } from '../dialogs/RequestChoices.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useKeys } from '../keys/KeyRouter.js';
+import { useTheme } from '../theme/ThemeProvider.js';
+import { surfaceFrame } from '../utils/layout.js';
 
 /** Plan approval request data (from the PLAN_APPROVAL_REQUEST event) */
 export interface PlanApprovalRequest {
@@ -28,70 +31,36 @@ export interface PlanApprovalPromptProps {
 }
 
 const CHOICES: readonly RequestChoice<PlanApprovalResponse['choice']>[] = [
-  { id: 'approve', label: 'Approve' },
-  { id: 'approve_clear_context', label: 'Approve and compact context' },
-  { id: 'reject', label: 'Reject' },
-  { id: 'feedback', label: 'Tell Ally what to change…', takesText: true },
+  { id: 'approve', label: 'Approve', verb: 'approve' },
+  { id: 'approve_clear_context', label: 'Approve and compact context', verb: 'approve' },
+  { id: 'reject', label: 'Reject', verb: 'reject' },
+  { id: 'feedback', label: 'Tell Ally what to change…', verb: 'send', takesText: true },
 ];
 
-const SCROLL_HINTS = [hint('request', ['pageUp', 'pageDown']), hint('request', ['first', 'last'])];
-
 export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onAnswer }: PlanApprovalPromptProps) {
-  const terminalRows = useTerminalRows();
-  const contentWidth = useContentWidth();
-  const compact = terminalRows <= 16 || contentWidth < 60;
-  const planLabel = truncateAnsiToWidth(basename(request.planFilePath), Math.max(1, contentWidth - 2));
-  const [offset, setOffset] = useState(0);
-  const width = Math.max(1, contentWidth - 2);
-  // Feedback keystrokes and scrolling must not rewrap the entire plan.
-  const planLines = useMemo(() => request.planContent.split('\n')
-    .flatMap(line => wrapAnsiText(line, width, { preserveWhitespace: true })), [request.planContent, width]);
-  const showPath = terminalRows >= 15;
-  const selectedOnly = terminalRows < 12;
-  // Everything but the plan: margins, heading, position, choices and hints.
-  const chrome = 7 + (showPath ? 2 : 0) + (compact ? 0 : 1) + (selectedOnly ? 1 : CHOICES.length);
-  const previewLines = Math.max(1, terminalRows - chrome);
-  const maximum = Math.max(0, planLines.length - previewLines);
-  const start = Math.min(offset, maximum);
-  const displayContent = planLines.slice(start, start + previewLines).join('\n');
-  const position = `Lines ${start + 1}–${Math.min(start + previewLines, planLines.length)} of ${planLines.length}`;
+  const theme = useTheme();
+  const width = Math.max(1, useContentWidth() - 2);
+  const rows = surfaceFrame(useTerminalRows()).rows(true);
+  const showPath = rows - shownChoices(CHOICES.length, rows) > READABLE_ROWS;
   const choices = useRequestChoices(CHOICES, (choice, text) =>
     onAnswer(choice === 'feedback' ? { choice, feedback: text } : { choice }));
-  const scrollTo = (target: (current: number) => number) => {
-    setOffset(current => Math.max(0, Math.min(maximum, target(Math.min(current, maximum)))));
-    return true;
-  };
   useKeys('request', (action, press) => {
-    switch (action) {
-      case 'cancel': onAnswer({ choice: 'reject' }); return true;
-      case 'pageUp': return scrollTo(current => current - previewLines);
-      case 'pageDown': return scrollTo(current => current + previewLines);
-      case 'first': return scrollTo(() => 0);
-      case 'last': return scrollTo(() => maximum);
-      default: return choices.handle(action, press);
-    }
+    if (action !== 'cancel') return choices.handle(action, press);
+    onAnswer({ choice: 'reject' });
+    return true;
   });
 
   return (
     <InteractiveSurface
       title="Plan ready for review"
       tone="accent"
-      meta={queueLength > 1 ? `${queueLength} pending · ${hintText(hint('request', 'next'))}` : undefined}
-      description={showPath ? planLabel : undefined}
-      footer={<KeyHints hints={listHints('confirm', 'reject', 'request')} dimmed={!armed}/>}
+      meta={queueLabel(queueLength)}
+      head={showPath && <Text {...theme.muted} wrap="truncate-end">{basename(request.planFilePath)}</Text>}
+      choices={<RequestChoices state={choices} rows={rows - Number(showPath)}/>}
+      dimmed={!armed}
+      hints={footerHints('request', { move: true, enter: choices.verb, leave: 'reject' })}
     >
-      <Box flexDirection="column">
-        <Text>{displayContent}</Text>
-        {maximum > 0 && (
-          <Box columnGap={2}>
-            <Text dimColor>{position}</Text>
-            <KeyHints inline dimmed hints={SCROLL_HINTS} width={width - position.length - 2}/>
-          </Box>
-        )}
-      </Box>
-      <Box flexDirection="column" marginTop={compact ? 0 : 1}>
-        <RequestChoices state={choices} width={width} selectedOnly={selectedOnly}/>
-      </Box>
+      <TextLines text={request.planContent} width={width} preserveWhitespace/>
     </InteractiveSurface>
   );
 }

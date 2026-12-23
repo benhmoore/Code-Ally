@@ -83,7 +83,7 @@ export default [
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/ui/theme/**', 'src/utils/terminal*.ts', '**/__tests__/**'],
+    ignores: ['src/ui/theme/**', 'src/utils/terminal*.ts', 'src/utils/format.ts', '**/__tests__/**'],
     rules: {
       'no-restricted-syntax': [
         'error',
@@ -96,6 +96,15 @@ export default [
           selector: ['Literal[value=', 'TemplateElement[value.cooked=']
             .map(text => text + '/\\x1b\\[[0-9;]*m/]').join(', '),
           message: 'Text styles belong to src/ui/theme and src/utils/terminal.ts, which know when colors are off.',
+        },
+        {
+          selector: ['JSXAttribute[name.name=', 'Property[key.name='].map(owner => owner + '"dimColor"]').join(', '),
+          message: 'Secondary text has a role: muted, from useTheme() in src/ui/theme.',
+        },
+        {
+          selector: ['Literal[value=', 'TemplateElement[value.cooked=', 'JSXText[value=']
+            .map(text => text + '/ · /]').join(', '),
+          message: 'Put facts beside each other with joined() or SEPARATOR from src/utils/format.ts.',
         },
       ],
     },

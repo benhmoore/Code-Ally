@@ -16,6 +16,7 @@ import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useKeyOwner } from '../keys/KeyRouter.js';
 import { padAnsiToWidth, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
+import { SEPARATOR } from '@utils/format.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
@@ -258,7 +259,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     todoProgress,
     width >= 24 && time,
     showInterrupt && hintText(hint('composer', 'interrupt')),
-  ].filter(Boolean).map(value => ' · ' + value).join('');
+  ].filter(Boolean).map(value => SEPARATOR + value).join('');
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.
   const labelWidth = Math.max(1, width - 3 - RIGHT_GUTTER - visibleLength(suffix));
@@ -286,9 +287,9 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
           tone={isCancelling ? theme.danger : undefined}
           dimmed={showBlink}
         />
-        <Text dimColor>{suffix}</Text>
+        <Text {...theme.muted}>{suffix}</Text>
       </Box>
-      {steering.length > 0 && <KeyHints inline dimmed hints={steering} width={hintWidth}/>}
+      {steering.length > 0 && <KeyHints dimmed hints={steering} width={hintWidth}/>}
     </Box>
   );
 };

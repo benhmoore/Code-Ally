@@ -136,7 +136,7 @@ describe('reading', () => {
     const { press, see } = show({ subject: 'scheduled tasks', load });
     await see('Cannot load scheduled tasks');
     expect(press.frame()).toContain('Storage offline');
-    expect(hints(press.frame())).toBe('r retry · esc close');
+    expect(hints(press.frame())).toBe('enter retry · esc close');
     await press(key);
     await see('Nothing here.');
     expect(load).toHaveBeenCalledTimes(2);
@@ -148,7 +148,7 @@ describe('reading', () => {
       { columns: 40, rows: 12 },
     );
     await see('esc close');
-    expect(press.frame()).toContain('r retry');
+    expect(press.frame()).toContain('enter retry');
     expect(press.frame()).toContain('Cannot load sessions');
     const lines = press.frame().split('\n');
     expect(lines.length).toBeLessThanOrEqual(12);

@@ -25,6 +25,7 @@ import {
  */
 
 import type { Config } from '../types/index.js';
+import { SEPARATOR } from '../utils/format.js';
 
 /** The two model slots the picker can target. */
 export type ModelSlot = Slot;
@@ -211,7 +212,7 @@ export class ModelConfigCoordinator {
 
       const typeName = slot === 'service' ? 'Background model' : 'Primary model';
       const capInfo = capabilities.fromCache ? ' (cached)' : '';
-      const effortNote = effort ? ' · effort ' + (effort === 'default' ? 'model default' : effort) : '';
+      const effortNote = effort ? SEPARATOR + 'effort ' + (effort === 'default' ? 'model default' : effort) : '';
       const imageNote = capabilities.supportsImages ? '' : ' (no image support)';
       const verificationNote =
         capabilities.toolsVerified === false
