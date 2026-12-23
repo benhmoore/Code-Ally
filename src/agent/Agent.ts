@@ -4,7 +4,8 @@ import { attachDeferredResults } from './deferredResults.js';
 import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
 import { isMarkRecord, markRecord, marksOf } from '../utils/conversationMarks.js';
-import { isSubmittedPrompt } from '../services/conversationBounds.js';
+import { isSubmittedPrompt, withSubmittedContent } from '../services/conversationBounds.js';
+import { resetUserReferencedPaths } from '../security/UserReferencedPaths.js';
 import { agentArrival } from '../services/BackgroundAgentManager.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
 import { route, slotEffort, withoutRoute } from '../config/modelConnections.js';
@@ -413,6 +414,10 @@ export class Agent {
     });
     this.conversationManager.setTranscriptReplacedObserver(() => {
       this.promptCacheKeeper.disarm(); // clear/rewind/restore: the cached prefix is gone
+      // The paths a user names are open to every agent, but only the conversation with the user decides which they are.
+      if (this.agentDepth === 0) {
+        resetUserReferencedPaths(this.conversationManager.getTranscript().filter(isSubmittedPrompt).map(message => withSubmittedContent(message).content));
+      }
       this.conversationView.refresh(true);
     });
 

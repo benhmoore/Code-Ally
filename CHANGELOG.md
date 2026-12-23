@@ -312,6 +312,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A command or an agent that ends while another session is open is saved in the
   session that started it, instead of reading as interrupted after a restart.
 - Two Ally processes with the same session open no longer lose what the other saves.
+- Read access to a path outside the project that you named in a message ends with
+  the conversation. `/clear` takes it away, and after `/resume` or `/rewind` Ally
+  can read what the messages now in the conversation name.
 - A rejected edit that was never corrected is shown when the turn ends.
 - A command that needed approval keeps its place when it finishes.
 - The details of an edit no longer report a failed check for errors that were there before.

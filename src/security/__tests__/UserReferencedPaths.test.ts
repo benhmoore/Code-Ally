@@ -7,7 +7,7 @@ import {
   extractReferencedPaths,
   grantUserReferencedPaths,
   isUserReferencedPath,
-  clearUserReferencedPaths,
+  resetUserReferencedPaths,
 } from '../UserReferencedPaths.js';
 import { isPathWithinAllowedDirectories, setExtraAllowedRoots } from '../PathSecurity.js';
 import { classifyAutoAction } from '../AutoActionPolicy.js';
@@ -33,7 +33,7 @@ describe('UserReferencedPaths', () => {
   });
 
   afterEach(async () => {
-    clearUserReferencedPaths();
+    resetUserReferencedPaths();
     vi.unstubAllEnvs();
     setExtraAllowedRoots([os.tmpdir()]);
     await rm(outside, { recursive: true, force: true });
