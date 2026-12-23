@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG, validateConfigValue } from '@config/defaults.js';
+import { DEFAULT_CONFIG, isDefault, validateConfigValue } from '@config/defaults.js';
 import { presentConfiguration } from '@config/configPresentation.js';
 import { formatConfigValue, publicConfigPatch, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
 import { connections } from '@config/modelConnections.js';
@@ -82,12 +82,23 @@ async function change(context: CommandContext, write: (manager: ConfigManager) =
   ].join('\n\n'));
 }
 
+/** What becomes of the search key when the searches go to another provider, if there is one. */
+const searchKeyLoss = (current: Pick<Config, SearchConfigField>, key: SearchConfigField, next: unknown): string | undefined =>
+  key === 'search_provider' && current.search_api_key && next !== current.search_provider
+    ? `The saved search API key is deleted, because it is for ${formatConfigValue(key, current.search_provider)}.` : undefined;
+
 async function changeSearch(key: SearchConfigField, value: unknown, context: CommandContext): Promise<CommandResult> {
-  const store = searchStoreOf(context);
   const { valid, error, coercedValue } = validateConfigValue(key, value);
   if (!valid) return failure(error ?? `This is not a value of ${key}`);
-  const { search_api_key: savedKey } = await readSearchConfiguration(store);
+  const effect = searchKeyLoss(await readSearchConfiguration(searchStoreOf(context)), key, coercedValue);
+  const save = () => saveSearch(key, coercedValue, context);
+  return effect ? ask({ question: 'Change the search provider?', effect, verb: 'Change' }, save) : save();
+}
+
+async function saveSearch(key: SearchConfigField, coercedValue: unknown, context: CommandContext): Promise<CommandResult> {
+  const store = searchStoreOf(context);
   await updateSearchConfiguration(store, key, coercedValue);
+  const { search_api_key: savedKey } = await readSearchConfiguration(store);
   if (key === 'search_api_key') return notice(coercedValue ? 'Search API key saved' : 'Search API key cleared');
   const provider = SEARCH_PROVIDER_INFO[coercedValue as keyof typeof SEARCH_PROVIDER_INFO];
   const saved = `${settingName(key)} set to ${formatConfigValue(key, coercedValue)}`;
@@ -135,20 +146,21 @@ async function reset(key: string | undefined, context: CommandContext): Promise<
   if (!manager.hasKey(key)) return failure(manager.unknownSetting(key).message);
 
   const setting = key as keyof Config;
-  const askToReset = (current: unknown, act: () => Promise<CommandResult>, effect = '') => ask({
+  const askToReset = (current: Partial<Config>, act: () => Promise<CommandResult>, effect = '') => isDefault(current, setting)
+    ? notice(`${settingName(setting)} is at its default already`) : ask({
     question: `Reset "${settingName(setting)}"?`,
-    effect: `It goes from ${formatConfigValue(setting, current)} back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}. ${effect}`.trim(),
+    effect: `It goes from ${formatConfigValue(setting, current[setting])} back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}. ${effect}`.trim(),
     verb: 'Reset',
   }, act);
   if (isSearchConfigField(setting)) {
     const current = await readSearchConfiguration(searchStoreOf(context));
-    return askToReset(current[setting], () => changeSearch(setting, DEFAULT_CONFIG[setting], context));
+    return askToReset(current, () => saveSearch(setting, DEFAULT_CONFIG[setting], context), searchKeyLoss(current, setting, DEFAULT_CONFIG[setting]));
   }
   const block = identityChangeBlock(context.registry, { [setting]: DEFAULT_CONFIG[setting] });
   if (block) return failure(block);
   const config = manager.getConfig();
   const moved = moveQuestion(connections(config)[0]!, { ...(['provider', 'endpoint'].includes(setting) && { [setting]: DEFAULT_CONFIG[setting] }) });
-  return askToReset(config[setting], () => change(context, settings => settings.resetField(setting)), moved?.effect);
+  return askToReset(config, () => change(context, settings => settings.resetField(setting)), moved?.effect);
 }
 
 async function resetAll(context: CommandContext): Promise<CommandResult> {

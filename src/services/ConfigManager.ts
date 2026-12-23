@@ -11,7 +11,7 @@ import { reconcileRoutes } from '../config/modelConnections.js';
 
 import { dirname, join } from 'path';
 import type { Config, IService } from '../types/index.js';
-import { DEFAULT_CONFIG, validateConfigValue } from '../config/defaults.js';
+import { DEFAULT_CONFIG, isDefault, validateConfigValue } from '../config/defaults.js';
 import { getConfigFile, getBaseConfigFile, ensureDirectories } from '../config/paths.js';
 import { logger } from './Logger.js';
 import { CryptoService, CRYPTO_SALTS } from './CryptoService.js';
@@ -350,7 +350,7 @@ export class ConfigManager implements IService {
     const current = this.getConfig();
 
     for (const key of Object.keys(DEFAULT_CONFIG) as Array<keyof Config>) {
-      if (JSON.stringify(current[key]) !== JSON.stringify(DEFAULT_CONFIG[key])) {
+      if (!isDefault(current, key)) {
         changes[key] = true;
       }
     }

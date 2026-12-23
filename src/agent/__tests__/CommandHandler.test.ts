@@ -104,7 +104,7 @@ describe('what is hard to reverse', () => {
   const clearConversation = vi.fn();
   const { run } = commandSession({
     config_manager: {
-      getConfig: () => ({}), hasKey: (key: string) => key === 'temperature', unknownSetting: (key: string) => new Error(`No setting "${key}"`),
+      getConfig: () => ({ temperature: 0.4 }), hasKey: (key: string) => key === 'temperature', unknownSetting: (key: string) => new Error(`No setting "${key}"`),
       resetField: change, reset: change,
     },
     todo_manager: { getTodos: () => todos, getCompletedTodos: () => todos, clearTodos: change },

@@ -107,6 +107,24 @@ describe('settings and models', () => {
     expect(settings.searchAPIKey).toBe('UX-FAKE-CANARY');
   });
 
+  it('asks before a new search provider deletes the key of the old one', async () => {
+    const setSearchProvider = vi.fn();
+    session.registry.registerInstance('integration_store', {
+      getSettings: () => ({ searchProvider: 'brave', searchAPIKey: 'private-search' }), setSearchProvider, saveSettings: vi.fn(async () => {}),
+    } as never);
+    const effect = 'The saved search API key is deleted, because it is for Brave Search.';
+    expect(await session.run('/config set search_provider=serper')).toMatchObject({ question: { question: 'Change the search provider?', effect } });
+    expect(await session.run('/config reset search_provider')).toMatchObject({ question: { effect: expect.stringContaining(effect) } });
+    expect(setSearchProvider).not.toHaveBeenCalled();
+    await session.confirm('/config set search_provider=serper');
+    expect(setSearchProvider).toHaveBeenCalledExactlyOnceWith('serper');
+    expect(await session.run('/config set search_provider=brave')).not.toHaveProperty('question');
+  });
+
+  it('does not ask to reset what is at its default', async () => {
+    expect(await session.run('/config reset theme')).toEqual({ kind: 'notice', text: 'Theme is at its default already' });
+  });
+
   it('says where to enter the key that a search provider needs, not a command to type it in', async () => {
     session.registry.registerInstance('integration_store', {
       getSettings: () => ({ searchProvider: 'none', searchAPIKey: null }), setSearchProvider: vi.fn(), saveSettings: vi.fn(async () => {}),

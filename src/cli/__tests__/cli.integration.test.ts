@@ -106,3 +106,11 @@ describe('ally', { timeout: 60_000 }, () => {
     expect(asked.at(-1)).toContain('the second message');
   });
 });
+
+it('says that the key of the old server was deleted', async () => {
+  const data = join(home, 'keys');
+  await allyIn(data, '--config-set', 'api_key=UX-FAKE-CANARY');
+  const moved = await allyIn(data, '--config-set', 'endpoint=http://other.test:1');
+  expect(moved).toMatchObject({ code: 0, stdout: expect.stringMatching(/^Saved endpoint: .*\nDeleted api_key, which was for the old endpoint\n$/) });
+  expect((await allyIn(data, '--config-set', 'endpoint=http://again.test:1')).stdout).not.toContain('Deleted');
+}, 30_000);

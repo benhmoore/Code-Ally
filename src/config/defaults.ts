@@ -199,6 +199,9 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   hooks: 'object',
 };
 
+export const isDefault = (config: Readonly<Partial<Config>>, key: keyof Config): boolean =>
+  JSON.stringify(config[key]) === JSON.stringify(DEFAULT_CONFIG[key]);
+
 /**
  * Get the expected type for a configuration key
  */

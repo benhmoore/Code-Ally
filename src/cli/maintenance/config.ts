@@ -3,7 +3,7 @@ import { formatConfigValue } from '../../config/metadata.js';
 import type { ConfigManager } from '../../services/ConfigManager.js';
 import { IntegrationStore } from '../../services/IntegrationStore.js';
 import {
-  isSearchConfigField, readSearchConfiguration, updateSearchConfiguration, updateSearchConfigurationFromString,
+  isSearchConfigField, readSearchConfiguration, updateSearchConfiguration, updateSearchConfigurationFromString, type SearchConfigField,
 } from '../../services/SearchConfiguration.js';
 import type { Config } from '../../types/index.js';
 import { plural } from '../../utils/format.js';
@@ -36,9 +36,12 @@ async function show(config: ConfigManager, key?: string): Promise<void> {
 async function set(config: ConfigManager, assignment: string): Promise<void> {
   if (!assignment.includes('=')) throw new UserError('Name the setting and its value: ally --config-set setting=value');
   const parsed = config.parseKeyValue(assignment);
-  report(parsed && isSearchConfigField(parsed.key)
-    ? await updateSearchConfigurationFromString(await searchStore(), parsed.key, parsed.valueString)
-    : await config.setFromString(assignment));
+  if (parsed && isSearchConfigField(parsed.key)) {
+    const store = await searchStore();
+    await changeSearch(store, () => updateSearchConfigurationFromString(store, parsed.key as SearchConfigField, parsed.valueString));
+  } else {
+    await change(config, () => config.setFromString(assignment));
+  }
 }
 
 async function reset(config: ConfigManager, key?: string): Promise<void> {
@@ -47,14 +50,27 @@ async function reset(config: ConfigManager, key?: string): Promise<void> {
     return;
   }
   config.requireKey(key);
-  report(isSearchConfigField(key)
-    ? await updateSearchConfiguration(await searchStore(), key, DEFAULT_CONFIG[key])
-    : await config.resetField(key));
+  if (isSearchConfigField(key)) {
+    const store = await searchStore();
+    await changeSearch(store, () => updateSearchConfiguration(store, key, DEFAULT_CONFIG[key]));
+  } else {
+    await change(config, () => config.resetField(key));
+  }
 }
 
-function report({ key, oldValue, newValue }: { key: string; oldValue: unknown; newValue: unknown }): void {
+type Change = () => Promise<{ key: string; oldValue: unknown; newValue: unknown }>;
+
+const change = (config: ConfigManager, act: Change) => report('api_key', async () => config.getConfig().api_key, act);
+const changeSearch = (store: IntegrationStore, act: Change) =>
+  report('search_api_key', async () => (await readSearchConfiguration(store)).search_api_key, act);
+
+/** A key does not go along to another server. Nobody was asked about that here, so it is said. */
+async function report(secret: 'api_key' | 'search_api_key', read: () => Promise<unknown>, act: Change): Promise<void> {
+  const before = await read();
+  const { key, oldValue, newValue } = await act();
   const shown = (value: unknown) => formatConfigValue(key as keyof Config, value);
   console.log(`Saved ${key}: ${shown(oldValue)} is now ${shown(newValue)}`);
+  if (key !== secret && before && !await read()) console.log(`Deleted ${secret}, which was for the old ${key}`);
 }
 
 async function mayResetAll({ yes }: CLIOptions): Promise<boolean> {

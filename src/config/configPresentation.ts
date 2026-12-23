@@ -1,6 +1,6 @@
 /** Focused settings help and compact overviews from the shared configuration metadata. */
 import type { Config } from '../types/index.js';
-import { DEFAULT_CONFIG } from './defaults.js';
+import { DEFAULT_CONFIG, isDefault } from './defaults.js';
 import {
   CONFIG_CATEGORIES,
   CONFIG_CHOICES,
@@ -87,7 +87,7 @@ export function presentConfiguration(config: Readonly<Config>, query?: string): 
   let count = 0;
   for (const [category, keys] of Object.entries(categories)) {
     const visible = keys.filter(
-      key => normalized !== 'changed' || JSON.stringify(config[key]) !== JSON.stringify(DEFAULT_CONFIG[key])
+      key => normalized !== 'changed' || !isDefault(config, key)
     );
     if (!visible.length) continue;
     lines.push(`**${category}**`);

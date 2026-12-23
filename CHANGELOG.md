@@ -269,6 +269,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A connection in use says why it cannot be removed or disabled, instead of
   refusing after you confirm, and a marketplace folder is checked before Ally
   asks to add it.
+- Choosing another search provider asks before it deletes the saved search key,
+  and `ally --config-set` says when a change of server deleted a key.
+- Installing the scheduler keeps a crontab that could not be read, instead of
+  replacing it.
+- The review of a new MCP server shows its whole command, and JSON copied from
+  the documentation of a server is accepted for one server too.
 - The session kept by `/rewind` is named after its last message, and `/resume`
   leaves out sessions without messages.
 - `ally --once scheduler` answers the message instead of starting the scheduler.

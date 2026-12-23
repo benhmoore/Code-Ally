@@ -1,6 +1,6 @@
 import { configCommand } from '@agent/commands/ConfigCommand.js';
 import { configurationCategories, settingFacts } from '@config/configPresentation.js';
-import { DEFAULT_CONFIG, getConfigType, validateConfigValue } from '@config/defaults.js';
+import { getConfigType, isDefault, validateConfigValue } from '@config/defaults.js';
 import { CONFIG_CHOICES, CONFIG_DESCRIPTIONS, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
 import { readSearchConfiguration } from '@services/SearchConfiguration.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -48,7 +48,7 @@ export const configPage = ({ registry }: Pick<SurfaceContext, 'registry'>): Page
 });
 
 const changedKeys = (config: Config): (keyof Config)[] => Object.values(categories).flat()
-  .filter(key => JSON.stringify(config[key]) !== JSON.stringify(DEFAULT_CONFIG[key]));
+  .filter(key => !isDefault(config, key));
 
 type CurrentSettings = Awaited<ReturnType<typeof currentSettings>>;
 
@@ -122,7 +122,7 @@ const settingPage = (registry: ServiceRegistry, key: keyof Config): PageSource =
     },
   }, { label: 'save', run: value => save(JSON.stringify(fromTyped(key, value)), 'back') }) } });
   actions.push({ id: 'reset', label: 'Reset to the default…', danger: true,
-    unavailable: JSON.stringify(config[key]) === JSON.stringify(DEFAULT_CONFIG[key]) ? 'it is the default' : undefined,
+    unavailable: isDefault(config, key) ? 'it is the default' : undefined,
     run: { label: 'review', run: () => runCommand(registry, configCommand, 'reset', { setting: key }, 'back') } });
   return {
     kind: 'list',
