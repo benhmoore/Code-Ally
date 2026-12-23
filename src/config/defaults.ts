@@ -165,12 +165,8 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   mouse_support: 'string',
   enable_session_title_generation: 'boolean',
 
-  // Tool Call Retry
-
   // Filesystem Settings
   temp_directory: 'string',
-
-  // Directory Tree
 
   // Diff Display
   diff_display_enabled: 'boolean',
@@ -185,8 +181,6 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   // Tool Result Truncation
   tool_result_max_context_percent: 'number',
   tool_result_min_tokens: 'number',
-
-  // Read Tool
 
   // Setup
   setup_completed: 'boolean',

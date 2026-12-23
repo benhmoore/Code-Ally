@@ -222,7 +222,6 @@ export class AutoToolCleanupService implements CancellableService, BackgroundTas
       return;
     }
 
-
     // Store pending cleanups in session metadata
     const session = await this.sessionManager.loadSession(sessionName);
     if (!session || this.closed || generation !== this.generation) {

@@ -377,7 +377,6 @@ export class FuzzyFilePathMatcher {
     return bonus;
   }
 
-
   /**
    * Check if filename matches query as an acronym
    *

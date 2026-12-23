@@ -252,7 +252,6 @@ export class Agent {
   // Agent depth tracking (0=root, 1=delegated agent)
   private readonly agentDepth: number;
 
-
   // Scoped registry for this agent (prevents race conditions in parallel execution)
   private readonly scopedRegistry?: ScopedServiceRegistryProxy;
 
@@ -328,7 +327,6 @@ export class Agent {
   // Refreshes the provider prompt cache across idle gaps (no-op without a declared TTL)
   private promptCacheKeeper: PromptCacheKeeper;
 
-
   constructor(
     modelClient: ModelClient,
     toolManager: ToolManager,
@@ -348,7 +346,6 @@ export class Agent {
 
     // Store agent depth from config (default to 0 if undefined)
     this.agentDepth = config.agentDepth ?? 0;
-
 
     // Store scoped registry from config (for parallel execution safety)
     this.scopedRegistry = config._scopedRegistry;
@@ -2633,7 +2630,6 @@ export class Agent {
     });
     return this.sessionRuntime;
   }
-
 
   getInputQueue(): ConversationInputQueue {
     return this.inputQueue;

@@ -142,7 +142,6 @@ export const CONFIG_DESCRIPTIONS: Readonly<Record<keyof Config, string>> = {
   stop: 'JSON array of sequences that end generation',
   stream_responses: 'Stream model output as it arrives',
 
-
   // Execution Settings
   bash_timeout: 'Bash command timeout (seconds)',
   permission_mode: 'manual asks for approval; auto selectively reviews actions; allow-all admits ordinary non-shell work. Interactive shell review runs in auto and allow-all.',
@@ -166,12 +165,8 @@ export const CONFIG_DESCRIPTIONS: Readonly<Record<keyof Config, string>> = {
   show_image_previews: 'Preview images in the prompt and conversation in supporting terminals',
   mouse_support: 'Mouse: always (default, wheel scrolls and drag copies), dialogs, or off (left to the terminal)',
 
-  // Tool Call Retry
-
   // File System Settings
   temp_directory: 'Temporary file directory',
-
-  // Directory Tree
 
   // Diff Display
   diff_display_enabled: 'Show file diffs',

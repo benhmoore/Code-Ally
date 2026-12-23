@@ -60,7 +60,6 @@ export interface AgentRequirements {
    */
   require_tool_use?: boolean;
 
-
   /**
    * Custom reminder message (optional)
    *

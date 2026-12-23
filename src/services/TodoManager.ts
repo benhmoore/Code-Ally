@@ -173,7 +173,6 @@ export class TodoManager {
     return this.todos.find(todo => todo.status === 'in_progress') || null;
   }
 
-
   /**
    * Get the next pending todo
    *
@@ -238,6 +237,4 @@ export class TodoManager {
       this.lastLoggedContext = contextString;
     }
   }
-
-
 }

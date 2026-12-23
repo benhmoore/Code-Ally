@@ -11,7 +11,6 @@ import type { ReadScope } from '../security/ReadScope.js';
 import type { SessionUsageTotals } from '../services/SessionUsage.js';
 export type { PermissionDecision } from '../security/PermissionDecision.js';
 
-
 // ===========================
 // Message Types
 // ===========================
@@ -635,7 +634,6 @@ export interface Config {
   min_p?: number; // Min-p sampling cutoff (0-1)
   repeat_penalty?: number; // Repetition penalty (1.0 = none)
   stop?: string[]; // Stop sequences that halt generation
-
 
   // Execution Settings
   bash_timeout: number;

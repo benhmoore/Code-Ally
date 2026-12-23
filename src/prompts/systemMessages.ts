@@ -236,7 +236,6 @@ export async function getContextInfo(options: ContextOptions = {}): Promise<stri
   return renderContextSections(await getContextSections(options));
 }
 
-
 /**
  * Build the volatile context block: the per-round-trip state (date, live context
  * usage, todos, plan-mode banner, budget warnings) that must NOT live in the

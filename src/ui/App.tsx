@@ -356,7 +356,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         run={run}
       />
 
-
     </BottomAlignedLayout>
     </TerminalImagesContext.Provider>
     </PointerProvider>

@@ -443,7 +443,6 @@ export class ResponseProcessor {
     }
   }
 
-
   /**
    * Process a response that contains tool calls
    *

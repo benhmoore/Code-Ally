@@ -586,7 +586,6 @@ export class OpenAICompatClient extends ModelClient {
     return result;
   }
 
-
   private parseNonStreamingResponse(
     data: any,
     requestId: string,
