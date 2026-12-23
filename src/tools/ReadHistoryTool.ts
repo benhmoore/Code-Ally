@@ -1,6 +1,7 @@
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import type { FunctionDefinition, ToolExecutionContext, ToolResult } from '../types/index.js';
+import { isMarkRecord } from '../utils/conversationMarks.js';
 
 interface HistoryArgs {
   session_id?: string;
@@ -55,7 +56,8 @@ export class ReadHistoryTool extends BaseTool {
     }
     const start = page.nextCursor ?? 0;
     const budget = this.getOutputTokenAllowance(1024, executionContext);
-    const index = page.messages.findLastIndex(message => role === 'all' || message.role === role);
+    const index = page.messages.findLastIndex(message =>
+      !isMarkRecord(message) && (role === 'all' || message.role === role));
     if (index < 0) {
       if (offset > 0) return this.formatErrorResponse('The history message changed. Restart retrieval.', 'validation_error');
       const result = this.formatSuccessResponse({ session_id: sessionId, content: '', next_before: page.nextCursor, next_offset: null });

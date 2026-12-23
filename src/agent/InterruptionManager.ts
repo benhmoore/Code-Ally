@@ -97,6 +97,19 @@ export class InterruptionManager {
    */
   private requestAbortController?: AbortController;
 
+  /** Lets go of a passive wait when something arrives that the model should hear of. */
+  private arrivalController = new AbortController();
+
+  /** Something waits for the next step. Nothing under way stops for it but a tool that only waits. */
+  announceArrival(sender: string): void {
+    this.arrivalController.abort(new InterruptionAbortReason({ kind: 'user_interjection', sender }));
+  }
+
+  /** What arrived has been read. */
+  acknowledgeArrivals(): void {
+    if (this.arrivalController.signal.aborted) this.arrivalController = new AbortController();
+  }
+
   /**
    * Check if currently interrupted
    *
@@ -271,11 +284,15 @@ export class InterruptionManager {
    * Return the signal owned by the current model/turn request.
    *
    * Unlike the tool signal, this is aborted for interjections as well as hard
-   * cancellation. Passive tools can observe it to yield control without
-   * cancelling the external work they are waiting on.
+   * cancellation.
    */
   getTurnInterruptionSignal(): AbortSignal | undefined {
     return this.requestAbortController?.signal;
+  }
+
+  /** Ends a tool that only waits, as soon as the turn is interrupted or something arrives. */
+  getWaitSignal(): AbortSignal {
+    return AbortSignal.any([this.arrivalController.signal, this.requestAbortController?.signal].filter(signal => signal !== undefined));
   }
 
   /**

@@ -15,7 +15,9 @@ export interface ToolCallTiming {
  * belongs to validation, forms, supervision, or human approval.
  */
 export function getToolCallTiming(call: ToolCallState, now: number = Date.now()): ToolCallTiming {
-  const end = call.endTime ?? now;
+  // Work left running counts until it has ended too. Where nobody saw its end, nothing is known.
+  const taskEnd = call.task?.status === 'running' ? now : call.task?.endTime;
+  const end = taskEnd ?? call.endTime ?? now;
   const executionStart = call.executionStartTime;
   return {
     preExecutionMs: Math.max(0, (executionStart ?? end) - call.startTime),

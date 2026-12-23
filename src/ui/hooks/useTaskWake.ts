@@ -18,7 +18,7 @@
 import { useEffect, useRef } from 'react';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { useActivityStreamContext } from '../contexts/ActivityContext.js';
-import { ActivityEventType, ActivityEvent } from '@shared/index.js';
+import { ActivityEventType, type ActivityEvent, type ConversationArrival } from '@shared/index.js';
 import { plural } from '@utils/format.js';
 
 export interface UseTaskWakeParams {
@@ -27,7 +27,7 @@ export interface UseTaskWakeParams {
   /** Which agent's transcript is shown ('main' === primary conversation). */
   activeAgentId: string;
   /** Submit a (system-initiated) turn to the main agent. */
-  submit: (text: string) => void;
+  submit: (text: string, work: readonly ConversationArrival[]) => void;
 }
 
 export function useTaskWake({ isThinking, activeAgentId, submit }: UseTaskWakeParams): void {
@@ -71,7 +71,8 @@ export function useTaskWake({ isThinking, activeAgentId, submit }: UseTaskWakePa
     wakingRef.current = true;
     submit(
       `[Background watch] ${plural(tasks.length, 'task')} you were watching completed:\n\n` +
-      `${sections.join('\n\n')}\n\nReview the result(s) and continue as appropriate.`
+      `${sections.join('\n\n')}\n\nReview the result(s) and continue as appropriate.`,
+      tasks.map(task => taskRegistry.arrivalOf(task)),
     );
     taskRegistry.acknowledgeResults(tasks);
     // Allow subsequent wakes once this turn starts processing.

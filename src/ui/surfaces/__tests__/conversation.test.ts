@@ -241,11 +241,11 @@ describe('rewind', () => {
     expect(at.close).toHaveBeenCalledOnce();
   });
 
-  it('restores the files when asked and reports them in the conversation', async () => {
-    const { at, patches, context } = setup();
+  it('restores the files when asked and has the conversation tell of them', async () => {
+    const { at, patches, agent } = setup();
     await at.choose('m1#0', 'files');
     expect(patches.undoOperationsSinceTimestamp).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(context.actions.addRewindNotice).toHaveBeenCalledWith(expect.objectContaining({ restoredFiles: ['b.ts', 'a.ts'] })));
+    expect(agent.rewindToMessage).toHaveBeenCalledWith(0, { restoredFiles: ['b.ts', 'a.ts'], failedRestorations: [] });
   });
 
   it('does not take unreadable file changes for none', async () => {

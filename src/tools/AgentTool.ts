@@ -484,6 +484,7 @@ Continue independent work after launching an agent; use wait only when you need 
         model: agentModel,
         ...(params.delegateModel ? { connection: params.delegateModel.connection } : {}),
         _agentModel: agentModel, // Persisted for display; never sent to the model
+        _task: task.taskId,
         duration_seconds: 0,
         ...(task.agent_id ? { agent_id: task.agent_id, ...createAgentPersistenceReminder(task.agent_id) } : {}),
       });
@@ -642,7 +643,7 @@ Continue independent work after launching an agent; use wait only when you need 
    *
    * Agents always persist in the agent pool for reuse.
    */
-  private async executeAgentTask(params: AgentExecutionParams): Promise<{ result: string; agent_id?: string }> {
+  private async executeAgentTask(params: AgentExecutionParams): Promise<{ result: string; taskId: string; agent_id?: string }> {
     const { access, agentType, taskPrompt, description, thoroughness, callId, depth, initialMessages, contextImages, delegateModel, writeScope, notifyWhenDone } = params;
 
     logger.debug('[AGENT_TOOL] executeAgentTask START for callId:', callId, 'thoroughness:', thoroughness);
@@ -786,6 +787,7 @@ Continue independent work after launching an agent; use wait only when you need 
     if (notifyWhenDone) registry.get('background_task_registry')?.markWatched(outcome.taskId);
     return {
       result: backgroundedMessage(outcome.taskId, 'started'),
+      taskId: outcome.taskId,
       agent_id: agentId ?? undefined,
     };
   }

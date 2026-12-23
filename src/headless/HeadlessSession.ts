@@ -259,7 +259,7 @@ export class HeadlessSession {
   private async persistSession(): Promise<void> {
     if (!this.sessionName) return;
     const { sessionManager, agent } = this.deps;
-    await sessionManager.saveSession(this.sessionName, agent.getContextMessages(), agent.getMessages());
+    await sessionManager.saveSession(this.sessionName, agent.getContextMessages(), agent.getTranscript());
     if (!this.writer) console.log(`\n[Session: ${this.sessionName}]`);
   }
 

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { sep } from 'node:path';
 import type { ToolCallState } from '@shared/index.js';
 import { stripAnsi, wrapAnsiText } from '@utils/terminalText.js';
+import { shownStatus } from '@utils/toolStatus.js';
 
 /** Rows of an explanation before the rest moves to the details. */
 const MAX_ROWS = 3;
@@ -22,9 +23,10 @@ const shortPaths = (text: string): string =>
   text.replaceAll(process.cwd() + sep, '').replaceAll(homedir() + sep, `~${sep}`);
 
 /** Everything a call says about its failure, or nothing when it ended well or has not ended. */
-export function failureText({ status, error, result }: ToolCallState): string {
+export function failureText(call: ToolCallState): string {
+  const { status } = shownStatus(call);
   if (status !== 'error' && status !== 'denied' && status !== 'cancelled') return '';
-  const text = stripAnsi(result?.error || error || '').trim();
+  const text = stripAnsi(call.result?.error || call.error || call.task?.error || '').trim();
   return USER_DENIAL.test(text) ? '' : shortPaths(text);
 }
 

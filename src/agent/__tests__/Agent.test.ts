@@ -252,7 +252,7 @@ describe('Agent - Interruption Handling', () => {
 
   it('delivers watch output to the model without echoing it as a prompt, including on resume', async () => {
     const report = '[Background watch] completed task with private output';
-    await agent.sendMessage(report, { taskWake: true });
+    await agent.sendMessage(report, { taskWake: [{ kind: 'arrival', from: 'command', status: 'done', subject: 'npm test' }] });
     expect((mockModelClient as any).capturedMessages[0]).toContainEqual(expect.objectContaining({ content: report }));
     expect(agent.getMessages()).toContainEqual(expect.objectContaining({
       content: report, metadata: expect.objectContaining({ backgroundTaskResult: true, taskWake: true }),

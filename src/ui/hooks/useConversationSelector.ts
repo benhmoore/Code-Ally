@@ -14,7 +14,7 @@ export interface ConversationSource {
 
 export const EMPTY_CONVERSATION: ConversationViewSnapshot = {
   messages: [], activeToolCalls: [], isThinking: false, isCompacting: false,
-  contextUsage: 0, statusMessages: [], compactionNotices: [],
+  contextUsage: 0, statusMessages: [], marks: [],
 };
 const noSubscribe = () => () => {};
 export function frozenConversation(snapshot = EMPTY_CONVERSATION): ConversationSource {

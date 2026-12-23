@@ -57,15 +57,17 @@ export function resolveDisplayContent(result: DisplayableResult | null | undefin
  * has. An MCP result shows both.
  */
 export function displayRecord(result: ToolResult): NonNullable<NonNullable<Message['metadata']>['tool_result']>[string] {
-  const { content, display_content, files_read, total_lines, error, error_type, _mcp } = result;
+  const { content, display_content, files_read, total_lines, total_matches, error, error_type, _mcp, _task } = result;
   return {
     ...((display_content === undefined || _mcp) && { content }),
     ...(display_content !== undefined && { display_content }),
     ...(_mcp && { mcp: _mcp }),
     ...(files_read !== undefined && { files_read }),
     ...(total_lines !== undefined && { total_lines }),
+    ...(total_matches !== undefined && { total_matches }),
     ...(error && { error }),
     ...(error_type !== undefined && { error_type }),
+    ...(_task && { task: _task }),
   };
 }
 

@@ -99,6 +99,7 @@ export interface IAgentForOrchestrator {
   addMessage(message: any): void;
   getToolAbortSignal(): AbortSignal | undefined;
   getTurnInterruptionSignal?(): AbortSignal | undefined;
+  getWaitSignal?(): AbortSignal;
   getTurnStartTime(): number | undefined;
   getMaxDuration(): number | undefined;
   getInstanceId?(): string;
@@ -898,6 +899,7 @@ export class ToolOrchestrator {
       // sub-agent's streaming output stays isolated from the main conversation.
       activityStream: this.activityStream,
       turnInterruptionSignal: this.agent.getTurnInterruptionSignal?.(),
+      waitSignal: this.agent.getWaitSignal?.(),
       ...(outputBudget ? { outputBudget } : {}),
     };
 

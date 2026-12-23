@@ -5,7 +5,6 @@ import type { Config, ToolCallAnnotation, ToolCallTreeNode } from '@shared/index
 import { isAgentDelegationTool } from '@config/constants.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { DiffDisplay, diffSettings } from '../components/DiffDisplay.js';
-import type { CompactionNotice } from '../contexts/AppContext.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { hint, hintText } from '../keys/KeyHints.js';
@@ -33,7 +32,6 @@ export interface CallViewProps {
   call: ToolCallTreeNode;
   width: number;
   config?: Partial<Config>;
-  compactionNotices?: readonly CompactionNotice[];
   /** Below the row of another call. */
   nested?: boolean;
   onToggle?: (id: string) => void;
@@ -131,12 +129,11 @@ function FailureView({ call, open, output, width }: { call: ToolCallTreeNode; op
 
 type Item =
   | { type: 'call'; call: ToolCallTreeNode; timestamp: number }
-  | { type: 'direction'; direction: ToolCallAnnotation; timestamp: number }
-  | { type: 'compaction'; notice: CompactionNotice; timestamp: number };
+  | { type: 'direction'; direction: ToolCallAnnotation; timestamp: number };
 
-/** Calls, directions and compactions that belong to a call, in the order they happened. */
+/** Calls and directions that belong to a call, in the order they happened. */
 function Below({ call, open, ...props }: CallViewProps & { open: boolean }) {
-  const { width, compactionNotices = [] } = props;
+  const { width } = props;
   const quiet = !open && (call.collapsed === true || isAgentDelegationTool(call.toolName));
   const children = call.children ?? [];
   const items: Item[] = [
@@ -144,15 +141,12 @@ function Below({ call, open, ...props }: CallViewProps & { open: boolean }) {
     ...(quiet ? children.filter(child => ['awaiting_user', 'error', 'denied'].includes(child.status)) : children)
       .map(child => ({ type: 'call' as const, call: child, timestamp: child.startTime })),
     ...(call.interjections ?? []).map(direction => ({ type: 'direction' as const, direction, timestamp: direction.timestamp })),
-    ...(quiet ? [] : compactionNotices.filter(notice => notice.parentId === call.id))
-      .map(notice => ({ type: 'compaction' as const, notice, timestamp: notice.timestamp })),
   ];
   items.sort((a, b) => a.timestamp - b.timestamp);
 
   return <>{items.map((item, index) => {
     switch (item.type) {
       case 'call': return <CallView key={item.call.id} {...props} call={item.call} nested/>;
-      case 'compaction': return <Text key={item.notice.id}>{GLYPHS.done} Compacted</Text>;
       case 'direction': {
         const until = items[index + 1]?.timestamp ?? Infinity;
         const answer = call.acknowledgments?.find(({ timestamp }) => timestamp > item.timestamp && timestamp < until);

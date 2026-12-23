@@ -219,9 +219,8 @@ describe('UndoCoordinator', () => {
       const chosen = coordinator.rewindTargets()[2]!;
       // Compaction drops the oldest message before the rewind is confirmed.
       agent.getMessages = () => [userMessage('two', 2), userMessage('three', 3)];
-      const outcome = await coordinator.performRewind(chosen.id, true);
-      expect(agent.rewindToMessage).toHaveBeenCalledWith(1);
-      expect(outcome.targetTimestamp).toBe(3);
+      await coordinator.performRewind(chosen.id, false);
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(1, undefined);
     });
 
     it('resolves the message again after file work', async () => {
@@ -236,12 +235,11 @@ describe('UndoCoordinator', () => {
         }),
       });
       const coordinator = makeCoordinator(patchManager, agent);
-      const outcome = await coordinator.performRewind(coordinator.rewindTargets()[1]!.id, true);
+      const text = await coordinator.performRewind(coordinator.rewindTargets()[1]!.id, true);
       expect(patchManager.getPatchesSinceTimestamp).toHaveBeenCalledWith(3);
       // The agent counts every user message, also those that were not submitted.
-      expect(agent.rewindToMessage).toHaveBeenCalledWith(3);
-      expect(outcome.targetMessageContent).toBe('Exact input');
-      expect(outcome.targetIndex).toBe(1);
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(3, { restoredFiles: [], failedRestorations: [] });
+      expect(text).toBe('Exact input');
     });
 
     it('refuses to rewind when the selected message is gone', async () => {
@@ -259,7 +257,7 @@ describe('UndoCoordinator', () => {
       const ids = coordinator.rewindTargets().map(({ id }) => id);
       expect(new Set(ids).size).toBe(3);
       await coordinator.performRewind(ids[2]!, false);
-      expect(agent.rewindToMessage).toHaveBeenCalledWith(2);
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(2, undefined);
     });
   });
 
@@ -302,13 +300,10 @@ describe('UndoCoordinator', () => {
         getPatchesSinceTimestamp: changed(),
         undoOperationsSinceTimestamp: vi.fn(async () => makeResult({ reverted_files: ['src/a.ts'] })),
       });
-      const outcome = await rewind(patchManager, agent, 1);
+      await expect(rewind(patchManager, agent, 1)).resolves.toBe('second');
       expect(patchManager.getPatchesSinceTimestamp).toHaveBeenCalledWith(200);
       expect(patchManager.undoOperationsSinceTimestamp).toHaveBeenCalledWith(200);
-      expect(agent.rewindToMessage).toHaveBeenCalledWith(1);
-      expect(outcome).toEqual({
-        targetIndex: 1, targetTimestamp: 200, targetMessageContent: 'second', restoredFiles: ['src/a.ts'], failedRestorations: [],
-      });
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(1, { restoredFiles: ['src/a.ts'], failedRestorations: [] });
       expect(agent.getMessages().map(message => message.content)).toEqual(['first', 'ok']);
     });
 
@@ -317,37 +312,36 @@ describe('UndoCoordinator', () => {
         getPatchesSinceTimestamp: changed(),
         undoOperationsSinceTimestamp: vi.fn(async () => makeResult({ reverted_files: ['src/a.ts', 'src/a.ts'] })),
       });
-      expect((await rewind(patchManager, makeAgent([userMessage('first', 100)]), 0)).restoredFiles).toEqual(['src/a.ts']);
+      const agent = makeAgent([userMessage('first', 100)]);
+      await rewind(patchManager, agent, 0);
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(0, { restoredFiles: ['src/a.ts'], failedRestorations: [] });
     });
 
     it('leaves the files alone unless they are asked for', async () => {
       const agent = makeAgent([userMessage('first', 100), userMessage('second', 200)]);
       const patchManager = makePatchManager();
-      const outcome = await rewind(patchManager, agent, 0, false);
+      await rewind(patchManager, agent, 0, false);
       expect(patchManager.getPatchesSinceTimestamp).not.toHaveBeenCalled();
       expect(patchManager.undoOperationsSinceTimestamp).not.toHaveBeenCalled();
-      expect(outcome.restoredFiles).toEqual([]);
-      expect(agent.rewindToMessage).toHaveBeenCalledWith(0);
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(0, undefined);
     });
 
     it('reports partial restoration failures without aborting the rewind', async () => {
       const agent = makeAgent([userMessage('first', 100)]);
-      const outcome = await rewind(makePatchManager({
+      await rewind(makePatchManager({
         getPatchesSinceTimestamp: changed(),
         undoOperationsSinceTimestamp: vi.fn(async () =>
           makeResult({ success: false, reverted_files: ['src/a.ts'], failed_operations: ['src/b.ts'] })),
       }), agent, 0);
-      expect(outcome).toMatchObject({ restoredFiles: ['src/a.ts'], failedRestorations: ['src/b.ts'] });
-      expect(agent.rewindToMessage).toHaveBeenCalled();
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(0, { restoredFiles: ['src/a.ts'], failedRestorations: ['src/b.ts'] });
     });
 
     it('surfaces a restoration crash but still rewinds the conversation', async () => {
       const agent = makeAgent([userMessage('first', 100)]);
-      const outcome = await rewind(makePatchManager({
+      await rewind(makePatchManager({
         getPatchesSinceTimestamp: vi.fn(async () => { throw new Error('index gone'); }),
       }), agent, 0);
-      expect(outcome.failedRestorations).toEqual(['Patch restoration error: index gone']);
-      expect(agent.rewindToMessage).toHaveBeenCalledWith(0);
+      expect(agent.rewindToMessage).toHaveBeenCalledWith(0, { restoredFiles: [], failedRestorations: ['Patch restoration error: index gone'] });
     });
 
     it('propagates a history rewind failure to the caller', async () => {

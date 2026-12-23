@@ -19,7 +19,6 @@ const plain = (frame: string) => frame.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 const base = (status: ToolCallTreeNode['status']): ToolCallTreeNode => ({
   id: 'call', toolName: 'agent', arguments: { task_prompt: 'Inspect fixture' }, status, startTime: 1,
 });
-const notices = [{ id: 'compact', parentId: 'call', timestamp: 5, oldContextUsage: 40, threshold: 80 }];
 
 describe('live tools use actual rendered heights', () => {
   const states = ['pending', 'validating', 'executing', 'error', 'cancelled', 'success'] as const;
@@ -36,10 +35,10 @@ describe('live tools use actual rendered heights', () => {
       let actual: DOMElement | null = null;
       mounted.push(render(<Box flexDirection="column">
         <Box ref={node => { expected = node; }} paddingLeft={2} width={columns - 2}>
-          <CallView call={call} width={columns - 4} compactionNotices={notices}/>
+          <CallView call={call} width={columns - 4}/>
         </Box>
         <Box ref={node => { actual = node; }}>
-          <ActiveContent runningToolCalls={[call]} width={columns - 2} compactionNotices={notices}/>
+          <ActiveContent runningToolCalls={[call]} width={columns - 2}/>
         </Box>
       </Box>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
       await vi.waitFor(() => {
@@ -49,7 +48,6 @@ describe('live tools use actual rendered heights', () => {
       const frame = plain(stdout.frames.at(-1) ?? '');
       expect(frame).toContain('direction');
       expect(frame).toContain('acknowledged');
-      expect(frame).toContain('Compacted');
       if (status === 'validating') expect(frame).not.toContain('Done (');
     });
 
@@ -78,12 +76,12 @@ describe('live tools use actual rendered heights', () => {
   it.each([40, 80])('keeps streaming text visible above oversized expanded output at %s columns', async columns => {
     const stdout = new Stdout();
     stdout.columns = columns;
-    const call = { ...base('executing'), toolName: 'bash', expanded: true,
+    const call = { ...base('executing'), startTime: 3, toolName: 'bash', expanded: true,
       output: Array.from({ length: 30 }, (_, n) => `output ${n}: ${'wide text '.repeat(10)}`).join('\n') };
     let actual: DOMElement | null = null;
     mounted.push(render(<Box ref={node => { actual = node; }}>
       <ConversationView messages={[{ id: 'prompt', role: 'user', content: 'Go', timestamp: 1 }]} activeToolCalls={[call]}
-        transcriptViewKey={0} isThinking streamingContent="LATEST STREAM TOKEN" config={{ show_full_tool_output: true }}/>
+        transcriptViewKey={0} isThinking streamingContent="LATEST STREAM TOKEN" streamingSince={2} config={{ show_full_tool_output: true }}/>
     </Box>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
     await vi.waitFor(() => expect(plain(stdout.frames.at(-1) ?? '')).toContain('LATEST STREAM TOKEN'));
     // A padded prompt, the reply and its gap, then at most twelve tool rows.

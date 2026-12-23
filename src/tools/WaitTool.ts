@@ -102,14 +102,14 @@ Returns results inline once they finish (or partial state on timeout).`;
     const target: string[] | 'all' = ids ?? 'all';
 
     let results: BackgroundTask[];
-    const signal = executionContext?.turnInterruptionSignal ?? this.currentAbortSignal;
+    const signal = executionContext?.waitSignal ?? this.currentAbortSignal;
     try {
       results = await taskRegistry.join(target, {
         ownerId: executionContext?.agentId,
         timeoutMs: timeoutSeconds * 1000,
-        // An interjection should release this passive join, not terminate the
-        // background task. Other tools continue to observe only their hard-cancel
-        // signal through BaseTool.currentAbortSignal.
+        // News should release this passive join, not terminate the background
+        // task. Other tools continue to observe only their hard-cancel signal
+        // through BaseTool.currentAbortSignal.
         signal,
       });
     } catch (error) {

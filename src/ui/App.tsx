@@ -358,7 +358,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         source={conversationSource}
         expandTools={detailsFor === conversationSource}
         onToggleToolCall={conversationControls?.toggleToolCallExpanded}
-        rewindNotices={isChildSelected ? [] : state.rewindNotices}
         transcriptViewKey={state.transcriptViewKey}
         connectionState={connectionState}
         config={effectiveConfig}

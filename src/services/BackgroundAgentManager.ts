@@ -1,5 +1,5 @@
 import { agentProgress } from './agentProgress.js';
-import type { StatusReminder } from '../types/index.js';
+import type { ConversationArrival, StatusReminder, TaskEnd } from '../types/index.js';
 import type { WriteScope } from '../security/WriteScope.js';
 import type { ConversationViewSnapshot } from './ConversationViewStore.js';
 import type { ConversationInputQueue } from './ConversationInputQueue.js';
@@ -397,6 +397,18 @@ export class BackgroundAgentManager {
     return false;
   }
 }
+
+/** What a conversation says when it is told of a task that ended. */
+export const agentArrival = (task: BackgroundAgentTask): ConversationArrival => ({
+  kind: 'arrival', from: 'agent', subject: summarizeTask(task),
+  ...(task.status !== 'running' && { status: task.status }),
+});
+
+/** How a task ended, for the call that started it. */
+export const agentTaskEnd = (task: BackgroundAgentTask): TaskEnd => ({
+  status: task.status === 'running' ? 'cancelled' : task.status, endTime: task.endTime ?? Date.now(),
+  ...(task.error && { error: task.error }),
+});
 
 /** One-line task label: the delegator's description, else the prompt's first non-empty line. */
 function summarizeTask(task: Pick<BackgroundAgentTask, 'description' | 'taskPrompt'>): string {

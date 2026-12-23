@@ -11,13 +11,14 @@
  * separation of concerns and make message operations testable.
  */
 
-import { Message } from '../types/index.js';
+import type { ConversationMark, Message } from '../types/index.js';
 import { generateMessageId } from '../utils/id.js';
 import { isPersistentMessage, persistentMessage, persistentMessages } from '../utils/messagePersistence.js';
 import { logger } from '../services/Logger.js';
 import { SYSTEM_REMINDER } from '../config/constants.js';
 import { createToolResultMessage } from '../llm/FunctionCalling.js';
 import { readToolOutcome } from '../utils/toolOutcome.js';
+import { isMarkRecord, markRecord } from '../utils/conversationMarks.js';
 import { reconcileToolCallPairs } from '../utils/conversationRecovery.js';
 import type { ConversationCheckpointV1, ProviderCheckpointState } from './compaction/types.js';
 
@@ -178,13 +179,7 @@ export class ConversationManager {
     }
 
     const durableMessage = persistentMessage(messageWithMetadata);
-    if (durableMessage) {
-      if (this.retainTranscriptAppends && durableMessage.id) this.transcriptOutbox.set(durableMessage.id, structuredClone(durableMessage));
-      this.transcript.push(durableMessage);
-      if (this.transcript.length > ConversationManager.MAX_TRANSCRIPT_TAIL) {
-        this.transcript.splice(0, this.transcript.length - ConversationManager.MAX_TRANSCRIPT_TAIL);
-      }
-    }
+    if (durableMessage) this.appendToTranscript(durableMessage);
 
     // Update tool result index if this is a tool result message
     if (messageWithMetadata.role === 'tool' && messageWithMetadata.tool_call_id) {
@@ -211,8 +206,23 @@ export class ConversationManager {
     this.messageAddedObserver?.(messageWithMetadata);
   }
 
+  /** Save what happened for the reader of the conversation. The model's messages stay as they are. */
+  recordMark(mark: ConversationMark, timestamp?: number): void {
+    const record = markRecord(mark, timestamp);
+    this.appendToTranscript(record);
+    this.messageAddedObserver?.(record);
+  }
+
+  private appendToTranscript(message: Message): void {
+    if (this.retainTranscriptAppends && message.id) this.transcriptOutbox.set(message.id, structuredClone(message));
+    this.transcript.push(message);
+    if (this.transcript.length > ConversationManager.MAX_TRANSCRIPT_TAIL) {
+      this.transcript.splice(0, this.transcript.length - ConversationManager.MAX_TRANSCRIPT_TAIL);
+    }
+  }
+
   /**
-   * Observe every message appended to the conversation.
+   * Observe every message appended to the conversation, and every mark.
    *
    * The owning Agent registers here to keep token accounting, the context-usage
    * event, and session autosave in step with history. Those side effects used to
@@ -265,13 +275,9 @@ export class ConversationManager {
     return [...this.messages];
   }
 
-  /** Bounded visible tail, independent from the compacted model window. */
+  /** Bounded visible tail with its marks, independent from the compacted model window. */
   getTranscript(): readonly Message[] {
     return this.transcript;
-  }
-
-  getTranscriptCopy(): Message[] {
-    return [...this.transcript];
   }
 
   /** Resolve exact canonical content for active message IDs, in caller order. */
@@ -353,7 +359,8 @@ export class ConversationManager {
     canonicalMessages: readonly Message[] = [],
   ): void {
     this.resetTranscriptOutbox();
-    this.messages = activeMessages.map(msg => ({ ...msg, id: msg.id || generateMessageId() }));
+    this.messages = activeMessages.filter(message => !isMarkRecord(message))
+      .map(msg => ({ ...msg, id: msg.id || generateMessageId() }));
     this.transcript = persistentMessages(transcript)
       .slice(-ConversationManager.MAX_TRANSCRIPT_TAIL)
       .map(msg => ({ ...msg, id: msg.id || generateMessageId() }));

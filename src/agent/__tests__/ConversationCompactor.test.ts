@@ -401,7 +401,8 @@ describe('ConversationCompactor', () => {
     const result = await compactor.compactAndApply(context());
 
     expect(commit).toHaveBeenCalledOnce();
-    expect(manager.getTranscript().map(message => message.id)).toEqual(messages.map(message => message.id));
+    expect(manager.getTranscript().slice(0, -1).map(message => message.id)).toEqual(messages.map(message => message.id));
+    expect(manager.getTranscript().at(-1)?.metadata?.marks).toEqual([{ kind: 'compaction' }]);
     expect(manager.getMessages().length).toBeLessThan(messages.length);
     expect(manager.getMessages().some(message => message.metadata?.isConversationCheckpoint)).toBe(true);
     expect(manager.getTranscript().some(message => message.metadata?.isConversationCheckpoint)).toBe(false);
@@ -632,7 +633,8 @@ describe('ConversationCompactor', () => {
     const checkpoint = manager.getCheckpoint();
 
     expect(compacted).toBe(true);
-    expect(manager.getTranscript().map(message => message.id)).toEqual(messages.map(message => message.id));
+    expect(manager.getTranscript().slice(0, -1).map(message => message.id)).toEqual(messages.map(message => message.id));
+    expect(manager.getTranscript().at(-1)?.metadata?.marks).toEqual([{ kind: 'compaction' }]);
     expect(active.length).toBeLessThan(messages.length);
     expect(retained.length).toBeGreaterThan(0);
     expect(retained[0]?.role).toBe('assistant');

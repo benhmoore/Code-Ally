@@ -51,9 +51,6 @@ export function useConversationActivity(config: Config, actions: AppActions, age
     () => {
       const serviceRegistry = ServiceRegistry.getInstance();
 
-      // Clear all UI state
-      actions.clearRewindNotices();
-
       // Clear todos
       const todoManager = serviceRegistry.get('todo_manager');
       todoManager?.setTodos([]);

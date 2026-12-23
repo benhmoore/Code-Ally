@@ -7,6 +7,7 @@ import type { ActivityStream } from '@services/ActivityStream.js';
 import type { CommandHistory } from '@services/CommandHistory.js';
 import { childRoute, primaryRoute } from '@services/ConversationRoute.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
+import type { ConversationArrival } from '@shared/index.js';
 import type { ParsedPrompt } from '@utils/parsePrompt.js';
 import type { Notify } from '../shell/notices.js';
 import { Drafts, useIsEmpty } from './drafts.js';
@@ -34,7 +35,7 @@ export interface Prompt {
   /** Tell the agent that asked what to do instead, whichever conversation is in view. */
   instruct: (instruction: string, agentId?: string) => void;
   /** Start a turn of the main conversation about work that has finished. */
-  wake: (text: string) => void;
+  wake: (text: string, work: readonly ConversationArrival[]) => void;
 }
 
 export function usePrompt({
@@ -66,6 +67,6 @@ export function usePrompt({
       else if (!agentId || agentId === primaryAgent.getInstanceId()) void submitter.instruct(instruction, mainRoute);
       else notify('Instruction not sent: the agent that asked has finished', { failed: true });
     },
-    wake: text => void submitter.wake(text, mainRoute),
+    wake: (text, work) => void submitter.wake(text, work, mainRoute),
   };
 }

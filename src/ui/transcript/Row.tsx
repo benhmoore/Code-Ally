@@ -73,7 +73,7 @@ export function layoutRow({ word, name, target = '', trailing = [] }: RowContent
 
 /** Milliseconds a call has run, current to the second while it runs. */
 function useExecutionTime(call: ToolCallState): number {
-  const running = call.status === 'executing';
+  const { running } = outcomeOf(call);
   const [now, setNow] = useState(() => Date.now());
   const start = call.executionStartTime;
   useEffect(() => {
@@ -93,7 +93,7 @@ function trailingOf(call: ToolCallState, executionMs: number, open: boolean): Tr
     if (call.isCompacting) items.push({ text: 'compacting' });
     if (open && call.arguments?.thoroughness) items.push({ text: String(call.arguments.thoroughness) });
   }
-  if (call.toolName === 'bash' && call.arguments?.run_in_background === true) items.push({ text: 'background' });
+  if (call.toolName === 'bash' && (call.task || call.arguments?.run_in_background === true)) items.push({ text: 'background' });
   if (call.result?.total_lines) items.push({ text: plural(call.result.total_lines, 'line') });
   if (call.diffPreview) {
     const changed = countDiffLines(call.diffPreview);
@@ -102,8 +102,8 @@ function trailingOf(call: ToolCallState, executionMs: number, open: boolean): Tr
       items.push({ text: `${GLYPHS.added}${changed.added} ${GLYPHS.removed}${changed.removed}`, roles: ['success', 'danger'] });
     }
   }
-  // An agent call returns as soon as the agent has started, which says nothing about its task.
-  if (call.toolName !== 'agent' && executionMs >= SHOW_TIME_AFTER_MS) items.push({ text: formatDuration(executionMs) });
+  // Older sessions do not know how long an agent worked, only that it was started.
+  if ((call.toolName !== 'agent' || call.task) && executionMs >= SHOW_TIME_AFTER_MS) items.push({ text: formatDuration(executionMs) });
   return items;
 }
 
@@ -117,7 +117,7 @@ export const Row = React.memo(function Row({ call, width, nested = false, open =
   onToggle?: (id: string) => void;
 }) {
   const theme = useTheme();
-  const { glyph, word, role } = outcomeOf(call);
+  const { glyph, word, role, running } = outcomeOf(call);
   const executionMs = useExecutionTime(call);
   const label = callTarget(call);
   // A notice has no name of its own: what it says stands in its place.
@@ -127,7 +127,7 @@ export const Row = React.memo(function Row({ call, width, nested = false, open =
   }, Math.max(1, width - 2));
   const file = hyperlinks ? callFile(call) : undefined;
   const style = role && theme[role];
-  const icon = call.status === 'executing' ? <ProgressIndicator/> : <Text {...style}>{glyph}</Text>;
+  const icon = running ? <ProgressIndicator/> : <Text {...style}>{glyph}</Text>;
   return (
     <Clickable flexDirection="column" flexShrink={0} width={width} onPress={onToggle && (() => onToggle(call.id))}>
       {split && <Text>{icon} <Text {...style}>{word}</Text></Text>}

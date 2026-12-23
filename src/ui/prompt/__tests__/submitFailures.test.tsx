@@ -57,7 +57,7 @@ function mount(stream = false) {
   const route = primaryRoute(agent, activityStream);
   return {
     agent, stdout,
-    wake: (text: string) => submitter.wake(text, route),
+    wake: (text: string) => submitter.wake(text, [{ kind: 'arrival', from: 'command', status: 'done', subject: 'npm test' }], route),
     submit: (text: string) => submitter.submit('send', parsePrompt(text), route),
     /** Errors the model does not know about. */
     shownErrors: () => {
@@ -114,7 +114,7 @@ describe('one owner presents terminal failures', () => {
     expect(ui.shownErrors()[0]?.content).toBe('Error: Preparation fixture failed');
   });
 
-  it('keeps interruption presentation visible and distinct from failed audit state', async () => {
+  it('marks an interruption once, apart from failures', async () => {
     const ui = mount();
     vi.stubGlobal('fetch', vi.fn(async () => {
       ui.agent.interrupt({ kind: 'user_cancel' });
@@ -123,7 +123,7 @@ describe('one owner presents terminal failures', () => {
     await ui.submit('Cancel fixture');
     expect(ui.agent.getTurnSnapshot()).toMatchObject({ state: 'interrupted', errorAuditId: undefined });
     expect(ui.agent.getMessages().filter(message => message.metadata?.isError)).toHaveLength(0);
-    await vi.waitFor(() => expect(ui.shownErrors()).toHaveLength(1));
-    expect(ui.shownErrors()[0]?.content).toContain('Interrupted');
+    expect(ui.shownErrors()).toHaveLength(0);
+    expect(ui.agent.getSession().getSnapshot().marks).toMatchObject([{ kind: 'interrupted', text: expect.stringContaining('Interrupted') }]);
   });
 });

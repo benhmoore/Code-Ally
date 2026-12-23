@@ -69,20 +69,10 @@ async function performRewind(context: SurfaceContext, undo: UndoCoordinator, id:
   const { actions, insert } = context;
   // A finished background command can have woken Ally since the page was opened.
   requireIdle(context, undo);
-  const { targetIndex, targetTimestamp, targetMessageContent, restoredFiles, failedRestorations } =
-    await undo.performRewind(id, restoreFiles);
-  actions.clearRewindNotices();
+  const message = await undo.performRewind(id, restoreFiles);
   undo.clearTodos();
   actions.resetTranscriptView();
   const contextUsage = undo.refreshContextUsage();
   if (contextUsage !== undefined) actions.setContextUsage(contextUsage);
-  // After the reset has been drawn, at the place in the conversation that was rewound to.
-  setImmediate(() => actions.addRewindNotice({
-    id: `rewind_${Date.now()}`,
-    timestamp: targetTimestamp ? targetTimestamp + 1 : Date.now(),
-    targetMessageIndex: targetIndex,
-    restoredFiles: restoredFiles.length > 0 ? restoredFiles : undefined,
-    failedRestorations: failedRestorations.length > 0 ? failedRestorations : undefined,
-  }));
-  insert(targetMessageContent);
+  insert(message);
 }

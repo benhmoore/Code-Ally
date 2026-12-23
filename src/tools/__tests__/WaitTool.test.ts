@@ -74,7 +74,7 @@ describe('WaitTool', () => {
       undefined,
       false,
       false,
-      { turnInterruptionSignal: controller.signal },
+      { waitSignal: controller.signal },
     );
     await vi.waitFor(() => expect(observedSignal).toBe(controller.signal));
 

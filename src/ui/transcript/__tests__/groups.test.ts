@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, ToolCallTreeNode } from '@shared/index.js';
 import {
-  batchCells, describeGroup, findActiveBatch, findRecoveredFailures, fitTargets, groupCalls, isRoutine, needsOwnRow, type CallItem,
+  batchCells, describeGroup, findActiveBatch, findRecoveredFailures, fitTargets, groupCalls, isInBar, isRoutine, type CallItem,
 } from '../groups.js';
 
 /** The number in the ID is the time. */
@@ -63,15 +63,25 @@ describe('describeGroup', () => {
     expect(describeGroup([
       call('grep-1', 'grep', { arguments: { pattern: 'ToolCall' } }),
       call('grep-2', 'grep', { arguments: { pattern: 'Conversation' } }),
-      call('glob-3', 'glob', { arguments: { pattern: '**/*.tsx' } }),
+      call('glob-3', 'glob', { arguments: { pattern: '**/*.tsx' }, result: { success: true, error: '', total_matches: 12 } }),
       call('ls-4', 'ls', { arguments: { path: 'src/ui' } }),
       call('tree-5', 'tree', { arguments: { paths: ['src/ui', 'src/tools'] } }),
       call('read-6', 'read', { arguments: { file_path: 'src/ui/View.tsx' }, result: { success: true, error: '', files_read: 3, total_lines: 42 } }),
     ])).toMatchObject({
       id: 'grep-1',
-      text: 'Searched for 2 patterns, matched 1 glob, listed 1 directory, inspected 2 trees, read 3 files (42 lines)',
+      text: 'Searched for 2 patterns, looked for files (12 found), listed 1 directory, inspected 2 trees, read 3 files (42 lines)',
       targets: ['ToolCall', 'Conversation', '**/*.tsx', 'ui', 'tools', 'View.tsx'],
     });
+  });
+
+  it('says what a search for files found, not what it was asked', () => {
+    const glob = (id: string, total_matches?: number) => call(id, 'glob', {
+      arguments: { pattern: '**/*.ts' }, result: { success: true, error: '', ...(total_matches !== undefined && { total_matches }) },
+    });
+    expect(describeGroup([glob('a-1', 0), glob('b-2', 0)]).text).toBe('Looked for files (no matches)');
+    expect(describeGroup([glob('a-1', 0), glob('b-2', 3)]).text).toBe('Looked for files (3 found)');
+    // Sessions from before the number was saved.
+    expect(describeGroup([glob('a-1'), glob('b-2', 3)]).text).toBe('Looked for files');
   });
 
   it('counts files from the arguments when the result has no number', () => {
@@ -207,8 +217,9 @@ describe('a running batch', () => {
   });
 
   it('gives calls with something to show a row beside it', () => {
-    expect(needsOwnRow(calls[0]!)).toBe(false);
-    expect(needsOwnRow({ ...calls[0]!, isLinkedPlugin: true })).toBe(true);
+    expect(calls.map(node => isInBar(node))).toEqual([true, true, true]);
+    expect(isInBar({ ...calls[1]!, isLinkedPlugin: true })).toBe(false);
+    expect(isInBar({ ...calls[0]!, status: 'error' })).toBe(false);
   });
 
   it('fills the bar with finished calls, then running ones', () => {

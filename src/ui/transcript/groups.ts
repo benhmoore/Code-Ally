@@ -1,5 +1,5 @@
 /** Calls told together: a finished run of routine ones in a sentence, a running batch as one bar. */
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { Message, ToolCallTreeNode } from '@shared/index.js';
 import { isAgentDelegationTool } from '@config/constants.js';
 import { editTargets } from '@utils/editTargets.js';
@@ -7,6 +7,7 @@ import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalTe
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { plural, joined } from '@utils/format.js';
 import { permissionDecisionText } from '../utils/permissionPresentation.js';
+import { isRejectedEdit } from './call.js';
 
 /** Targets named before the rest is a number. */
 const MAX_TARGETS = 3;
@@ -19,6 +20,8 @@ interface Kind {
   targets?: (args: Record<string, unknown>, call: ToolCallTreeNode) => readonly unknown[];
   /** What one call adds to the number, 1 unless given. */
   count?: (call: ToolCallTreeNode) => number;
+  /** All of it in other words, where the number of calls would read as what they found. */
+  tell?: (calls: readonly ToolCallTreeNode[]) => string;
 }
 
 const list = (value: unknown): readonly unknown[] => Array.isArray(value) ? value : value ? [value] : [];
@@ -52,7 +55,16 @@ const ACTIONS: Readonly<Record<string, Kind>> = {
 };
 const LOOKUPS: Readonly<Record<string, Kind>> = {
   grep: { verb: 'searched for', noun: ['pattern'], targets: args => list(args.pattern) },
-  glob: { verb: 'matched', noun: ['glob'], targets: args => list(args.patterns ?? args.pattern) },
+  glob: {
+    verb: 'looked for', noun: ['file'], targets: args => list(args.patterns ?? args.pattern),
+    tell: calls => {
+      const found = calls.map(call => call.result?.total_matches);
+      // Older sessions did not save the number.
+      if (found.some(number => number === undefined)) return 'looked for files';
+      const total = found.reduce<number>((sum, number) => sum + number!, 0);
+      return `looked for files (${total ? `${total} found` : 'no matches'})`;
+    },
+  },
   ls: { verb: 'listed', noun: ['directory', 'directories'], targets: args => fileNames(args.path) },
   tree: {
     verb: 'inspected', noun: ['tree'], targets: args => fileNames(args.paths),
@@ -96,13 +108,45 @@ export function findRecoveredFailures<Other extends OtherItem>(
   return recovered;
 }
 
+const EDIT_TOOLS = new Set(Object.keys(ACTIONS).filter(name => ACTIONS[name] === EDIT));
+const editedFiles = (call: ToolCallTreeNode): string[] => editTargets(call.toolName, call.arguments).map(file => resolve(file));
+
+/**
+ * Rejected edits that need no telling: the agent is still correcting them, or
+ * has made them after all. One that came to nothing is told when the turn ends.
+ */
+export function findCorrectedEdits<Other extends OtherItem>(
+  items: readonly (CallItem | Other)[], startsTurn: (item: Other) => boolean, turnRunning: boolean,
+): Set<string> {
+  const corrected = new Set<string>();
+  let later = new Set<string>();
+  let ended = !turnRunning;
+  for (const item of [...items].reverse()) {
+    if (!isCall(item)) {
+      if (startsTurn(item as Other)) {
+        later = new Set();
+        ended = true;
+      }
+      continue;
+    }
+    if (!EDIT_TOOLS.has(item.call.toolName)) continue;
+    const files = editedFiles(item.call);
+    if (item.call.status === 'success') for (const file of files) later.add(file);
+    // A call can be rejected because it names no file.
+    else if (isRejectedEdit(item.call) && (!ended || (later.size > 0 && files.every(file => later.has(file))))) {
+      corrected.add(item.call.id);
+    }
+  }
+  return corrected;
+}
+
 /** Whether a call ended with nothing of its own to say. */
 export function isRoutine(call: ToolCallTreeNode, recoveredFailures?: ReadonlySet<string>): boolean {
   const recovered = recoveredFailures?.has(call.id) === true;
   return (call.status === 'success' || recovered)
     && (recovered || (!call.error && !call.result?.error && call.result?.success !== false))
     && (call.mcp ? !call.mcp.warning : call.toolName === 'tool-search' ? loadedTools(call) > 0 : call.toolName in KINDS)
-    && !call.userCommand && !call.interjections?.length && !call.acknowledgments?.length
+    && !call.task && !call.userCommand && !call.interjections?.length && !call.acknowledgments?.length
     && call.visibleInChat !== false && !call.isTransparent && !call.alwaysShowFullOutput && !call.isLinkedPlugin
     && (!call.diffPreview || KINDS[call.toolName] === EDIT)
     && !call.result?.file_check?.skipped
@@ -147,6 +191,7 @@ export function describeGroup(calls: ToolCallTreeNode[]): CallGroup {
   const phrases = [...new Set([...Object.values(ACTIONS), ...servers.values(), ...Object.values(LOOKUPS)])].flatMap(kind => {
     const own = byKind.get(kind);
     if (!own) return [];
+    if (kind.tell) return [kind.tell(own)];
     const count = own.reduce((sum, call) => sum + (kind.count?.(call) ?? 1), 0);
     const note = kind === COMMAND ? failures : kind === READ && lines > 0 ? `(${plural(lines, 'line')})` : undefined;
     return [[kind.verb, plural(count, ...kind.noun), note].filter(Boolean).join(' ')];
@@ -202,8 +247,12 @@ const MAX_BAR_CELLS = 24;
 const MAX_CELLS_PER_CALL = 3;
 
 /** Whether an unfinished call has details to show that the progress row cannot. */
-export const needsOwnRow = (call: ToolCallTreeNode): boolean =>
+const needsOwnRow = (call: ToolCallTreeNode): boolean =>
   !!(call.diffPreview || call.interjections?.length || call.children?.length || call.isLinkedPlugin || call.alwaysShowFullOutput);
+
+/** Whether the progress row stands for a call. One that went wrong is told on its own as well. */
+export const isInBar = (call: ToolCallTreeNode, recoveredFailures?: ReadonlySet<string>): boolean =>
+  isFinishedToolStatus(call.status) ? isRoutine(call, recoveredFailures) : !needsOwnRow(call);
 
 /** The latest calls requested together, while at least one of them still has work that only the progress row shows. */
 export function findActiveBatch(messages: readonly Message[], calls: readonly ToolCallTreeNode[]): CallBatch | undefined {

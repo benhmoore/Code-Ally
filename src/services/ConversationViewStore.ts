@@ -1,13 +1,14 @@
 import { GenerationRate } from './GenerationRate.js';
 import { ThinkingClock } from './ThinkingClock.js';
-import { ActivityEventType, type ActivityEvent, type Message, type NoticeSeverity, type ToolCallState } from '../types/index.js';
+import { ActivityEventType, type ActivityEvent, type CallTask, type Message, type NoticeSeverity, type ToolCallState } from '../types/index.js';
 import type { ActivityStream } from './ActivityStream.js';
 import { boundVisibleMessages, boundToolCalls, isModelOnlyMessage } from './conversationBounds.js';
 import { PERMISSION_INTERRUPTED } from '../security/PathSecurity.js';
 import { resolveDisplayContent } from '../utils/toolResultContent.js';
 import { generateMessageId } from '../utils/id.js';
 import { isFinishedToolStatus, toolEndStatus } from '../utils/toolStatus.js';
-import { mergeToolAnnotations } from './conversationTools.js';
+import { isMarkRecord, placedMarks, type PlacedMark } from '../utils/conversationMarks.js';
+import { mergeToolAnnotations, taskEndsIn } from './conversationTools.js';
 import { confirmActivity } from './confirmActivity.js';
 
 export interface ConversationViewSnapshot {
@@ -16,6 +17,8 @@ export interface ConversationViewSnapshot {
   streamingContent?: string;
   /** Identifies the reply being streamed. */
   streamingKey?: string;
+  /** When its text began, which is the time its message will have. */
+  streamingSince?: number;
   /** Recorded message ID to the key its text was streamed under, so a reader's place survives completion. */
   streamedKeys?: ReadonlyMap<string, string>;
   isThinking: boolean;
@@ -27,8 +30,8 @@ export interface ConversationViewSnapshot {
   progress?: { kind: 'retry' | 'vision'; message: string };
   fallback?: { connection: string; model: string };
   statusMessages: Array<{ id: string; timestamp: number; message: string; severity?: NoticeSeverity }>;
-  compactionNotices: Array<{ id: string; timestamp: number; oldContextUsage: number; threshold: number; parentId?: string }>;
-
+  /** What happened besides the messages, from the transcript. */
+  marks: readonly PlacedMark[];
 }
 
 /** A thought is shown when it ends, and by the reply that led from it once that is recorded. */
@@ -47,7 +50,7 @@ const UNANSWERED = { status: 'cancelled', error: PERMISSION_INTERRUPTED, error_t
 /** A conversation's live projection survives UI subscriptions and foreground changes. */
 export class ConversationViewStore {
   private snapshot: ConversationViewSnapshot = {
-    messages: [], activeToolCalls: [], isThinking: false, isCompacting: false, contextUsage: 0, statusMessages: [], compactionNotices: [],
+    messages: [], activeToolCalls: [], isThinking: false, isCompacting: false, contextUsage: 0, statusMessages: [], marks: [],
   };
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: () => void;
@@ -142,20 +145,27 @@ export class ConversationViewStore {
       }
       // Preserve live-only display flags and diffs.
       calls.set(recorded.id, recordedIds.has(recorded.id)
-        ? { ...live, ...recorded, interjections: mergeToolAnnotations(live?.interjections, recorded.interjections) }
+        ? { ...live, ...recorded, interjections: mergeToolAnnotations(live?.interjections, recorded.interjections),
+          ...(recorded.task?.status === 'running' && live?.task && { task: live.task }) }
         : live ? { ...live, interjections: mergeToolAnnotations(live.interjections, recorded.interjections) } : recorded);
     }
     const ids = new Set(transcript.map(message => message.id).filter(Boolean));
     this.displayMessages = withoutRecordedThoughts(this.displayMessages, transcript);
     const messages = [...transcript, ...this.displayMessages.filter(message => !ids.has(message.id))]
       .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
-    this.publish({ messages: boundVisibleMessages(messages), activeToolCalls: boundToolCalls([...calls.values()]),
-      ...(replace ? { progress: undefined, fallback: undefined, generationRate: undefined, request: undefined, streamingContent: undefined, streamedKeys: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
+    this.publish({ messages: boundVisibleMessages(messages), activeToolCalls: boundToolCalls([...calls.values()]), marks: placedMarks(transcript),
+      ...(replace ? { progress: undefined, fallback: undefined, generationRate: undefined, request: undefined, streamingContent: undefined, streamedKeys: undefined, isCompacting: false, statusMessages: [] } : {}) });
   };
 
   private appendMessage(message: Message): void {
     if (message.id && this.messageIds.has(message.id)) return;
     if (message.id) this.messageIds.add(message.id);
+    for (const [callId, end] of taskEndsIn([message])) {
+      this.updateTask(callId, { ...end, awaitingUser: undefined });
+    }
+    const marks = placedMarks([message]);
+    if (marks.length) this.publish({ marks: [...this.snapshot.marks, ...marks].slice(-500) });
+    if (isMarkRecord(message)) return;
     let entries: ToolCallState[] = [];
     if (message.role === 'assistant' && message.tool_calls?.length) {
       entries = this.reconstruct([message]);
@@ -193,6 +203,7 @@ export class ConversationViewStore {
         ...existing, ...entry,
         ...(entry.status === 'success' && existing?.diffPreview && { diffPreview: existing.diffPreview }),
         ...(existing?.result && existing.status === entry.status && { result: existing.result }),
+        ...(existing?.task && { task: existing.task }),
       } : existing ?? entry);
     }
     const activeToolCalls = entries.length || annotationsChanged ? boundToolCalls([...calls.values()]) : this.snapshot.activeToolCalls;
@@ -219,6 +230,17 @@ export class ConversationViewStore {
     this.publish({ activeToolCalls: boundToolCalls(this.snapshot.activeToolCalls.map(call =>
       call.id === id ? { ...call, ...update } : call)) }, streamed);
   }
+
+  private updateTask(callId: string, update: Partial<CallTask>): void {
+    const task = this.snapshot.activeToolCalls.find(call => call.id === callId)?.task;
+    if (task) this.updateTool(callId, { task: { ...task, ...update } });
+  }
+
+  /** The work a call left running asks the user something, or no longer does. */
+  setTaskWaiting = (callId: string, awaitingUser: boolean): void => {
+    const task = this.snapshot.activeToolCalls.find(call => call.id === callId)?.task;
+    if (!this.closed && task?.status === 'running' && !!task.awaitingUser !== awaitingUser) this.updateTask(callId, { awaitingUser });
+  };
 
   /** Nothing has come yet, and it has been quiet for as long as it already was. */
   private unanswered({ timestamp }: ActivityEvent): ConversationViewSnapshot['request'] {
@@ -251,7 +273,7 @@ export class ConversationViewStore {
         this.displayMessages = [];
         this.messageIds.clear();
         this.generationRate.clear();
-        this.publish({ progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, streamedKeys: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined, request: undefined });
+        this.publish({ progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, streamedKeys: undefined, isThinking: false, isCompacting: false, statusMessages: [], marks: [], contextUsage: 0, generationRate: undefined, request: undefined });
         break;
       case ActivityEventType.THOUGHT_CHUNK: {
         const key = event.parentId || 'root';
@@ -293,7 +315,7 @@ export class ConversationViewStore {
           progress: undefined,
           generationRate: this.generationRate.add(data.chunk, event.timestamp),
           request: { answered: true, quietSince: event.timestamp },
-          ...(this.snapshot.streamingContent === undefined && { streamingKey: `reply-${++this.streamCount}` }),
+          ...(this.snapshot.streamingContent === undefined && { streamingKey: `reply-${++this.streamCount}`, streamingSince: event.timestamp }),
           streamingContent: ((this.snapshot.streamingContent ?? '') + data.chunk).slice(-4 * 1024 * 1024),
           isThinking: true,
         }, true);
@@ -364,15 +386,7 @@ export class ConversationViewStore {
       case ActivityEventType.COMPACTION_COMPLETE:
         if (own) this.publish({ isCompacting: event.type === ActivityEventType.COMPACTION_START });
         if (data.parentId) this.updateTool(data.parentId, { isCompacting: event.type === ActivityEventType.COMPACTION_START });
-        if (event.type === ActivityEventType.COMPACTION_COMPLETE && !data.error && !data.interrupted) {
-          this.publish({
-            ...(own && typeof data.newContextUsage === 'number' ? { contextUsage: data.newContextUsage } : {}),
-            compactionNotices: [...this.snapshot.compactionNotices, {
-              id: event.id, timestamp: event.timestamp, oldContextUsage: data.oldContextUsage,
-              threshold: data.threshold, parentId: own ? undefined : data.parentId,
-            }].slice(-100),
-          });
-        }
+        if (own && typeof data.newContextUsage === 'number') this.publish({ contextUsage: data.newContextUsage });
         break;
       case ActivityEventType.CONTEXT_USAGE_UPDATE:
         if (own && typeof data.contextUsage === 'number') this.publish({ contextUsage: data.contextUsage });
@@ -421,6 +435,8 @@ export class ConversationViewStore {
           ...(data.result?._mcp
             ? { mcp: data.result._mcp, output: data.result.content }
             : { output: resolveDisplayContent(data.result) || data.output || call?.output }),
+          // Work can end before the call that started it has.
+          ...(data.result?._task && { task: { id: data.result._task, status: 'running', ...taskEndsIn(this.readMessages()).get(event.id) } }),
           error: data.result?.error_type === 'permission_pending' ? undefined : data.error, error_type: data.result?.error_type, agentId: data.result?.agent_id,
           ...(data.success ? {} : { diffPreview: undefined }),
           ...((data.shouldCollapse || call?.shouldCollapse) && !call?.isLinkedPlugin

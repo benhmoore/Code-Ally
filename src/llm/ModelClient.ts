@@ -118,6 +118,8 @@ export interface LLMResponse {
   thinking?: string;
   /** When the reasoning started and ended, for clients that report it. */
   thoughtTiming?: { thinkingStartTime?: number; thinkingEndTime: number };
+  /** When its text began to arrive. What the user does while it is written comes after it. */
+  repliedAt?: number;
   /** Internal flag indicating content was streamed */
   _content_was_streamed?: boolean;
   /** Internal flag for UI coordination */

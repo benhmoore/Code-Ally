@@ -13,7 +13,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ChildProcess } from 'child_process';
 import { TIMEOUT_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { formatError } from '../utils/errorUtils.js';
-import { CircularBuffer } from '../services/BashProcessManager.js';
+import { CircularBuffer, commandFailure, processOutcome } from '../services/BashProcessManager.js';
 import { spawnBashCommand, waitForBashClose, waitForBashSpawn } from '../utils/bashProcess.js';
 import { safeShellEnvironment } from '../utils/shellEnvironment.js';
 
@@ -409,6 +409,7 @@ export class BashTool extends BaseTool {
     const backgroundOutput = new CircularBuffer(10000, MAX_CAPTURE_BYTES);
     const shellId = `shell-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const startTime = Date.now();
+    const callId = this.currentCallId;
 
     // Check for known interactive patterns
     const interactiveCheck = this.checkInteractiveCommand(command);
@@ -460,7 +461,7 @@ export class BashTool extends BaseTool {
         abortSignal?.removeEventListener('abort', abortHandler);
         unregisterForeground?.();
         registry.get('background_task_registry')?.markWatched(shellId);
-        resolve(this.formatSuccessResponse({ shell_id: shellId, pid: child.pid, command,
+        resolve(this.formatSuccessResponse({ _task: shellId, shell_id: shellId, pid: child.pid, command,
           message: `Command continues in background: ${shellId}`, blocks_completion: blocksCompletion }));
         return true;
       };
@@ -526,6 +527,8 @@ export class BashTool extends BaseTool {
         info.exitCode = code;
         info.exitSignal = child.signalCode;
         info.exitTime = Date.now();
+        const outcome = processOutcome(info);
+        if (callId && outcome.status !== 'running') registry.get('agent')?.recordTaskEnd(callId, outcome);
         activityStream.emit({ id: `bg-exit-${shellId}`, type: ActivityEventType.BACKGROUND_PROCESS_EXIT,
           timestamp: Date.now(), data: { shellId, exitCode: code, exitSignal: child.signalCode, command } });
       };
@@ -598,9 +601,9 @@ export class BashTool extends BaseTool {
 
         // Only an observed zero exit code establishes success.
         if (returnCode !== 0) {
-          const reason = returnCode === null
-            ? `Command terminated ${child.signalCode ? `by signal ${child.signalCode}` : 'without an exit code'}`
-            : `Command exited with code ${returnCode}`;
+          const reason = returnCode === null && child.signalCode
+            ? `Command terminated by signal ${child.signalCode}`
+            : commandFailure(returnCode);
           resolve(
             this.formatErrorResponse(
               reason,

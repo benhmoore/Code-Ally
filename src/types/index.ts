@@ -152,11 +152,54 @@ export interface MessageMetadata {
     file_check?: { passed: false; skipped?: string; errors?: Array<{ message: string }> };
     files_read?: number;
     total_lines?: number;
+    total_matches?: number;
+    /** The background task that the call started. */
+    task?: string;
   }>;
+  /** What happened with this message, or on its own where the message has no text. See `isMarkRecord`. */
+  marks?: ConversationMark[];
   /** Agent that generated this message (for displaying agent name prefix) */
   agentName?: string;
   /** Reasoning that led to this answer, for the user only. */
   shownThinking?: string;
+}
+
+/** Something that happened in a conversation besides what was said and done. It is saved, and the model never sees it. */
+export type ConversationMark =
+  /** The turn stopped before its end, on the user's word unless it failed. */
+  | { kind: 'interrupted'; text: string; failed?: true; changedFiles?: true }
+  | { kind: 'compaction' }
+  /** The conversation went back to an earlier message. */
+  | { kind: 'rewind'; restoredFiles?: string[]; failedRestorations?: string[] }
+  /** Work that a call left running has ended. */
+  | ({ kind: 'task'; callId: string } & TaskEnd)
+  /** What began this turn, or gave it something new, without the user. */
+  | ConversationArrival;
+
+export interface ConversationArrival {
+  kind: 'arrival';
+  from: 'agent' | 'command' | 'watch' | 'message';
+  /** How the work ended; a message has no end. */
+  status?: TaskEnd['status'];
+  /** What it was about, in the words of whoever started it. */
+  subject: string;
+}
+
+export interface TaskEnd {
+  status: 'done' | 'error' | 'cancelled';
+  endTime: number;
+  error?: string;
+}
+
+/** Work that goes on after the call that started it has returned. */
+export interface CallTask {
+  id: string;
+  /** Interrupted: Ally ended before the work did. */
+  status: 'running' | TaskEnd['status'] | 'interrupted';
+  endTime?: number;
+  error?: string;
+  /** It asks the user something. */
+  awaitingUser?: boolean;
 }
 
 // ===========================
@@ -264,6 +307,8 @@ export interface MCPPresentation {
 export interface ToolResult {
   /** Display metadata omitted by toModelToolResult. */
   _mcp?: MCPPresentation;
+  /** The background task that the call has started and left running. */
+  _task?: string;
   approvalRequest?: string;
   success: boolean;
   error: string;
@@ -535,6 +580,8 @@ export interface ToolCallState {
   };
   /** Hide tool name, show only subtext */
   hideToolName?: boolean;
+  /** What the call left running. Its state is the one to show once the call itself has succeeded. */
+  task?: CallTask;
   /** The user ran it themselves, with `!`. */
   userCommand?: true;
   /** What the call worked on, as its tool described it when it ended. */
@@ -771,11 +818,15 @@ export interface ToolExecutionContext {
    */
   activityStream?: { emit(event: ActivityEvent): void };
   /**
-   * Signal for interruption of the selected agent's current turn. Passive tools
-   * such as wait may opt into this so an interjection releases the caller while
-   * leaving the background work itself running.
+   * Signal for interruption of the selected agent's current turn, also by a new
+   * direction, which does not stop other tools.
    */
   turnInterruptionSignal?: AbortSignal;
+  /**
+   * For a tool that only waits: the interruption of the turn, or news for the
+   * agent. It lets go of the work it waits for, which goes on.
+   */
+  waitSignal?: AbortSignal;
   /** Form response data from user interaction (populated after form submission) */
   formResponse?: Record<string, any>;
   /**

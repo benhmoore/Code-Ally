@@ -7,6 +7,7 @@ import type { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityEventType, type FunctionDefinition, type Message } from '../types/index.js';
 import { logger } from '../services/Logger.js';
 import { isPersistentMessage } from '../utils/messagePersistence.js';
+import { isMarkRecord } from '../utils/conversationMarks.js';
 import { findSafeSplitIndex } from '../utils/conversationRecovery.js';
 import { ContextBudgetPlanner, type ContextBudgetSnapshot } from './context/ContextBudget.js';
 import { attachDeferredResults } from './deferredResults.js';
@@ -172,7 +173,7 @@ export class ConversationCompactor {
   }
 
   private currentTranscriptCursor(): string | null {
-    return this.conversationManager.getTranscript().at(-1)?.id ?? null;
+    return this.conversationManager.getTranscript().findLast(message => !isMarkRecord(message))?.id ?? null;
   }
 
   budget(context: CompactionContext): ContextBudgetSnapshot {
@@ -399,7 +400,7 @@ export class ConversationCompactor {
 
       const newTokenCount = this.tokenManager.getCurrentTokenCount();
       const newContextUsage = this.tokenManager.getContextUsagePercentage();
-      const lastTimestamp = this.conversationManager.getTranscript().reduce(
+      const lastTimestamp = this.conversationManager.getTranscript().filter(message => !isMarkRecord(message)).reduce(
         (latest, message) => Math.max(latest, message.timestamp ?? 0),
         0,
       );
@@ -409,6 +410,7 @@ export class ConversationCompactor {
         : Date.now();
 
       if (emitEvents) {
+        this.conversationManager.recordMark({ kind: 'compaction' }, noticeTimestamp);
         this.activityStream.emit({
           id: eventId,
           type: ActivityEventType.COMPACTION_COMPLETE,

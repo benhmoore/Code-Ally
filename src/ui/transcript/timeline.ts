@@ -6,19 +6,20 @@
 import type { Config, Message, ToolCallState, ToolCallTreeNode } from '@shared/index.js';
 import { isModelOnlyMessage } from '@services/conversationBounds.js';
 import { isActualUserMessage } from '@utils/messagePersistence.js';
-import { isFinishedToolStatus } from '@utils/toolStatus.js';
-import type { CompactionNotice, RewindNotice, StatusMessage } from '../contexts/AppContext.js';
+import type { PlacedMark } from '@utils/conversationMarks.js';
+import type { StatusMessage } from '../contexts/AppContext.js';
+import { markText } from './marks.js';
 import { planImagePreviews, type ImagePreviews } from '../utils/imagePreviews.js';
-import { callSearchText, isRejectedEdit } from './call.js';
-import { findRecoveredFailures, groupCalls, isRoutine, type CallBatch, type CallGroup, type CallItem } from './groups.js';
+import { callSearchText } from './call.js';
+import { findCorrectedEdits, findRecoveredFailures, groupCalls, isInBar, isRoutine, type CallBatch, type CallGroup, type CallItem } from './groups.js';
 
 type Item =
   | CallItem
   | { type: 'message'; message: Message; /** Still being written. */ streaming?: boolean; timestamp: number }
   /** Time spent reasoning, as a message without text. */
   | { type: 'thought'; message: Message; timestamp: number }
-  | { type: 'compaction'; notice: CompactionNotice; timestamp: number }
-  | { type: 'rewind'; notice: RewindNotice; timestamp: number }
+  | { type: 'batch'; batch: CallBatch; timestamp: number }
+  | { type: 'mark'; mark: PlacedMark; timestamp: number }
   | { type: 'notice'; notice: StatusMessage; timestamp: number };
 
 /** A run of calls in one row, with the calls below it while it is open. */
@@ -34,14 +35,13 @@ export type TimelineEntry = (Item | GroupItem) & {
 export interface Timeline {
   /** The conversation this belongs to. */
   messages: readonly Message[];
-  /** From buildCallTree. Those still running are left to the live region. */
+  /** From buildCallTree. Each keeps the place it began at, whatever state it is in. */
   calls: readonly ToolCallTreeNode[];
-  compactionNotices?: readonly CompactionNotice[];
-  rewindNotices?: readonly RewindNotice[];
+  marks?: readonly PlacedMark[];
   statusMessages?: readonly StatusMessage[];
   /** The agent is still working on the last prompt. */
   turnRunning?: boolean;
-  /** Calls shown together in the live region until all of them have ended. */
+  /** Calls shown together in one row until all of them have ended. */
   batch?: CallBatch;
   /** Groups the user opened. */
   openGroups?: ReadonlySet<string>;
@@ -72,25 +72,24 @@ const startsTurn = (item: Item | GroupItem): boolean =>
   item.type === 'message' && isActualUserMessage(item.message) && !item.message.metadata?.isInterjection;
 
 export function buildTimeline({
-  messages, calls, compactionNotices = [], rewindNotices = [], statusMessages = [],
+  messages, calls, marks = [], statusMessages = [],
   turnRunning = false, batch, openGroups, expanded = false, config,
 }: Timeline): TimelineEntry[] {
   const full = expanded || config?.show_full_tool_output === true;
   const items: Item[] = [
     ...messages.flatMap(messageItems),
-    ...calls.filter(call => isFinishedToolStatus(call.status) && (full || call.expanded || !isRejectedEdit(call)))
-      .map(call => ({ type: 'call' as const, call, timestamp: call.startTime })),
-    // One that belongs to a call is shown below it.
-    ...compactionNotices.filter(notice => !notice.parentId)
-      .map(notice => ({ type: 'compaction' as const, notice, timestamp: notice.timestamp })),
-    ...rewindNotices.map(notice => ({ type: 'rewind' as const, notice, timestamp: notice.timestamp })),
+    ...(batch ? [{ type: 'batch' as const, batch, timestamp: Math.min(...batch.calls.map(call => call.startTime)) }] : []),
+    ...calls.map(call => ({ type: 'call' as const, call, timestamp: call.startTime })),
+    ...marks.map(mark => ({ type: 'mark' as const, mark, timestamp: mark.timestamp })),
     ...statusMessages.map(notice => ({ type: 'notice' as const, notice, timestamp: notice.timestamp })),
   ];
   items.sort((a, b) => a.timestamp - b.timestamp);
 
   const recovered = findRecoveredFailures(items, startsTurn, turnRunning);
-  const inBatch = new Set(batch?.calls.filter(call => isRoutine(call, recovered)).map(call => call.id));
-  const settled = items.filter(item => item.type !== 'call' || !inBatch.has(item.call.id));
+  const corrected = findCorrectedEdits(items, startsTurn, turnRunning);
+  const inBar = new Set(batch?.calls.filter(call => isInBar(call, recovered)).map(call => call.id));
+  const settled = items.filter(item => item.type !== 'call'
+    || !(inBar.has(item.call.id) || (corrected.has(item.call.id) && !full && !item.call.expanded)));
   const thoughts = config?.show_thinking_in_chat ? settled : combineThoughts(settled, recovered);
   const grouped = full ? thoughts : groupCalls(thoughts, recovered).map(item => item.type === 'group'
     ? { ...item, open: openGroups?.has(item.group.id) === true || item.group.calls.some(call => call.expanded) } : item);
@@ -182,7 +181,9 @@ function keyOf(item: Item | GroupItem): string {
     case 'group': return `call-${item.group.id}`;
     case 'message': return `message-${item.message.id ?? item.timestamp}`;
     case 'thought': return `thought-${item.timestamp}`;
-    default: return `${item.type}-${item.notice.id}`;
+    case 'batch': return item.batch.id;
+    case 'mark': return `mark-${item.mark.id}`;
+    case 'notice': return `notice-${item.notice.id}`;
   }
 }
 
@@ -203,7 +204,7 @@ export function searchText(entry: TimelineEntry, config?: Timeline['config']): s
     case 'message': return entry.message.content;
     case 'thought': return config?.show_thinking_in_chat ? entry.message.thinking ?? '' : '';
     case 'notice': return entry.notice.message;
-    case 'compaction': return 'Conversation compacted';
-    case 'rewind': return 'Conversation rewound';
+    case 'mark': return markText(entry.mark);
+    case 'batch': return '';
   }
 }

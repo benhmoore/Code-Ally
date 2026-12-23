@@ -4,7 +4,8 @@ import type { Config, Message, ToolCallState, ToolCallTreeNode } from '@shared/i
 import { LAYOUT } from '@config/constants.js';
 import { isModelOnlyMessage } from '@services/conversationBounds.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
-import type { CompactionNotice, RewindNotice, StatusMessage } from '../contexts/AppContext.js';
+import type { PlacedMark } from '@utils/conversationMarks.js';
+import type { StatusMessage } from '../contexts/AppContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import type { ConnectionState } from '../hooks/useProviderDiagnostics.js';
@@ -13,10 +14,10 @@ import { useTheme } from '../theme/ThemeProvider.js';
 import { BatchProgress } from '../transcript/BatchProgress.js';
 import { CallView } from '../transcript/Details.js';
 import { GroupView } from '../transcript/GroupView.js';
-import { findActiveBatch, needsOwnRow, type CallBatch, type CallGroup } from '../transcript/groups.js';
+import { findActiveBatch, type CallBatch, type CallGroup } from '../transcript/groups.js';
 import { Lines } from '../transcript/Lines.js';
 import { noticeRole } from '../transcript/outcome.js';
-import { CompactionMark, RewindMark } from '../transcript/SessionMark.js';
+import { SessionMark } from '../transcript/SessionMark.js';
 import { StartScreen } from '../transcript/StartScreen.js';
 import { buildCallTree, buildTimeline, searchText, type TimelineEntry } from '../transcript/timeline.js';
 import { liveRegionBudget } from '../utils/layout.js';
@@ -36,11 +37,12 @@ interface ConversationViewProps {
   streamingContent?: string;
   /** Transcript key for the reply being streamed. */
   streamingKey?: string;
+  /** When its text began, which is its place in the conversation. */
+  streamingSince?: number;
   /** Keys that recorded messages were streamed under. */
   streamedKeys?: ReadonlyMap<string, string>;
   activeToolCalls?: ToolCallState[];
-  compactionNotices?: CompactionNotice[];
-  rewindNotices?: RewindNotice[];
+  marks?: readonly PlacedMark[];
   /** Durable notices, such as a connection that could not be reached. */
   statusMessages?: StatusMessage[];
   /** A new key resets transcript navigation, as after compaction or rewind. */
@@ -84,10 +86,9 @@ export const ActiveContent = React.memo<{
   /** Keep room for the next call, so calls starting and ending do not move the transcript. */
   holdSlot?: boolean;
   config?: Partial<Config>;
-  compactionNotices?: CompactionNotice[];
   width: number;
   onToggleToolCall?: (id: string) => void;
-}>(({ runningToolCalls, spacingBefore, holdSlot, config, compactionNotices, width, onToggleToolCall }) => {
+}>(({ runningToolCalls, spacingBefore, holdSlot, config, width, onToggleToolCall }) => {
   const theme = useTheme();
   const terminalRows = useTerminalRows();
   const layout = useBottomLayout();
@@ -105,14 +106,14 @@ export const ActiveContent = React.memo<{
       measuredNodes.current.has(call.id) ? measureElement(measuredNodes.current.get(call.id)!).height : 0]));
     setMeasuredRows(previous => previous.size === next.size && [...next].every(([id, rows]) => previous.get(id) === rows)
       ? previous : next);
-  }, [visibleRunning, width, config, compactionNotices]);
+  }, [visibleRunning, width, config]);
   const toolView = (call: LiveRow, measuring = false) => (
     <Box key={call.id} paddingLeft={INDENT} width={width} flexShrink={0}
       ref={measuring ? node => { if (node) measuredNodes.current.set(call.id, node); else measuredNodes.current.delete(call.id); } : undefined}>
       <ErrorBoundary label={`live-tool-${call.id}`}>
         {'calls' in call
           ? <BatchProgress batch={call} width={Math.max(1, width - INDENT)} animated={!measuring}/>
-          : <CallView call={call} width={Math.max(1, width - INDENT)} config={config} compactionNotices={compactionNotices}
+          : <CallView call={call} width={Math.max(1, width - INDENT)} config={config}
               onToggle={measuring ? undefined : onToggleToolCall}/>}
       </ErrorBoundary>
     </Box>
@@ -160,6 +161,10 @@ export const ActiveContent = React.memo<{
 
 type Entry = TimelineEntry & { spacingBefore: boolean };
 
+/** The row of an entry that is still at work, if it is. */
+const liveRowOf = (entry: Entry): LiveRow | undefined =>
+  entry.type === 'batch' ? entry.batch : entry.type === 'call' && !isFinishedToolStatus(entry.call.status) ? entry.call : undefined;
+
 /**
  * The transcript, then running tools.
  * A streaming reply is a transcript entry from its first line, so finishing it
@@ -171,10 +176,10 @@ export const ConversationView = React.memo(function ConversationView({
   expandTools = false,
   streamingContent,
   streamingKey = 'reply',
+  streamingSince = Infinity,
   streamedKeys,
   activeToolCalls = [],
-  compactionNotices,
-  rewindNotices,
+  marks,
   statusMessages,
   transcriptViewKey,
   config,
@@ -197,29 +202,31 @@ export const ConversationView = React.memo(function ConversationView({
   ), [activeToolCalls, expandTools]);
   const batch = React.useMemo(() => config?.show_full_tool_output ? undefined : findActiveBatch(messages, calls),
     [messages, calls, config?.show_full_tool_output]);
-  const running = React.useMemo(() => calls.filter(call => !isFinishedToolStatus(call.status)), [calls]);
-  // The bar goes first so a call with details keeps priority when rows are scarce.
-  const liveRows = React.useMemo((): LiveRow[] => {
-    if (!batch) return running;
-    const batched = new Set(batch.calls.filter(call => !needsOwnRow(call)).map(call => call.id));
-    return [batch, ...running.filter(call => !batched.has(call.id))];
-  }, [batch, running]);
-
-  const completed = React.useMemo(() => buildTimeline({
-    messages, calls, compactionNotices, rewindNotices, statusMessages, turnRunning: isThinking, batch, openGroups, expanded: expandTools, config,
+  const placed = React.useMemo(() => buildTimeline({
+    messages, calls, marks, statusMessages, turnRunning: isThinking, batch, openGroups, expanded: expandTools, config,
   }).map((entry, index): Entry => ({
     ...entry, spacingBefore: index > 0 || starting,
     key: (entry.type === 'message' && entry.message.id && streamedKeys?.get(entry.message.id)) || entry.key,
-  })), [messages, calls, compactionNotices, rewindNotices, statusMessages, isThinking, batch, openGroups, expandTools, config, starting, streamedKeys]);
+  })), [messages, calls, marks, statusMessages, isThinking, batch, openGroups, expandTools, config, starting, streamedKeys]);
 
   // Text sent alongside an approval request is discarded, so it is not shown.
-  const awaitingUser = running.some(call => call.status === 'awaiting_user');
+  const awaitingUser = calls.some(call => call.status === 'awaiting_user');
   const streamingText = React.useMemo(() => awaitingUser || !streamingContent ? '' : presentableMarkdown(streamingContent).trim(),
     [awaitingUser, streamingContent]);
-  const entries = React.useMemo((): Entry[] => streamingText ? [...completed, {
-    type: 'message', streaming: true, key: streamingKey, spacingBefore: completed.length > 0,
-    message: { role: 'assistant', content: streamingText }, timestamp: 0,
-  }] : completed, [completed, streamingText, streamingKey]);
+  const { entries, liveRows } = React.useMemo(() => {
+    const all = [...placed];
+    if (streamingText) {
+      // Beside what the user started since, where its recorded message will be.
+      const at = placed.findLastIndex(entry => entry.timestamp <= streamingSince) + 1;
+      all.splice(at, 0, {
+        type: 'message', streaming: true, key: streamingKey, spacingBefore: at > 0,
+        message: { role: 'assistant', content: streamingText }, timestamp: streamingSince,
+      });
+    }
+    // Work at the end has room kept for it. Before anything else it stays where it is.
+    const end = all.findLastIndex(entry => !liveRowOf(entry)) + 1;
+    return { entries: all.slice(0, end), liveRows: all.slice(end).flatMap(entry => liveRowOf(entry) ?? []) };
+  }, [placed, streamingText, streamingKey, streamingSince]);
   const holdToolSlot = isThinking && !streamingText && isBetweenToolCalls(messages, calls);
 
   const toggleGroup = React.useCallback(({ id, calls: members }: CallGroup, open: boolean) => {
@@ -243,12 +250,12 @@ export const ConversationView = React.memo(function ConversationView({
           return <MessageDisplay message={entry.message} config={config} currentAgent={currentAgent} width={columns}
             streaming={entry.type === 'message' && entry.streaming}/>;
         case 'call':
-          return <CallView call={entry.call} width={columns} config={config} compactionNotices={compactionNotices} onToggle={onToggleToolCall}/>;
+          return <CallView call={entry.call} width={columns} config={config} onToggle={onToggleToolCall}/>;
         case 'group':
           return <GroupView group={entry.group} open={entry.open} width={columns} config={config}
             onToggle={() => toggleGroup(entry.group, entry.open)} onToggleCall={onToggleToolCall}/>;
-        case 'compaction': return <CompactionMark width={columns}/>;
-        case 'rewind': return <RewindMark notice={entry.notice} width={columns}/>;
+        case 'batch': return <BatchProgress batch={entry.batch} width={columns}/>;
+        case 'mark': return <SessionMark mark={entry.mark} width={columns}/>;
         case 'notice': return <Lines text={entry.notice.message} width={columns} style={theme[noticeRole(entry.notice.severity)]}/>;
       }
     };
@@ -260,7 +267,7 @@ export const ConversationView = React.memo(function ConversationView({
         </ErrorBoundary>
       </Box>
     );
-  }, [width, config, currentAgent, compactionNotices, onToggleToolCall, toggleGroup, theme]);
+  }, [width, config, currentAgent, onToggleToolCall, toggleGroup, theme]);
   const searchEntry = React.useCallback((entry: Entry) => searchText(entry, config), [config]);
 
   return (
@@ -273,7 +280,6 @@ export const ConversationView = React.memo(function ConversationView({
           spacingBefore={entries.length > 0}
           holdSlot={holdToolSlot}
           config={config}
-          compactionNotices={compactionNotices}
           width={width}
           onToggleToolCall={onToggleToolCall}
         />
