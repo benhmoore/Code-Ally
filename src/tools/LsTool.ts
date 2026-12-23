@@ -228,6 +228,7 @@ export class LsTool extends BaseTool {
 
       return this.formatSuccessResponse({
         content, // Human-readable output for LLM
+        ...(!content && { display_content: 'Nothing to list' }),
         entries: results, // Structured data
         total_count: totalCount,
         shown_count: results.length,
@@ -283,7 +284,6 @@ export class LsTool extends BaseTool {
     return (mode & 0o111) !== 0;
   }
 
-
   /**
    * Format subtext for display in UI
    * Shows directory path when description is not provided
@@ -317,45 +317,5 @@ export class LsTool extends BaseTool {
    */
   getEstimatedOutputSize(): number {
     return TOOL_OUTPUT_ESTIMATES.LS;
-  }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const entries = result.entries as FileEntry[] | undefined;
-    const totalCount = result.total_count ?? 0;
-    const truncated = result.truncated ?? false;
-
-    if (!entries || entries.length === 0) {
-      return ['Directory is empty'];
-    }
-
-    const lines: string[] = [];
-    if (truncated) {
-      lines.push(`Found ${totalCount} items (showing first ${result.shown_count})`);
-    } else {
-      lines.push(`Found ${totalCount} item(s)`);
-    }
-
-    const previewCount = Math.min(entries.length, maxLines - 1);
-    for (let i = 0; i < previewCount; i++) {
-      const entry = entries[i];
-      if (entry) {
-        const typeIndicator =
-          entry.type === 'directory' ? '/' : entry.type === 'symlink' ? '@' : '';
-        lines.push(`${entry.name}${typeIndicator}`);
-      }
-    }
-
-    if (entries.length > previewCount) {
-      lines.push('...');
-    }
-
-    return lines;
   }
 }

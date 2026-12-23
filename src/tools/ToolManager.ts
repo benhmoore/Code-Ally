@@ -40,7 +40,6 @@ export class ToolManager {
     if (!validation.valid) {
       throw new Error(`Failed to register tool: ${validation.error}`);
     }
-    if (typeof tool.validateConfiguration === 'function') tool.validateConfiguration();
   }
 
   /**

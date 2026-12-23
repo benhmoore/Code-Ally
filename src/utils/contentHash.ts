@@ -79,8 +79,7 @@ export function contentHash(content: string): string {
  * Generate a hash for markdown content (optimized for cache keys)
  *
  * This is a convenience wrapper around contentHash() that's specifically
- * designed for markdown caching use cases. It handles the same input
- * format that MarkdownText component receives.
+ * designed for markdown caching use cases.
  *
  * @param markdown - The markdown content to hash
  * @returns A hexadecimal hash string

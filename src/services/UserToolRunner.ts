@@ -11,6 +11,7 @@ import type { Mention } from '../ui/prompt/parsePrompt.js';
 import { ActivityEventType, type ActivityEventData, type Message, type ToolResult } from '../types/index.js';
 import { createStructuredError, formatError } from '../utils/errorUtils.js';
 import { generateMessageId } from '../utils/id.js';
+import { displayRecord } from '../utils/toolResultContent.js';
 import type { ActivityStream } from './ActivityStream.js';
 
 export interface UserToolTarget {
@@ -66,7 +67,7 @@ export class UserToolRunner {
     const shown = { visibleInChat: tool?.visibleInChat ?? true, isTransparent: tool?.isTransparentWrapper ?? false };
 
     this.emit(id, ActivityEventType.TOOL_CALL_START, {
-      toolName, arguments: args, ...shown, hideOutput: tool?.hideOutput ?? false, ...(userCommand && { userCommand }),
+      toolName, arguments: args, ...shown, ...(userCommand && { userCommand }),
     });
     this.emit(id, ActivityEventType.TOOL_EXECUTION_START, {});
     let result: ToolResult;
@@ -83,7 +84,7 @@ export class UserToolRunner {
       error: result.success ? undefined : result.error, ...shown, collapsed: tool?.shouldCollapse ?? false,
     });
 
-    const { success, content, display_content, error, error_type } = result;
+    const { success, error_type } = result;
     return [{
       role: 'assistant', content: '', timestamp: startTime,
       tool_calls: [{ id, type: 'function', function: { name: toolName, arguments: args } }],
@@ -94,7 +95,7 @@ export class UserToolRunner {
       timestamp: Date.now(),
       metadata: {
         tool_status: { [id]: success ? 'success' : 'error' },
-        tool_result: { [id]: { content, ...(display_content !== undefined && { display_content }), ...(error && { error }), ...(error_type && { error_type }) } },
+        tool_result: { [id]: displayRecord(result) },
         tool_context: { [id]: { executionStartTime: startTime } },
       },
     }];

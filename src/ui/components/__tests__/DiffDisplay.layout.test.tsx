@@ -57,6 +57,17 @@ describe('DiffDisplay layout', () => {
   });
 });
 
+it('continues a long line below itself in its own column', () => {
+  const newLine = 'const label = "a label that is far too long for one half of the view";';
+  const lines = stripAnsi(renderToString(<Box width={100}>
+    <DiffDisplay oldContent={'const label = "old";\n'} newContent={`${newLine}\n`} filePath="answer.ts" layout="side-by-side" syntaxHighlight={false} wrapLines />
+  </Box>, { columns: 100 })).split('\n').slice(1).filter(line => line.trim());
+  expect(lines.length).toBeGreaterThan(1);
+  const separator = lines[0]!.indexOf('│', lines[0]!.indexOf('old'));
+  for (const line of lines) expect(line[separator]).toBe('│');
+  expect(lines.map(line => line.slice(separator + 1).replace(/^[\s\d]*│ [+ ] /, '').trim()).join(' ')).toBe(newLine);
+});
+
 it('renders a change after the old preview cutoff with the original line number', () => {
   const prefix = 'unchanged\n'.repeat(8000);
   const [call] = boundToolCalls([{

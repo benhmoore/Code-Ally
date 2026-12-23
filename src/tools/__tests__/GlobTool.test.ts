@@ -235,51 +235,7 @@ describe('GlobTool', () => {
       expect(result.success).toBe(true);
       expect(result.files).toEqual([]);
       expect(result.total_matches).toBe(0);
-    });
-  });
-
-  describe('getResultPreview', () => {
-    it('should show file count', async () => {
-      const result = await globTool.execute({
-        pattern: '**/*.ts',
-        path: tempDir,
-      });
-
-      const preview = globTool.getResultPreview(result, 3);
-      expect(preview[0]).toContain('Found');
-      expect(preview[0]).toContain('file');
-    });
-
-    it('should show file paths', async () => {
-      const result = await globTool.execute({
-        pattern: '*.ts',
-        path: tempDir,
-      });
-
-      const preview = globTool.getResultPreview(result, 5);
-      expect(preview.length).toBeGreaterThan(1);
-      const hasFilePath = preview.some((line) => line.endsWith('.ts'));
-      expect(hasFilePath).toBe(true);
-    });
-
-    it('should truncate long result lists', async () => {
-      const result = await globTool.execute({
-        pattern: '**/*',
-        path: tempDir,
-      });
-
-      const preview = globTool.getResultPreview(result, 2);
-      expect(preview.length).toBeLessThanOrEqual(3); // Header + 1 file + ...
-    });
-
-    it('should handle empty results', async () => {
-      const result = await globTool.execute({
-        pattern: '*.nonexistent',
-        path: tempDir,
-      });
-
-      const preview = globTool.getResultPreview(result, 3);
-      expect(preview).toContain('No files found');
+      expect(result.display_content).toBe('No matches');
     });
   });
 });

@@ -13,6 +13,7 @@ import { formatError } from '../utils/errorUtils.js';
 import { checkFileAfterModification } from '../utils/fileCheckUtils.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { fileMutationCoordinator } from '../services/FileMutationCoordinator.js';
+import { displayPath } from '../ui/theme/format.js';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
@@ -25,7 +26,6 @@ export class WriteTool extends BaseTool {
   readonly description =
     'Create a new file with its complete content. Fails if the path already exists; use apply-patch for existing text files. Keep each write small enough for one model response; decompose large implementations into cohesive modules or extend a created file with bounded patches.';
   readonly capabilities = [ToolCapability.FsWrite] as const;
-  readonly hideOutput = true; // Hide output from result preview
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
@@ -211,10 +211,9 @@ export class WriteTool extends BaseTool {
 
       const stats = await fs.stat(absolutePath);
 
-      const successMessage = `Created new file ${absolutePath} (${stats.size} bytes)`;
-
       const response = this.formatSuccessResponse({
-        content: successMessage, // Human-readable output for LLM
+        content: `Created new file ${absolutePath} (${stats.size} bytes)`,
+        display_content: `Created ${displayPath(absolutePath)}`,
         file_path: absolutePath,
         bytes_written: stats.size,
       });
@@ -261,26 +260,5 @@ export class WriteTool extends BaseTool {
    */
   getSubtextParameters(): string[] {
     return ['description', 'file_path'];
-  }
-
-  /**
-   * Custom result preview for write tool
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-    const bytesWritten = result.bytes_written ?? 0;
-    const filePath = result.file_path ?? 'unknown file';
-
-    lines.push(`Wrote ${bytesWritten} bytes to ${filePath}`);
-
-    if (result.backup_created) {
-      lines.push('Backup created: .bak');
-    }
-
-    return lines;
   }
 }

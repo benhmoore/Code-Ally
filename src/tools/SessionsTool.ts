@@ -22,10 +22,10 @@ import { Agent, AgentConfig } from '../agent/Agent.js';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
 import { appendAgentResponseSuffix, resolveSubstantiveResponse } from '../utils/delegationUtils.js';
-import { TEXT_LIMITS, FORMATTING } from '../config/constants.js';
+import { FORMATTING } from '../config/constants.js';
 import { getProjectSessionsDir } from '../config/paths.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
-import { getThoroughnessDuration, formatElapsed } from '../ui/utils/timeUtils.js';
+import { getThoroughnessDuration } from '../ui/utils/timeUtils.js';
 import { createAgentPersistenceReminder } from '../utils/messageUtils.js';
 import * as path from 'path';
 import * as fs from 'fs/promises';
@@ -82,7 +82,6 @@ export class SessionsTool extends BaseTool {
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly suppressExecutionAnimation = true; // Agent manages its own display
   readonly shouldCollapse = true; // Collapse after completion
-  readonly hideOutput = true;
   readonly persistAgent = true; // Keep agent alive in pool for follow-up questions
   // visibleInChat defaults to true from BaseTool
 
@@ -371,32 +370,5 @@ export class SessionsTool extends BaseTool {
         agent.interrupt();
       }
     }
-  }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-
-    // Show duration if available
-    if (result.duration_seconds !== undefined) {
-      lines.push(`Analyzed in ${formatElapsed(result.duration_seconds)}`);
-    }
-
-    // Show content preview
-    if (result.content) {
-      const contentPreview =
-        result.content.length > TEXT_LIMITS.AGENT_RESULT_PREVIEW_MAX
-          ? result.content.substring(0, TEXT_LIMITS.AGENT_RESULT_PREVIEW_MAX - 3) + '...'
-          : result.content;
-      lines.push(contentPreview);
-    }
-
-    return lines.slice(0, maxLines);
   }
 }

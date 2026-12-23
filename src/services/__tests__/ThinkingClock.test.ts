@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { ThinkingClock } from '../thinkingClock.js';
+import { ThinkingClock } from '../ThinkingClock.js';
 
 describe('ThinkingClock', () => {
   test('times from the first reasoning token, not from the request', () => {

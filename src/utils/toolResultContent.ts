@@ -20,7 +20,7 @@
  * serialization passes through {@link toModelToolResult}, so the separation
  * is invariant rather than re-implemented per call site.
  */
-import { ToolResult } from '../types/index.js';
+import type { Message, ToolResult } from '../types/index.js';
 import { isAgentDelegationTool } from '../config/constants.js';
 
 /** These bodies are model context, even in older sessions with a display payload. */
@@ -49,6 +49,24 @@ export interface DisplayableResult {
 export function resolveDisplayContent(result: DisplayableResult | null | undefined): string {
   if (!result) return '';
   return result.display_content ?? result.content ?? '';
+}
+
+/**
+ * What a session keeps of a result to show it again, beside the wire text of
+ * its message. A curated text replaces the content, which the wire text already
+ * has. An MCP result shows both.
+ */
+export function displayRecord(result: ToolResult): NonNullable<NonNullable<Message['metadata']>['tool_result']>[string] {
+  const { content, display_content, files_read, total_lines, error, error_type, _mcp } = result;
+  return {
+    ...((display_content === undefined || _mcp) && { content }),
+    ...(display_content !== undefined && { display_content }),
+    ...(_mcp && { mcp: _mcp }),
+    ...(files_read !== undefined && { files_read }),
+    ...(total_lines !== undefined && { total_lines }),
+    ...(error && { error }),
+    ...(error_type !== undefined && { error_type }),
+  };
 }
 
 /**

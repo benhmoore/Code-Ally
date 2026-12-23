@@ -24,7 +24,6 @@ describe('AgentTool', () => {
     activityStream = new ActivityStream();
     registry = ServiceRegistry.getInstance();
 
-
     // Mock LLM client and other services for sub-agent creation
     const mockModelClient = {
       send: vi.fn().mockResolvedValue({
@@ -116,7 +115,6 @@ describe('AgentTool', () => {
 
     await registry.get('background_agent_manager')?.shutdown();
     await registry.shutdown();
-
   });
 
   describe('metadata', () => {
@@ -143,7 +141,6 @@ describe('AgentTool', () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain('must be a string');
     });
-
 
     it('should reject invalid thoroughness value', async () => {
       const result = await tool.execute({
@@ -358,8 +355,6 @@ describe('AgentTool', () => {
       expect(result.error).toContain('not found');
     });
 
-
-
     it('should include duration in results', async () => {
       const result = await tool.execute({
         task_prompt: 'Test task',
@@ -565,43 +560,6 @@ describe('AgentTool', () => {
 
     it('getSubtextParameters lists task_prompt and description', () => {
       expect(tool.getSubtextParameters()).toEqual(['task_prompt', 'description']);
-    });
-
-    it('getResultPreview shows duration and content for a successful result', () => {
-      const preview = tool.getResultPreview({
-        success: true,
-        error: '',
-        content: 'A short agent summary',
-        duration_seconds: 2,
-      } as any);
-
-      expect(preview.some(l => l.startsWith('Duration:'))).toBe(true);
-      expect(preview.some(l => l.includes('A short agent summary'))).toBe(true);
-    });
-
-    it('getResultPreview truncates long content with an ellipsis', () => {
-      const long = 'x'.repeat(200);
-      const preview = tool.getResultPreview({
-        success: true,
-        error: '',
-        content: long,
-      } as any, 3);
-
-      const contentLine = preview.find(l => l.includes('x'));
-      expect(contentLine).toBeDefined();
-      expect(contentLine!.endsWith('...')).toBe(true);
-      expect(contentLine!.length).toBeLessThan(long.length);
-    });
-
-    it('getResultPreview delegates to the base implementation for failures', () => {
-      // A failed result should not surface a "Duration:" success line.
-      const preview = tool.getResultPreview({
-        success: false,
-        error: 'something broke',
-        content: '',
-      } as any);
-
-      expect(preview.some(l => l.startsWith('Duration:'))).toBe(false);
     });
   });
 });

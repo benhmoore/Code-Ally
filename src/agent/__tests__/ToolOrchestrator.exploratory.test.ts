@@ -202,6 +202,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
     });
     vi.spyOn(toolManager, 'getTool').mockImplementation(name => ({
       name, isExploratoryTool: false, capabilities: [], capabilitiesFor: () => [], requiresConfirmation: () => false,
+      formatSubtext: () => null,
     }) as any);
     const execute = vi.spyOn(toolManager, 'executeTool').mockResolvedValue({ success: true, content: 'ok', error: '' });
     const run = async (name: string, args: Record<string, unknown>) =>
@@ -357,14 +358,14 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       expect(restored).toMatchObject({ mcp, status: 'success', output: content });
     });
 
-    it('replays the actual deferred patch and failed check without copying snapshots or diagnostics', async () => {
+    it('replays the actual deferred patch and the first reason of a failed check without copying snapshots', async () => {
       const diff = '--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-before\n+after\n';
       const { display, restored } = await replay('apply-patch', { patch: 'proposal' }, {
-        diff, updated_content: 'full snapshot', file_check: { passed: false, errors: ['details'] },
+        diff, updated_content: 'full snapshot', file_check: { passed: false, errors: [{ message: 'Missing import', line: 3 }, { message: 'Unused name', line: 9 }] },
       }, true);
-      expect(display).toEqual({ content: 'Done', diff, file_check: { passed: false } });
+      expect(display).toEqual({ content: 'Done', diff, file_check: { passed: false, errors: [{ message: 'Missing import' }] } });
       expect(restored.diffPreview).toMatchObject({ patch: diff, filePath: 'a.ts' });
-      expect(restored.result?.file_check?.passed).toBe(false);
+      expect(restored.result?.file_check).toEqual({ passed: false, errors: [{ message: 'Missing import' }] });
     });
 
     it('does not send the applied diff back to the model', async () => {

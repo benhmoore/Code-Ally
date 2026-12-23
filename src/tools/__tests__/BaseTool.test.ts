@@ -274,45 +274,6 @@ describe('BaseTool', () => {
     });
   });
 
-  describe('getResultPreview', () => {
-    it('should return error preview for failed results', () => {
-      const result: ToolResult = {
-        success: false,
-        error: 'Test error',
-        suggestion: 'Try this',
-      };
-
-      const preview = tool.getResultPreview(result);
-      expect(preview).toContain('Error: Test error');
-      expect(preview).toContain('Suggestion: Try this');
-    });
-
-    it('should return content preview for successful results', () => {
-      const result: ToolResult = {
-        success: true,
-        error: '',
-        content: 'Line 1\nLine 2\nLine 3\nLine 4',
-      };
-
-      const preview = tool.getResultPreview(result, 3);
-      expect(preview).toHaveLength(4); // 3 lines + "..."
-      expect(preview[0]).toBe('Line 1');
-      expect(preview[3]).toBe('...');
-    });
-
-    it('should skip internal-only results', () => {
-      const result: ToolResult = {
-        success: true,
-        error: '',
-        _internal_only: true,
-        data: 'hidden',
-      };
-
-      const preview = tool.getResultPreview(result);
-      expect(preview).toHaveLength(0);
-    });
-  });
-
   describe('captureParams', () => {
     it('should filter out undefined and null values', async () => {
       const result = await tool.execute({

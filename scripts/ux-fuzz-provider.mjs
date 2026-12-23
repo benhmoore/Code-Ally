@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Deterministic loopback-only Ollama fixture. Never contacts a model or executes commands.
  * node scripts/ux-fuzz-provider.mjs --port 11435 --workdir /tmp/ally-ux --trace /tmp/ally-ux/trace.jsonl
- * Prompt markers: UX:markdown|thinking|question|questions|permission|edit|late-permission|requests|plan|background|delegate|delegate-permission|failure|slow|tool-error.
+ * Prompt markers: UX:markdown|thinking|question|questions|permission|edit|late-permission|requests|plan|background|delegate|delegate-permission|failure|slow|tool-error|recover.
  * edit changes the file that permission wrote. late-permission waits six seconds before asking; requests asks for two permissions and one answer in the same response.
  * Each marker produces at most one tool per user turn; subsequent tool results get a final answer.
  */
@@ -152,6 +152,13 @@ function response(body) {
       );
     if (!used('exit-plan-mode')) return desired(call('exit-plan-mode', {}));
   }
+  // A failed command the agent gets past, with routine work after it.
+  if (marker === 'recover' && previousCalls.filter(c => c.function?.name === 'bash').length === 1)
+    return desired([
+      call('bash', { command: 'sleep 3; echo fixture recovered', working_dir: workdir, description: 'Try the fixture again' }),
+      call('glob', { patterns: ['*.txt'] }),
+      call('read', { file_path: join(workdir, 'permission-demo.txt') }),
+    ]);
   if (
     after.some(message => message.role === 'tool' || message.tool_calls?.length) &&
     !previousCalls.every(c => c.function?.name === 'tool-search')
@@ -257,6 +264,7 @@ function response(body) {
     call('write', { file_path: join(workdir, 'request-two.txt'), content: 'Second fixture request.\n' }),
     plans.question,
   ];
+  plans.recover = plans['command-error'];
   if (plans[marker]) return desired(plans[marker], { startDelay: marker === 'late-permission' ? 6000 : 0 });
   if (/^child[123]?$/.test(marker))
     return { marker, startDelay: Number(marker.slice(-1)) * 2500 || 0, content: `Fixture ${marker} complete.` };

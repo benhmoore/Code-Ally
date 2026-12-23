@@ -67,7 +67,7 @@ export const DEFAULT_CONFIG: Config = {
   show_thinking_in_chat: false, // Show model thinking content in chat conversation
   show_system_prompt_in_chat: false, // Show system prompts when agents are created
   show_full_tool_output: false, // Show full tool output without truncation in UI
-  show_tool_parameters_in_chat: false, // Show tool parameter lists in parentheses after tool names
+  show_tool_parameters_in_chat: false, // Show tool parameters below their calls
   enable_idle_messages: false, // Opt in to model-generated idle status messages; reserve local inference for work
   enable_session_title_generation: true, // Enable auto-generated session titles
   enable_terminal_hyperlinks: true, // Make file names and links clickable in terminals that support OSC 8

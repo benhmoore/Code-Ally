@@ -1,5 +1,6 @@
 /** Markdown that is still arriving: what can be shown, and how to avoid reparsing it. */
-import { marked, type Token } from 'marked';
+import type { Token } from 'marked';
+import { markdown } from '../transcript/markdown/inline.js';
 
 // A definition anywhere restyles links in every other block.
 const LINK_DEFINITION = /^ {0,3}\[[^\]\n]+\]:/m;
@@ -20,12 +21,12 @@ export class IncrementalBlocks<T> {
     const source = content.includes('\r') ? content.replace(/\r$/, '').replace(/\r\n?/g, '\n') : content;
     if (LINK_DEFINITION.test(source)) {
       this.reset();
-      return this.convert(marked.lexer(source));
+      return this.convert(markdown.lexer(source));
     }
     if (!source.startsWith(this.settledSource)) this.reset();
 
     const pending = source.slice(this.settledSource.length);
-    const tokens = marked.lexer(pending);
+    const tokens = markdown.lexer(pending);
     const boundary = settledBoundary(tokens);
     const raw = tokens.slice(0, boundary).map(token => token.raw).join('');
     if (raw && pending.startsWith(raw)) {

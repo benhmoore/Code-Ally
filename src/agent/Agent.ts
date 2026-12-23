@@ -41,6 +41,7 @@ import { PLAN_MODE_TOOLS, ToolSurfaceStabilizer, earlySurfaceTools } from '../to
 import { resolvePromptStabilityMode } from '../config/promptStability.js';
 import { SystemPromptLatch } from '../prompts/SystemPromptLatch.js';
 import { ActivityStream } from '../services/ActivityStream.js';
+import { ThinkingClock } from '../services/ThinkingClock.js';
 import { RepositoryTracker } from '../services/RepositoryTracker.js';
 import { WorkingFileTracker } from '../services/WorkingFileTracker.js';
 import { ServiceRegistry, type ScopedServiceRegistryProxy } from '../services/ServiceRegistry.js';
@@ -299,6 +300,8 @@ export class Agent {
   private deferredTools: readonly DeferredToolInfo[] = [];
   /** Text of the reply being streamed, as the user has seen it so far. */
   private streamedReply = '';
+  /** When the reply being generated was reasoned about, as the conversation shows it. */
+  private thoughtTiming: LLMResponse['thoughtTiming'];
   private readonly toolSurfaceStabilizer = new ToolSurfaceStabilizer();
   private readonly systemPromptLatch = new SystemPromptLatch();
   private readonly repositoryTracker = new RepositoryTracker();
@@ -1930,6 +1933,7 @@ export class Agent {
       });
     }
 
+    const stopTrackingReply = this.trackStreamedReply(executionContext.parentCallId);
     // Emit thinking indicator
     this.emitEvent({
       id: this.generateId(),
@@ -1939,7 +1943,6 @@ export class Agent {
       data: { text: 'Thinking...', thinking: true },
     });
 
-    let stopTrackingReply: (() => void) | undefined;
     try {
       // Append the volatile context as a trailing ephemeral system-reminder.
       // Keeping the date, todos, and plan-mode banner
@@ -2048,8 +2051,8 @@ export class Agent {
       };
       const requestStartedAt = Date.now();
       this.promptCacheKeeper.requestStarted(requestStartedAt);
-      stopTrackingReply = this.trackStreamedReply();
       const response = await this.modelClient.send(sentMessages, requestOptions);
+      if (this.thoughtTiming) response.thoughtTiming = this.thoughtTiming;
       // Keep the cache warm across an idle gap; the exact request is replayed (before the
       // ephemeral reminders are stripped below and with the providerState that was sent).
       if (!response.interrupted && !response.error && !response.nativeCompaction) {
@@ -2114,7 +2117,7 @@ export class Agent {
 
       throw error;
     } finally {
-      stopTrackingReply?.();
+      stopTrackingReply();
       // Whether the request returned, errored, or was aborted, the prefill wait
       // is over: re-arm the watchdog for response processing and the gap before
       // the next request.
@@ -2180,7 +2183,7 @@ export class Agent {
         const continuationResponse = await this.getLLMResponse(executionContext);
 
         // Emit the full response from the continuation if present
-        // This ensures the response is visible even for subagents with hideOutput=true
+        // This ensures the response is visible even for subagents
         const responseContent = continuationResponse.content?.trim();
         if (responseContent) {
           logger.debug('[AGENT_INTERJECTION]', this.instanceId, 'Interjection response:', responseContent.substring(0, 100));
@@ -3038,15 +3041,30 @@ export class Agent {
   }
 
   /** Follow the reply's visible text until the request ends. */
-  private trackStreamedReply(): () => void {
-    this.streamedReply = '';
+  private trackStreamedReply(parentId: string | undefined): () => void {
+    const clock = new ThinkingClock();
+    const forget = () => {
+      this.streamedReply = '';
+      this.thoughtTiming = undefined;
+      clock.clearAll();
+    };
+    forget();
+    const isOwn = (owner?: string) => !owner || owner === parentId || owner === this.activityStream.getParentId();
     const stops = [
       this.activityStream.subscribe(ActivityEventType.ASSISTANT_CHUNK, event => { this.streamedReply += event.data?.chunk ?? ''; }),
-      this.activityStream.subscribe(ActivityEventType.MODEL_STREAM_RESET, () => { this.streamedReply = ''; }),
+      this.activityStream.subscribe(ActivityEventType.MODEL_STREAM_RESET, forget),
+      this.activityStream.subscribe(ActivityEventType.THOUGHT_CHUNK, ({ data, parentId: owner, timestamp }) => {
+        if (!isOwn(owner)) return;
+        if (data?.thinking === true) clock.markRequestSent('reply', timestamp);
+        else if (data?.chunk) clock.markReasoningToken('reply', timestamp);
+      }),
+      this.activityStream.subscribe(ActivityEventType.THOUGHT_COMPLETE, ({ data, parentId: owner, timestamp }) => {
+        if (isOwn(owner) && data?.thinking) this.thoughtTiming = { thinkingStartTime: clock.resolveStart('reply'), thinkingEndTime: timestamp };
+      }),
     ];
     return () => {
       for (const stop of stops) stop();
-      this.streamedReply = '';
+      forget();
     };
   }
 
@@ -3061,6 +3079,7 @@ export class Agent {
     this.conversationManager.addMessage({
       role: 'assistant',
       content,
+      ...this.thoughtTiming,
       timestamp: Date.now(),
       metadata: { partial: true, agentName: this.agentName },
     });

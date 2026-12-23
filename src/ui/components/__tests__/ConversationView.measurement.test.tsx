@@ -5,7 +5,7 @@ import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ToolCallTreeNode } from '@shared/index.js';
 import { ActiveContent, ConversationView } from '../ConversationView.js';
-import { ToolCallDisplay } from '../ToolCallDisplay.js';
+import { CallView } from '../../transcript/Details.js';
 
 class Stdout extends EventEmitter {
   columns = 80;
@@ -36,7 +36,7 @@ describe('live tools use actual rendered heights', () => {
       let actual: DOMElement | null = null;
       mounted.push(render(<Box flexDirection="column">
         <Box ref={node => { expected = node; }} paddingLeft={2} width={columns - 2}>
-          <ToolCallDisplay toolCall={call} width={columns - 4} compactionNotices={notices}/>
+          <CallView call={call} width={columns - 4} compactionNotices={notices}/>
         </Box>
         <Box ref={node => { actual = node; }}>
           <ActiveContent runningToolCalls={[call]} width={columns - 2} compactionNotices={notices}/>
@@ -65,7 +65,7 @@ describe('live tools use actual rendered heights', () => {
     let actual: DOMElement | null = null;
     mounted.push(render(<Box flexDirection="column">
       <Box ref={node => { expected = node; }} paddingLeft={2} width={38}>
-        <ToolCallDisplay toolCall={call} width={36}/>
+        <CallView call={call} width={36}/>
       </Box>
       <Box ref={node => { actual = node; }}>
         <ActiveContent runningToolCalls={[call]} width={38}/>

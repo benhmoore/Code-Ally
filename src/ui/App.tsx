@@ -46,7 +46,7 @@ import { useTaskWake } from './hooks/useTaskWake.js';
 import { useAgentRouting, type AgentRouting } from './hooks/useAgentRouting.js';
 import { useConversationSelector, selectThinking, selectActivity, shallowEqual } from './hooks/useConversationSelector.js';
 import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
-import { clearMarkdownCache } from './components/MarkdownText.js';
+import { clearMarkdownCache } from './transcript/markdown/blocks.js';
 import { AmbientHints, hint } from './keys/KeyHints.js';
 import { Footer } from './shell/Footer.js';
 import { NoticeLine } from './shell/NoticeLine.js';
@@ -134,7 +134,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 }) => {
   const { state, actions } = useAppContext();
   const activityStream = useActivityStreamContext();
-  useProviderDiagnostics(validateProviderOnStartup === true, state.config, activityStream);
+  const connectionState = useProviderDiagnostics(validateProviderOnStartup === true, state.config, activityStream);
 
   // Initialize services (command history, completion provider, command handler)
   const { commandHistory, completionProvider, commandHandler, shouldShowSetupWizard } = useServiceInitialization(
@@ -417,6 +417,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         onToggleToolCall={conversationControls?.toggleToolCallExpanded}
         rewindNotices={isChildSelected ? [] : state.rewindNotices}
         staticRemountKey={state.staticRemountKey}
+        connectionState={connectionState}
         config={effectiveConfig}
         activePluginCount={activePluginCount}
         totalPluginCount={totalPluginCount}

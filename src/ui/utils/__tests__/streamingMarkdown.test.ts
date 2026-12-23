@@ -1,7 +1,7 @@
-import { marked } from 'marked';
 import { describe, expect, it, vi } from 'vitest';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
 import { stripAnsi } from '@utils/terminalText.js';
+import { markdown } from '../../transcript/markdown/inline.js';
 import { IncrementalBlocks, presentableMarkdown } from '../streamingMarkdown.js';
 import { IncrementalHighlight } from '../incrementalHighlight.js';
 
@@ -11,7 +11,7 @@ const convert = (tokens: Parameters<ConstructorParameters<typeof IncrementalBloc
 
 const FRAGMENTS = ['text', '# Title', '- item', '- ', '-', '1. one', '2', '2. two', '  nested', '    indented', '> quote',
   '```ts', '```', '~~~', '***', '---', '#', '#tag', '| a | b |', '|---|---|', '| 1 | 2 |', '<div>', '</div>', '<!-- note',
-  '-->', '[ref]: https://example.com', '[ref]', '**bold**', '* star', '+ plus', '[ ] task', '\t', ' ', '1986. A year'];
+  '-->', '[ref]: https://example.com', '[ref]', '**bold**', '* star', '+ plus', '[ ] task', '\t', ' ', '1986. A year', '$$', '\\[ x', '\\] y', 'a \\(b\\)'];
 
 function random(seed: number) {
   return () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -28,7 +28,7 @@ describe('IncrementalBlocks', () => {
       for (let end = 1; end <= source.length; end += 1 + Math.floor(next() * 4)) {
         const partial = source.slice(0, end);
         const normalized = partial.replace(/\r$/, '').replace(/\r\n/g, '\n');
-        expect(blocks.parse(partial), JSON.stringify(partial)).toEqual(convert(marked.lexer(normalized)));
+        expect(blocks.parse(partial), JSON.stringify(partial)).toEqual(convert(markdown.lexer(normalized)));
       }
     }
   });
@@ -37,7 +37,7 @@ describe('IncrementalBlocks', () => {
     const blocks = new IncrementalBlocks(tokens => tokens.map(token => ({ raw: token.raw })));
     const finished = Array.from({ length: 50 }, (_, index) => `Paragraph ${index}\n\n`).join('');
     const before = blocks.parse(`${finished}tail\n`);
-    const lexer = vi.spyOn(marked, 'lexer');
+    const lexer = vi.spyOn(markdown, 'lexer');
     const after = blocks.parse(`${finished}tail\nmore`);
     expect(lexer.mock.calls[0]?.[0]).toBe('tail\nmore');
     lexer.mockRestore();
@@ -48,7 +48,7 @@ describe('IncrementalBlocks', () => {
   it('starts over when the text is replaced', () => {
     const blocks = new IncrementalBlocks(convert);
     blocks.parse('one\n\ntwo\n\nthree\n');
-    expect(blocks.parse('other')).toEqual(convert(marked.lexer('other')));
+    expect(blocks.parse('other')).toEqual(convert(markdown.lexer('other')));
   });
 });
 

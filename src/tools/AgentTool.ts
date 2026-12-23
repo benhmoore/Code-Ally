@@ -12,7 +12,7 @@ import { ModelCapabilitiesIndex } from '../services/ModelCapabilitiesIndex.js';
 import { fileToBase64 } from '../utils/imageUtils.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
 import { runFleetDelegation, backgroundedMessage } from './fleetDelegation.js';
-import { getThoroughnessDuration, getThoroughnessMaxTokens, formatElapsed } from '../ui/utils/timeUtils.js';
+import { getThoroughnessDuration, getThoroughnessMaxTokens } from '../ui/utils/timeUtils.js';
 import { createAgentPersistenceReminder } from '../utils/messageUtils.js';
 import { createModelClient } from '../llm/createModelClient.js';
 import { WriteScope } from '../security/WriteScope.js';
@@ -55,7 +55,6 @@ export class AgentTool extends BaseTool {
   readonly capabilities = [] as const;
   readonly suppressExecutionAnimation = true; // Agent manages its own display
   readonly shouldCollapse = true; // Collapse after completion
-  readonly hideOutput = true; // The fleet shows progress and owns the full transcript.
   readonly usageGuidance = `**When to use agent:**
 Use read_only=true for analysis, web research and planning. Omit it for implementation. Plan mode always limits delegates to local inspection.
 
@@ -852,33 +851,5 @@ Continue independent work after launching an agent; use wait only when you need 
    */
   getSubtextParameters(): string[] {
     return ['task_prompt', 'description'];
-  }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-
-
-    // Show duration if available
-    if (result.duration_seconds !== undefined) {
-      lines.push(`Duration: ${formatElapsed(result.duration_seconds)}`);
-    }
-
-    // Show content preview
-    if (result.content) {
-      const contentPreview =
-        result.content.length > TEXT_LIMITS.AGENT_RESULT_PREVIEW_MAX
-          ? result.content.substring(0, TEXT_LIMITS.AGENT_RESULT_PREVIEW_MAX - 3) + '...'
-          : result.content;
-      lines.push(contentPreview);
-    }
-
-    return lines.slice(0, maxLines);
   }
 }

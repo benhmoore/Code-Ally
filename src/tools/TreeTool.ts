@@ -73,7 +73,6 @@ export class TreeTool extends BaseTool {
   readonly description =
     'Show directory hierarchy. Use instead of repeated ls; do not pair with ls/glob for the same discovery.';
   readonly capabilities = [ToolCapability.FsRead] as const;
-  readonly hideOutput = true;
   readonly isExploratoryTool = true;
 
   readonly usageGuidance = `**When to use tree:**
@@ -537,38 +536,5 @@ Prefer over multiple ls calls.`;
    */
   getSubtextParameters(): string[] {
     return ['description', 'paths'];
-  }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-
-    const pathsProcessed = result.paths_processed ?? 0;
-
-    if (result.partial_failure) {
-      const failed = result.paths_failed ?? 0;
-      lines.push(`${pathsProcessed} path${pathsProcessed === 1 ? '' : 's'} shown, ${failed} failed`);
-    } else if (pathsProcessed > 1) {
-      lines.push(`${pathsProcessed} paths shown`);
-    }
-
-    // Show preview of content
-    const previewContent = result.display_content ?? result.content;
-    if (previewContent) {
-      const contentLines = String(previewContent).split('\n').slice(0, maxLines - lines.length);
-      lines.push(...contentLines);
-
-      if (String(previewContent).split('\n').length > contentLines.length) {
-        lines.push('...');
-      }
-    }
-
-    return lines;
   }
 }

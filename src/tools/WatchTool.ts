@@ -19,6 +19,7 @@ import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
+import { formatDuration } from '../ui/utils/timeUtils.js';
 import { spawnBashCommand, waitForBashClose } from '../utils/bashProcess.js';
 
 const DEFAULT_INTERVAL_SECONDS = 10;
@@ -42,7 +43,6 @@ export class WatchTool extends BaseTool {
     ToolCapability.ShellExec,
   ] as const;
 
-  readonly hideOutput = false;
   readonly usageGuidance = `**When to use watch:**
 To monitor something that doesn't emit its own completion — a file appearing, a
 server coming up (http_ok), or any shell predicate succeeding. Returns a watcher
@@ -176,6 +176,7 @@ moment it's satisfied; otherwise check it with wait or on your next turn.`;
       content:
         `Watching (${description}). Watcher id: ${task.id}. Polling every ${intervalMs / 1000}s, ` +
         `timeout ${timeoutMs / 1000}s.${wake ? ' You will be notified when it is satisfied.' : ' Use wait or check on your next turn.'}`,
+      display_content: `Checks every ${formatDuration(intervalMs)} for up to ${formatDuration(timeoutMs)}`,
       watcher_id: task.id,
       wake,
     });

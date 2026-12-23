@@ -70,6 +70,7 @@ describe('LintTool', () => {
       expect(result.files[0].checker_available).toBe(true);
       expect(result.files[0].checker).toBe('json');
       expect(result.files[0].passed).toBe(true);
+      expect(result.display_content).toMatch(/test\.json: no problems$/);
     });
 
     it('should detect JSON syntax errors', async () => {
@@ -136,45 +137,8 @@ describe('LintTool', () => {
       expect(error.line).toBeGreaterThan(0);
       expect(error.message).toBeTruthy();
       expect(error.severity).toBe('error');
-    });
-  });
-
-  describe('getResultPreview', () => {
-    it('should show summary for successful checks', () => {
-      const result = {
-        success: true,
-        error: '',
-        files_checked: 3,
-        total_errors: 0,
-        total_warnings: 0,
-      };
-
-      const preview = lintTool.getResultPreview(result);
-
-      expect(preview).toContain('Checked 3 files');
-      expect(preview).toContain('All files passed');
-    });
-
-    it('distinguishes skipped checks from passes', () => {
-      const preview = lintTool.getResultPreview({
-        success: true, error: '', files_checked: 1, files_skipped: 1, total_errors: 0,
-      });
-      expect(preview).toContain('1 skipped');
-      expect(preview).not.toContain('All files passed');
-    });
-
-    it('should show error count', () => {
-      const result = {
-        success: true,
-        error: '',
-        files_checked: 2,
-        total_errors: 5,
-        total_warnings: 0,
-      };
-
-      const preview = lintTool.getResultPreview(result);
-
-      expect(preview).toContain('5 errors found');
+      expect(result.display_content).toContain(`error.json:${error.line}`);
+      expect(result.display_content).toContain(`error: ${error.message}`);
     });
   });
 });
@@ -246,6 +210,7 @@ describe('FormatTool', () => {
       expect(result.success).toBe(true);
       expect(result.total_changes).toBe(0);
       expect(result.files[0].changes_made).toBe(false);
+      expect(result.display_content).toMatch(/formatted\.json: no changes$/);
     });
 
     it('should format multiple files', async () => {
@@ -308,35 +273,6 @@ describe('FormatTool', () => {
       expect(result.success).toBe(true);
       // Result depends on yaml library availability
       expect(result.files).toHaveLength(1);
-    });
-  });
-
-  describe('getResultPreview', () => {
-    it('should show summary for successful formatting', () => {
-      const result = {
-        success: true,
-        error: '',
-        files_formatted: 3,
-        total_changes: 2,
-      };
-
-      const preview = formatTool.getResultPreview(result);
-
-      expect(preview).toContain('Formatted 3 files');
-      expect(preview).toContain('2 files with changes');
-    });
-
-    it('should handle no changes', () => {
-      const result = {
-        success: true,
-        error: '',
-        files_formatted: 0,
-        total_changes: 0,
-      };
-
-      const preview = formatTool.getResultPreview(result);
-
-      expect(preview).toContain('All files already formatted correctly');
     });
   });
 

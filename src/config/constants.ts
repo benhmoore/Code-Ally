@@ -256,9 +256,6 @@ export const FORMATTING = {
   /** Percentage display decimal places (e.g., 85.5%) */
   PERCENTAGE_DECIMAL_PLACES: 1,
 
-  /** Table column minimum width */
-  TABLE_COLUMN_MIN_WIDTH: 10,
-
   /** ls tool column width for size and permissions */
   LS_COLUMN_WIDTH: 10,
 
@@ -372,9 +369,6 @@ export const BUFFER_SIZES = {
 
   /** Top items preview size (3 items) */
   TOP_ITEMS_PREVIEW: 3,
-
-  /** Error lines to show for linked plugins in dev mode (10 lines) */
-  LINKED_PLUGIN_ERROR_LINES: 10,
 
   /** Default number of debug history items to show (5 items) */
   DEBUG_HISTORY_DEFAULT: 5,
@@ -711,9 +705,6 @@ export const TEXT_LIMITS = {
   /** Command display length (40 chars) */
   COMMAND_DISPLAY_MAX: 40,
 
-  /** Error message display length (60 chars) */
-  ERROR_DISPLAY_MAX: 60,
-
   /** Message preview length (100 chars) */
   MESSAGE_PREVIEW_MAX: 100,
 
@@ -731,15 +722,6 @@ export const TEXT_LIMITS = {
 
   /** Minimum viable agent response length */
   AGENT_RESPONSE_MIN: 20,
-
-  /** Agent result preview length (100 chars) */
-  AGENT_RESULT_PREVIEW_MAX: 100,
-
-  /** Ellipsis character length for truncation calculations */
-  ELLIPSIS_LENGTH: 3,
-
-  /** Tool parameter value display max length (inline display) */
-  TOOL_PARAM_VALUE_MAX: 40,
 
   /** Maximum idle message length (60 chars) */
   IDLE_MESSAGE_MAX: 60,
@@ -978,8 +960,7 @@ export const RESPONSE_LOOP_DETECTOR = {
 
 /**
  * Tool names that delegate to agents and should be displayed with agent-specific UI
- * Used by ToolCallDisplay and ConversationView to identify agent delegations
- * Also used to determine when nested tool outputs should be hidden
+ * Their reports are for the model, so the conversation shows them without output
  */
 export const AGENT_DELEGATION_TOOLS = ['agent', 'sessions'] as const;
 

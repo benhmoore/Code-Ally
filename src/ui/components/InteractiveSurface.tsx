@@ -3,9 +3,9 @@ import { Box, Text, measureElement, type DOMElement } from 'ink';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { SurfaceViewportContext } from '../contexts/SurfaceViewportContext.js';
 import { hint, KeyHints } from '../keys/KeyHints.js';
+import { RULE } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { createDivider } from '../utils/uiHelpers.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { KeyScope, useKeyObserver, useKeys, useKeyScope } from '../keys/KeyRouter.js';
 
@@ -105,7 +105,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
 
   if (!scrollable) return (
     <Box flexDirection="column" paddingX={1}>
-      {!hideDivider && <Text dimColor>{createDivider(columns)}</Text>}
+      {!hideDivider && <Text dimColor>{RULE.repeat(columns)}</Text>}
       {title && <Text wrap="truncate-end"><Text {...titleStyle}>{title}</Text>{meta && <Text dimColor> · {meta}</Text>}</Text>}
       {description && <Text dimColor>{description}</Text>}
       <Box flexDirection="column" marginTop={description ? 1 : 0}><KeyScope>{children}</KeyScope></Box>
@@ -115,7 +115,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   return (
     <Box flexDirection="column" paddingX={1} flexShrink={0}>
       <Box ref={heading} flexDirection="column" flexShrink={0}>
-      {!hideDivider && <Text dimColor>{createDivider(columns)}</Text>}
+      {!hideDivider && <Text dimColor>{RULE.repeat(columns)}</Text>}
       {title && (
         <Text wrap="truncate-end">
           <Text {...titleStyle}>{title}</Text>

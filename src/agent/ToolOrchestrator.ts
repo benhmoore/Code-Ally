@@ -18,7 +18,7 @@ import { ApprovalQueue, ApprovalWithdrawn, CANCEL_APPROVAL, type ApprovalGate } 
 import { ToolManager } from '../tools/ToolManager.js';
 import { boundPreview } from '../services/conversationBounds.js';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { ActivityEventType, ToolExecutionContext, ToolResult } from '../types/index.js';
+import { ActivityEventType, ToolExecutionContext, ToolResult, type ToolCallContext } from '../types/index.js';
 import { AgentConfig } from './Agent.js';
 import type { ToolCall } from '../types/index.js';
 import { ToolResultManager } from '../services/ToolResultManager.js';
@@ -38,13 +38,13 @@ import { logger } from '../services/Logger.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError, createStructuredError, classifyToolError } from '../utils/errorUtils.js';
 import { formatMinutesSeconds } from '../ui/utils/timeUtils.js';
-import { ID_GENERATION, SYSTEM_REMINDER } from '../config/constants.js';
+import { ID_GENERATION, isAgentDelegationTool, SYSTEM_REMINDER } from '../config/constants.js';
 import { createTimeReminder, createCycleWarning } from '../utils/messageUtils.js';
 import { TOOL_NAMES } from '../config/toolDefaults.js';
 import { createToolResultMessage, wrapToolError } from '../llm/FunctionCalling.js';
 import { deferredResultContent } from './deferredResults.js';
 import { editTargets } from '../utils/editTargets.js';
-import { renderToolResult, resolveDisplayContent, toModelToolResult } from '../utils/toolResultContent.js';
+import { displayRecord, renderToolResult, resolveDisplayContent, toModelToolResult } from '../utils/toolResultContent.js';
 import { FormCancelledError } from '../services/FormManager.js';
 import { FileInteractionTracker } from '../services/FileInteractionTracker.js';
 import type { BaseTool } from '../tools/BaseTool.js';
@@ -62,6 +62,9 @@ function snapshotToolArguments(args: Record<string, any>): Record<string, any> {
   }
   return copy;
 }
+
+/** A target is one line of a row. */
+const MAX_TARGET_LENGTH = 500;
 
 /** Work that no waiting call can depend on. */
 const isHarmless = (tool: BaseTool, args: Record<string, unknown>) =>
@@ -155,7 +158,6 @@ export class ToolOrchestrator {
     string,
     {
       shouldCollapse: boolean;
-      hideOutput: boolean;
       alwaysShowFullOutput: boolean;
       hideToolName?: boolean;
     }
@@ -213,11 +215,10 @@ export class ToolOrchestrator {
    * Get tool display properties with caching
    *
    * @param toolName - Name of the tool
-   * @returns Tool display properties (shouldCollapse, hideOutput, alwaysShowFullOutput, display props)
+   * @returns Tool display properties (shouldCollapse, alwaysShowFullOutput, display props)
    */
   private getToolDisplayProps(toolName: string): {
     shouldCollapse: boolean;
-    hideOutput: boolean;
     alwaysShowFullOutput: boolean;
     hideToolName?: boolean;
   } {
@@ -226,7 +227,6 @@ export class ToolOrchestrator {
       const tool = this.toolManager.getTool(toolName);
       props = {
         shouldCollapse: (tool as any)?.shouldCollapse || false,
-        hideOutput: (tool as any)?.hideOutput || false,
         alwaysShowFullOutput: (tool as any)?.alwaysShowFullOutput || false,
         hideToolName: (tool as any)?.hideToolName || false,
       };
@@ -416,7 +416,7 @@ export class ToolOrchestrator {
 
     for (const toolCall of toolCalls) {
       const tool = this.toolManager.getTool(toolCall.function.name);
-      const { shouldCollapse, hideOutput, alwaysShowFullOutput } = this.getToolDisplayProps(toolCall.function.name);
+      const { shouldCollapse, alwaysShowFullOutput } = this.getToolDisplayProps(toolCall.function.name);
 
       this.emitEvent({
         id: toolCall.id,
@@ -430,7 +430,6 @@ export class ToolOrchestrator {
           isTransparent: tool?.isTransparentWrapper || false,
           collapsed: false, // Never collapse on start - let shouldCollapse handle post-completion
           shouldCollapse,
-          hideOutput,
           alwaysShowFullOutput,
           isLinkedPlugin: tool?.isLinkedPlugin || false,
           hideToolName: this.getToolDisplayProps(toolCall.function.name).hideToolName,
@@ -479,7 +478,7 @@ export class ToolOrchestrator {
 
               const toolResult = results[j];
               const tool = this.toolManager.getTool(toolCall.function.name);
-              const { shouldCollapse, hideOutput, alwaysShowFullOutput } = this.getToolDisplayProps(
+              const { shouldCollapse, alwaysShowFullOutput } = this.getToolDisplayProps(
                 toolCall.function.name
               );
 
@@ -532,7 +531,6 @@ export class ToolOrchestrator {
                   isTransparent: tool?.isTransparentWrapper || false,
                   collapsed: false, // Never collapse on start - let shouldCollapse handle post-completion
                   shouldCollapse,
-                  hideOutput,
                   alwaysShowFullOutput,
                 },
               });
@@ -851,53 +849,7 @@ export class ToolOrchestrator {
     // Use cached properties if available, otherwise lookup and cache inline
     const props = this.getToolDisplayProps(toolName);
     const shouldCollapse = props.shouldCollapse;
-    const hideOutput = props.hideOutput;
     const alwaysShowFullOutput = props.alwaysShowFullOutput;
-
-    /**
-     * COLLAPSED FLAG STATE MACHINE
-     * ============================
-     *
-     * The collapsed flag controls tool call visibility in the UI through a state machine:
-     *
-     * STATE DIAGRAM:
-     * ┌──────────────────────────────────────────────────────────────────────┐
-     * │ START STATE (TOOL_CALL_START event)                                  │
-     * │   collapsed: false                    ← Tool always starts visible   │
-     * │   shouldCollapse: true/false          ← Flag stored for later        │
-     * └────────────────────┬─────────────────────────────────────────────────┘
-     *                      │
-     *                      ▼
-     * ┌──────────────────────────────────────────────────────────────────────┐
-     * │ EXECUTION STATE (tool executing)                                     │
-     * │   - User can see tool call arguments and watch execution             │
-     * │   - Tool output streams in (if not hideOutput)                       │
-     * │   - Nested tools may appear (e.g., agent delegating)                 │
-     * └────────────────────┬─────────────────────────────────────────────────┘
-     *                      │
-     *                      ▼
-     * ┌──────────────────────────────────────────────────────────────────────┐
-     * │ END STATE (TOOL_CALL_END event)                                      │
-     * │   collapsed: false                    ← Still not collapsed yet      │
-     * │   shouldCollapse: true/false          ← Flag passed to UI            │
-     * └────────────────────┬─────────────────────────────────────────────────┘
-     *                      │
-     *                      ▼
-     * ┌──────────────────────────────────────────────────────────────────────┐
-     * │ UI TRANSITION (handled by ToolCallDisplay.tsx)                       │
-     * │   - If shouldCollapse=true: collapse after short delay               │
-     * │   - If shouldCollapse=false: stay expanded                           │
-     * │   - User can manually expand/collapse at any time                    │
-     * └──────────────────────────────────────────────────────────────────────┘
-     *
-     * KEY POINTS:
-     * - collapsed is NEVER true in START/END events (tools always start visible)
-     * - shouldCollapse is a declarative flag that tells UI what to do post-completion
-     * - UI handles the actual collapse transition (see ToolCallDisplay.tsx)
-     * - This ensures users always see what tools are running before they collapse
-     *
-     * REFERENCE: ToolCallDisplay.tsx component handles the collapse transition
-     */
 
     // Emit start event FIRST (creates tool call in UI state)
     // Skip if already emitted (for concurrent execution)
@@ -914,7 +866,6 @@ export class ToolOrchestrator {
           isTransparent: tool?.isTransparentWrapper || false,
           collapsed: false, // Never collapse on start - let shouldCollapse handle post-completion
           shouldCollapse, // Collapse after completion (for AgentTool)
-          hideOutput, // Never show output for mutations already represented by a diff
           alwaysShowFullOutput, // Always show full output without truncation
           isLinkedPlugin: tool?.isLinkedPlugin || false,
           hideToolName: tool?.hideToolName || false,
@@ -1006,7 +957,6 @@ export class ToolOrchestrator {
               isTransparent: tool?.isTransparentWrapper || false,
               collapsed: false,
               shouldCollapse,
-              hideOutput,
               alwaysShowFullOutput,
             },
           });
@@ -1045,7 +995,6 @@ export class ToolOrchestrator {
                 isTransparent: tool?.isTransparentWrapper || false,
                 collapsed: false,
                 shouldCollapse,
-                hideOutput,
                 alwaysShowFullOutput,
               },
             });
@@ -1095,7 +1044,6 @@ export class ToolOrchestrator {
               isTransparent: tool?.isTransparentWrapper || false,
               collapsed: false,
               shouldCollapse,
-              hideOutput,
               alwaysShowFullOutput,
             },
           });
@@ -1147,6 +1095,7 @@ export class ToolOrchestrator {
         return result;
       }
       if (gate.deferred) {
+        this.emitEvent({ id, type: ActivityEventType.TOOL_APPROVED, timestamp: Date.now(), parentId: effectiveParentId, data: {} });
         await gate.beforeExecution();
         recheckPolicy?.();
         const registry = ServiceRegistry.getInstance();
@@ -1319,7 +1268,6 @@ export class ToolOrchestrator {
             isTransparent: tool?.isTransparentWrapper || false,
             collapsed: false, // Never collapse on start - let shouldCollapse handle post-completion
             shouldCollapse,
-            hideOutput,
             alwaysShowFullOutput,
           },
         });
@@ -1380,7 +1328,6 @@ export class ToolOrchestrator {
               isTransparent: tool?.isTransparentWrapper || false,
               collapsed: false,
               shouldCollapse,
-              hideOutput,
               alwaysShowFullOutput,
             },
           });
@@ -1500,8 +1447,7 @@ export class ToolOrchestrator {
     // Store the DISPLAY payload, separate from the LLM wire format that lives in
     // the message's `content`. Reconstruction (entered fleet agents, session
     // resume) renders from this — never from the wire string — so the UI shows the
-    // same clean output the live path renders, not raw JSON. Both content channels
-    // are persisted so resume resolves display the same way the live path does.
+    // same clean output the live path renders, not raw JSON.
     // Save the patch actually applied, never the proposal or either file snapshot.
     // A write can be reconstructed from its existing arguments on replay.
     const operationType = toolCall.function.name;
@@ -1513,33 +1459,27 @@ export class ToolOrchestrator {
       : undefined;
     metadata.tool_result = {
       [toolCall.id]: {
-        content: result.content,
-        ...(result._mcp && { mcp: result._mcp }),
+        ...displayRecord(result),
         ...(preview?.patch && { diff: preview.patch }),
         ...(preview?.tooLarge && { diffTooLarge: true }),
-        ...(edited && result.file_check?.passed === false && { file_check: { passed: false, ...(result.file_check.skipped && { skipped: result.file_check.skipped }) } }),
-        ...(result.display_content !== undefined && { display_content: result.display_content }),
-        ...(result.error && { error: result.error }),
-        ...(result.error_type !== undefined && { error_type: result.error_type }),
+        ...(edited && result.file_check?.passed === false && { file_check: {
+          passed: false,
+          ...(result.file_check.skipped && { skipped: result.file_check.skipped }),
+          ...(result.file_check.errors?.length && { errors: [{ message: String(result.file_check.errors[0].message) }] }),
+        } }),
       },
     };
 
     // Store tool_context data for session persistence (execution timing, agent model, etc.)
     const executionStartTime = (result as any)._executionStartTime;
     const agentModel = (result as any)._agentModel;
-
-    if (executionStartTime !== undefined || agentModel !== undefined) {
-      const toolContext: any = {};
-      if (executionStartTime !== undefined) {
-        toolContext.executionStartTime = executionStartTime;
-      }
-      if (agentModel !== undefined) {
-        toolContext.agentModel = agentModel;
-      }
-      metadata.tool_context = {
-        [toolCall.id]: toolContext,
-      };
-    }
+    const target = this.describeTarget(toolCall, result);
+    const toolContext: ToolCallContext = {
+      ...(executionStartTime !== undefined && { executionStartTime }),
+      ...(agentModel !== undefined && { agentModel }),
+      ...(target && { target }),
+    };
+    if (Object.keys(toolContext).length) metadata.tool_context = { [toolCall.id]: toolContext };
 
     if (deferred) {
       this.agent.addMessage({
@@ -1558,6 +1498,16 @@ export class ToolOrchestrator {
       '[TOOL_ORCHESTRATOR] processToolResult - tool result added to agent conversation',
       isEphemeral ? '(EPHEMERAL)' : ''
     );
+  }
+
+  /**
+   * What a finished call worked on. Some tools know only from their result or
+   * from state that is gone later, so a resumed session cannot work it out again.
+   */
+  private describeTarget(toolCall: ToolCall, result: ToolResult): string | undefined {
+    const { name, arguments: args } = toolCall.function;
+    if (isAgentDelegationTool(name) || !args || typeof args !== 'object') return undefined;
+    return this.toolManager.getTool(name)?.formatSubtext(args, result)?.slice(0, MAX_TARGET_LENGTH);
   }
 
   /**

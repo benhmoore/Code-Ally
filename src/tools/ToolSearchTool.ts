@@ -105,12 +105,13 @@ export class ToolSearchTool extends BaseTool {
     // The full definitions are transmitted natively on the next model request.
     // Repeating them in conversation content pays for every schema twice and
     // can make the activation result itself larger than the remaining context.
-    const content = `Loaded ${plural(activated.length, 'tool')}: ${activated.join(', ')}. They are callable now.`;
+    const loaded = `Loaded ${plural(activated.length, 'tool')}: ${activated.join(', ')}`;
 
     return {
       success: true,
       error: '',
-      content,
+      content: `${loaded}. They are callable now.`,
+      display_content: loaded,
       tools_loaded: activated,
     } as ToolResult;
   }

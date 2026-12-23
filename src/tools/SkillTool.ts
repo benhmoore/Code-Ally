@@ -17,7 +17,6 @@ export class SkillTool extends BaseTool {
   readonly description =
     'Load detailed instructions for a skill. Use this when you need to follow a specific skill\'s workflow.';
   readonly capabilities = [ToolCapability.FsRead] as const;
-  readonly hideOutput = true; // Hide instructions from user, they're for the LLM
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
@@ -118,28 +117,5 @@ export class SkillTool extends BaseTool {
    */
   getSubtextParameters(): string[] {
     return ['skill_name', 'description'];
-  }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-    const skillName = result.skill_name as string;
-    const skillDescription = result.skill_description as string;
-
-    lines.push(`Loaded skill: ${skillName}`);
-    if (skillDescription) {
-      const desc = skillDescription.length > 60
-        ? skillDescription.substring(0, 57) + '...'
-        : skillDescription;
-      lines.push(desc);
-    }
-
-    return lines;
   }
 }

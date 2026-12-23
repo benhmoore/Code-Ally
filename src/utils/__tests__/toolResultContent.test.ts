@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  displayRecord,
   resolveDisplayContent,
   toModelToolResult,
   renderToolResult,
@@ -93,6 +94,23 @@ describe('toolResultContent — the display/model split', () => {
     it('omits display fields and image bytes', () => {
       expect(renderToolResult({ success: true, content: 'x', display_content: 'y', total_lines: 3, images: ['b64'], _private: 1 }))
         .toBe('x');
+    });
+  });
+
+  describe('displayRecord (what a session keeps)', () => {
+    it('keeps one text, which shows what the live result showed', () => {
+      const result = { success: true, error: '', content: 'for the model', display_content: 'for the user', files_read: 1, total_lines: 3 };
+      const record = displayRecord(result);
+      expect(record).toEqual({ display_content: 'for the user', files_read: 1, total_lines: 3 });
+      expect(resolveDisplayContent(record)).toBe(resolveDisplayContent(result));
+      expect(displayRecord({ success: false, error: 'No', error_type: 'file_error', content: 'out' }))
+        .toEqual({ content: 'out', error: 'No', error_type: 'file_error' });
+    });
+
+    it('keeps the output of an MCP call beside its summary', () => {
+      const _mcp = { label: 'Example / Search', summary: '1 result' };
+      expect(displayRecord({ success: true, error: '', content: 'output', display_content: '1 result', _mcp }))
+        .toEqual({ content: 'output', display_content: '1 result', mcp: _mcp });
     });
   });
 

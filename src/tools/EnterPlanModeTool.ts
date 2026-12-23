@@ -20,7 +20,6 @@ export class EnterPlanModeTool extends BaseTool {
     'Enter plan mode for structured read-only exploration before implementation. Restricts available tools to read-only operations until a plan is written and approved.';
   /** Flips an in-process mode flag; touches nothing requiring authorization. */
   readonly capabilities = [] as const;
-  readonly hideOutput = true;
 
   readonly usageGuidance = `**When to use enter-plan-mode (DEFAULT for planning):**
 This is the primary way to plan. Use it when:

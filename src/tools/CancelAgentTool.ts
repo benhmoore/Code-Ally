@@ -19,7 +19,6 @@ export class CancelAgentTool extends BaseTool {
   readonly name = 'cancel-agent';
   readonly description = 'Cancel a delegated agent task';
   readonly capabilities = [ToolCapability.ProcessControl] as const;
-  readonly hideOutput = false;
 
   override controlsOwnWork(args: Record<string, any>, agentId: string): boolean {
     const owner = ServiceRegistry.getInstance().get('background_agent_manager')?.findTask(args.agent_id)?.ownerId;

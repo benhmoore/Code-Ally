@@ -122,6 +122,8 @@ export interface LLMResponse {
   }>;
   /** Native reasoning trace (for models that support it) */
   thinking?: string;
+  /** When the reasoning started and ended, for clients that report it. */
+  thoughtTiming?: { thinkingStartTime?: number; thinkingEndTime: number };
   /** Internal flag indicating content was streamed */
   _content_was_streamed?: boolean;
   /** Internal flag for UI coordination */

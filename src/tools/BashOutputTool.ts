@@ -17,7 +17,6 @@ export class BashOutputTool extends BaseTool {
   readonly description = 'Read output from a background bash process';
   /** Reads buffered output from an already-running process; authorizes nothing new. */
   readonly capabilities = [] as const;
-  readonly hideOutput = false;
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);

@@ -4,10 +4,10 @@ import chalk from 'chalk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { DiffDisplay } from '../../components/DiffDisplay.js';
-import { MarkdownText } from '../../components/MarkdownText.js';
+import { MarkdownText } from '../../transcript/markdown/blocks.js';
 import { MessageDisplay } from '../../components/MessageDisplay.js';
 import { SelectionIndicator } from '../../components/SelectionIndicator.js';
-import { ToolCallDisplay } from '../../components/ToolCallDisplay.js';
+import { CallView } from '../../transcript/Details.js';
 import { renderToString } from '../../components/__tests__/helpers/keys.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
@@ -29,9 +29,9 @@ function screen(color: boolean): string {
           <SelectionIndicator isSelected={false}>Deny</SelectionIndicator>
           <MessageDisplay message={{ role: 'user', content: 'Run the tests' }}/>
           <MarkdownText content={CODE}/>
-          <ToolCallDisplay toolCall={call('success')}/>
-          <ToolCallDisplay toolCall={call('error', { error: 'Exit code 1' })}/>
-          <ToolCallDisplay toolCall={call('denied', { error_type: 'permission_denied' })}/>
+          <CallView width={80} call={call('success')}/>
+          <CallView width={80} call={call('error', { error: 'Exit code 1' })}/>
+          <CallView width={80} call={call('denied', { error_type: 'permission_denied' })}/>
           <DiffDisplay oldContent={'one\ntwo\n'} newContent={'one\n2\n'} filePath="a.ts"/>
         </Box>
       </ActivityProvider>

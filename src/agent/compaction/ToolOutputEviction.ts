@@ -5,6 +5,7 @@ import {
   toolCallHasCompactablePayload,
 } from './ToolCallArgumentCompaction.js';
 import type { ToolArgumentCompactionPolicy } from '../../tools/BaseTool.js';
+import { resolveDisplayContent } from '../../utils/toolResultContent.js';
 
 /**
  * First-line context reclaim: replace the payloads of stale, bulky, successful
@@ -54,8 +55,8 @@ function evictionStub(message: Message, estimatedTokens: number): string {
   const lines = [callIdLine, notice];
   if (toolName === 'read') {
     // Retain only declarations actually visible in the original numbered read.
-    const payload = message.tool_call_id && message.metadata?.tool_result?.[message.tool_call_id]?.content;
-    if (typeof payload === 'string') {
+    const payload = message.tool_call_id && resolveDisplayContent(message.metadata?.tool_result?.[message.tool_call_id]);
+    if (payload) {
       const source = payload.split('\n').filter(line => /^ *\d+\t/.test(line))
         .map(line => line.slice(line.indexOf('\t') + 1)).join('\n');
       const outline = extractSourceOutline(source);

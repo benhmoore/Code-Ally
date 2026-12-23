@@ -354,6 +354,7 @@ export class WebFetchTool extends BaseTool {
 
       return this.formatSuccessResponse({
         content: `<untrusted-web-content source="${currentUrl.toString()}">\n${content}\n</untrusted-web-content>`,
+        display_content: content,
         url: currentUrl.toString(),
         content_type: mimeType,
         content_length: content.length,
@@ -458,41 +459,5 @@ export class WebFetchTool extends BaseTool {
    */
   getEstimatedOutputSize(): number {
     return TOOL_OUTPUT_ESTIMATES.READ;
-  }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-    const contentType = result.content_type as string;
-    const contentLength = result.content_length as number;
-    const truncated = result.truncated as boolean;
-
-    let summary = `Fetched ${contentLength} chars`;
-    if (contentType) {
-      summary += ` (${contentType})`;
-    }
-    if (truncated) {
-      summary += ' [truncated]';
-    }
-    lines.push(summary);
-
-    // Show first few lines of content
-    if (result.content) {
-      const contentLines = (result.content as string).split('\n')
-        .filter((line: string) => line.trim())
-        .slice(0, maxLines - 1);
-      for (const line of contentLines) {
-        const trimmed = line.length > 80 ? line.substring(0, 77) + '...' : line;
-        lines.push(trimmed);
-      }
-    }
-
-    return lines;
   }
 }

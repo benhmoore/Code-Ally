@@ -14,6 +14,7 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ensureRegistryInitialized, getDefaultRegistry } from '../checkers/CheckerRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
+import { displayPath } from '../ui/theme/format.js';
 import { API_TIMEOUTS, BUFFER_SIZES, FORMATTING } from '../config/constants.js';
 import { logger } from '../services/Logger.js';
 
@@ -214,6 +215,8 @@ export class FormatTool extends BaseTool {
       files_formatted: filesFormatted,
       files: fileResults,
       total_changes: totalChanges,
+      display_content: fileResults.map(({ file_path, changes_made, error }) =>
+        `${displayPath(file_path)}: ${error ?? (changes_made ? 'formatted' : 'no changes')}`).join('\n'),
     });
   }
 
@@ -551,30 +554,5 @@ export class FormatTool extends BaseTool {
    */
   getSubtextParameters(): string[] {
     return ['description', 'file_paths'];
-  }
-
-  /**
-   * Get result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const previewLines: string[] = [];
-    const filesFormatted = result.files_formatted || 0;
-    const totalChanges = result.total_changes || 0;
-
-    if (filesFormatted > 0) {
-      previewLines.push(`Formatted ${filesFormatted} file${filesFormatted !== 1 ? 's' : ''}`);
-
-      if (totalChanges > 0) {
-        previewLines.push(`${totalChanges} file${totalChanges !== 1 ? 's' : ''} with changes`);
-      }
-    } else {
-      previewLines.push('All files already formatted correctly');
-    }
-
-    return previewLines.slice(0, maxLines);
   }
 }

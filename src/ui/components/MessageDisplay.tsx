@@ -1,182 +1,67 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { Message } from '@shared/index.js';
-import { MarkdownText } from './MarkdownText.js';
+import type { Config, Message } from '@shared/index.js';
+import { isActualUserMessage } from '@utils/messagePersistence.js';
 import { ImageStrip } from './ImageStrip.js';
-import { TEXT_LIMITS } from '@config/constants.js';
-import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
+import { useCopyMarks } from '../contexts/CopyMarksContext.js';
+import { useContentWidth } from '../hooks/useContentWidth.js';
+import { formatDisplayName } from '../theme/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
+import { Lines } from '../transcript/Lines.js';
+import { MarkdownText } from '../transcript/markdown/blocks.js';
+import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { formatDuration } from '../utils/timeUtils.js';
-import { useContentWidth } from '../hooks/useContentWidth.js';
-import { useCopyMarks } from '../contexts/CopyMarksContext.js';
-import { isActualUserMessage } from '@utils/messagePersistence.js';
 
 interface MessageDisplayProps {
-  /** Message to display */
   message: Message;
-  /** Configuration (for show_thinking_in_chat) */
-  config?: any;
-  /** Current agent name (to prefix non-ally responses) */
+  config?: Partial<Config>;
+  /** The agent whose conversation this is, for messages that do not say who wrote them. */
   currentAgent?: string;
-  /**
-   * Available content width in columns, accounting for the message indent
-   * applied by the parent. Falls back to the conversation content width.
-   */
+  /** Columns to draw in, without the indentation of the parent. The conversation's width unless given. */
   width?: number;
   /** The message is still being written. */
   streaming?: boolean;
 }
 
-/**
- * MessageDisplay Component
- *
- * Renders individual messages with role-appropriate styling.
- *
- * Performance:
- * - Memoized to prevent re-renders (messages never change)
- * - Critical for smooth performance with long conversations
- */
-/**
- * Format agent name for display
- * e.g., "talk-back-agent" -> "Talk Back Agent"
- */
-const formatAgentName = (agentName: string): string => {
-  return agentName
-    .split('-')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-};
-
-const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, config, currentAgent, width, streaming }) => {
-  const { role, content, name } = message;
-  const showThinking = config?.show_thinking_in_chat ?? false;
-  const fallbackWidth = useContentWidth();
-  const contentWidth = width ?? fallbackWidth;
+/** One message as its reader sees it. Messages do not change once made, so memoizing spares long conversations. */
+export const MessageDisplay = React.memo(function MessageDisplay({ message, config, currentAgent, width, streaming }: MessageDisplayProps) {
+  const { role, content } = message;
+  const contentWidth = useContentWidth();
+  const columns = width ?? contentWidth;
   const marks = useCopyMarks();
   const theme = useTheme();
 
-  // User messages - bold with prompt prefix on a filled block
   if (role === 'user') {
-    if (!isActualUserMessage(message)) {
-      return <Box flexDirection="column"><Text dimColor>{marks.line(`${GLYPHS.child} ${content}`)}</Text></Box>;
-    }
+    if (!isActualUserMessage(message)) return <Lines text={content} lead={`${GLYPHS.child} `} width={columns} style={theme.muted}/>;
     return (
-      <Box width={contentWidth} paddingY={1} flexDirection="column" {...theme.userFill}>
-        {message.images && <ImageStrip images={message.images} width={contentWidth} paddingLeft={2} marginBottom={1}/>}
+      <Box width={columns} paddingY={1} flexDirection="column" {...theme.userFill}>
+        {message.images && <ImageStrip images={message.images} width={columns} paddingLeft={2} marginBottom={1}/>}
         <Box>
           <Box flexShrink={0}><Text {...theme.accent} bold>{marks.decoration(`${GLYPHS.selected} `)}</Text></Box>
-          <Box flexShrink={1}><Text bold>{marks.line(content)}</Text></Box>
+          <Lines text={content} width={columns - 2} style={{ bold: true }}/>
         </Box>
       </Box>
     );
   }
 
-  // Assistant messages - markdown-formatted with syntax highlighting
-  if (role === 'assistant') {
-    // Handle empty or undefined content
-    // Trim all leading/trailing whitespace for clean display
-    const safeContent = (content || '').trim();
+  if (role !== 'assistant') return <Lines text={content} width={columns} style={theme.muted}/>;
 
-    // Get thinking from message field (native reasoning from model)
-    // Trim all leading/trailing whitespace for clean display
-    const thinking = message.thinking?.trim() || null;
-
-    const isError = message.metadata?.isError === true;
-
-    // Get agent name from metadata (persisted) or fallback to current agent prop (live)
-    const messageAgentName = message.metadata?.agentName || currentAgent;
-
-    // Show agent name prefix for non-ally agents
-    const showAgentPrefix = messageAgentName && messageAgentName !== 'ally';
-    const agentPrefix = showAgentPrefix ? `${formatAgentName(messageAgentName)}: ` : '';
-
-    return (
-      <Box flexDirection="column">
-        {thinking && (showThinking || (message.thinkingStartTime && message.thinkingEndTime)) ? (
-          <Box width={contentWidth}>
-            <Text dimColor italic wrap="wrap">
-              {marks.line(showThinking
-                ? `${GLYPHS.thought} ${thinking}`
-                : `${GLYPHS.thought} Thought for ${formatDuration(message.thinkingEndTime! - message.thinkingStartTime!)}`)}
-            </Text>
-          </Box>
-        ) : null}
-        {safeContent && (
-          isError ? (
-            <Text {...theme.danger}>
-              {marks.line(agentPrefix + safeContent)}
-            </Text>
-          ) : (
-            <>
-              {showAgentPrefix && (
-                <Text dimColor italic>{agentPrefix}</Text>
-              )}
-              <MarkdownText content={safeContent} width={contentWidth} hyperlinks={terminalHyperlinksEnabled(config)} streaming={streaming} />
-            </>
-          )
-        )}
-        {/* Note: Tool calls are now displayed via ToolCallDisplay in ConversationView */}
-      </Box>
-    );
-  }
-
-  if (role === 'system') {
-    return (
-      <Box>
-        <Text dimColor>
-          {marks.line(content)}
-        </Text>
-      </Box>
-    );
-  }
-
-  if (role === 'tool') {
-    // Format tool name if provided
-    const toolName = name ? `[${name}]` : '[Tool]';
-
-    // Truncate long content for display
-    const displayContent = content.length > TEXT_LIMITS.CONTENT_PREVIEW_MAX
-      ? `${content.slice(0, TEXT_LIMITS.CONTENT_PREVIEW_MAX - 1)}…`
-      : content;
-
-    return (
-      <Box flexDirection="column" paddingLeft={2}>
-        <Text dimColor>
-          {toolName}
-        </Text>
-        <Text dimColor>
-          {displayContent}
-        </Text>
-      </Box>
-    );
-  }
-
-  // Fallback for unknown message types
+  const text = content.trim();
+  const { thinkingStartTime: start, thinkingEndTime: end } = message;
+  const thought = config?.show_thinking_in_chat && message.thinking?.trim()
+    || (start && end && `Thought for ${formatDuration(end - start)}`);
+  const agent = message.metadata?.agentName || currentAgent;
+  const author = agent && agent !== 'ally' ? `${formatDisplayName(agent)}: ` : '';
   return (
-    <Box>
-      <Text>{content}</Text>
+    <Box flexDirection="column">
+      {thought && <Lines text={thought} lead={`${GLYPHS.thought} `} width={columns} style={{ ...theme.muted, italic: true }}/>}
+      {text && (message.metadata?.isError
+        ? <Lines text={author + text} width={columns} style={theme.danger}/>
+        : <>
+          {author && <Text {...theme.muted} italic>{author}</Text>}
+          <MarkdownText content={text} width={columns} hyperlinks={terminalHyperlinksEnabled(config)} streaming={streaming}/>
+        </>)}
     </Box>
   );
-};
-
-/**
- * Memoized MessageDisplay
- *
- * Messages are immutable - they never change once created.
- * This prevents ALL re-renders for completed messages (huge performance win).
- */
-export const MessageDisplay = React.memo(
-  MessageDisplayComponent,
-  (prevProps, nextProps) => {
-    // Messages are immutable - if the reference is the same, content is identical
-    // Also check if currentAgent changed (affects prefix display)
-    return (
-      prevProps.message === nextProps.message &&
-      prevProps.config === nextProps.config &&
-      prevProps.currentAgent === nextProps.currentAgent &&
-      prevProps.width === nextProps.width &&
-      prevProps.streaming === nextProps.streaming
-    );
-  }
-);
+});

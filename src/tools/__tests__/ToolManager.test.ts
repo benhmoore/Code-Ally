@@ -126,17 +126,17 @@ describe('ToolManager', () => {
   });
 
   describe('runtime registration', () => {
-    it('validates configuration for contextual registrations', () => {
-      vi.spyOn(tool, 'validateConfiguration').mockImplementation(() => { throw new Error('invalid configuration'); });
+    it('validates names for contextual registrations', () => {
+      Object.defineProperty(tool, 'name', { value: 'not a name' });
       const empty = new ToolManager([]);
-      expect(() => empty.registerTool(tool)).toThrow('invalid configuration');
+      expect(() => empty.registerTool(tool)).toThrow('Failed to register tool');
       expect(empty.getAllTools()).toEqual([]);
     });
 
     it('rejects an invalid bulk registration without partially publishing the batch', () => {
       const empty = new ToolManager([]);
-      vi.spyOn(writeTool, 'validateConfiguration').mockImplementation(() => { throw new Error('invalid configuration'); });
-      expect(() => empty.registerTools([readTool, writeTool])).toThrow('invalid configuration');
+      Object.defineProperty(writeTool, 'name', { value: 'not a name' });
+      expect(() => empty.registerTools([readTool, writeTool])).toThrow('Failed to register tool');
       expect(empty.getAllTools()).toEqual([]);
     });
   });

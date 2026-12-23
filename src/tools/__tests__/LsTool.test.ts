@@ -279,47 +279,4 @@ describe('LsTool', () => {
       expect(result.shown_count).toBeLessThanOrEqual(result.total_count);
     });
   });
-
-  describe('getResultPreview', () => {
-    it('should show item count', async () => {
-      const result = await lsTool.execute({
-        path: tempDir,
-      });
-
-      const preview = lsTool.getResultPreview(result, 3);
-      expect(preview[0]).toContain('Found');
-      expect(preview[0]).toContain('item');
-    });
-
-    it('should show directory indicator for directories', async () => {
-      const result = await lsTool.execute({
-        path: tempDir,
-      });
-
-      const preview = lsTool.getResultPreview(result, 5);
-      const hasDirIndicator = preview.some((line) => line.endsWith('/'));
-      expect(hasDirIndicator).toBe(true);
-    });
-
-    it('should truncate long result lists', async () => {
-      const result = await lsTool.execute({
-        path: tempDir,
-      });
-
-      const preview = lsTool.getResultPreview(result, 2);
-      expect(preview.length).toBeLessThanOrEqual(3); // Header + 1 item + ...
-    });
-
-    it('should handle empty directory', async () => {
-      const emptyDir = path.join(tempDir, 'empty');
-      await fs.mkdir(emptyDir);
-
-      const result = await lsTool.execute({
-        path: emptyDir,
-      });
-
-      const preview = lsTool.getResultPreview(result, 3);
-      expect(preview).toContain('Directory is empty');
-    });
-  });
 });

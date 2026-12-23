@@ -65,7 +65,7 @@ describe('a command after !', () => {
     expect(recorded[1]!.metadata!.tool_context![id]).toMatchObject({ userCommand: true });
     expect(recorded[2]!.metadata).toMatchObject({
       tool_status: { [id]: 'success' },
-      tool_result: { [id]: { content: 'model view', display_content: 'user view' } },
+      tool_result: { [id]: { display_content: 'user view' } },
     });
     // What only a person should see is not told to the model.
     expect(recorded[2]!.content).toContain('model view');
@@ -135,12 +135,12 @@ describe('what a message mentions', () => {
 describe('every run', () => {
   it('is shown from start to end under one id', async () => {
     const { runner, recorded, events, types } = setup(undefined, {
-      visibleInChat: false, isTransparentWrapper: true, shouldCollapse: true, hideOutput: true,
+      visibleInChat: false, isTransparentWrapper: true, shouldCollapse: true,
     });
     await runner.attach([mention('a.ts')], signal);
     expect(types()).toEqual(LIFECYCLE);
     expect(new Set(events.map(({ id }) => id))).toEqual(new Set([recorded[0]!.tool_calls![0]!.id]));
-    expect(events[0]!.data).toMatchObject({ visibleInChat: false, isTransparent: true, hideOutput: true });
+    expect(events[0]!.data).toMatchObject({ visibleInChat: false, isTransparent: true });
     expect(events[0]!.data).not.toHaveProperty('userCommand');
     expect(events[2]!.data).toMatchObject({ visibleInChat: false, isTransparent: true, collapsed: true, success: true });
   });

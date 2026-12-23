@@ -17,7 +17,7 @@ import { ActivityEventType } from '@shared/index.js';
 import { POLLING_INTERVALS } from '@config/constants.js';
 import type { BackgroundAgentTask } from '@services/BackgroundAgentManager.js';
 import type { ToolCallState } from '@shared/index.js';
-import { formatDisplayName } from '../utils/uiHelpers.js';
+import { formatDisplayName } from '../theme/format.js';
 
 export interface BackgroundAgentInfo {
   id: string;

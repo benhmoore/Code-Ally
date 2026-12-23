@@ -1494,15 +1494,8 @@ export class SessionManager implements IService {
       if (this.pendingAutoSave && this.pendingAutoSave.sessionName !== name) {
         this.startPendingAutoSave();
       }
-      const previous = this.pendingAutoSave?.sessionName === name ? this.pendingAutoSave.updates.transcript ?? [] : [];
-      const transcriptOutbox = [...previous];
-      const admittedIds = new Set(previous.map(message => message.id).filter(Boolean));
-      for (const message of snapshot.transcript ?? []) {
-        if (message.id && admittedIds.has(message.id)) continue;
-        transcriptOutbox.push(message);
-        if (message.id) admittedIds.add(message.id);
-      }
-      snapshot.transcript = transcriptOutbox;
+      const waiting = this.pendingAutoSave?.sessionName === name ? this.pendingAutoSave.updates.transcript ?? [] : [];
+      snapshot.transcript = joinTranscripts(waiting, snapshot.transcript ?? []);
       this.pendingAutoSave = {
         sessionName: name,
         readMessages,
@@ -1521,4 +1514,17 @@ export class SessionManager implements IService {
       return false;
     }
   }
+}
+
+/**
+ * Join records waiting to be written with a later view of the same transcript:
+ * the records since, or everything still in memory. The order must hold, because
+ * the writer takes whatever precedes a record it has saved as saved too.
+ */
+function joinTranscripts(waiting: readonly Message[], later: readonly Message[]): Message[] {
+  const waitingIds = new Set(waiting.map(message => message.id).filter(Boolean));
+  const isWaiting = (message: Message) => !!message.id && waitingIds.has(message.id);
+  const shared = later.findIndex(isWaiting);
+  return [...later.slice(0, Math.max(0, shared)), ...waiting,
+    ...later.slice(Math.max(0, shared)).filter(message => !isWaiting(message))];
 }

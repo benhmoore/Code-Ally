@@ -6,7 +6,7 @@ import type { ToolCallState } from '@shared/index.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { DiffDisplay } from '../DiffDisplay.js';
-import { ToolCallDisplay } from '../ToolCallDisplay.js';
+import { CallView } from '../../transcript/Details.js';
 
 class FakeStdout extends EventEmitter {
   public readonly frames: string[] = [];
@@ -44,8 +44,9 @@ const readCall: ToolCallState = {
   id: 'read-1',
   status: 'success',
   toolName: 'read',
-  // Mirrors ReadTool.formatSubtext, which names the file inside the subtext.
-  arguments: { file_path: '/tmp/project/src/index.ts', description: 'Read entry point (index.ts - 12 lines)' },
+  arguments: { file_path: '/tmp/project/src/index.ts', description: 'Read entry point' },
+  // As ReadTool.formatSubtext names it.
+  target: 'index.ts · Read entry point',
   startTime: 1,
   endTime: 2,
 };
@@ -55,7 +56,7 @@ describe('file links in the conversation', () => {
     vi.stubEnv('FORCE_HYPERLINK', '1');
     const frame = await renderToFrames(
       <ActivityProvider activityStream={new ActivityStream()}>
-        <ToolCallDisplay toolCall={readCall} config={{ enable_terminal_hyperlinks: true }} />
+        <CallView width={100} call={readCall} config={{ enable_terminal_hyperlinks: true }} />
       </ActivityProvider>
     );
 
@@ -66,12 +67,12 @@ describe('file links in the conversation', () => {
     vi.stubEnv('FORCE_HYPERLINK', '1');
     const frame = await renderToFrames(
       <ActivityProvider activityStream={new ActivityStream()}>
-        <ToolCallDisplay toolCall={readCall} config={{ enable_terminal_hyperlinks: false }} />
+        <CallView width={100} call={readCall} config={{ enable_terminal_hyperlinks: false }} />
       </ActivityProvider>
     );
 
     expect(frame).not.toContain('\x1b]8;;');
-    expect(frame).toContain('Read entry point (index.ts - 12 lines)');
+    expect(frame).toContain('index.ts · Read entry point');
   });
 
   it('links the diff header path', async () => {

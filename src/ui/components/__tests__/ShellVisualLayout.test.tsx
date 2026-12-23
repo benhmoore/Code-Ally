@@ -3,10 +3,10 @@ import { Box, Text } from 'ink';
 import { Owner, renderToString } from './helpers/keys.js';
 import { visibleLength } from '@utils/terminalText.js';
 import { describe, expect, it } from 'vitest';
-import { MarkdownText } from '../MarkdownText.js';
+import { MarkdownText } from '../../transcript/markdown/blocks.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { AgentFleetView } from '../AgentFleetView.js';
-import { ToolCallDisplay } from '../ToolCallDisplay.js';
+import { CallView } from '../../transcript/Details.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
 import type { Scope } from '../../keys/keymap.js';
 import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
@@ -81,7 +81,7 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
     const summary = view(running, false).join('\n');
     expect(summary).toContain('↓ manage');
     expect(summary.includes('claude-opus-5')).toBe(columns === 80);
-    const row = frame(<ToolCallDisplay width={columns} toolCall={{ id: 'call', toolName: 'agent', status: 'success',
+    const row = frame(<CallView width={columns} call={{ id: 'call', toolName: 'agent', status: 'success',
       arguments: { description: 'Investigate session recovery across services' }, agentModel: 'claude-opus-5',
       startTime: 1, endTime: 2 }} config={{ model: 'claude-opus-5' }}/>, columns, rows);
     expect(row).toHaveLength(1);
@@ -127,7 +127,7 @@ describe('terminal presentation', () => {
   });
 
   it('shortens the target of a call and never its outcome', () => {
-    const lines = frame(<ToolCallDisplay toolCall={{ id: 'write', toolName: 'write', status: 'awaiting_user', startTime: 0,
+    const lines = frame(<CallView width={44} call={{ id: 'write', toolName: 'write', status: 'awaiting_user', startTime: 0,
       arguments: { description: 'Save the results of the survey for later' } }}/>, 44, 16);
     expect(lines[0]).toMatch(/^◌ Awaiting approval · Write · .*…$/);
   });

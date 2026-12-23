@@ -27,7 +27,6 @@ export class WaitTool extends BaseTool {
   readonly description = 'Block until background tasks (agents, shells, watchers) complete, then return their results';
   /** Blocks on already-running work; touches nothing requiring authorization. */
   readonly capabilities = [] as const;
-  readonly hideOutput = false;
   readonly usageGuidance = `**When to use wait:**
 After spawning background agents/processes, call wait when your NEXT step depends
 on their results. Pass specific ids, or all=true to join running work and collect

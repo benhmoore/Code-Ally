@@ -62,6 +62,7 @@ it.each(['allow', 'ask', 'deny'] as const)(
       getFunctionDefinition: () => ({ function: { parameters: { type: 'object', properties: {} } } }),
       effectOutcomeFor: () => 'succeeded',
       getShellCommand: () => undefined,
+      formatSubtext: () => null,
     };
     const manager = {
       getTool: () => tool,

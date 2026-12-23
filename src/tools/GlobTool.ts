@@ -219,6 +219,7 @@ export class GlobTool extends BaseTool {
 
       return this.formatSuccessResponse({
         content, // Human-readable output for LLM
+        ...(!content && { display_content: 'No matches' }),
         files: filePaths, // Structured data
         total_matches: totalMatches,
         limited_results: limitedResults,
@@ -267,38 +268,5 @@ export class GlobTool extends BaseTool {
    */
   getEstimatedOutputSize(): number {
     return TOOL_OUTPUT_ESTIMATES.GLOB;
-  }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const files = result.files as string[] | undefined;
-    const totalMatches = result.total_matches ?? 0;
-
-    if (!files || files.length === 0) {
-      return ['No files found'];
-    }
-
-    const lines: string[] = [];
-    lines.push(`Found ${totalMatches} file(s)`);
-
-    const previewCount = Math.min(files.length, maxLines - 1);
-    for (let i = 0; i < previewCount; i++) {
-      const file = files[i];
-      if (file) {
-        lines.push(file);
-      }
-    }
-
-    if (files.length > previewCount) {
-      lines.push('...');
-    }
-
-    return lines;
   }
 }

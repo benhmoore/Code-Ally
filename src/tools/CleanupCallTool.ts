@@ -31,7 +31,6 @@ export class CleanupCallTool extends BaseTool {
     'Remove obsolete tool results from context after extracting their information.';
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly visibleInChat = true; // Show as a notice in chat
-  readonly hideOutput = true; // Hide detailed output
 
   readonly hideToolName = true; // Show only the subtext message
 
