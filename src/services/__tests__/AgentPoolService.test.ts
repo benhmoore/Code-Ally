@@ -590,9 +590,11 @@ describe('AgentPoolService', () => {
       const config: AgentConfig = { isDelegatedAgent: true };
 
       const result = await pool.acquire(config);
-      await new Promise(resolve => setTimeout(resolve, 100));
-
+      // A timer may fire a millisecond before the clock has moved that far.
+      const later = Date.now() + 100;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
       const stats = pool.getPoolStats();
+      clock.mockRestore();
 
       expect(stats.oldestAgentAge).toBeGreaterThanOrEqual(100);
       expect(stats.newestAgentAge).toBeGreaterThanOrEqual(100);
