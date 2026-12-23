@@ -1310,8 +1310,7 @@ describe('AutoToolCleanupService', () => {
         mockSessionManager as any,
         true,
         {
-          maxTokens: 100,
-          temperature: 0.5,
+          analysisRatio: 0.5,
         }
       );
 

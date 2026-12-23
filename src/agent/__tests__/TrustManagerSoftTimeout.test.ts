@@ -62,7 +62,7 @@ describe('TrustManager soft permission timeout', () => {
   it('tells the model why the prompt was raised', async () => {
     tm.setPermissionMode('allow-all');
     const rm = { command: 'rm -rf *' } as any;
-    const pending = tm.checkPermission('bash', rm, rm, { workspaceRoot: '/' }).catch(e => e);
+    const pending = tm.checkPermission('bash', rm, rm, { requiresConfirmation: true, workspaceRoot: '/' }).catch(e => e);
     await vi.advanceTimersByTimeAsync(API_TIMEOUTS.PERMISSION_REQUEST_TIMEOUT);
     const error = await pending;
     expect(error).toBeInstanceOf(PermissionPendingError);

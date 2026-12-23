@@ -104,7 +104,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   hooks.configure.mockClear();
-  await servers.stopAllServers();
+  await servers.cleanup();
   await rm(source, { recursive: true, force: true });
   await rm(directory, { recursive: true, force: true });
 });
@@ -132,7 +132,7 @@ it('is out of the session while it is disabled, also after the next launch', asy
   expect(await present()).toEqual(nothing);
   expect(await session.run('/marketplace enable greeter')).toEqual({ kind: 'notice', text: 'Enabled greeter' });
   expect(await present()).toEqual(everything);
-  await servers.stopAllServers();
+  await servers.cleanup();
   await launch();
   // Launch starts the servers itself, together with those of the user.
   expect(await present()).toEqual({ ...everything, tools: [] });

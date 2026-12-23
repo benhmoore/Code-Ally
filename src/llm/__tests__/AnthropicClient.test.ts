@@ -734,7 +734,7 @@ describe('AnthropicClient prompt cache refresh', () => {
     { id: 'a1', role: 'assistant', content: 'hi' },
     { id: 'u2', role: 'user', content: 'again' },
   ];
-  const withCreate = (info: Wire = modelInfo(), create = vi.fn(async () => reply([], { stop_reason: 'max_tokens' }))) => {
+  const withCreate = (info: Wire = modelInfo(), create = vi.fn(async (_payload: Wire) => reply([], { stop_reason: 'max_tokens' }))) => {
     const ctx = setup(info);
     (ctx.client as any)._client.beta.messages.create = create;
     return { ...ctx, create };
@@ -752,7 +752,7 @@ describe('AnthropicClient prompt cache refresh', () => {
     expect(sent.fallbacks).toBe('default');
 
     await client.refreshPromptCache(history, options);
-    const refresh = create.mock.calls[0]![0] as Wire;
+    const refresh = create.mock.calls[0]![0];
     expect(refresh.max_tokens).toBe(0);
     expect(refresh.stream).toBe(false);
     // context_management renders into the prompt; dropping it would miss the entry.
@@ -775,7 +775,7 @@ describe('AnthropicClient prompt cache refresh', () => {
     const frozen = JSON.stringify(providerState);
     const options = { ...base, providerState, responseSchema: { name: 's', schema: { type: 'object' } } };
     await client.refreshPromptCache(history, options);
-    const refresh = create.mock.calls[0]![0] as Wire;
+    const refresh = create.mock.calls[0]![0];
     expect(refresh.messages[0].content[0]).toMatchObject({ type: 'text', text: 'hello' });
     expect(refresh.output_config?.format).toBeUndefined();
     expect(JSON.stringify(providerState)).toBe(frozen);
@@ -792,7 +792,7 @@ describe('AnthropicClient prompt cache refresh', () => {
       { role: 'tool', tool_call_id: 't', content: 'secret temporary output', metadata: { ephemeral: true } },
     ];
     expect(await client.refreshPromptCache(messages, base)).toBe(false);
-    const payload = create.mock.calls[0]![0] as Wire;
+    const payload = create.mock.calls[0]![0];
     expect(markers(payload.messages)).toContain('2.0:tool_result');
     expect(JSON.stringify(payload.messages)).not.toContain('secret temporary output');
   });

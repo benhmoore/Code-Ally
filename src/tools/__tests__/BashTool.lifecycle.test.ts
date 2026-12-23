@@ -132,12 +132,12 @@ describe('shell lifecycle', () => {
     expect((await waiting).success).toBe(true);
     const info = manager.listProcesses()[0];
     child.emit('exit', 0, null);
-    expect(info.status).toBe('running');
+    expect(info!.status).toBe('running');
     child.stdout!.emit('data', Buffer.from('final output'));
     child.emit('close', 0, null);
     await Promise.resolve();
-    expect(info.status).toBe('exited');
-    expect(info.outputBuffer.getLines().join('\n')).toBe('final output');
+    expect(info!.status).toBe('exited');
+    expect(info!.outputBuffer.getLines().join('\n')).toBe('final output');
   });
 
   it('reports an asynchronous background spawn failure only after close', async () => {

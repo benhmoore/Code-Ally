@@ -49,7 +49,7 @@ describe('loadHooksConfig', () => {
       settingsFile,
     });
 
-    expect(config.PreToolUse?.map(group => group.hooks[0].command)).toEqual([
+    expect(config.PreToolUse?.map(group => group.hooks[0]!.command)).toEqual([
       'from-profile',
       'from-plugin',
       'from-settings',
@@ -122,7 +122,7 @@ describe('normalizeHooksConfig', () => {
     );
     expect(config.PreToolUse).toHaveLength(1);
     expect(config.PreToolUse?.[0]?.hooks[0]?.command).toBe('kept');
-    expect(config.NotAnEvent as unknown).toBeUndefined();
+    expect(config).not.toHaveProperty('NotAnEvent');
   });
 
   it('accepts a plugin file that nests events under a hooks key', () => {

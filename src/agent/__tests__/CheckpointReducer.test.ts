@@ -476,7 +476,7 @@ describe('extractSemanticCheckpoint', () => {
       tool_calls: [{
         id: 'call-1',
         type: 'function',
-        function: { name: 'write', arguments: JSON.stringify({ file_path: '/repo/src/Chunk.js' }) },
+        function: { name: 'write', arguments: { file_path: '/repo/src/Chunk.js' } },
       }],
     }];
 

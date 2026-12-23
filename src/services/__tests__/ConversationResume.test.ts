@@ -4,7 +4,7 @@ import type { Message } from '../../types/index.js';
 import { emptySemanticCheckpoint, type ConversationCheckpointV1 } from '../../agent/compaction/types.js';
 
 const call: Message = { id: 'call-message', role: 'assistant', content: '', tool_calls: [
-  { id: 'unfinished', type: 'function', function: { name: 'bash', arguments: '{"command":"npm test"}' } },
+  { id: 'unfinished', type: 'function', function: { name: 'bash', arguments: { command: 'npm test' } } },
 ] };
 const checkpoint: ConversationCheckpointV1 = {
   schemaVersion: 1, id: 'checkpoint', generation: 1, createdAt: '2026-10-10T00:00:00.000Z',

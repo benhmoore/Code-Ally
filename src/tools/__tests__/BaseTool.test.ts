@@ -130,7 +130,7 @@ describe('BaseTool', () => {
   });
 
   it('admits complete model payloads at the exact budget without counting UI metadata', () => {
-    const result: ToolResult = { success: true, content: 'source\n  preserved', display_content: 'UI '.repeat(1000) };
+    const result: ToolResult = { success: true, error: '', content: 'source\n  preserved', display_content: 'UI '.repeat(1000) };
     const budget = tokenCounter.count(renderToolResult(result));
     expect(tool.admit(result, budget - 1)).toBeNull();
     const admitted = tool.admit(result, budget)!;

@@ -58,8 +58,8 @@ it('reviews the original arguments of an exact unique edit and preserves final C
   expect(await tool.validateBeforePermission(action.args, context)).toBeNull();
   await tool.runPreview(action.args, 'reviewed-edit', context);
   expect(await service.evaluate(action)).toMatchObject({ verdict: 'allow', source: 'reviewer' });
-  expect(reviewed[0].operation).toEqual(action.args);
-  expect(reviewed[0].operation).not.toHaveProperty('old_text');
+  expect(reviewed[0]!.operation).toEqual(action.args);
+  expect(reviewed[0]!.operation).not.toHaveProperty('old_text');
   await writeFile(file, 'external author\n');
   const result = await tool.execute(action.args, undefined, undefined, false, false, context);
   expect(result.success).toBe(false);

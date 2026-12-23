@@ -18,10 +18,10 @@
   ],
   "scripts": {
     "prebuild": "node -e \"require('node:fs').rmSync('dist', {recursive:true, force:true})\"",
-    "build": "tsc && tsc-alias && chmod +x dist/cli.js",
+    "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json && chmod +x dist/cli.js",
     "dev": "tsx src/cli.ts",
     "start": "node dist/cli.js",
-    "watch": "tsc --watch",
+    "watch": "tsc -p tsconfig.build.json --watch",
     "test": "vitest --run --coverage",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
@@ -33,7 +33,7 @@
     "eval:auto": "node --import tsx src/evals/autoBehavior.ts",
     "lint": "eslint src --max-warnings 0 && node scripts/unused-exports.mjs",
     "format": "prettier --write 'src/**/*.{ts,tsx}'",
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc",
     "check": "npm run type-check && npm run lint && npm test && npm run build",
     "prepublishOnly": "npm run check"
   },

@@ -4,6 +4,7 @@ import { ToolManager } from '@tools/ToolManager.js';
 import { runServerAction } from '@mcp/serverActions.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { MCPServerManager } from '@mcp/MCPServerManager.js';
+import type { MCPTool } from '@mcp/MCPTool.js';
 import { MCPServerStatus } from '@mcp/types.js';
 
 const version = '2026-07-28';
@@ -25,7 +26,7 @@ describe('MCP protocol', () => {
 
   it('discovers paginated tools and calls them over Streamable HTTP', async () => {
     const methods: string[] = [];
-    const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       const request = JSON.parse(String(init?.body));
       const headers = new Headers(init?.headers);
       expect(init?.method).toBe('POST');
@@ -78,7 +79,7 @@ describe('MCP protocol', () => {
     try {
       const tools = await manager.startServer('remote');
       expect(tools.map(tool => tool.name)).toEqual(['mcp-remote-echo', 'mcp-remote-second']);
-      expect(tools.map(tool => tool.readOnlyHint)).toEqual([true, false]);
+      expect(tools.map(tool => (tool as MCPTool).readOnlyHint)).toEqual([true, false]);
       expect(fetch.mock.calls.every(([input]) => String(input) === endpoint)).toBe(true);
       await expect(tools[0]!.execute({ message: 'hello' })).resolves.toMatchObject({
         success: true,
@@ -99,7 +100,7 @@ describe('MCP protocol', () => {
     const unsubscribe = manager.subscribeStatus(() => changes.push(manager.getServerStatus('changing').status));
     manager.addPluginServers('test-plugin', { changing: { transport: 'http', url: endpoint } });
     let name = 'before';
-    vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', async (_input: string | URL | Request, init?: RequestInit) => {
       const { id, method } = JSON.parse(String(init?.body));
       const result = method === 'server/discover' ? discoverResult : {
         resultType: 'complete', tools: [{ name, inputSchema: { type: 'object' } }], ttlMs: 0, cacheScope: 'private',
@@ -123,7 +124,7 @@ describe('MCP protocol', () => {
 
   it('rejects a legacy-only server without sending initialize', async () => {
     const methods: string[] = [];
-    vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', async (_input: string | URL | Request, init?: RequestInit) => {
       const request = JSON.parse(String(init?.body));
       methods.push(request.method);
       return Response.json({

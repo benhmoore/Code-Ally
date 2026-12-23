@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ToolManager } from '@tools/ToolManager.js';
 import { BaseTool } from '@tools/BaseTool.js';
 import { ToolResult, FunctionDefinition } from '@shared/index.js';
+import type { PluginManager } from '../../marketplace/PluginManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 
@@ -121,7 +122,7 @@ describe('ToolManager - Plugin Cache Consistency', () => {
 
     mockPluginManager = new MockPluginManager();
     registry = ServiceRegistry.getInstance();
-    registry.registerInstance('plugin_manager', mockPluginManager);
+    registry.registerInstance('plugin_manager', mockPluginManager as unknown as PluginManager);
   });
 
   afterEach(() => {

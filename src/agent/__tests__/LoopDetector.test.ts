@@ -11,8 +11,8 @@
  * - LoopDetector: Unified API, cross-detector coordination
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { LoopDetector, TextLoopConfig, CycleInfo, IssueType } from '../LoopDetector.js';
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
+import { LoopDetector } from '../LoopDetector.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { ActivityEventType } from '../../types/index.js';
 import type { LoopPattern, LoopInfo } from '../types/loopDetection.js';
@@ -363,8 +363,6 @@ describe('LoopDetector', () => {
       });
 
       it('should detect consecutive empty search streak', () => {
-        const grepCall = createToolCall('Grep', { pattern: 'nonexistent' });
-
         // Record 3 consecutive empty searches
         for (let i = 0; i < 3; i++) {
           const newCall = createToolCall('Grep', { pattern: `pattern${i}` });
@@ -467,7 +465,7 @@ describe('LoopDetector', () => {
   describe('TextLoopDetector', () => {
     let activityStream: ActivityStream;
     let detector: LoopDetector;
-    let loopDetectedCallback: ReturnType<typeof vi.fn>;
+    let loopDetectedCallback: Mock<(info: LoopInfo) => void>;
 
     beforeEach(() => {
       vi.useFakeTimers();
@@ -635,7 +633,7 @@ describe('LoopDetector', () => {
         // Emit response chunk instead of thought chunk
         activityStream.emit({
           id: '1',
-          type: ActivityEventType.RESPONSE_CHUNK,
+          type: ActivityEventType.ASSISTANT_CHUNK,
           timestamp: Date.now(),
           data: { chunk: 'This should be ignored' },
         });
@@ -996,7 +994,7 @@ describe('LoopDetector', () => {
               onLoopDetected: thinkingCallback,
             },
             responseLoopConfig: {
-              eventType: ActivityEventType.RESPONSE_CHUNK,
+              eventType: ActivityEventType.ASSISTANT_CHUNK,
               patterns: [new MockPattern('response', 'respond')],
               warmupPeriodMs: 100,
               checkIntervalMs: 50,
@@ -1017,7 +1015,7 @@ describe('LoopDetector', () => {
         // Emit response text
         activityStream.emit({
           id: '2',
-          type: ActivityEventType.RESPONSE_CHUNK,
+          type: ActivityEventType.ASSISTANT_CHUNK,
           timestamp: Date.now(),
           data: { chunk: 'respond respond' },
         });
@@ -1040,7 +1038,7 @@ describe('LoopDetector', () => {
               onLoopDetected: vi.fn(),
             },
             responseLoopConfig: {
-              eventType: ActivityEventType.RESPONSE_CHUNK,
+              eventType: ActivityEventType.ASSISTANT_CHUNK,
               patterns: [],
               warmupPeriodMs: 100,
               checkIntervalMs: 50,
@@ -1059,7 +1057,7 @@ describe('LoopDetector', () => {
 
         activityStream.emit({
           id: '2',
-          type: ActivityEventType.RESPONSE_CHUNK,
+          type: ActivityEventType.ASSISTANT_CHUNK,
           timestamp: Date.now(),
           data: { chunk: 'this is a longer response text' },
         });

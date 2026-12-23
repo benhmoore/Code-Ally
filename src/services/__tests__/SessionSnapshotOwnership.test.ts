@@ -71,7 +71,7 @@ describe('explicit session snapshot ownership', () => {
       const restored = await reader.loadSession('owned');
       expect(restored?.transcript).toEqual(transcript);
       expect(restored?.messages).toEqual(messages);
-      if (mode === 'metadata') expect(restored?.metadata.title).toBe('updated');
+      if (mode === 'metadata') expect(restored?.metadata!.title).toBe('updated');
       else expect(restored?.todos).toEqual(todos);
     }
   });

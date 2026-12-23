@@ -171,8 +171,8 @@ describe('OpenAICompatClient', () => {
     }));
     const res = await client.send([{ role: 'user', content: 'read it' }], { stream: false, signal: signal() });
     expect(res.tool_calls).toHaveLength(1);
-    expect(res.tool_calls![0].function.name).toBe('read');
-    expect(res.tool_calls![0].function.arguments).toEqual({ file_path: '/a.ts' });
+    expect(res.tool_calls![0]!.function.name).toBe('read');
+    expect(res.tool_calls![0]!.function.arguments).toEqual({ file_path: '/a.ts' });
   });
 
   it('serializes outgoing assistant tool-call arguments to JSON strings', async () => {
@@ -184,7 +184,7 @@ describe('OpenAICompatClient', () => {
       { role: 'tool', tool_call_id: 'c1', content: 'match' },
     ];
     await client.send(messages, { stream: false, signal: signal() });
-    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    const body = JSON.parse(mockFetch.mock.calls[0]![1].body);
     expect(body.messages[0].tool_calls[0].function.arguments).toBe('{"pattern":"x"}');
     expect(body.messages[0].content).toBeNull();
     expect(body.messages[1]).toEqual({ role: 'tool', tool_call_id: 'c1', content: 'match' });
@@ -202,7 +202,7 @@ describe('OpenAICompatClient', () => {
     ];
 
     await client.send(messages, { stream: false, signal: signal() });
-    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    const body = JSON.parse(mockFetch.mock.calls[0]![1].body);
 
     expect(body.messages.map((message: any) => message.role)).toEqual(['assistant', 'tool', 'tool', 'user']);
     expect(body.messages[3].content).toEqual(expect.arrayContaining([
@@ -218,7 +218,7 @@ describe('OpenAICompatClient', () => {
     });
     mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
     await authed.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
-    expect(mockFetch.mock.calls[0][1].headers['Authorization']).toBe('Bearer secret-token');
+    expect(mockFetch.mock.calls[0]![1].headers['Authorization']).toBe('Bearer secret-token');
   });
 
   it('only sends reasoning_effort for the gpt-oss family', async () => {
@@ -228,7 +228,7 @@ describe('OpenAICompatClient', () => {
       reasoningEffort: 'high',
     });
     await reasoning.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
-    expect(JSON.parse(mockFetch.mock.calls[0][1].body).reasoning_effort).toBe('high');
+    expect(JSON.parse(mockFetch.mock.calls[0]![1].body).reasoning_effort).toBe('high');
 
     mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
     const plain = new OpenAICompatClient({
@@ -236,7 +236,7 @@ describe('OpenAICompatClient', () => {
       reasoningEffort: 'high',
     });
     await plain.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
-    expect(JSON.parse(mockFetch.mock.calls[1][1].body).reasoning_effort).toBeUndefined();
+    expect(JSON.parse(mockFetch.mock.calls[1]![1].body).reasoning_effort).toBeUndefined();
   });
 
   it('sends reasoning_effort for Qwen4 and leaves other think models alone', async () => {
@@ -246,14 +246,14 @@ describe('OpenAICompatClient', () => {
       reasoningEffort: 'low',
     });
     await qwen4.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
-    expect(JSON.parse(mockFetch.mock.calls[0][1].body).reasoning_effort).toBe('low');
+    expect(JSON.parse(mockFetch.mock.calls[0]![1].body).reasoning_effort).toBe('low');
 
     mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
     const unset = new OpenAICompatClient({
       endpoint: 'http://host', modelName: 'qwen4:35b-a3b-nvfp4', temperature: 0.3, contextSize: 8192, maxTokens: 100,
     });
     await unset.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
-    expect(JSON.parse(mockFetch.mock.calls[1][1].body).reasoning_effort).toBeUndefined();
+    expect(JSON.parse(mockFetch.mock.calls[1]![1].body).reasoning_effort).toBeUndefined();
 
     mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
     const qwen38 = new OpenAICompatClient({
@@ -261,7 +261,7 @@ describe('OpenAICompatClient', () => {
       reasoningEffort: 'high',
     });
     await qwen38.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
-    expect(JSON.parse(mockFetch.mock.calls[2][1].body).reasoning_effort).toBeUndefined();
+    expect(JSON.parse(mockFetch.mock.calls[2]![1].body).reasoning_effort).toBeUndefined();
   });
 
   it('omits temperature when no override is configured', async () => {
@@ -270,7 +270,7 @@ describe('OpenAICompatClient', () => {
     });
     mockFetch.mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
     await modelDefault.send([{ role: 'user', content: 'hi' }], { stream: false, signal: signal() });
-    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).not.toHaveProperty('temperature');
+    expect(JSON.parse(mockFetch.mock.calls[0]![1].body)).not.toHaveProperty('temperature');
   });
 
   it('assembles streamed content and tool calls from SSE chunks', async () => {
@@ -284,8 +284,8 @@ describe('OpenAICompatClient', () => {
     const res = await client.send([{ role: 'user', content: 'go' }], { stream: true, signal: signal() });
     expect(res.content).toBe('Hello');
     expect(res.tool_calls).toHaveLength(1);
-    expect(res.tool_calls![0].function.name).toBe('read');
-    expect(res.tool_calls![0].function.arguments).toEqual({ file_path: '/a' });
+    expect(res.tool_calls![0]!.function.name).toBe('read');
+    expect(res.tool_calls![0]!.function.arguments).toEqual({ file_path: '/a' });
   });
 
   it('keeps already-streamed content as a partial response when the stream fails mid-flight', async () => {
@@ -436,6 +436,6 @@ describe('OpenAICompatClient', () => {
     const res = await client.send([{ role: 'user', content: 'todos' }], { stream: true, signal: signal() });
 
     expect(res.tool_call_validation_failed).toBeUndefined();
-    expect(res.tool_calls![0].function).toEqual({ name: 'list_todos', arguments: {} });
+    expect(res.tool_calls![0]!.function).toEqual({ name: 'list_todos', arguments: {} });
   });
 });

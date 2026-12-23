@@ -6,7 +6,7 @@ import type { LLMResponse } from '../../llm/ModelClient.js';
 import type { FunctionDefinition, Message } from '../../types/index.js';
 
 function response(name: string, args: Record<string, unknown>): LLMResponse {
-  return { role: 'assistant', content: '', tool_calls: [{ id: name, function: { name, arguments: args } }] };
+  return { role: 'assistant', content: '', tool_calls: [{ id: name, type: 'function', function: { name, arguments: args } }] };
 }
 
 describe('tool discovery evaluation', () => {

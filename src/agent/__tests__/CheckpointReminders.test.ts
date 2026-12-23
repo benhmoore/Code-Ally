@@ -19,8 +19,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Agent } from '../Agent.js';
 import { ToolManager } from '../../tools/ToolManager.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
+import type { AgentConfig } from '../Agent.js';
+import { DEFAULT_CONFIG } from '../../config/defaults.js';
 import type { ModelClient, LLMResponse } from '../../llm/ModelClient.js';
-import type { Message, Config, AgentConfig } from '../../types/index.js';
+import type { Config } from '../../types/index.js';
 import { TOOL_GUIDANCE, TOKEN_MANAGEMENT } from '../../config/constants.js';
 
 describe('Checkpoint Reminder System', () => {
@@ -33,6 +35,7 @@ describe('Checkpoint Reminder System', () => {
   beforeEach(() => {
     // Create mock config (full system config)
     mockConfig = {
+      ...DEFAULT_CONFIG,
       model: 'test-model',
       endpoint: 'http://localhost:11434',
       context_size: 8192,
@@ -58,9 +61,9 @@ describe('Checkpoint Reminder System', () => {
 
     // Create mock model client
     mockModelClient = {
-      send: vi.fn(async (messages: Message[]): Promise<LLMResponse> => {
+      send: vi.fn(async (): Promise<LLMResponse> => {
         return {
-          content: 'Mock response',
+          role: 'assistant' as const, content: 'Mock response',
           tool_calls: [],
           interrupted: false,
         };
@@ -271,8 +274,8 @@ describe('Checkpoint Reminder System', () => {
       const truncatedPrompt = match ? match[1] : '';
 
       // Should be truncated (much shorter than original)
-      expect(truncatedPrompt.length).toBeLessThan(longPrompt.length);
-      expect(truncatedPrompt.length).toBeLessThanOrEqual(maxChars + 10); // Allow small buffer
+      expect(truncatedPrompt!.length).toBeLessThan(longPrompt.length);
+      expect(truncatedPrompt!.length).toBeLessThanOrEqual(maxChars + 10); // Allow small buffer
     });
 
     it('should break at sentence boundary (period) when possible', () => {
@@ -290,7 +293,7 @@ describe('Checkpoint Reminder System', () => {
       const truncatedPrompt = match ? match[1] : '';
 
       // Should end with period (found good boundary)
-      expect(truncatedPrompt.endsWith('.')).toBe(true);
+      expect(truncatedPrompt!.endsWith('.')).toBe(true);
       expect(truncatedPrompt).not.toContain('...');
     });
 
@@ -327,7 +330,7 @@ describe('Checkpoint Reminder System', () => {
       const truncatedPrompt = match ? match[1] : '';
 
       // Should use ellipsis since boundary was too early
-      expect(truncatedPrompt.endsWith('...')).toBe(true);
+      expect(truncatedPrompt!.endsWith('...')).toBe(true);
     });
   });
 

@@ -102,9 +102,9 @@ describe('PromptLibraryManager', () => {
       const prompts = await manager.getPrompts();
 
       expect(prompts).toHaveLength(3);
-      expect(prompts[0].id).toBe(prompt3.id);
-      expect(prompts[1].id).toBe(prompt2.id);
-      expect(prompts[2].id).toBe(prompt1.id);
+      expect(prompts[0]!.id).toBe(prompt3.id);
+      expect(prompts[1]!.id).toBe(prompt2.id);
+      expect(prompts[2]!.id).toBe(prompt1.id);
     });
   });
 
@@ -220,19 +220,19 @@ describe('PromptLibraryManager', () => {
     it('should search by title (case-insensitive)', async () => {
       const results = await manager.searchPrompts('javascript');
       expect(results).toHaveLength(1);
-      expect(results[0].title).toBe('JavaScript Tips');
+      expect(results[0]!.title).toBe('JavaScript Tips');
     });
 
     it('should search by partial title match', async () => {
       const results = await manager.searchPrompts('guide');
       expect(results).toHaveLength(1);
-      expect(results[0].title).toBe('Python Guide');
+      expect(results[0]!.title).toBe('Python Guide');
     });
 
     it('should search by tag', async () => {
       const results = await manager.searchPrompts('review');
       expect(results).toHaveLength(1);
-      expect(results[0].title).toBe('Code Review');
+      expect(results[0]!.title).toBe('Code Review');
     });
 
     it('should return multiple matches', async () => {

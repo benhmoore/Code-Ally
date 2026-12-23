@@ -40,12 +40,12 @@ describe.each(['single', 'concurrent', 'sequential'])('%s tool execution persist
     const events = emit.mock.calls.map(([event]) => event);
     const ends = events.filter(event => event.type === ActivityEventType.TOOL_CALL_END && event.id === 'call');
     expect(ends).toHaveLength(1);
-    if (boundary === 'toolFinished') expect(ends[0].data.result).toBe(observed);
-    else expect(ends[0].data.error).toContain('persistence failed');
+    if (boundary === 'toolFinished') expect(ends[0]!.data.result).toBe(observed);
+    else expect(ends[0]!.data.error).toContain('persistence failed');
     if (mode === 'concurrent') {
       const groupEnds = events.filter(event => event.type === ActivityEventType.TOOL_CALL_END && event.data.groupExecution);
       expect(groupEnds).toHaveLength(1);
-      expect(groupEnds[0].data.success).toBe(false);
+      expect(groupEnds[0]!.data.success).toBe(false);
     }
   });
 });

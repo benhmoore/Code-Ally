@@ -5,7 +5,7 @@
  * tracking, waitFor (status-poll join with timeout), and watcher poll loops.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { BackgroundTaskRegistry, MissingBackgroundTasksError } from '../BackgroundTaskRegistry.js';
 import { ActivityStream } from '../ActivityStream.js';
 import { ActivityEventType } from '../../types/index.js';
@@ -93,7 +93,7 @@ describe('BackgroundTaskRegistry', () => {
     const registry = new BackgroundTaskRegistry(fakeAgentManager(), fakeBashManager(), fakeStream());
     const task = registry.createWatcher({ description: 'ready', intervalMs: 1, timeoutMs: 100, watched: true, check: async () => true });
     const results = await registry.waitFor([task.id], { timeoutMs: 100, pollMs: 1 });
-    const now = vi.spyOn(Date, 'now').mockReturnValue(results[0].endTime! + 1000);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(results[0]!.endTime! + 1000);
     try {
       registry.clearWatched(task.id);
       registry.pruneWatchers(10);
@@ -134,7 +134,7 @@ describe('BackgroundTaskRegistry', () => {
     const registry = new BackgroundTaskRegistry(fakeAgentManager(), manager, fakeStream());
     expect(registry.get('verification')?.result).toBeNull();
     const results = await registry.waitFor(['verification'], { timeoutMs: 1000 });
-    expect(results[0].result).toBe('verification passed');
+    expect(results[0]!.result).toBe('verification passed');
     expect(registry.getResult('verification')?.result).toBe('verification passed');
     expect(() => manager.addProcess({ id: 'next', status: 'running' } as any)).toThrow();
     registry.acknowledgeResults(results);
@@ -215,7 +215,7 @@ describe('BackgroundTaskRegistry', () => {
     );
     const out = await reg.waitFor(['a1'], { timeoutMs: 1000, pollMs: 10 });
     expect(out).toHaveLength(1);
-    expect(out[0].status).toBe('done');
+    expect(out[0]!.status).toBe('done');
   });
 
   it('acknowledges settled agent results and clears their watched state', () => {
@@ -225,7 +225,7 @@ describe('BackgroundTaskRegistry', () => {
 
     reg.acknowledgeResults([{
       id: 'a1', kind: 'agent', label: 'audit', status: 'done', startTime: 1,
-      endTime: 2, result: 'complete', error: null, watched: true, blocksCompletion: true,
+      endTime: 2, result: 'complete', error: null, watched: true, blocksCompletion: true, resultPending: true,
     }]);
 
     expect(manager.acknowledgeCompletedResults).toHaveBeenCalledWith(['a1']);
@@ -248,10 +248,10 @@ describe('BackgroundTaskRegistry', () => {
   it('waitFor resolves when a running task settles', async () => {
     const agent = { id: 'a1', agentType: 'x', status: 'running', startTime: 1, endTime: null, result: null, error: null };
     const reg = new BackgroundTaskRegistry(fakeAgentManager([agent]), fakeBashManager(), fakeStream());
-    setTimeout(() => { agent.status = 'done'; agent.result = 'finished'; agent.endTime = 9; }, 30);
+    setTimeout(() => { Object.assign(agent, { status: 'done', result: 'finished', endTime: 9 }); }, 30);
     const out = await reg.waitFor(['a1'], { timeoutMs: 2000, pollMs: 10 });
-    expect(out[0].status).toBe('done');
-    expect(out[0].result).toBe('finished');
+    expect(out[0]!.status).toBe('done');
+    expect(out[0]!.result).toBe('finished');
   });
 
   it('returns as soon as a completion event arrives on any stream of the session', async () => {
@@ -261,7 +261,7 @@ describe('BackgroundTaskRegistry', () => {
     const waiting = reg.waitFor(['a1'], { timeoutMs: 60_000, pollMs: 60_000 });
     agent.status = 'done';
     stream.createScoped('child').emit({ id: 'a1', type: ActivityEventType.AGENT_BACKGROUND_COMPLETE, timestamp: 1, data: {} });
-    expect((await waiting)[0].status).toBe('done');
+    expect((await waiting)[0]!.status).toBe('done');
   });
 
   it('limits wait-all to the caller\'s own work', async () => {
@@ -278,7 +278,7 @@ describe('BackgroundTaskRegistry', () => {
       fakeStream(),
     );
     const out = await reg.waitFor(['a1'], { timeoutMs: 40, pollMs: 10 });
-    expect(out[0].status).toBe('running');
+    expect(out[0]!.status).toBe('running');
   });
 
   it('waitFor yields immediately when its caller is interrupted', async () => {
@@ -297,7 +297,7 @@ describe('BackgroundTaskRegistry', () => {
     controller.abort();
 
     const out = await waiting;
-    expect(out[0].status).toBe('running');
+    expect(out[0]!.status).toBe('running');
   });
 
   it('createWatcher resolves done when the predicate is satisfied and emits completion', async () => {
@@ -316,7 +316,7 @@ describe('BackgroundTaskRegistry', () => {
     expect(task.status).toBe('running');
 
     const out = await reg.waitFor([task.id], { timeoutMs: 2000, pollMs: 10 });
-    expect(out[0].status).toBe('done');
+    expect(out[0]!.status).toBe('done');
     expect(stream.emit).toHaveBeenCalled();
   });
 
@@ -327,7 +327,7 @@ describe('BackgroundTaskRegistry', () => {
       check: async () => false,
     });
     const out = await reg.waitFor([task.id], { timeoutMs: 1000, pollMs: 10 });
-    expect(out[0].status).toBe('error');
+    expect(out[0]!.status).toBe('error');
   });
 
   it('shutdown aborts a hung predicate and awaits watcher settlement', async () => {

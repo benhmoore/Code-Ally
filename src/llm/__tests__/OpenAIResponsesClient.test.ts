@@ -144,8 +144,8 @@ describe('OpenAIResponsesClient stateless replay', () => {
 
     expect(result.content).toBe('recovered');
     expect(create).toHaveBeenCalledTimes(2);
-    expect(create.mock.calls[0][0].input[0].content[1].type).toBe('input_image');
-    expect(create.mock.calls[1][0].input[0].content).toContain('does not support image input');
+    expect(create.mock.calls[0]![0].input[0].content[1].type).toBe('input_image');
+    expect(create.mock.calls[1]![0].input[0].content).toContain('does not support image input');
     expect(messages[0]?.images).toEqual(['data:image/png;base64,aW1hZ2U=']);
   });
 });

@@ -102,7 +102,7 @@ it('sends to the conversation in view, and an answer to the agent that asked', a
   await act(prompt => expect(prompt.submit('send', parsePrompt('hello'))).toBe(true));
   await act(prompt => prompt.instruct('do less', 'main-owner'));
   await act(prompt => prompt.instruct('do more', 'agent-one-owner'));
-  await act(prompt => prompt.wake('a task ended'));
+  await act(prompt => prompt.wake('a task ended', []));
   expect(sent).toEqual(['agent-one auto hello', 'main auto do less', 'agent-one auto do more', 'main internal a task ended']);
 });
 

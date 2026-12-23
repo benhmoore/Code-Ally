@@ -17,7 +17,7 @@ Node.js 22 or newer is required.
 npm run dev        # Development mode with watch
 npm run build      # Build the project
 npm test           # Run tests
-npm run type-check # TypeScript type checking
+npm run type-check # TypeScript type checking, tests included
 npm run lint       # ESLint, React hook safety, and a search for unused exports
 npm run check      # Full local validation suite
 ```

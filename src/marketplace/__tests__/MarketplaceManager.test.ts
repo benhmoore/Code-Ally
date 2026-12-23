@@ -153,9 +153,9 @@ describe('MarketplaceManager', () => {
       const result = await manager.listMarketplaces();
 
       expect(result).toHaveLength(1);
-      expect(result[0].name).toBe('list-mkt');
-      expect(result[0].owner).toBe('Test Org');
-      expect(result[0].plugins).toHaveLength(2);
+      expect(result[0]!.name).toBe('list-mkt');
+      expect(result[0]!.owner).toBe('Test Org');
+      expect(result[0]!.plugins).toHaveLength(2);
     });
   });
 
@@ -212,7 +212,7 @@ describe('MarketplaceManager', () => {
 
       const plugins = await manager.listAvailablePlugins('filter-one');
       expect(plugins).toHaveLength(1);
-      expect(plugins[0].name).toBe('plugin-a');
+      expect(plugins[0]!.name).toBe('plugin-a');
     });
   });
 

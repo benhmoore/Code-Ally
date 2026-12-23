@@ -72,7 +72,7 @@ describe('MemoryTool', () => {
       );
       expect(result.success).toBe(true);
       expect(result.action).toBe('saved');
-      expect((await service.recall({ name: 'use-npm' }))[0].body).toBe('npm only');
+      expect((await service.recall({ name: 'use-npm' }))[0]!.body).toBe('npm only');
     });
 
     it('updates an existing memory (action=updated)', async () => {

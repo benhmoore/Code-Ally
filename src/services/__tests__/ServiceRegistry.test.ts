@@ -12,6 +12,19 @@ import {
 } from '../ServiceRegistry.js';
 import { ServiceLifecycle, IService } from '@shared/index.js';
 
+/** The registry holding the services of this suite, whose names and types ServiceMap does not have. */
+interface TestRegistry {
+  registerInstance(name: string, instance: unknown): this;
+  registerSingleton(name: string, type: new (...args: any[]) => unknown, factory?: () => unknown, dependencies?: Record<string, string>): this;
+  registerTransient(name: string, type: new (...args: any[]) => unknown): this;
+  registerCleanup(name: string, cleanup: () => Promise<void>): void;
+  get(name: string): any;
+  getRequired(name: string): any;
+  hasService(name: string): boolean;
+  ensureServiceInitialized(name: string): Promise<void>;
+  shutdown(): Promise<void>;
+}
+
 // Test service classes
 class SimpleService {
   value = 'simple';
@@ -35,7 +48,7 @@ class ServiceImplementingIService implements IService {
 }
 
 describe('ServiceRegistry', () => {
-  let registry: ServiceRegistry;
+  let registry: TestRegistry;
 
   it('initializes and cleans every transient instance', async () => {
     registry.registerTransient('transient', ServiceImplementingIService);
@@ -73,10 +86,7 @@ describe('ServiceRegistry', () => {
   beforeEach(() => {
     // Create a fresh registry for each test
     ServiceRegistry['_instance'] = undefined;
-    registry = ServiceRegistry.getInstance();
-    // Clear any existing services
-    registry['_services'].clear();
-    registry['_descriptors'].clear();
+    registry = ServiceRegistry.getInstance() as unknown as TestRegistry;
   });
 
   describe('singleton pattern', () => {
@@ -316,7 +326,7 @@ describe('ServiceRegistry', () => {
   describe('ServiceDescriptor', () => {
     it('should create instance with no dependencies', () => {
       const descriptor = new ServiceDescriptor(SimpleService);
-      const instance = descriptor.createInstance(registry);
+      const instance = descriptor.createInstance(ServiceRegistry.getInstance());
 
       expect(instance).toBeInstanceOf(SimpleService);
     });
@@ -328,8 +338,8 @@ describe('ServiceRegistry', () => {
         ServiceLifecycle.SINGLETON
       );
 
-      const instance1 = descriptor.createInstance(registry);
-      const instance2 = descriptor.createInstance(registry);
+      const instance1 = descriptor.createInstance(ServiceRegistry.getInstance());
+      const instance2 = descriptor.createInstance(ServiceRegistry.getInstance());
 
       expect(instance1).toBe(instance2);
     });
@@ -341,8 +351,8 @@ describe('ServiceRegistry', () => {
         ServiceLifecycle.TRANSIENT
       );
 
-      const instance1 = descriptor.createInstance(registry);
-      const instance2 = descriptor.createInstance(registry);
+      const instance1 = descriptor.createInstance(ServiceRegistry.getInstance());
+      const instance2 = descriptor.createInstance(ServiceRegistry.getInstance());
 
       expect(instance1).not.toBe(instance2);
     });
@@ -357,14 +367,12 @@ describe('ServiceRegistry', () => {
   });
 
   describe('ScopedServiceRegistryProxy', () => {
-    let baseRegistry: ServiceRegistry;
-    let scopedRegistry: ScopedServiceRegistryProxy;
+    let baseRegistry: TestRegistry;
+    let scopedRegistry: TestRegistry & { clear(): void };
 
     beforeEach(() => {
-      baseRegistry = ServiceRegistry.getInstance();
-      baseRegistry['_services'].clear();
-      baseRegistry['_descriptors'].clear();
-      scopedRegistry = new ScopedServiceRegistryProxy(baseRegistry);
+      baseRegistry = registry;
+      scopedRegistry = new ScopedServiceRegistryProxy(ServiceRegistry.getInstance()) as unknown as TestRegistry & { clear(): void };
     });
 
     it('should register local overrides', () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { scoreSchemaReliability } from '../schemaReliabilityScoring.js';
 import type { LLMResponse } from '../../llm/ModelClient.js';
 const response = (name: string, args: Record<string, unknown>): LLMResponse => ({ role: 'assistant', content: '',
-  tool_calls: [{ id: 'call', function: { name, arguments: args } }],
+  tool_calls: [{ id: 'call', type: 'function', function: { name, arguments: args } }],
 });
 
 describe('schema reliability scoring', () => {

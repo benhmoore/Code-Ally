@@ -40,7 +40,7 @@ function setup(opts: { stablePromptPrefix?: boolean; setting?: Config['prompt_st
     await agent.sendMessage('go');
     const last = requests.at(-1)!;
     return {
-      system: last[0].content,
+      system: last[0]!.content,
       updates: last.filter(m => m.metadata?.promptContextUpdate).map(m => m.content),
     };
   };

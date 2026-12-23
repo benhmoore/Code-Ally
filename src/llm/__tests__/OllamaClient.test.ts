@@ -174,8 +174,8 @@ describe('OllamaClient', () => {
       const result = await client.send(messages, { stream: false, signal: new AbortController().signal });
 
       expect(result.tool_calls).toHaveLength(1);
-      expect(result.tool_calls![0].function.name).toBe('bash');
-      expect(result.tool_calls![0].function.arguments).toEqual({ command: 'ls -la' });
+      expect(result.tool_calls![0]!.function.name).toBe('bash');
+      expect(result.tool_calls![0]!.function.arguments).toEqual({ command: 'ls -la' });
     });
 
     it('should convert legacy function_call to tool_calls', async () => {
@@ -201,7 +201,7 @@ describe('OllamaClient', () => {
 
       expect(result.tool_calls).toBeDefined();
       expect(result.tool_calls).toHaveLength(1);
-      expect(result.tool_calls![0].function.name).toBe('bash');
+      expect(result.tool_calls![0]!.function.name).toBe('bash');
     });
 
     it('should include function definitions in request', async () => {
@@ -237,7 +237,7 @@ describe('OllamaClient', () => {
       await client.send(messages, { functions, stream: false, signal: new AbortController().signal });
 
       const callArgs = mockFetch.mock.calls[0];
-      const payload = JSON.parse(callArgs[1].body);
+      const payload = JSON.parse(callArgs![1].body);
 
       expect(payload.tools).toEqual(functions);
       expect(payload.tool_choice).toBe('auto');
@@ -574,7 +574,7 @@ describe('OllamaClient', () => {
 
       // Should have generated a unique id (always regenerated to prevent duplicates)
       expect(result.tool_calls).toBeDefined();
-      expect(result.tool_calls![0].id).toMatch(/^call-\d+-0-[a-z0-9]+$/);
+      expect(result.tool_calls![0]!.id).toMatch(/^call-\d+-0-[a-z0-9]+$/);
     });
 
     it('should parse string arguments in tool calls', async () => {
@@ -604,7 +604,7 @@ describe('OllamaClient', () => {
 
       const result = await client.send(messages, { stream: false, signal: new AbortController().signal });
 
-      expect(result.tool_calls![0].function.arguments).toEqual({ command: 'ls' });
+      expect(result.tool_calls![0]!.function.arguments).toEqual({ command: 'ls' });
     });
 
     it('should return error response on validation failure for continuation', async () => {
@@ -750,11 +750,11 @@ describe('OllamaClient', () => {
       // Both should have generated unique IDs
       expect(result1.tool_calls).toBeDefined();
       expect(result2.tool_calls).toBeDefined();
-      expect(result1.tool_calls![0].id).toMatch(/^call-\d+-0-[a-z0-9]+$/);
-      expect(result2.tool_calls![0].id).toMatch(/^call-\d+-0-[a-z0-9]+$/);
+      expect(result1.tool_calls![0]!.id).toMatch(/^call-\d+-0-[a-z0-9]+$/);
+      expect(result2.tool_calls![0]!.id).toMatch(/^call-\d+-0-[a-z0-9]+$/);
 
       // IDs must be different (the fix prevents duplicates)
-      expect(result1.tool_calls![0].id).not.toBe(result2.tool_calls![0].id);
+      expect(result1.tool_calls![0]!.id).not.toBe(result2.tool_calls![0]!.id);
     });
 
     it('should generate unique IDs for multiple tool calls in same response', async () => {
@@ -921,7 +921,7 @@ describe('OllamaClient', () => {
       expect(result.content).toBe('This is a response with a lot of content that spans multiple network packets');
       expect(result.tool_calls).toBeDefined();
       expect(result.tool_calls).toHaveLength(1);
-      expect(result.tool_calls![0].function.name).toBe('bash');
+      expect(result.tool_calls![0]!.function.name).toBe('bash');
     });
 
     it('should handle multiple complete JSON objects in one chunk', async () => {
@@ -1007,7 +1007,7 @@ describe('OllamaClient', () => {
       const options = { stream: false, signal: new AbortController().signal };
       const preview = client.previewRequest(messages, options);
       await client.send(messages, options);
-      const payload = JSON.parse(mockFetch.mock.calls[0][1].body);
+      const payload = JSON.parse(mockFetch.mock.calls[0]![1].body);
       expect(payload).toEqual(preview.payload);
       expect(payload.messages[0]).toEqual({ role: 'assistant', content: '', thinking: 'Keep actual reasoning', tool_calls: messages[0]!.tool_calls });
       expect(payload.messages[1]).toEqual({ role: 'tool', tool_name: 'read', tool_call_id: 'call', content: 'source' });
@@ -1027,7 +1027,7 @@ describe('OllamaClient', () => {
       await client.send(messages, { stream: false, signal: new AbortController().signal });
 
       const callArgs = mockFetch.mock.calls[0];
-      const payload = JSON.parse(callArgs[1].body);
+      const payload = JSON.parse(callArgs![1].body);
 
       expect(payload.model).toBe('qwen2.5-coder:32b');
       expect(payload.messages).toEqual(messages);
@@ -1056,7 +1056,7 @@ describe('OllamaClient', () => {
         signal: new AbortController().signal,
       });
 
-      const payload = JSON.parse(mockFetch.mock.calls[0][1].body);
+      const payload = JSON.parse(mockFetch.mock.calls[0]![1].body);
       expect(payload.options).not.toHaveProperty('temperature');
     });
 
@@ -1080,7 +1080,7 @@ describe('OllamaClient', () => {
           signal: new AbortController().signal,
         });
 
-        const payload = JSON.parse(mockFetch.mock.calls[0][1].body);
+        const payload = JSON.parse(mockFetch.mock.calls[0]![1].body);
         expect(payload.think).toBe('low');
         expect(payload).not.toHaveProperty('reasoning_effort');
       },
@@ -1126,7 +1126,7 @@ describe('OllamaClient', () => {
         },
       });
 
-      const payload = JSON.parse(mockFetch.mock.calls[0][1].body);
+      const payload = JSON.parse(mockFetch.mock.calls[0]![1].body);
       expect(payload.think).toBe(false);
       expect(payload.messages[0].role).toBe('system');
       expect(payload.messages[0].content).toContain('Use the exact property names');
@@ -1157,7 +1157,7 @@ describe('OllamaClient', () => {
         signal: new AbortController().signal,
       });
 
-      expect(JSON.parse(mockFetch.mock.calls[0][1].body).think).toBe(true);
+      expect(JSON.parse(mockFetch.mock.calls[0]![1].body).think).toBe(true);
     });
 
     it('sends late system reminders as user continuations without mutating history', async () => {
@@ -1181,7 +1181,7 @@ describe('OllamaClient', () => {
 
       await client.send(messages, { stream: false, signal: new AbortController().signal });
 
-      const payload = JSON.parse(mockFetch.mock.calls[0][1].body);
+      const payload = JSON.parse(mockFetch.mock.calls[0]![1].body);
       expect(payload.messages.map((message: Message) => message.role)).toEqual([
         'system',
         'user',
@@ -1213,7 +1213,7 @@ describe('OllamaClient', () => {
       await clientWithKeepAlive.send(messages, { stream: false, signal: new AbortController().signal });
 
       const callArgs = mockFetch.mock.calls[0];
-      const payload = JSON.parse(callArgs[1].body);
+      const payload = JSON.parse(callArgs![1].body);
 
       // Ollama reads keep_alive as a top-level field of /api/chat, not under options.
       expect(payload.keep_alive).toBe(600);

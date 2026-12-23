@@ -13,6 +13,11 @@ import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { AGENT_CONFIG } from '@config/constants.js';
 import { ActivityEventType } from '../../types/index.js';
+import type { Agent } from '../../agent/Agent.js';
+import type { ModelClient } from '../../llm/ModelClient.js';
+import type { PermissionManager } from '../../security/PermissionManager.js';
+import type { AgentPoolService } from '@services/AgentPoolService.js';
+import type { ConfigManager } from '@services/ConfigManager.js';
 import { ConfigurableModelClient } from '../../llm/ConfigurableModelClient.js';
 
 describe('AgentTool', () => {
@@ -102,11 +107,11 @@ describe('AgentTool', () => {
 
     // Register with correct service names
     registry.registerInstance('background_agent_manager', new BackgroundAgentManager());
-    registry.registerInstance('model_client', mockModelClient);
-    registry.registerInstance('tool_manager', mockToolManager);
-    registry.registerInstance('config_manager', mockConfigManager);
-    registry.registerInstance('permission_manager', mockPermissionManager);
-    registry.registerInstance('agent_pool', mockAgentPool);
+    registry.registerInstance('model_client', mockModelClient as unknown as ModelClient);
+    registry.registerInstance('tool_manager', mockToolManager as unknown as ToolManager);
+    registry.registerInstance('config_manager', mockConfigManager as unknown as ConfigManager);
+    registry.registerInstance('permission_manager', mockPermissionManager as unknown as PermissionManager);
+    registry.registerInstance('agent_pool', mockAgentPool as unknown as AgentPoolService);
 
     tool = new AgentTool(activityStream);
   });
@@ -159,7 +164,7 @@ describe('AgentTool', () => {
         getAgentDepth: vi.fn().mockReturnValue(AGENT_CONFIG.MAX_AGENT_DEPTH),
       };
 
-      registry.registerInstance('agent', mockParentAgent);
+      registry.registerInstance('agent', mockParentAgent as unknown as Agent);
 
       const result = await tool.execute({
         task_prompt: 'Test task at excessive depth',
@@ -178,7 +183,7 @@ describe('AgentTool', () => {
         getAgentDepth: vi.fn().mockReturnValue(0),
       };
 
-      registry.registerInstance('agent', mockRootAgent);
+      registry.registerInstance('agent', mockRootAgent as unknown as Agent);
 
       const result = await tool.execute({
         task_prompt: 'Test task at depth 1',
@@ -197,7 +202,7 @@ describe('AgentTool', () => {
         getAgentName: vi.fn().mockReturnValue('agent'),
       };
 
-      registry.registerInstance('agent', mockSubAgent);
+      registry.registerInstance('agent', mockSubAgent as unknown as Agent);
 
       const result = await tool.execute({
         task_prompt: 'Sub-agent attempting to delegate',
@@ -378,7 +383,6 @@ describe('AgentTool', () => {
       }, 'test-call-id');
 
       const startEvents = events.filter((e) => e.type === 'agent_start');
-      const endEvents = events.filter((e) => e.type === 'agent_end');
 
       expect(startEvents.length).toBeGreaterThan(0);
       await registry.get('background_agent_manager')!.listTasks()[0]!.promise;
@@ -540,7 +544,7 @@ describe('AgentTool', () => {
           agentId: 'empty-agent-id',
           release: async () => {},
         }),
-      });
+      } as unknown as AgentPoolService);
 
       const result = await tool.execute({
         task_prompt: 'Task that produces no output',

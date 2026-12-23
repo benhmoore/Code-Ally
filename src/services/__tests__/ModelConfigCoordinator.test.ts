@@ -72,7 +72,7 @@ describe('ModelConfigCoordinator', () => {
             await new Promise<void>(resolve => {
               finishOld = resolve;
             });
-          persisted = model;
+          persisted = model!;
         }),
       });
       const first = makeCoordinator(config);

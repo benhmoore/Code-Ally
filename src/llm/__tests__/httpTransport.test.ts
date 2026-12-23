@@ -3,7 +3,6 @@ import {
   classifyHttpError,
   createHttpResponseError,
   HttpResponseError,
-  RetryDeadlineExceededError,
   isStreamTimeoutError,
   readResponseTextWithTimeout,
   readWithTimeout,

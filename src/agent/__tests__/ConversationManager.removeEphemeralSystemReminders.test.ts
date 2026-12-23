@@ -11,7 +11,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ConversationManager } from '../ConversationManager.js';
 import { Message } from '../../types/index.js';
-import { SYSTEM_REMINDER } from '../../config/constants.js';
 
 describe('ConversationManager.removeEphemeralSystemReminders', () => {
   let manager: ConversationManager;
@@ -41,7 +40,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
 
       expect(removed).toBe(1);
       expect(manager.getMessageCount()).toBe(1);
-      expect(manager.getMessages()[0].role).toBe('user');
+      expect(manager.getMessages()[0]!.role).toBe('user');
     });
 
     it('should keep persistent standalone system messages', () => {
@@ -52,8 +51,8 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
 
       expect(removed).toBe(0);
       expect(manager.getMessageCount()).toBe(2);
-      expect(manager.getMessages()[0].role).toBe('system');
-      expect(manager.getMessages()[0].content).toContain('persist="true"');
+      expect(manager.getMessages()[0]!.role).toBe('system');
+      expect(manager.getMessages()[0]!.content).toContain('persist="true"');
     });
 
     it('should strip ephemeral tags from tool results', () => {
@@ -69,8 +68,8 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).toBe('Success');
-      expect(manager.getMessages()[0].content).not.toContain('<system-reminder>');
+      expect(manager.getMessages()[0]!.content).toBe('Success');
+      expect(manager.getMessages()[0]!.content).not.toContain('<system-reminder>');
     });
 
     it('should keep persistent tags in tool results', () => {
@@ -86,8 +85,8 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('<system-reminder persist="true">');
-      expect(manager.getMessages()[0].content).toContain('Important context');
+      expect(manager.getMessages()[0]!.content).toContain('<system-reminder persist="true">');
+      expect(manager.getMessages()[0]!.content).toContain('Important context');
     });
 
     it('should return accurate count of removals', () => {
@@ -121,7 +120,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Important');
+      expect(manager.getMessages()[0]!.content).toContain('Important');
     });
 
     it('should handle case variations - persist="TRUE"', () => {
@@ -130,7 +129,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Keep this');
+      expect(manager.getMessages()[0]!.content).toContain('Keep this');
     });
 
     it('should handle case variations - persist="True"', () => {
@@ -139,7 +138,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Keep this');
+      expect(manager.getMessages()[0]!.content).toContain('Keep this');
     });
 
     it('should handle case variations - persist="tRuE"', () => {
@@ -148,7 +147,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Keep this');
+      expect(manager.getMessages()[0]!.content).toContain('Keep this');
     });
 
     it('should handle extra whitespace - persist = "true"', () => {
@@ -157,7 +156,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Keep this');
+      expect(manager.getMessages()[0]!.content).toContain('Keep this');
     });
 
     it('should handle extra whitespace - persist  =  "true"', () => {
@@ -166,7 +165,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Keep this');
+      expect(manager.getMessages()[0]!.content).toContain('Keep this');
     });
 
     it('should handle single quotes - persist=\'true\'', () => {
@@ -175,7 +174,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Keep this');
+      expect(manager.getMessages()[0]!.content).toContain('Keep this');
     });
   });
 
@@ -191,8 +190,8 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1); // Counts as 1 tool result modified
-      expect(manager.getMessages()[0].content).toBe('Success');
-      expect(manager.getMessages()[0].content).not.toContain('<system-reminder>');
+      expect(manager.getMessages()[0]!.content).toBe('Success');
+      expect(manager.getMessages()[0]!.content).not.toContain('<system-reminder>');
     });
 
     it('should handle mixed persistent and ephemeral tags in same tool result', () => {
@@ -206,7 +205,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      const content = manager.getMessages()[0].content;
+      const content = manager.getMessages()[0]!.content;
       expect(content).toContain('<system-reminder persist="true">Persistent</system-reminder>');
       expect(content).not.toContain('Ephemeral');
     });
@@ -220,8 +219,8 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Ephemeral part');
-      expect(manager.getMessages()[0].content).toContain('Persistent part');
+      expect(manager.getMessages()[0]!.content).toContain('Ephemeral part');
+      expect(manager.getMessages()[0]!.content).toContain('Persistent part');
     });
 
     it('should remove standalone message if ALL tags are ephemeral', () => {
@@ -246,7 +245,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).toBe('');
+      expect(manager.getMessages()[0]!.content).toBe('');
     });
 
     it('should handle multi-line reminder content', () => {
@@ -260,7 +259,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).toBe('Output');
+      expect(manager.getMessages()[0]!.content).toBe('Output');
     });
 
     it('should handle special characters in content', () => {
@@ -274,7 +273,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).toBe('OK');
+      expect(manager.getMessages()[0]!.content).toBe('OK');
     });
 
     it('should trim excessive blank lines after removal', () => {
@@ -288,7 +287,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      const content = manager.getMessages()[0].content;
+      const content = manager.getMessages()[0]!.content;
       // Should reduce 3+ consecutive newlines to 2
       expect(content).not.toContain('\n\n\n');
       expect(content).toContain('Line 1');
@@ -307,7 +306,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
 
       // Should not remove malformed tags (avoid data corruption)
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('<system-reminder>Unclosed tag');
+      expect(manager.getMessages()[0]!.content).toContain('<system-reminder>Unclosed tag');
     });
   });
 
@@ -339,7 +338,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
 
       expect(removed).toBe(1);
       expect(manager.getMessageCount()).toBe(1); // Message still exists
-      expect(manager.getMessages()[0].content).toBe('Result');
+      expect(manager.getMessages()[0]!.content).toBe('Result');
     });
 
     it('should not modify assistant messages', () => {
@@ -348,7 +347,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toBe('Let me help with that.');
+      expect(manager.getMessages()[0]!.content).toBe('Let me help with that.');
     });
 
     it('should not modify messages without reminder tags', () => {
@@ -405,7 +404,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).toBe('Output');
+      expect(manager.getMessages()[0]!.content).toBe('Output');
     });
 
     it('should use pre-check optimization to skip messages without tags', () => {
@@ -504,7 +503,7 @@ describe('ConversationManager.removeEphemeralSystemReminders', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      const content = manager.getMessages()[0].content;
+      const content = manager.getMessages()[0]!.content;
       expect(content).toContain('Middle content');
       expect(content).toContain('More content');
       expect(content).toContain('<system-reminder persist="true">Important</system-reminder>');

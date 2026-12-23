@@ -4,7 +4,6 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommandHandler } from '@agent/CommandHandler.js';
-import { PERMISSION_MESSAGES } from '@config/constants.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ConversationInputQueue } from '@services/ConversationInputQueue.js';
 import type { ConversationRoute } from '@services/ConversationRoute.js';

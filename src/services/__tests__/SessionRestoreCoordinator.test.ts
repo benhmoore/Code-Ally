@@ -22,7 +22,7 @@ vi.mock('../Logger.js', () => ({
 }));
 
 function makeSessionInfo(name: string): SessionInfo {
-  return { name, messageCount: 2 } as SessionInfo;
+  return { name, messageCount: 2 } as unknown as SessionInfo;
 }
 
 function makeSessionManager(overrides: Partial<RestorableSessionManager> = {}): RestorableSessionManager & {
@@ -92,7 +92,7 @@ describe('SessionRestoreCoordinator', () => {
   describe('restoreSession', () => {
     it('switches, replays the session and rebinds patches in order', async () => {
       const order: string[] = [];
-      const sessionData = { messages: [{ role: 'user', content: 'hi' }] };
+      const sessionData = { messages: [{ role: 'user' as const, content: 'hi' }] };
       const sessionManager = makeSessionManager({
         setCurrentSession: vi.fn(() => {
           order.push('switch');

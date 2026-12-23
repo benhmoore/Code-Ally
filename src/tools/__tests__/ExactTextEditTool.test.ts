@@ -361,7 +361,7 @@ describe('prepared exact editor lifecycle and publication', () => {
     const input = { file_path: file, old_text: 'beta', new_text: 'BETA' };
     reads.trackRead(file, 2, 2);
     const decode = (tool as any).decodeSource.bind(tool);
-    vi.spyOn(tool as any, 'decodeSource').mockImplementationOnce((bytes: Uint8Array) => {
+    vi.spyOn(tool as any, 'decodeSource').mockImplementationOnce(bytes => {
       input.new_text = 'not the proposed replacement';
       return decode(bytes);
     });

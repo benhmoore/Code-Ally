@@ -61,7 +61,7 @@ describe('live provider transport changes', () => {
   });
 
   it('updates credentials on the actual wire and clears them when requested', async () => {
-    const fetchMock = vi.fn(
+    const fetchMock = vi.fn<typeof fetch>(
       async () => new Response(JSON.stringify({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] }))
     );
     vi.stubGlobal('fetch', fetchMock);

@@ -139,8 +139,8 @@ describe('PluginManager', () => {
       const plugins = pluginManager.getInstalledPlugins();
 
       expect(plugins).toHaveLength(1);
-      expect(plugins[0].pluginName).toBe('test-plugin');
-      expect(plugins[0].pluginKey).toBe('test-plugin@test-mkt');
+      expect(plugins[0]!.pluginName).toBe('test-plugin');
+      expect(plugins[0]!.pluginKey).toBe('test-plugin@test-mkt');
     });
 
     it('returns only enabled plugins', async () => {
@@ -208,9 +208,9 @@ describe('PluginManager', () => {
       const hooksConfig = await pluginManager.getPluginHooksConfig(result.installPath);
 
       expect(hooksConfig).not.toBeNull();
-      const hook = hooksConfig!.PreToolUse![0].hooks[0];
-      expect(hook.command).toBe(join(result.installPath, 'hooks', 'guard.sh'));
-      expect(hook.timeout).toBe(5);
+      const hook = hooksConfig!.PreToolUse![0]!.hooks[0];
+      expect(hook!.command).toBe(join(result.installPath, 'hooks', 'guard.sh'));
+      expect(hook!.timeout).toBe(5);
     });
 
     it('returns null for a plugin without hooks/hooks.json', async () => {

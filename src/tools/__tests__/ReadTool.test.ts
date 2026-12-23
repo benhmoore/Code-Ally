@@ -76,7 +76,7 @@ describe('ReadTool', () => {
         contextWindow: 16_384, estimatedInput: 0, outputReserve: 2_048, safetyReserve: 819,
         triggerBudget: 13_107, targetBudget: 10_800, fixedOverhead: 3_450, requestOnlyOverhead: 0,
         usableBudget: 9_657, domainBudget: 5_794, retainedTailBudget: 3_476, checkpointBudget: 2_318,
-        maxToolResultTokens: 40, shouldCompact: false,
+        maxToolResultTokens: 40, maxToolBatchTokens: 40, shouldCompact: false,
       });
       const cache = vi.spyOn(registry.get('read_cache')!, 'record');
       const result = await readTool.execute(
@@ -259,7 +259,7 @@ describe('ReadTool', () => {
       expect(firstSlice.success).toBe(true);
       expect(firstSlice.content).toContain('[Showing columns 0-200');
       expect(firstSlice.content).toContain('{"payload":"');
-      expect(firstSlice.content.length).toBeLessThan(500);
+      expect(firstSlice.content!.length).toBeLessThan(500);
 
       const secondSlice = await readTool.execute({
         file_path: longLineFile,
@@ -480,7 +480,7 @@ describe('ReadTool', () => {
         contextWindow: 16_384, estimatedInput: 0, outputReserve: 2_048, safetyReserve: 819,
         triggerBudget: 13_107, targetBudget: 10_800, fixedOverhead: 7_400, requestOnlyOverhead: 0, usableBudget: 5_707,
         domainBudget: 3_424, retainedTailBudget: 2_054, checkpointBudget: 1_370,
-        maxToolResultTokens: 2_054, shouldCompact: false,
+        maxToolResultTokens: 2_054, maxToolBatchTokens: 2_054, shouldCompact: false,
       });
 
       // The same line is refused with actionable guidance under the tighter
@@ -505,7 +505,7 @@ describe('ReadTool', () => {
         contextWindow: 16_384, estimatedInput: 0, outputReserve: 2_048, safetyReserve: 819,
         triggerBudget: 13_107, targetBudget: 10_800, fixedOverhead: 3_450, requestOnlyOverhead: 0, usableBudget: 9_657,
         domainBudget: 5_794, retainedTailBudget: 3_476, checkpointBudget: 2_318,
-        maxToolResultTokens: 1_738, shouldCompact: false,
+        maxToolResultTokens: 1_738, maxToolBatchTokens: 1_738, shouldCompact: false,
       });
 
       const bigFile = path.join(tempDir, 'big.js');

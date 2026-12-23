@@ -52,14 +52,14 @@ describe('fleet conversation ownership', () => {
     expect(child.getSession().setToolCallsExpanded).toHaveBeenCalledWith(true);
     expect(main.getSession().setToolCallsExpanded).not.toHaveBeenCalled();
     tasks = [{ id: 'task', subAgent: child, status: 'done', completedView: completed, completedTokens: 12 }] as BackgroundAgentTask[];
-    stream.emit({ id: 'done', type: ActivityEventType.AGENT_BACKGROUND_COMPLETE, timestamp: Date.now() });
+    stream.emit({ id: 'done', type: ActivityEventType.AGENT_BACKGROUND_COMPLETE, timestamp: Date.now(), data: {} });
     await vi.waitFor(() => expect(fleet.completedChild).toBe(true));
     expect(fleet.conversationControls).toBeUndefined();
     expect(fleet.conversationSource.getSnapshot()).toBe(completed);
     child.getSession = () => main.getSession(); // Pool reuse must not change the selected history.
     expect(fleet.conversationSource.getSnapshot()).toBe(completed);
     tasks = [];
-    stream.emit({ id: 'removed', type: ActivityEventType.AGENT_BACKGROUND_COMPLETE, timestamp: Date.now() });
+    stream.emit({ id: 'removed', type: ActivityEventType.AGENT_BACKGROUND_COMPLETE, timestamp: Date.now(), data: {} });
     await vi.waitFor(() => expect(fleet.isChildSelected).toBe(false));
     expect(fleet.conversationSource).toBe(main.getSession());
   });
@@ -82,7 +82,7 @@ describe('fleet conversation ownership', () => {
     expect(notify).toHaveBeenLastCalledWith('Moved 2 commands to the background');
     expect(fleet.isChildSelected).toBe(true);
     task.status='done';
-    stream.emit({id:'complete',type:ActivityEventType.AGENT_BACKGROUND_COMPLETE,timestamp:Date.now()});
+    stream.emit({id:'complete',type:ActivityEventType.AGENT_BACKGROUND_COMPLETE,timestamp: Date.now(), data: {} });
     await vi.waitFor(()=>expect(fleet.completedChild).toBe(true));
     fleet.handleBackgroundCommand();
     expect(backgroundForeground).toHaveBeenCalledOnce();
@@ -134,7 +134,7 @@ describe('the list of agents', () => {
     const press = mount(<ActivityProvider activityStream={stream}><Harness/><Owner scope="app"/></ActivityProvider>);
     const change = (update: () => void) => {
       update();
-      stream.emit({ id: 'change', type: ActivityEventType.AGENT_END, timestamp: Date.now() });
+      stream.emit({ id: 'change', type: ActivityEventType.AGENT_END, timestamp: Date.now(), data: {} });
     };
     const open = async () => { await press(); seen.fleet.handleEnterFleet(); await press(); };
     return { press, open, seen, cancelTask, change };

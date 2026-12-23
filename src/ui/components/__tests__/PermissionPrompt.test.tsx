@@ -55,7 +55,7 @@ function mount(request: PermissionRequest, modelClient?: ModelClient, columns = 
   );
   const instance = render(
     tree(request),
-    { stdout, stdin, debug: true, patchConsole: false, exitOnCtrlC: false }
+    { stdout: stdout as unknown as NodeJS.WriteStream, stdin, debug: true, patchConsole: false, exitOnCtrlC: false }
   );
   mounted.push(instance);
   const frame = () => stripAnsi(stdout.frames.findLast(value => value.trim()) ?? '');
@@ -160,7 +160,7 @@ describe('permission operation inspection', () => {
     const send = vi.fn<ModelClient['send']>();
     const f = mount({ ...base, requestId: 'reviewed',
       explanation: { text: 'Run the project tests.', mayMakeChanges: true },
-    }, { send } as ModelClient, 100, 24);
+    }, { send } as unknown as ModelClient, 100, 24);
     await vi.waitFor(() => expect(f.frame()).toContain('Run the project tests.'));
     expect(f.frame()).toContain('May make changes');
     expect(send).not.toHaveBeenCalled();
@@ -220,7 +220,7 @@ describe('permission operation inspection', () => {
               <KeyScope scope="request">
                 <PermissionPrompt
                   request={{ ...base, requestId: 'compact', command: 'npm test &&\nnpm run lint &&\nnpm run build', arguments: { working_dir: '/project' } }}
-                  modelClient={{ send } as ModelClient}
+                  modelClient={{ send } as unknown as ModelClient}
                   permissionMode="manual"
                   onAnswer={() => {}}
                 />
@@ -231,7 +231,7 @@ describe('permission operation inspection', () => {
           <Text>history</Text>
         </BottomAlignedLayout>
       </TerminalContext.Provider>,
-      { stdout, stdin, debug: true, patchConsole: false, exitOnCtrlC: false }
+      { stdout: stdout as unknown as NodeJS.WriteStream, stdin, debug: true, patchConsole: false, exitOnCtrlC: false }
     );
     mounted.push(instance);
     await vi.waitFor(() => {
@@ -267,7 +267,7 @@ describe('permission operation inspection', () => {
       </TerminalContext.Provider>
     );
     const instance = render(tree(initial, 'manual'), {
-      stdout,
+      stdout: stdout as unknown as NodeJS.WriteStream,
       stdin: new Input(),
       debug: true,
       patchConsole: false,
@@ -300,7 +300,7 @@ describe('command explanation', () => {
       command: 'df -h /; sudo -n du -xsh /Users/*',
       arguments: { working_dir: '/project', timeout: 120 },
     };
-    const f = mount(request, { send } as ModelClient, 100, 24);
+    const f = mount(request, { send } as unknown as ModelClient, 100, 24);
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(f.frame()).toContain(request.command);
@@ -332,7 +332,7 @@ describe('command explanation', () => {
     const response = Promise.withResolvers<LLMResponse>();
     const send = vi.fn<ModelClient['send']>().mockReturnValue(response.promise);
     const command = 'mkdir -p reports && cp summary.txt reports/today.txt';
-    const f = mount({ ...base, requestId: 'write', command }, { send } as ModelClient, 100, 24);
+    const f = mount({ ...base, requestId: 'write', command }, { send } as unknown as ModelClient, 100, 24);
     await vi.waitFor(() => expect(f.frame()).toContain('Summarizing…'));
     const fixedRows = () => {
       const lines = f.frame().split('\n');
@@ -354,7 +354,7 @@ describe('command explanation', () => {
     const send = vi.fn<ModelClient['send']>().mockReturnValueOnce(response.promise).mockResolvedValue({
       role: 'assistant', content: '{"summary":"Show Git status.","effect":"read_only"}',
     });
-    const f = mount({ ...base, requestId: 'old' }, { send } as ModelClient, 100, 24);
+    const f = mount({ ...base, requestId: 'old' }, { send } as unknown as ModelClient, 100, 24);
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
 
     f.rerender({ ...base, requestId: 'next', command: 'git status' });

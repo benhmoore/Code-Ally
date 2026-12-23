@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ToolValidator, ValidationResult } from '../ToolValidator.js';
+import { ToolValidator } from '../ToolValidator.js';
 import { BaseTool } from '../BaseTool.js';
 import { ReadTool } from '../ReadTool.js';
 import { BashTool } from '../BashTool.js';
@@ -16,7 +16,11 @@ import { ActivityStream } from '@services/ActivityStream.js';
 class MockTool extends BaseTool {
   readonly name = 'mock';
   readonly description = 'Mock tool for testing';
-  readonly requiresConfirmation = false;
+  readonly capabilities = [];
+
+  getFunctionDefinition(): FunctionDefinition {
+    return { type: 'function', function: { name: this.name, description: this.description, parameters: { type: 'object', properties: {} } } };
+  }
 
   protected async executeImpl(_args: any): Promise<ToolResult> {
     return { success: true, error: '' };

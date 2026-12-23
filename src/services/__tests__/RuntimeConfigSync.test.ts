@@ -4,6 +4,9 @@ import { TokenManager } from '../../agent/TokenManager.js';
 import { ServiceRegistry } from '../ServiceRegistry.js';
 import { applyRuntimeConfigUpdates } from '../RuntimeConfigSync.js';
 import { ModelCapabilitiesIndex } from '../ModelCapabilitiesIndex.js';
+import type { Agent } from '../../agent/Agent.js';
+import type { ModelClient } from '../../llm/ModelClient.js';
+import type { ConfigManager } from '../ConfigManager.js';
 import type { Config } from '../../types/index.js';
 
 describe('applyRuntimeConfigUpdates', () => {
@@ -21,7 +24,7 @@ describe('applyRuntimeConfigUpdates', () => {
     };
     registry.registerInstance('config_manager', {
       getConfig: () => ({ ...config }),
-    });
+    } as unknown as ConfigManager);
   });
 
   afterEach(async () => {
@@ -40,7 +43,7 @@ describe('applyRuntimeConfigUpdates', () => {
       getTokenManager: vi.fn(() => tokenManager),
     };
 
-    registry.registerInstance('agent', activeAgent);
+    registry.registerInstance('agent', activeAgent as unknown as Agent);
 
     applyRuntimeConfigUpdates(registry, { context_size: 524288 });
 
@@ -69,8 +72,8 @@ describe('applyRuntimeConfigUpdates', () => {
       endpoint: 'http://localhost:9999',
     };
 
-    registry.registerInstance('model_client', mainClient);
-    registry.registerInstance('service_model_client', serviceClient);
+    registry.registerInstance('model_client', mainClient as unknown as ModelClient);
+    registry.registerInstance('service_model_client', serviceClient as unknown as ModelClient);
     vi.spyOn(ModelCapabilitiesIndex.getInstance(), 'getCapabilities').mockReturnValue({
       supportsTools: true,
       supportsImages: false,

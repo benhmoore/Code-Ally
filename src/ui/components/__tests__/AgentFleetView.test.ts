@@ -12,6 +12,10 @@ function agent(overrides: Partial<BackgroundAgentInfo> = {}): BackgroundAgentInf
     startTime: 1,
     endTime: null,
     tokens: 0,
+    subAgent: {} as BackgroundAgentInfo['subAgent'],
+    completedView: undefined,
+    completedModel: undefined,
+    inputQueue: undefined,
     ...overrides,
   };
 }

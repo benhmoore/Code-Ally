@@ -4,7 +4,7 @@
  * Tests session persistence, CRUD operations, cleanup, and metadata management
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -15,7 +15,6 @@ import { markRecord } from '@utils/conversationMarks.js';
 describe('SessionManager', () => {
   let tempDir: string;
   let sessionManager: SessionManager;
-  let originalSessionsDir: string;
 
   beforeEach(async () => {
     // Create a temporary directory for test sessions
@@ -165,7 +164,7 @@ describe('SessionManager', () => {
 
   describe('loadSession', () => {
     it('should load existing session', async () => {
-      const sessionName = await sessionManager.createSession('load-test');
+      await sessionManager.createSession('load-test');
       const session = await sessionManager.loadSession('load-test');
 
       expect(session).not.toBeNull();
@@ -437,10 +436,10 @@ describe('SessionManager', () => {
       const infos = await sessionManager.getSessionsInfo();
 
       expect(infos.length).toBe(2);
-      expect(infos[0].session_id).toBeDefined();
-      expect(infos[0].display_name).toBeDefined();
-      expect(infos[0].last_modified_timestamp).toBeDefined();
-      expect(infos[0].message_count).toBeGreaterThanOrEqual(0);
+      expect(infos[0]!.session_id).toBeDefined();
+      expect(infos[0]!.display_name).toBeDefined();
+      expect(infos[0]!.last_modified_timestamp).toBeDefined();
+      expect(infos[0]!.message_count).toBeGreaterThanOrEqual(0);
     });
 
     it('uses submitted requests for session names and previews without internal deliveries', async () => {
@@ -554,8 +553,8 @@ describe('SessionManager', () => {
 
       const infos = await sessionManager.getSessionsInfo();
 
-      expect(infos[0].session_id).toBe('new');
-      expect(infos[2].session_id).toBe('old');
+      expect(infos[0]!.session_id).toBe('new');
+      expect(infos[2]!.session_id).toBe('old');
     });
   });
 
@@ -853,7 +852,7 @@ describe('SessionManager', () => {
       sessionManager.updateMetadata(sessionName, { title: 'Concurrent title' }),
       sessionManager.updateSession(sessionName, { active_plugins: ['example'] }),
       sessionManager.setTodos([
-        { id: 'todo-1', content: 'Preserved todo', status: 'pending' as const },
+        { id: 'todo-1', task: 'Preserved todo', status: 'pending' as const },
       ], sessionName),
     ]);
     await sessionManager.forceSave();
@@ -862,26 +861,26 @@ describe('SessionManager', () => {
     expect(saved?.messages).toEqual(messages);
     expect(saved?.metadata?.title).toBe('Concurrent title');
     expect(saved?.active_plugins).toEqual(['example']);
-    expect(saved?.todos?.[0]?.content).toBe('Preserved todo');
+    expect(saved?.todos?.[0]?.task).toBe('Preserved todo');
     expect(saved?.additional_directories).toEqual(['/extra']);
   });
 
   it('owns admitted autosave messages and metadata independently of caller mutation', async () => {
     const name = await sessionManager.createSession('snapshot-ownership');
     sessionManager.setCurrentSession(name);
-    const messages: Message[] = [{ role: 'user', content: 'admitted message', metadata: { label: 'original' } }];
-    const todos = [{ id: 't1', content: 'admitted todo', status: 'pending' as const }];
+    const messages: Message[] = [{ role: 'user', content: 'admitted message', metadata: { submittedContent: 'original' } }];
+    const todos = [{ id: 't1', task: 'admitted todo', status: 'pending' as const }];
     const directories = ['/admitted'];
     expect(await sessionManager.autoSave(messages, todos, undefined, directories)).toBe(true);
     messages[0]!.content = 'later mutation';
-    messages[0]!.metadata!.label = 'later metadata';
-    todos[0]!.content = 'later todo';
+    messages[0]!.metadata!.submittedContent = 'later metadata';
+    todos[0]!.task = 'later todo';
     directories.push('/later');
     await sessionManager.forceSave();
     const saved = await sessionManager.loadSession(name);
     expect(saved?.messages[0]?.content).toBe('admitted message');
-    expect(saved?.messages[0]?.metadata?.label).toBe('original');
-    expect(saved?.todos?.[0]?.content).toBe('admitted todo');
+    expect(saved?.messages[0]?.metadata?.submittedContent).toBe('original');
+    expect(saved?.todos?.[0]?.task).toBe('admitted todo');
     expect(saved?.additional_directories).toEqual(['/admitted']);
   });
 

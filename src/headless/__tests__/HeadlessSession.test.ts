@@ -44,7 +44,7 @@ const VERDICT = {
 /** A model reply that calls the structured-output tool with `payload`. */
 function structuredCall(payload: unknown): LLMResponse {
   return {
-    content: '',
+    role: 'assistant' as const, content: '',
     tool_calls: [{
       id: 'call-structured',
       type: 'function',
@@ -133,7 +133,7 @@ describe('HeadlessSession', () => {
       send: vi.fn(async (_messages: readonly Message[], options: SendOptions): Promise<LLMResponse> => {
         const reply = replies.shift() ?? 'Mock response';
         if (typeof reply === 'function') return reply(options.signal);
-        return { content: reply, tool_calls: [], interrupted: false };
+        return { role: 'assistant' as const, content: reply, tool_calls: [], interrupted: false };
       }),
       close: vi.fn(),
       cancel: vi.fn(),
@@ -233,13 +233,13 @@ describe('HeadlessSession', () => {
       });
       activityStream.emit({
         id: 'group-1', type: ActivityEventType.TOOL_CALL_START, timestamp: Date.now(),
-        data: { groupExecution: true, toolCount: 1 },
+        data: { toolName: 'read', groupExecution: true },
       });
       activityStream.emit({
         id: 'call-1', type: ActivityEventType.TOOL_CALL_END, timestamp: Date.now(),
         data: { success: true, toolName: 'bash', output: 'src' },
       });
-      return { content: 'Listed.', tool_calls: [], interrupted: false };
+      return { role: 'assistant' as const, content: 'Listed.', tool_calls: [], interrupted: false };
     }];
 
     await (await session({ once: 'list files', outputFormat: 'stream-json', sessionId: 'run-2' },
@@ -280,7 +280,7 @@ describe('HeadlessSession', () => {
     const stdin = new PassThrough();
     const interject = vi.spyOn(agent, 'addUserInterjection');
     replies = [signal => new Promise<LLMResponse>(resolve => {
-      signal.addEventListener('abort', () => resolve({ content: '', tool_calls: [], interrupted: true }), { once: true });
+      signal.addEventListener('abort', () => resolve({ role: 'assistant' as const, content: '', tool_calls: [], interrupted: true }), { once: true });
     })];
     const run = (await session({ once: 'start', inputFormat: 'stream-json', outputFormat: 'stream-json' },
       { stdin, stdout: out.stream })).run();
@@ -300,7 +300,7 @@ describe('HeadlessSession', () => {
     const manager = sessionManagerStub();
     vi.mocked(manager.sessionExists).mockResolvedValue(true);
     const call: Message = { id: 'call', role: 'assistant', content: '', tool_calls: [
-      { id: 'lost', type: 'function', function: { name: 'read', arguments: '{}' } },
+      { id: 'lost', type: 'function', function: { name: 'read', arguments: {} } },
     ] };
     vi.mocked(manager.getSessionData).mockResolvedValue({ messages: [call],
       transcript: [{ id: 'history', role: 'user', content: 'Earlier objective' }, call],
@@ -318,7 +318,7 @@ describe('HeadlessSession', () => {
   it('shutdown waits for the session-owned publication after model work ends', async () => {
     const manager = sessionManagerStub();
     let release!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; });
+    const held = new Promise<boolean>(resolve => { release = () => resolve(true); });
     vi.mocked(manager.saveSession).mockImplementationOnce(() => held);
     const out = collector();
     const running = (await session({ once: 'one', outputFormat: 'json', sessionId: 'closing' },
@@ -341,7 +341,7 @@ describe('HeadlessSession', () => {
     const interject = vi.spyOn(agent, 'addUserInterjection');
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    replies = [async () => { await held; return { content: 'Done.', tool_calls: [], interrupted: false }; }];
+    replies = [async () => { await held; return { role: 'assistant' as const, content: 'Done.', tool_calls: [], interrupted: false }; }];
 
     const run = (await session({ once: 'start', inputFormat: 'stream-json', outputFormat: 'stream-json' },
       { stdin, stdout: out.stream })).run();
@@ -361,7 +361,7 @@ describe('HeadlessSession', () => {
     const stdin = new PassThrough();
     const manager = sessionManagerStub();
     let release!: () => void;
-    const saving = new Promise<void>(resolve => { release = resolve; });
+    const saving = new Promise<boolean>(resolve => { release = () => resolve(true); });
     vi.mocked(manager.saveSession).mockImplementationOnce(() => saving);
     const interject = vi.spyOn(agent, 'addUserInterjection');
     replies = ['First.', 'Second.', 'Third.'];
@@ -390,12 +390,12 @@ describe('HeadlessSession', () => {
     const stdin = new PassThrough();
     const manager = sessionManagerStub();
     let release!: () => void;
-    const saving = new Promise<void>(resolve => { release = resolve; });
+    const saving = new Promise<boolean>(resolve => { release = () => resolve(true); });
     vi.mocked(manager.saveSession).mockImplementationOnce(() => saving);
     const interrupt = vi.spyOn(agent, 'interrupt');
     replies = interrupted ? [signal => new Promise<LLMResponse>(resolve => {
       signal.addEventListener('abort', () =>
-        resolve({ content: '', tool_calls: [], interrupted: true }), { once: true });
+        resolve({ role: 'assistant' as const, content: '', tool_calls: [], interrupted: true }), { once: true });
     })] : ['Done.'];
     const run = (await session({
       once: 'one', inputFormat: 'stream-json', outputFormat: 'stream-json', sessionId: 'interrupt-save',
@@ -430,7 +430,7 @@ describe('HeadlessSession', () => {
     replies = [
       signal => new Promise<LLMResponse>(resolve => {
         signal.addEventListener('abort', () =>
-          resolve({ content: '', tool_calls: [], interrupted: true }), { once: true });
+          resolve({ role: 'assistant' as const, content: '', tool_calls: [], interrupted: true }), { once: true });
       }),
       'Wrapped up.',
     ];
@@ -463,7 +463,7 @@ describe('HeadlessSession', () => {
     const headless = await session({ once: 'question', outputFormat: 'json' }, { stdout: out.stream });
     replies = [async () => {
       headless.setStructuredOutput({ verdict: 'ok' });
-      return { content: 'The answer.', tool_calls: [], interrupted: false };
+      return { role: 'assistant' as const, content: 'The answer.', tool_calls: [], interrupted: false };
     }];
 
     await headless.run();
@@ -556,7 +556,7 @@ describe('HeadlessSession', () => {
     replies = [
       async () => {
         headless.setStructuredOutput({ verdict: 'first' });
-        return { content: 'First.', tool_calls: [], interrupted: false };
+        return { role: 'assistant' as const, content: 'First.', tool_calls: [], interrupted: false };
       },
       'Second.',
     ];

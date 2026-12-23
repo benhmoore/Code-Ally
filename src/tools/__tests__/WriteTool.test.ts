@@ -266,7 +266,7 @@ describe('WriteTool', () => {
       expect(def.function.parameters.required).toContain('file_path');
       expect(def.function.parameters.required).toContain('content');
       expect(def.function.description).toContain('one model response');
-      expect(def.function.parameters.properties.content.description).toContain('split large implementations');
+      expect(def.function.parameters.properties.content!.description).toContain('split large implementations');
     });
   });
 

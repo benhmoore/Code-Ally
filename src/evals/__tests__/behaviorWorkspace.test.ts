@@ -22,8 +22,8 @@ describe('behavior fixture path confinement', () => {
   });
   const tool = (name: string) => ({
     name,
-    execute: vi.fn(async () => ({ success: true })),
-    validateBeforePermission: vi.fn(async () => undefined),
+    execute: vi.fn(async (_args: object) => ({ success: true })),
+    validateBeforePermission: vi.fn(async (_args: object) => undefined),
   });
   it('allows existing and future nested paths inside the real workspace', async () => {
     await expect(assertFixturePath(workspace, 'inside.txt')).resolves.toBeUndefined();

@@ -258,7 +258,7 @@ describe('ScheduledTaskManager', () => {
 
       expect(task).toBeDefined();
       // The free-form policy is dropped on load, not merely unused.
-      expect((task as Record<string, unknown>).permission_policy).toBeUndefined();
+      expect(task).not.toHaveProperty('permission_policy');
       expect(task!.policy_preset).toBe('none');
       // Grants are re-derived from the preset name, so the stored rules buy nothing.
       expect(presetPolicy(task!.policy_preset)).toEqual({});

@@ -14,7 +14,7 @@ const shellTool = {
   getFunctionDefinition: () => ({ function: { parameters: { type: 'object', properties: {} } } }),
   requiresConfirmation: () => true,
   getShellCommand: (args: Record<string, unknown>) => String(args.command),
-} as BaseTool;
+} as unknown as BaseTool;
 
 describe('PermissionManager shell resources', () => {
   it('allows a read-only pipeline over a project-owned session artifact in Allow-all mode', async () => {

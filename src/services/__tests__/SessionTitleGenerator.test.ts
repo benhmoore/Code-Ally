@@ -9,7 +9,7 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { SessionTitleGenerator } from '../SessionTitleGenerator.js';
-import { ModelClient, LLMResponse } from '@llm/ModelClient.js';
+import { ModelClient, LLMResponse, SendOptions } from '@llm/ModelClient.js';
 import { Message } from '@shared/index.js';
 
 // Mock ModelClient
@@ -25,7 +25,7 @@ class MockModelClient extends ModelClient {
     this.mockResponse = response;
   }
 
-  async send(): Promise<LLMResponse> {
+  async send(_messages: readonly Message[], _options: SendOptions): Promise<LLMResponse> {
     return {
       role: 'assistant',
       content: this.mockResponse,
@@ -249,8 +249,7 @@ describe('SessionTitleGenerator', () => {
       // Generate title in background
       generator.generateTitleBackground(
         sessionName,
-        'Test message for background generation',
-        tempDir
+        'Test message for background generation'
       );
 
       // Wait for background operation to complete
@@ -285,8 +284,7 @@ describe('SessionTitleGenerator', () => {
       // Try to generate title in background
       generator.generateTitleBackground(
         sessionName,
-        'Test message',
-        tempDir
+        'Test message'
       );
 
       // Wait for background operation
@@ -311,7 +309,7 @@ describe('SessionTitleGenerator', () => {
         };
       };
 
-      const countingGenerator = new SessionTitleGenerator(countingClient);
+      const countingGenerator = new SessionTitleGenerator(countingClient, mockSessionManager as any);
 
       // Create session
       const sessionName = 'duplicate-test';
@@ -328,9 +326,9 @@ describe('SessionTitleGenerator', () => {
       await fs.writeFile(sessionPath, JSON.stringify(sessionData, null, 2));
 
       // Call multiple times quickly
-      countingGenerator.generateTitleBackground(sessionName, 'Test', tempDir);
-      countingGenerator.generateTitleBackground(sessionName, 'Test', tempDir);
-      countingGenerator.generateTitleBackground(sessionName, 'Test', tempDir);
+      countingGenerator.generateTitleBackground(sessionName, 'Test');
+      countingGenerator.generateTitleBackground(sessionName, 'Test');
+      countingGenerator.generateTitleBackground(sessionName, 'Test');
 
       // Wait for operations
       await new Promise(resolve => setTimeout(resolve, 200));
@@ -345,8 +343,7 @@ describe('SessionTitleGenerator', () => {
       // Generate title for non-existent session
       generator.generateTitleBackground(
         'non-existent-session',
-        'Test message',
-        tempDir
+        'Test message'
       );
 
       // Should not throw error, just fail silently
@@ -388,7 +385,7 @@ describe('SessionTitleGenerator', () => {
         };
       };
 
-      const slowGenerator = new SessionTitleGenerator(slowClient);
+      const slowGenerator = new SessionTitleGenerator(slowClient, mockSessionManager as any);
 
       // Create temp dir and session
       const tempDir = join(tmpdir(), `cleanup-test-${Date.now()}-${Math.random().toString(36).substring(7)}`);
@@ -408,7 +405,7 @@ describe('SessionTitleGenerator', () => {
       );
 
       // Start background generation
-      slowGenerator.generateTitleBackground('test', 'Test', tempDir);
+      slowGenerator.generateTitleBackground('test', 'Test');
 
       // Cleanup should wait
       await slowGenerator.cleanup();
@@ -447,8 +444,7 @@ describe('SessionTitleGenerator', () => {
 
   describe('configuration', () => {
     it('should accept custom configuration', () => {
-      const customGenerator = new SessionTitleGenerator(mockClient, {
-        maxTokens: 100,
+      const customGenerator = new SessionTitleGenerator(mockClient, mockSessionManager as any, true, {
         temperature: 0.5,
       });
 
