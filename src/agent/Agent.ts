@@ -134,6 +134,8 @@ export interface AgentMessageSource {
   arrival?: ConversationArrival;
   /** False once the recipient knows it already. */
   isCurrent?: () => boolean;
+  /** It tells of what the user did themselves, so it is there for the next turn and begins none. */
+  forNextTurn?: boolean;
 }
 
 interface WaitingMail { text: string; source: AgentMessageSource; settle: (read: boolean) => void }
@@ -141,6 +143,9 @@ interface WaitingMail { text: string; source: AgentMessageSource; settle: (read:
 /** Message metadata of something that came without the user. */
 const provenance = ({ messageId, sender, arrival }: AgentMessageSource): MessageMetadata =>
   ({ agentMessage: { messageId, sender }, source: 'agent', ...(arrival && { marks: [arrival] }) });
+
+const agentTurn = (content: string, source: AgentMessageSource): Message =>
+  ({ role: 'user', content, timestamp: Date.now(), metadata: provenance(source) });
 
 export interface AgentExecutionContext {
   agentMessage?: AgentMessageSource;
@@ -1149,6 +1154,8 @@ export class Agent {
         if (this.conversationOperations.hasWork) await this.conversationOperations.drain();
         if (this.invocationState.requestInProgress) await this.cleanupRequestState();
       } finally {
+        // A turn that failed before it began can have mail too, and whoever sent it waits to hear.
+        this.settleMail(false);
         this.turnAdmissionActive = false;
         finishTurn();
         this.sessionRuntime?.refresh();
@@ -1422,8 +1429,8 @@ export class Agent {
       // handlers that already called emitAgentEnd(true) won't cause a second emission here.
       this.emitAgentEnd(!delegationSucceeded);
 
-      await this.cleanupRequestState();
-      this.settleMail(delegationSucceeded && this.turnController.snapshot().state === 'completed');
+      try { await this.cleanupRequestState(); }
+      finally { this.settleMail(delegationSucceeded && this.turnController.snapshot().state === 'completed'); }
     }
   }
 
@@ -1580,6 +1587,10 @@ export class Agent {
       this.interruptionManager.announceArrival(source.sender);
       return { kind: 'queued', admitted: read, completion: read.then(() => ({ kind: 'steered' })) };
     }
+    if (source.forNextTurn) {
+      const recorded = this.recordTogether([agentTurn(message, source)]).then(() => true, () => false);
+      return { kind: 'queued', admitted: recorded, completion: recorded.then(() => ({ kind: 'steered' })) };
+    }
     let acknowledge!: (accepted: boolean) => void;
     const admitted = new Promise<boolean>(resolve => { acknowledge = resolve; });
     const completion = this.getSession().submit(message, {
@@ -1604,12 +1615,12 @@ export class Agent {
   private settleMail(completed: boolean): void {
     this.interruptionManager.acknowledgeArrivals();
     for (const { text, source, settle } of this.mail.splice(0)) {
-      if (completed && source.isCurrent?.() !== false) {
+      if (completed && !source.forNextTurn && source.isCurrent?.() !== false) {
         void this.receiveAgentMessage(text, source).admitted.then(settle);
         continue;
       }
       if (source.isCurrent?.() !== false) {
-        this.conversationManager.addMessage({ role: 'user', content: text, timestamp: Date.now(), metadata: provenance(source) });
+        this.conversationManager.addMessage(agentTurn(text, source));
       }
       settle(true);
     }

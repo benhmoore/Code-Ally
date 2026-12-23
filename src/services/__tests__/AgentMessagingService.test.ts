@@ -29,6 +29,7 @@ function actor(id: string) {
   const value = {
     getInstanceId: () => id, getInputQueue: () => queue, getConversationView: () => view,
     canAcceptSteering: () => busy && steering,
+    recordTogether: vi.fn(async (_messages: unknown) => {}),
     mail, interruptionManager: { announceArrival: vi.fn() }, interrupt: vi.fn(),
     sendMessage: vi.fn(async (text: string, context: any = {}) => {
       if (busy) throw new Error('Concurrent agent turn');
@@ -44,7 +45,7 @@ function actor(id: string) {
   };
   const runtime = new SessionRuntime({ view, input: queue, isProcessing: () => busy, isInterruptible: () => busy, steer: () => false,
     execute: text => value.sendMessage(text), cancel: () => queue.cancel(), resume: () => {}, close: async () => queue.close() });
-  return { agent: value as unknown as Agent, messages, mail, interrupt: value.interrupt, queue,
+  return { agent: value as unknown as Agent, messages, mail, recorded: value.recordTogether, interrupt: value.interrupt, queue,
     setOperation: (next?: () => Promise<void>) => { operation = next; },
     allowSteering: () => { steering = true; }, maxConcurrent: () => maxConcurrent };
 }
@@ -238,6 +239,20 @@ describe('agent message ownership', () => {
       await vi.waitFor(() => expect(f.main.messages).toHaveLength(1));
       await f.service.cleanup();
     });
+  });
+
+  it.each([[true, 0], [false, 1]])('wakes the owner for an agent that was stopped, unless the user stopped both: %s', async (withOwner, turns) => {
+    const f = fixture();
+    const task = f.manager.createTask({ agentType: 'agent', taskPrompt: 'work', callId: 'call', subAgent: f.child.agent, pooledAgent: null });
+    f.manager.addTask(task);
+    f.manager.cancelTask(task.id, withOwner);
+    task.status = 'cancelled';
+    f.service.publishCompletion(task, f.main.agent);
+    await vi.waitFor(() => expect(task.consumed).toBe(true));
+    await f.main.queue.whenIdle();
+    expect(f.main.messages).toHaveLength(turns);
+    expect(f.main.recorded).toHaveBeenCalledTimes(1 - turns);
+    await f.service.cleanup();
   });
 
   it('retains a cancelled completion until a later successful canonical admission', async () => {

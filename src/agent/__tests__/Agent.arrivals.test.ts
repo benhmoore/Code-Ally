@@ -108,6 +108,34 @@ describe('a message from an agent', () => {
     await next;
   });
 
+  it('begins no turn when it tells of what the user stopped', async () => {
+    const { agent, model, request, said, marks } = setup();
+    const stopped = { ...ARRIVAL, status: 'cancelled' as const };
+    const { admitted, completion } = agent.receiveAgentMessage('Stopped', source({ forNextTurn: true, arrival: stopped as never }));
+    expect(await admitted).toBe(true);
+    await completion;
+    expect(model.send).not.toHaveBeenCalled();
+    expect(marks()).toEqual([stopped]);
+    const next = agent.sendMessage('Go on');
+    const first = await request(0);
+    expect(contents(first).join()).toContain('Stopped');
+    first.finish({ content: 'Done' });
+    await next;
+    expect(said()).toEqual(['user: Stopped', 'user: Go on', 'assistant: Done']);
+  });
+
+  it('is not left waiting by a turn that fails before its first step', async () => {
+    const { agent, said } = setup();
+    let admitted: Promise<boolean> | undefined;
+    vi.spyOn(agent as unknown as { executeMessageTurn: () => Promise<string> }, 'executeMessageTurn').mockImplementationOnce(async () => {
+      admitted = agent.receiveAgentMessage('The result', source()).admitted;
+      throw new Error('Not prepared');
+    });
+    await expect(agent.sendMessage('Go')).rejects.toThrow('Not prepared');
+    expect(await admitted).toBe(true);
+    expect(said()).toEqual(['user: The result']);
+  });
+
   it('starts a turn of its own when the last one had no step left', async () => {
     const { agent, request, said } = setup();
     const stop = stream.subscribe(ActivityEventType.AGENT_END, () => {

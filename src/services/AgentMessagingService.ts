@@ -136,6 +136,7 @@ export class AgentMessagingService {
       messageId: `result:${task.id}`, sender, arrival: agentArrival(task),
       // An explicit wait can take the result while this one is on its way.
       isCurrent: () => !task.consumed,
+      forNextTurn: task.stoppedWithOwner && task.status === 'cancelled',
     };
     const text = fenceText('agent-result', { agent: sender, task: task.id, status: task.status },
       task.error ?? task.result ?? '(no output)');

@@ -42,6 +42,8 @@ export interface BackgroundAgentTask {
   /** Messages arriving during finalization wait for the next task lease. */
   acceptingMessages: boolean;
   cancellationRequested?: boolean;
+  /** The user stopped the work of its owner, and this with it. */
+  stoppedWithOwner?: boolean;
   deliveryPending?: boolean;
   /** Agent instance that owns completion delivery. */
   ownerId?: string;
@@ -268,9 +270,10 @@ export class BackgroundAgentManager {
    * release and the completion events are owned by the detached run itself,
    * which unwinds once the interrupt takes effect — so this never double-frees.
    *
+   * @param withOwner - The user stopped everything rather than this one agent
    * @returns true if the agent was found and cancellation was requested
    */
-  cancelTask(id: string): boolean {
+  cancelTask(id: string, withOwner = false): boolean {
     const task = this.tasks.get(id);
     if (!task) {
       logger.debug(`[BackgroundAgentManager] Background agent ${id} not found for cancel`);
@@ -279,6 +282,7 @@ export class BackgroundAgentManager {
 
     if (task.status === 'running') {
       task.cancellationRequested = true;
+      task.stoppedWithOwner ||= withOwner;
       task.inputQueue?.interrupt();
       try {
         task.subAgent.interrupt({ kind: 'user_cancel' });
