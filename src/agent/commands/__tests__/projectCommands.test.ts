@@ -24,7 +24,9 @@ afterEach(async () => {
 it('reads and removes ALLY.md', async () => {
   const { run, confirm } = commandSession();
   expect(resultText(await run('/project view'))).toContain('This project has no ALLY.md');
-  expect(await run('/project remove')).toEqual({ kind: 'error', message: 'This project has no ALLY.md' });
+  for (const action of ['edit', 'remove']) {
+    expect(await run(`/project ${action}`)).toEqual({ kind: 'error', message: 'This project has no ALLY.md. Use /project init to write one.' });
+  }
   await writeFile('ALLY.md', '# ALLY.md\n\nhello project\n');
   expect(resultText(await run('/project view'))).toContain('hello project');
   expect(await confirm('/project remove')).toMatchObject({ kind: 'notice' });

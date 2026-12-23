@@ -512,7 +512,7 @@ export class MCPServerManager implements IService {
   }
 
   private assertOwnServer(name: string): void {
-    if (this.projectServers.has(name)) throw new Error(`"${name}" is managed by its project.`);
+    if (this.projectServers.has(name)) throw new Error(`"${name}" is managed by its project`);
   }
 
   /** Validate an entire import before saving any of it. */

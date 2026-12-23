@@ -43,7 +43,7 @@ export function stepOf({ fields, layout }: Form, { focus }: FormDraft): Facts | 
 }
 
 /** What the keys do now. `submit` is what Enter does on the last field. */
-export function formHints({ fields, layout }: Form, { focus }: FormDraft, scope: FormScope, { submit, leave }: { submit: string; leave: string }): Hint[] {
+export function formHints({ fields, layout }: Form, { focus, fields: drafts }: FormDraft, scope: FormScope, { submit, leave }: { submit: string; leave: string }): Hint[] {
   const field = fields[focus];
   const choice = field?.kind === 'choice' ? field : undefined;
   const multiline = field?.kind === 'text' && field.multiline;
@@ -51,7 +51,8 @@ export function formHints({ fields, layout }: Form, { focus }: FormDraft, scope:
     move: choice ? optionCount(choice) > 1 : layout === 'stack' && fields.length > 1 && !multiline,
     enter: focus < fields.length - 1 ? 'next' : submit,
     keys: [
-      ...(choice?.many ? [{ ...hint(scope, 'toggle'), essential: true }] : []),
+      // On the row that takes text, a space is part of it.
+      ...(choice?.many && !onCustom(choice, drafts[choice.id]!) ? [{ ...hint(scope, 'toggle'), essential: true }] : []),
       ...(multiline ? [hint(scope, 'newline')] : []),
       ...(focus > 0 ? [hint(scope, 'previous', 'previous field')] : []),
     ],

@@ -66,6 +66,8 @@ export function useRequestChoices<Id extends string>(
       const text = typedText(press);
       if (action === 'up') move(entry.option - 1);
       else if (action === 'down') move(entry.option + 1);
+      else if (action === 'first') move(0);
+      else if (action === 'last') move(choices.length - 1);
       else if (action === 'select') form.submit();
       else if (action === 'cancel') form.back();
       else if (field.custom && text.trim()) change(now => typeInto(now, field, text));

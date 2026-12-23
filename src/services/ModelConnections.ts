@@ -44,7 +44,7 @@ export async function setEffort(registry: ServiceRegistry, role: ModelRole, effo
   const manager = registry.getRequired('config_manager');
   const config = manager.getConfig();
   const target = currentTarget(config, role);
-  if (!target) throw new Error('No model is selected for this role.');
+  if (!target) throw new Error('No model is selected for this role');
   const updates: Partial<Config> = { model_efforts: withModelEffort(config, target, effort) };
   await manager.setValues(updates);
   applyRuntimeConfigUpdates(registry, updates);
@@ -54,7 +54,7 @@ export async function setEffort(registry: ServiceRegistry, role: ModelRole, effo
 
 export async function setVision(registry: ServiceRegistry, target?: Target, effort?: string) {
   const manager = registry.getRequired('config_manager');
-  if (manager.hasConnectionOverrides()) throw new Error('Restart without temporary connection overrides first.');
+  if (manager.hasConnectionOverrides()) throw new Error('Restart without temporary connection overrides first');
   const config = manager.getConfig();
   if (target) requireConnection(config, target.connection);
   const updates: Partial<Config> = {
@@ -64,7 +64,7 @@ export async function setVision(registry: ServiceRegistry, target?: Target, effo
   await manager.setValues(updates);
   applyRuntimeConfigUpdates(registry, updates);
   notifySelection(registry, updates);
-  return target ? joined('Vision model', target.model) + ' on ' + target.connection : 'Images now use the primary model.';
+  return target ? joined('Vision model', target.model) + ' on ' + target.connection : 'Images now use the primary model';
 }
 
 export async function choose(
@@ -76,7 +76,7 @@ export async function choose(
   signal?: AbortSignal
 ) {
   if (slot === 'vision') {
-    if (backups.length) throw new Error('Choose one connection for images.');
+    if (backups.length) throw new Error('Choose one connection for images');
     const message = await setVision(registry, target, effort);
     return { message, confirmation: message };
   }
@@ -86,7 +86,7 @@ export async function choose(
   const outcome = await createModelConfigCoordinator(registry).switchModel(
     target.model, slot, { signal, effort, choice: only ? undefined : { target, backups } });
   if (outcome.configUpdate) notifySelection(registry, outcome.configUpdate);
-  if (outcome.status !== 'switched') throw new Error(outcome.messages.join(' ') || 'Selection superseded.');
+  if (outcome.status !== 'switched') throw new Error(outcome.messages.join(' ') || 'Selection superseded');
   return { message: outcome.messages.join(' '), confirmation: outcome.confirmation };
 }
 
@@ -96,7 +96,7 @@ export async function followPrimary(registry: ServiceRegistry) {
   const updates = { service_model: null, model_connections: manager.getConfig().model_connections };
   applyRuntimeConfigUpdates(registry, updates);
   notifySelection(registry, updates);
-  return 'Background requests now follow the primary model.';
+  return 'Background requests now follow the primary model';
 }
 
 /** Asked before a connection leads to another server. Its key stays behind, because it is for the one it has now. */
@@ -113,15 +113,15 @@ export function moveQuestion(entry: Connection, next: Partial<Pick<Connection, '
 
 export async function saveConnection(registry: ServiceRegistry, original: string | undefined, next?: Connection) {
   const manager = registry.get('config_manager');
-  if (!manager) throw new Error('Configuration unavailable.');
+  if (!manager) throw new Error('Configuration unavailable');
   if (manager.hasConnectionOverrides())
-    throw new Error('Restart without connection overrides to edit saved endpoints.');
+    throw new Error('Restart without connection overrides to edit saved endpoints');
   const config = manager.getConfig();
   const state = settings(config);
   const all = connections(config);
   if (next && (!validName(next.name) || all.some(c => c.name !== original && c.name === next.name)))
-    throw new Error('Choose a unique name using letters, digits, dots, underscores or hyphens.');
-  if (original && !all.some(c => c.name === original)) throw new Error('Connection no longer exists.');
+    throw new Error('Choose a unique name using letters, digits, dots, underscores or hyphens');
+  if (original && !all.some(c => c.name === original)) throw new Error('Connection no longer exists');
   const primary = original === state.primary;
   const before = all.find(c => c.name === original);
   const moved = before && (before.endpoint !== next?.endpoint || before.provider !== next?.provider || next?.disabled);

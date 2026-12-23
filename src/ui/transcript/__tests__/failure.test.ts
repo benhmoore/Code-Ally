@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ToolCallState } from '@shared/index.js';
+import { PERMISSION_MESSAGES } from '@config/constants.js';
 import { failureText, summarizeFailure } from '../failure.js';
 
 const call = (error: string, more: Partial<ToolCallState> = {}): ToolCallState =>
@@ -50,6 +51,7 @@ describe('failureText', () => {
   it('does not repeat a denial to the user who made it', () => {
     const denied = { status: 'denied', error_type: 'permission_denied' } as const;
     expect(failureText(call('The user denied permission for bash. Ask the user what to do instead.', denied))).toBe('');
+    for (const text of [PERMISSION_MESSAGES.GENERIC_DENIAL, PERMISSION_MESSAGES.PLAN_REJECTION]) expect(failureText(call(text, denied))).toBe('');
     expect(failureText(call('Access outside the project is not allowed', denied))).toBe('Access outside the project is not allowed');
   });
 
@@ -57,7 +59,8 @@ describe('failureText', () => {
     const interrupted = { status: 'cancelled', error_type: 'interrupted' } as const;
     for (const text of ['Permission request interrupted', 'Command interrupted by user', 'Tool execution interrupted by user'])
       expect(failureText(call(text, interrupted))).toBe('');
-    expect(failureText(call('Form canceled by user', { status: 'cancelled', error_type: 'form_cancelled' }))).toBe('');
+    for (const text of ['Form canceled by user', 'User canceled the question dialog', 'The user canceled setup. Nothing was saved.'])
+      expect(failureText(call(text, { status: 'cancelled', error_type: 'form_cancelled' }))).toBe('');
     const told = 'Tool execution interrupted before the edit was committed.';
     expect(failureText(call(told, interrupted))).toBe(told);
   });

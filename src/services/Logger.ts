@@ -26,6 +26,8 @@ export interface LogEntry {
 
 class Logger {
   private logLevel: LogLevel = LogLevel.ERROR;
+  /** The level to go back to when debug logging stops. */
+  private levelBeforeDebug: LogLevel = LogLevel.ERROR;
   private logBuffer: LogEntry[] = [];
   private maxBufferSize: number = BUFFER_SIZES.MAX_LOG_BUFFER_SIZE;
   private readonly levelListeners = new Set<() => void>();
@@ -40,8 +42,14 @@ class Logger {
    */
   setLevel(level: LogLevel): void {
     if (this.logLevel === level) return;
+    if (level === LogLevel.DEBUG) this.levelBeforeDebug = this.logLevel;
     this.logLevel = level;
     this.levelListeners.forEach(listener => listener());
+  }
+
+  /** Stop debug logging and log what was logged before it. */
+  stopDebug(): void {
+    if (this.logLevel === LogLevel.DEBUG) this.setLevel(this.levelBeforeDebug);
   }
 
   /**

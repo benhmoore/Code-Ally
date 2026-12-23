@@ -1,6 +1,8 @@
 import { processesCommand } from '@agent/commands/ProcessesCommand.js';
+import { processTitle } from '@services/BashProcessManager.js';
 import { ActivityEventType } from '@shared/index.js';
 import type { PageSource } from '../pages/page.js';
+import { joined } from '@utils/format.js';
 import { formatDuration } from '@utils/time.js';
 import { onActivity, runCommand, type SurfaceContext } from './context.js';
 
@@ -14,8 +16,9 @@ export const processesPage = ({ registry }: SurfaceContext): PageSource => ({
       kind: 'list',
       title: 'Background commands',
       empty: 'No background commands are running.',
-      rows: manager.listProcesses().filter(process => process.status !== 'exited').map(({ id, command, startTime, status }) => ({
-        id, label: command, meta: `running ${formatDuration(Date.now() - startTime)}`, detail: id,
+      rows: manager.listProcesses().filter(process => process.status !== 'exited').map(({ id, command, description, startTime, status }) => ({
+        id, label: processTitle({ description, command }), meta: `running ${formatDuration(Date.now() - startTime)}`,
+        detail: joined(description && command, id),
         unavailable: status === 'stopping' ? 'stopping' : undefined,
         run: { label: 'stop', run: () => runCommand(registry, processesCommand, 'stop', { id }, 'root') },
       })),

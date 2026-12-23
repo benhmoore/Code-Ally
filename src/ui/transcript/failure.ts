@@ -7,8 +7,8 @@ import { shownStatus } from '@utils/toolStatus.js';
 
 /** Rows of an explanation before the rest moves to the details. */
 const MAX_ROWS = 3;
-/** The user knows what they denied. PERMISSION_MESSAGES tells the model how to go on. */
-const USER_DENIAL = /^The user denied (?:permission for|this operation)\b/;
+/** The user knows what they turned down. PERMISSION_MESSAGES tells the model how to go on. */
+const USER_DENIAL = /^The user (?:denied (?:permission for|this operation)|rejected the plan)\b/;
 /** `Command interrupted by user` below a row that begins with `Interrupted`. */
 const STATE_AGAIN = /^[\w ]*\b(?:interrupted|canceled)(?: by (?:the )?user)?\.?$/i;
 const PATH = /(?:~|\.{1,2})?\/[^\s:,'"`()]+/g;
@@ -27,7 +27,9 @@ const shortPaths = (text: string): string =>
 
 /** Everything a call says about its failure, or nothing when it ended well or has not ended. */
 export function failureText(call: ToolCallState): string {
-  const { status } = shownStatus(call);
+  const { status, error_type } = shownStatus(call);
+  // Only the user closes a form without an answer, and a tool tells the model so in its own words.
+  if (error_type === 'form_cancelled') return '';
   if (status !== 'error' && status !== 'denied' && status !== 'cancelled') return '';
   const text = stripAnsi(call.result?.error || call.error || call.task?.error || '').trim();
   return USER_DENIAL.test(text) || (status === 'cancelled' && STATE_AGAIN.test(text)) ? '' : shortPaths(text);

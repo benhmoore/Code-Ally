@@ -8,6 +8,7 @@ import { TerminalInputStream } from '@utils/terminalInput.js';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { Prompt } from './helpers/prompt.js';
 import { TranscriptViewport } from '../TranscriptViewport.js';
+import { AmbientHints, hint } from '../../keys/KeyHints.js';
 import { TerminalProvider } from '../../contexts/TerminalContext.js';
 import { TerminalKeyboard, TerminalScreen, verticalShift } from './helpers/TerminalScreen.js';
 
@@ -48,7 +49,7 @@ async function open(initial: Entry[] = history) {
   const submitted: string[] = [];
   const view = (entries: Entry[], live = 0, width = 76) => <TerminalProvider>
     <BottomAlignedLayout historyKey={0} mouseInput={input} footer={<Box flexDirection="column">
-      <Prompt onSubmit={text => { submitted.push(text); }}/><Text>STATUS</Text>
+      <Prompt onSubmit={text => { submitted.push(text); }}/><Text>STATUS</Text><AmbientHints hints={[hint('transcript', 'pageUp', 'history')]}/>
     </Box>}>
       <TranscriptViewport entries={entries} width={width} renderItem={renderItem} searchableText={searchableText}>
         {Array.from({ length: live }, (_, row) => <Text key={row}>live-{row}</Text>)}
@@ -124,6 +125,19 @@ describe('transcript scrolling', () => {
     expect(view.screen.screen).toEqual(latest);
   });
 
+  it('offers the history only when there is more than the window shows', async () => {
+    const view = await open([entry(0, 5)]);
+    const text = () => view.screen.screen.join('\n');
+    expect(text()).toContain('entry-0-row-0');
+    expect(text()).not.toContain('pgup history');
+    view.update([entry(0, 5), entry(1, 40)]);
+    await settle();
+    expect(text()).toContain('pgup history');
+    view.update([entry(0, 5)]);
+    await settle();
+    expect(text()).not.toContain('pgup history');
+  });
+
   it('keeps running tools in view just above the end', async () => {
     const view = await open();
     view.update(history, 6);
@@ -192,6 +206,18 @@ describe('finding text', () => {
     await settle(300);
     expect(view.screen.screen.join('\n')).toContain('0/0');
     expect(view.screen.screen.join('\n')).toContain('entry-200-row-0');
+  });
+
+  it('offers the next match only when there is another', async () => {
+    const view = await open([...history, long([12])]);
+    const text = () => view.screen.screen.join('\n');
+    view.keyboard.write('\x06');
+    await settle();
+    expect(text()).not.toContain('enter next');
+    view.keyboard.write('platypus');
+    await settle(300);
+    expect(text()).toContain('1/1');
+    expect(text()).not.toContain('enter next');
   });
 
   it.each([['the first one shown', 34, 0, '2/3'], ['one stepped to', 12, 1, '3/3']] as const)('stays on its match while the conversation grows: %s', async (_name, row, steps, count) => {

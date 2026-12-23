@@ -46,6 +46,13 @@ describe('background commands', () => {
     expect(await at.title()).toBe('Background commands');
   });
 
+  it('names a command by what it is for, as the conversation does', async () => {
+    const processes = [{ ...proc, description: 'Run the tests' }, { ...proc, id: 'shell-2' }];
+    const at = walk(processesPage(contextOf({ bash_process_manager: { listProcesses: () => processes } })));
+    expect(await at.row('shell-1')).toMatchObject({ label: 'Run the tests', detail: 'npm test · shell-1' });
+    expect(await at.row('shell-2')).toMatchObject({ label: 'npm test', detail: 'shell-2' });
+  });
+
   it('follows commands as they end and cannot stop one twice', async () => {
     const stream = new ActivityStream();
     let processes = [proc, { ...proc, id: 'shell-2', status: 'stopping' }, { ...proc, id: 'shell-3', status: 'exited' }];

@@ -1,4 +1,5 @@
 /** Shell commands that go on in the background. */
+import { processTitle } from '@services/BashProcessManager.js';
 import { plural, joined } from '@utils/format.js';
 import { formatDuration } from '@utils/time.js';
 import { ask, failure, notice, open, report } from './CommandResult.js';
@@ -21,8 +22,8 @@ export const processesCommand: CommandSpec = {
         if (!running.length) return report('No background commands are running.');
         return report([
           `**${plural(running.length, 'background command')}**`, '',
-          ...running.map(({ id, command, pid, startTime }) =>
-            joined(`- \`${command.replace(/\s+/g, ' ')}\`\n  ${id}`, `PID ${pid}`, `running ${formatDuration(Date.now() - startTime)}`)),
+          ...running.map(({ id, command, description, pid, startTime }) =>
+            joined(`- ${description ? `${processTitle({ description, command })}\n  ` : ''}\`${processTitle({ command })}\`\n  ${id}`, `PID ${pid}`, `running ${formatDuration(Date.now() - startTime)}`)),
         ].join('\n'));
       },
     }),

@@ -42,7 +42,13 @@ describe('key hints', () => {
     ['request', ''],
   ])('leaves out of an ambient line what goes elsewhere while %s has the keys', (scope, shown) => {
     const hints = [hint('transcript', ['pageUp', 'pageDown']), hint('composer', 'find'), hint('browsing', 'latest')];
-    expect(renderToString(<>{scope && <Owner scope={scope}/>}<AmbientHints hints={hints} width={80}/></>).trim()).toBe(shown);
+    const owners = new Set<Scope>(['transcript', 'composer', 'browsing', ...(scope ? [scope] : [])]);
+    expect(renderToString(<>{[...owners].map(owner => <Owner key={owner} scope={owner}/>)}<AmbientHints hints={hints} width={80}/></>).trim()).toBe(shown);
+  });
+
+  it('leaves out of an ambient line a key that nothing would answer', () => {
+    const hints = [hint('transcript', 'pageUp'), hint('composer', 'find')];
+    expect(renderToString(<><Owner scope="composer"/><AmbientHints hints={hints} width={80}/></>).trim()).toBe('ctrl+f find');
   });
 
   it('draws them on one row', () => {
