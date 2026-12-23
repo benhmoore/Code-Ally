@@ -134,7 +134,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that work on the line.
 - Colors for a light or a dark background, taken from the terminal or chosen with
   `theme`. `NO_COLOR` is honored.
-- Edit and remove saved prompts from their list.
 
 ### Changed
 - Requests from Ally wait in a queue and none is lost: permission requests,
@@ -144,7 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Enter does with the selected row, and text that does not fit says which rows
   are in view and which keys scroll it.
 - A list keeps its height while you filter it, counts only what it lists, and
-  keeps its actions, such as **New prompt…**, in view below it.
+  keeps its actions, such as **Add a connection…**, in view below it.
 - Esc goes back one step in questions, permission requests and plans too: from
   what you typed to the options, and from a question to the one before. Ally asks
   before Esc would discard something you entered.
@@ -274,6 +273,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formulas between single dollar signs are drawn like the others. Prices are left alone.
 
 ### Removed
+- The prompt library with `/prompt`. The prompts you saved stay where they are, in
+  `~/.ally/profiles/<profile>/prompts/library.json`.
 - Idle messages, which were written in the background and never shown, with their
   two settings.
 - Eight settings that did nothing: `dir_tree_enable`, `dir_tree_max_depth`,
@@ -287,7 +288,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It names the files that can no longer be undone, and what was undone is not
   offered again when another file could not be.
 - A damaged file in the data folder is no longer taken for an empty one and
-  written over. Saved prompts, scheduled tasks, settings, plugins, MCP servers
+  written over. Scheduled tasks, settings, plugins, MCP servers
   and the search key are left as they are, and Ally names the file and what is
   wrong with it. A damaged prompt history or undo list is kept under another name.
   One damaged session no longer keeps `/resume` from listing the others.

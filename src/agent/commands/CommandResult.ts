@@ -15,8 +15,6 @@ export type CommandResult =
   | { kind: 'open'; surface: SurfaceRequest }
   /** Continue a saved session in this conversation. */
   | { kind: 'resume'; sessionId: string }
-  /** Put text in the prompt, for the user to edit and send. */
-  | { kind: 'insert'; text: string }
   /** Send a prompt of its own. The conversation shows the command. */
   | { kind: 'submit'; prompt: string; allowedTools: readonly string[] }
   | { kind: 'exit' };

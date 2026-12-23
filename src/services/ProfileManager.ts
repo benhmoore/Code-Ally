@@ -1,7 +1,7 @@
 /**
  * ProfileManager - Profile management service
  *
- * Manages user profiles with isolated configurations and prompts.
+ * Manages user profiles with isolated configurations.
  * Each profile maintains its own directory structure and settings.
  *
  * Features:
@@ -35,7 +35,6 @@ export class ProfileManager implements IService {
 
   // Profile subdirectories
   private static readonly SUBDIRECTORIES = [
-    'prompts',
     'cache',
   ] as const;
 
@@ -160,7 +159,7 @@ export class ProfileManager implements IService {
   /**
    * Copy profile data from source to target
    *
-   * Copies: config.json, prompts/
+   * Copies: config.json
    *
    * @param sourceName - Source profile name
    * @param targetName - Target profile name
@@ -181,48 +180,7 @@ export class ProfileManager implements IService {
       logger.debug(`[PROFILE] No config.json to copy from ${sourceName}`);
     }
 
-    // Copy prompts directory
-    await this.copyDirectory(
-      join(sourcePath, 'prompts'),
-      join(targetPath, 'prompts')
-    );
-
     logger.info(`[PROFILE] Cloned data from ${sourceName} to ${targetName}`);
-  }
-
-  /**
-   * Recursively copy a directory
-   *
-   * @param source - Source directory path
-   * @param target - Target directory path
-   */
-  private async copyDirectory(source: string, target: string): Promise<void> {
-    try {
-      // Check if source exists
-      await fs.access(source);
-    } catch (error) {
-      // Source doesn't exist, nothing to copy
-      return;
-    }
-
-    // Ensure target directory exists
-    await fs.mkdir(target, { recursive: true });
-
-    // Read source directory
-    const entries = await fs.readdir(source, { withFileTypes: true });
-
-    for (const entry of entries) {
-      const sourcePath = join(source, entry.name);
-      const targetPath = join(target, entry.name);
-
-      if (entry.isDirectory()) {
-        // Recursively copy subdirectory
-        await this.copyDirectory(sourcePath, targetPath);
-      } else {
-        // Copy file
-        await fs.copyFile(sourcePath, targetPath);
-      }
-    }
   }
 
   /**
@@ -458,10 +416,10 @@ export class ProfileManager implements IService {
 
     // If not forcing, check if profile has data
     if (!force) {
-      const { prompt_count, config_overrides } = await this.getProfileStats(name);
-      if (prompt_count || config_overrides) {
+      const { config_overrides } = await this.getProfileStats(name);
+      if (config_overrides) {
         throw new UserError(
-          `The profile ${name} has ${plural(config_overrides, 'setting')} and ${plural(prompt_count, 'prompt')} of its own. Add --profile-delete-force to delete it.`
+          `The profile ${name} has ${plural(config_overrides, 'setting')} of its own. Add --profile-delete-force to delete it.`
         );
       }
     }
@@ -498,13 +456,11 @@ export class ProfileManager implements IService {
 
         try {
           const profile = await this.loadProfile(entry.name);
-          const stats = await this.getProfileStats(entry.name);
 
           profiles.push({
             name: profile.name,
             description: profile.description,
             created_at: profile.created_at,
-            prompt_count: stats.prompt_count,
           });
         } catch (error) {
           logger.warn(`[PROFILE] Failed to load profile ${entry.name}:`, error);
@@ -533,8 +489,6 @@ export class ProfileManager implements IService {
   async getProfileStats(name: string): Promise<ProfileStats> {
     const profilePath = this.getProfilePath(name);
 
-    const promptCount = await this.countPrompts(join(profilePath, 'prompts', 'library.json'));
-
     // Count config overrides (values that differ from defaults)
     let configOverrides = 0;
     const configPath = join(profilePath, 'config.json');
@@ -553,17 +507,7 @@ export class ProfileManager implements IService {
     }
 
     return {
-      prompt_count: promptCount,
       config_overrides: configOverrides,
     };
-  }
-
-  private async countPrompts(libraryPath: string): Promise<number> {
-    try {
-      const { prompts } = JSON.parse(await fs.readFile(libraryPath, 'utf-8')) as { prompts?: unknown };
-      return Array.isArray(prompts) ? prompts.length : 0;
-    } catch {
-      return 0;
-    }
   }
 }

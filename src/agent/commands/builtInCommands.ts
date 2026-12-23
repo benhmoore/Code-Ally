@@ -16,7 +16,6 @@ import { modelCommand } from './ModelCommand.js';
 import { openCommand } from './OpenCommand.js';
 import { processesCommand } from './ProcessesCommand.js';
 import { projectCommand } from './ProjectCommand.js';
-import { promptCommand } from './PromptCommand.js';
 import { renameCommand } from './RenameCommand.js';
 import { resumeCommand } from './ResumeCommand.js';
 import { rewindCommand } from './RewindCommand.js';
@@ -45,7 +44,6 @@ export const createCommandRegistry = (): CommandRegistry => new CommandRegistry(
   openCommand,
   processesCommand,
   projectCommand,
-  promptCommand,
   renameCommand,
   resumeCommand,
   rewindCommand,

@@ -57,7 +57,7 @@ describe.each(commands.list().map(command => [command.name, command] as const))(
 it('sends every former name to one that is there', () => {
   const registry = createCommandRegistry();
   const former = ['add-dir', 'defocus', 'init', 'list-dirs', 'remove-dir', 'task', 'marketplace uninstall', 'mcp status', 'memory delete',
-    'memory forget', 'model ally', 'model main', 'model service', 'project clear', 'prompt delete', 'schedule delete', 'schedule delete-all', 'schedule remove-all'];
+    'memory forget', 'model ally', 'model main', 'model service', 'project clear', 'schedule delete', 'schedule delete-all', 'schedule remove-all'];
   for (const name of former) {
     const [command = '', action = ''] = name.split(' ');
     const [, newName = '', newAction] = /renamed to \/(\S+)(?: (\S+))?$/.exec(movedTo(command, action, !!registry.get(command)) ?? '') ?? [];

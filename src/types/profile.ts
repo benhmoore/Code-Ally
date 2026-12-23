@@ -15,7 +15,6 @@ export interface ProfileInfo {
   name: string;
   description?: string;
   created_at: string;
-  prompt_count: number;
 }
 
 export interface CreateProfileOptions {
@@ -25,7 +24,6 @@ export interface CreateProfileOptions {
 }
 
 export interface ProfileStats {
-  prompt_count: number;
   config_overrides: number;
   storage_size_bytes?: number;
 }

@@ -94,13 +94,13 @@ const SETTING_OPTIONS = {
 };
 
 const PROFILE_OPTIONS = {
-  profile: value('<name>', 'Use this profile. Each has settings and prompts of its own'),
+  profile: value('<name>', 'Use this profile. Each has settings of its own'),
   profileList: flag('List the profiles'),
   profileInfo: value('<name>', 'Show a profile'),
   profileCreate: value('<name>', 'Create a profile'),
   profileFrom: value('<name>', 'With --profile-create: start as a copy of this one'),
   profileDelete: value('<name>', 'Delete a profile'),
-  profileDeleteForce: flag('With --profile-delete: also when it has settings or prompts'),
+  profileDeleteForce: flag('With --profile-delete: also when it has settings'),
 };
 
 const LOG_OPTIONS = {

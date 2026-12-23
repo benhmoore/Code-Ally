@@ -25,6 +25,7 @@ describe('running a command', () => {
     ['/init', '/init was renamed to /config setup'],
     ['/add-dir ../x', '/add-dir was renamed to /dirs add'],
     ['/memory forget idea', '/memory forget was renamed to /memory remove'],
+    ['/prompt list', '/prompt was removed. The prompts you saved are still in the data folder.'],
     ['/history', '/history was removed. Scroll the conversation to read it.'],
   ])('says where %s went', async (input, message) => {
     expect(await commandSession().run(input)).toEqual({ kind: 'error', message });
@@ -111,7 +112,6 @@ describe('what is hard to reverse', () => {
     memory_service: { recall: async ({ name }: { name: string }) => name === 'idea' ? [{ name }] : [], delete: change },
     scheduled_task_manager: { listCurrentProject: async () => [task], delete: change, deleteAllCurrentProject: change },
     mcp_server_manager: { getServerConfig: (name: string) => name === 'demo' ? {} : undefined, removeServerConfig: change },
-    prompt_library_manager: { getPrompt: async (id: string) => id === 'saved' ? { id, title: 'Saved' } : undefined, getPrompts: async () => [{}, {}], deletePrompt: change, clearAllPrompts: change },
     bash_process_manager: { getProcess: (id: string) => id === 'p1' ? { status: 'running', command: 'sleep 100' } : undefined, killProcess: change },
     run_supervisor: { listResumableRuns: async () => [{ runId: 'r1', objective: 'Ship it' }], resumeRun: change },
     marketplace_manager: { listMarketplaces: async () => [{ name: 'shop' }], listAvailablePlugins: async () => [{ marketplace: 'shop', name: 'tool' }], removeMarketplace: change },
@@ -130,8 +130,6 @@ describe('what is hard to reverse', () => {
     ['/schedule install', 'Install the scheduler?', 'Install'],
     ['/schedule uninstall', 'Uninstall the scheduler?', 'Uninstall'],
     ['/mcp remove demo', 'Remove server "demo"?', 'Remove'],
-    ['/prompt remove saved', 'Remove prompt "Saved"?', 'Remove'],
-    ['/prompt clear', 'Remove all 2 saved prompts?', 'Remove'],
     ['/processes stop p1', 'Stop this command?', 'Stop'],
     ['/run resume r1', 'Resume this objective?', 'Resume'],
     ['/marketplace install tool', 'Install "tool" from shop?', 'Install'],
@@ -146,7 +144,7 @@ describe('what is hard to reverse', () => {
 
   it.each([
     '/config reset nosuch', '/memory remove nosuch', '/schedule remove nosuch', '/schedule run nosuch', '/mcp remove nosuch',
-    '/prompt remove nosuch', '/processes stop nosuch', '/run resume nosuch', '/marketplace install nosuch', '/marketplace remove nosuch',
+    '/processes stop nosuch', '/run resume nosuch', '/marketplace install nosuch', '/marketplace remove nosuch',
   ])('%s asks nothing about what is not there', async input => {
     expect(await run(input)).toMatchObject({ kind: 'error', message: expect.stringContaining('"nosuch"') });
   });

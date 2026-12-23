@@ -190,15 +190,6 @@ export function getConfigFile(): string {
 }
 
 /**
- * Get the prompts directory for the active profile
- *
- * @returns Path to profile-specific prompts directory
- */
-export function getPromptsDir(): string {
-  return join(PROFILES_DIR, ACTIVE_PROFILE, 'prompts');
-}
-
-/**
  * Get the profile instructions file path for the active profile
  *
  * @returns Path to profile-specific instructions.md

@@ -801,11 +801,6 @@ export interface TranscriptPage {
 }
 
 // ===========================
-// Prompt Library Types
-// ===========================
-
-
-// ===========================
 // Tool Execution Context Types
 // ===========================
 

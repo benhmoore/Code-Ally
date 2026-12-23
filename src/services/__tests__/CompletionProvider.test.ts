@@ -43,7 +43,7 @@ describe('CompletionProvider', () => {
     it('offers the commands that start with what is typed', async () => {
       expect(await complete('/pro')).toEqual([expect.objectContaining({
         value: 'processes', label: '/processes', type: 'command', description: 'See and stop background commands', replaceStart: 1, replaceEnd: 4,
-      }), expect.objectContaining({ value: 'project' }), expect.objectContaining({ value: 'prompt' })]);
+      }), expect.objectContaining({ value: 'project' })]);
       expect((await values('/')).length).toBeGreaterThan(20);
       // The whole word counts, wherever the cursor is in it.
       expect(await provider.getCompletions('/project', 3)).toHaveLength(1);

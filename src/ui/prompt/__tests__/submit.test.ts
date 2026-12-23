@@ -237,7 +237,7 @@ describe('what a command did', () => {
       .toEqual(['assistant', 'Missing name\nUsage: /memory show <name>', { isError: true }]);
   });
 
-  it('goes to the terminal when it opens, asks, inserts, resumes or exits', async () => {
+  it('goes to the terminal when it opens, asks, resumes or exits', async () => {
     expect((await run({ kind: 'exit' })).terminal.exit).toHaveBeenCalledOnce();
     const question = { question: 'Clear?', effect: '', verb: 'Clear' }, act = vi.fn();
     const opened = await run({ kind: 'open', surface: { kind: 'todos' } });
@@ -245,11 +245,9 @@ describe('what a command did', () => {
     const asked = await run({ kind: 'confirm', question, act });
     expect(asked.terminal.open).toHaveBeenCalledExactlyOnceWith({ kind: 'confirm', confirmation: { ...question, run: expect.any(Function) } });
     expect(act).not.toHaveBeenCalled();
-    const inserted = await run({ kind: 'insert', text: 'Write the notes' });
-    expect(inserted.terminal.insert).toHaveBeenCalledExactlyOnceWith('Write the notes');
     const resumed = await run({ kind: 'resume', sessionId: 'b' });
     expect(resumed.terminal.resume).toHaveBeenCalledExactlyOnceWith('b');
-    for (const ui of [opened, asked, inserted, resumed]) expect(ui.conversation()).toEqual([]);
+    for (const ui of [opened, asked, resumed]) expect(ui.conversation()).toEqual([]);
     resumed.terminal.resume.mockRejectedValueOnce(new Error('The session file is damaged'));
     await resumed.submit('/command');
     expect(resumed.conversation().at(-1)![1]).toBe('The session file is damaged');

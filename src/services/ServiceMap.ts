@@ -50,7 +50,6 @@ import type { ModelPriceService } from './ModelPriceService.js';
 import type { PatchManager } from './PatchManager.js';
 import type { PlanModeManager } from './PlanModeManager.js';
 import type { ProjectContextDetector } from './ProjectContextDetector.js';
-import type { PromptLibraryManager } from './PromptLibraryManager.js';
 import type { ReadCache } from './ReadCache.js';
 import type { ContextBudgetService } from './ContextBudgetService.js';
 import type { ToolActivationRegistry } from './ToolActivationRegistry.js';
@@ -139,7 +138,6 @@ export interface ServiceMap {
   command_registry: CommandRegistry;
   mcp_server_manager: MCPServerManager;
   skill_manager: SkillManager;
-  prompt_library_manager: PromptLibraryManager;
 
   // --- Hooks ---
   /** Always registered, with an empty config when nothing declares a hook. */

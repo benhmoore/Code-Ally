@@ -14,7 +14,6 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { SessionManager } from '../SessionManager.js';
 import { ScheduledTaskManager } from '../ScheduledTaskManager.js';
-import { PromptLibraryManager } from '../PromptLibraryManager.js';
 import { ConfigManager } from '../ConfigManager.js';
 import { SchemaTooNewError, SCHEMA_VERSION_KEY } from '../../utils/versionedStore.js';
 import { CONFIG_SCHEMA, SESSION_SCHEMA } from '../../config/schemas.js';
@@ -228,64 +227,6 @@ describe('ScheduledTaskManager schema versioning', () => {
     const index = JSON.parse(await snapshot(join(dir, 'scheduled_tasks_index.json')));
     expect(index[SCHEMA_VERSION_KEY]).toBe(1);
     expect(index.tasks).toHaveLength(1);
-  });
-});
-
-describe('PromptLibraryManager schema versioning', () => {
-  const legacyLibrary = {
-    version: '1.0',
-    prompts: [
-      { id: 'p1', title: 'One', content: 'first', createdAt: 2 },
-      { id: 'p2', title: 'Two', content: 'second', createdAt: 1, tags: ['x'] },
-    ],
-  };
-
-  it('loads an unversioned legacy library as v0 without data loss', async () => {
-    const manager = new PromptLibraryManager(dir);
-    await manager.initialize();
-    await fs.writeFile(join(dir, 'library.json'), JSON.stringify(legacyLibrary, null, 2));
-
-    const prompts = await manager.getPrompts();
-
-    expect(prompts).toHaveLength(2);
-    expect(prompts[0]!.title).toBe('One');
-    expect(prompts[1]!.tags).toEqual(['x']);
-  });
-
-  it('refuses a too-new library and leaves the file byte-identical', async () => {
-    const manager = new PromptLibraryManager(dir);
-    await manager.initialize();
-    const file = join(dir, 'library.json');
-    const raw = JSON.stringify({ ...legacyLibrary, [SCHEMA_VERSION_KEY]: 5 }, null, 2);
-    await fs.writeFile(file, raw);
-
-    await expect(manager.getPrompts()).rejects.toBeInstanceOf(SchemaTooNewError);
-    await expect(manager.addPrompt('New', 'body')).rejects.toBeInstanceOf(SchemaTooNewError);
-    expect(await snapshot(file)).toBe(raw);
-  });
-
-  it('round-trips added prompts with the version stamped', async () => {
-    const manager = new PromptLibraryManager(dir);
-    await manager.initialize();
-    const added = await manager.addPrompt('Title', 'Body', ['tag']);
-
-    const persisted = JSON.parse(await snapshot(join(dir, 'library.json')));
-    expect(persisted[SCHEMA_VERSION_KEY]).toBe(1);
-
-    const reloaded = await new PromptLibraryManager(dir).getPrompt(added.id);
-    expect(reloaded).toEqual(added);
-  });
-
-  it('preserves existing prompts when an unversioned library is written back', async () => {
-    const manager = new PromptLibraryManager(dir);
-    await manager.initialize();
-    await fs.writeFile(join(dir, 'library.json'), JSON.stringify(legacyLibrary, null, 2));
-
-    await manager.addPrompt('Three', 'third');
-
-    const persisted = JSON.parse(await snapshot(join(dir, 'library.json')));
-    expect(persisted.prompts).toHaveLength(3);
-    expect(persisted[SCHEMA_VERSION_KEY]).toBe(1);
   });
 });
 

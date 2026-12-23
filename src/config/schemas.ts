@@ -95,10 +95,3 @@ export const SCHEDULED_TASK_SCHEMA: StoreSchema = defineStoreSchema({
     },
   ],
 });
-
-/** ~/.ally/profiles/<profile>/prompts/library.json */
-export const PROMPT_LIBRARY_SCHEMA: StoreSchema = defineStoreSchema({
-  kind: 'prompt library',
-  current: 1,
-  migrations: [identity],
-});

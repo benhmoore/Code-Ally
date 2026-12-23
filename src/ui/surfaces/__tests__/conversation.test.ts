@@ -1,7 +1,6 @@
-/** The surfaces that go back to something: sessions, saved prompts, earlier messages and file changes. */
+/** The surfaces that go back to something: sessions, earlier messages and file changes. */
 import { describe, expect, it, vi } from 'vitest';
 import { walk } from '../../pages/__tests__/helpers/walk.js';
-import { newPromptPage, promptsPage } from '../prompts.js';
 import { rewindPage } from '../rewind.js';
 import { sessionsPage } from '../sessions.js';
 import { undoPage } from '../undo.js';
@@ -45,89 +44,6 @@ describe('sessions', () => {
     const empty = walk(sessionsPage(contextOf({ session_manager: manager(list) })));
     expect(await empty.page()).toMatchObject({ rows: [], empty: expect.stringContaining('No saved sessions') });
     expect(await walk(sessionsPage(contextOf({}))).problem()).toBeTruthy();
-  });
-});
-
-describe('prompts', () => {
-  const prompts = [
-    { id: 'one', title: 'Release notes', content: 'Write the notes', createdAt: Date.now(), tags: ['docs', 'git'] },
-    { id: 'two', title: 'Review', content: 'Review this', createdAt: Date.now() },
-  ];
-  const library = () => {
-    let saved = [...prompts];
-    return {
-      getPrompts: async () => saved,
-      getPrompt: async (id: string) => saved.find(prompt => prompt.id === id),
-      deletePrompt: vi.fn(async (id: string) => { saved = saved.filter(prompt => prompt.id !== id); return true; }),
-      clearAllPrompts: vi.fn(async () => { const count = saved.length; saved = []; return count; }),
-    };
-  };
-
-  it('puts a prompt in the input and closes', async () => {
-    const context = contextOf({ prompt_library_manager: library() });
-    const at = walk(promptsPage(context));
-    expect(await at.row('one')).toMatchObject({ label: 'Release notes', meta: 'just now · docs, git', detail: 'Write the notes' });
-    await at.choose('one', 'insert');
-    expect(context.insert).toHaveBeenCalledWith('Write the notes');
-    expect(at.close).toHaveBeenCalledOnce();
-  });
-
-  it('asks before it deletes one, with Cancel first', async () => {
-    const manager = library();
-    const at = walk(promptsPage(contextOf({ prompt_library_manager: manager })));
-    await at.choose('one', 'remove');
-    expect(await at.page()).toMatchObject({ title: 'Remove prompt "Release notes"?', text: 'It cannot be recovered.' });
-    expect((await at.ids())[0]).toBe('cancel');
-    await at.choose('cancel');
-    expect(manager.deletePrompt).not.toHaveBeenCalled();
-    await at.choose('remove', 'confirm');
-    expect(manager.deletePrompt).toHaveBeenCalledExactlyOnceWith('one');
-    expect(await at.ids()).toEqual(['two', 'new']);
-    expect(at.notices).toHaveLength(1);
-  });
-
-  it('counts what clearing the library deletes', async () => {
-    const at = walk(promptsPage(contextOf({ prompt_library_manager: library() })));
-    await at.choose('clear');
-    expect(await at.title()).toBe('Remove all 2 saved prompts?');
-    await at.choose('confirm');
-    expect(await at.page()).toMatchObject({ title: 'Prompt library', empty: 'No saved prompts yet.', rows: [] });
-  });
-
-  it('goes back to the library with the prompt that was saved', async () => {
-    const addPrompt = vi.fn(async () => ({ id: 'b', title: 'Mine', content: 'Text', createdAt: 1 }));
-    const at = walk(promptsPage(contextOf({ prompt_library_manager: { ...library(), addPrompt } }, { agent: { getMessages: () => [] } })));
-    await at.choose('new', 'empty');
-    await at.type('Mine');
-    await at.type('Text');
-    await at.type('one, two');
-    expect(addPrompt).toHaveBeenCalledWith('Mine', 'Text', ['one', 'two']);
-    expect(await at.title()).toBe('Prompt library');
-    expect(at.close).not.toHaveBeenCalled();
-  });
-
-  it('starts a new prompt empty or from a message that was sent, newest first', async () => {
-    const agent = { getMessages: () => [
-      { role: 'user', content: 'First', timestamp: 1 },
-      { role: 'assistant', content: 'Reply', timestamp: 2 },
-      { role: 'user', content: 'Observed', timestamp: 3, metadata: { visionObservation: true } },
-      { role: 'user', content: 'Second', timestamp: 4 },
-    ] };
-    const at = walk(newPromptPage(contextOf({}, { agent })));
-    expect((await at.rows()).map(row => row.label)).toEqual([
-      expect.stringContaining('· Second'), expect.stringContaining('· First'), 'Write a new prompt',
-    ]);
-    // Enter still starts an empty one.
-    expect(await at.page()).toMatchObject({ selected: 'empty' });
-    const start = async () => {
-      const editor = await at.page();
-      return editor.kind === 'form' && editor.fields.map(field => field.initial);
-    };
-    await at.choose('empty');
-    expect(await start()).toEqual([undefined, undefined, undefined]);
-    at.back();
-    await at.choose('0');
-    expect(await start()).toEqual([undefined, 'Second', undefined]);
   });
 });
 

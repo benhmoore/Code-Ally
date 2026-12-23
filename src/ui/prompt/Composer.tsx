@@ -48,7 +48,7 @@ export interface ComposerProps {
   /** The keys are elsewhere for now; text still ends up here. */
   focused?: boolean;
   permissionMode?: PermissionMode;
-  /** The draft was put here, by a saved prompt or a rewind, and is not edited yet. */
+  /** The draft was put here, by a rewind, and is not edited yet. */
   inserted?: boolean;
 }
 

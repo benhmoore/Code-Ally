@@ -16,10 +16,6 @@ export type SurfaceRequest =
   | { kind: 'processes' }
   | { kind: 'schedules' }
   | { kind: 'objectives' }
-  | { kind: 'prompts' }
-  | { kind: 'newPrompt' }
-  /** Omit the id for a new prompt, which can start from some text. */
-  | { kind: 'promptEditor'; id?: string; content?: string }
   | { kind: 'rewind' }
   | { kind: 'undo' }
   | { kind: 'setup' }
@@ -40,7 +36,7 @@ export type ReportBody = { text: string } | { markdown: string } | { sections: r
 
 /** What someone reads before something that is hard to reverse or leaves the machine. */
 export interface Question {
-  /** `Delete prompt "Release notes"?` */
+  /** `Remove memory "release-steps"?` */
   question: string;
   /** What it does, in one sentence. */
   effect: string;

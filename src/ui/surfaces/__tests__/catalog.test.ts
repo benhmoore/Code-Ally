@@ -284,9 +284,9 @@ it('has a page for every surface', () => {
   const requests = [
     { kind: 'sessions' }, { kind: 'model', role: 'ally' }, { kind: 'connections' }, { kind: 'config' }, { kind: 'mcp' },
     { kind: 'marketplace' }, { kind: 'skills' }, { kind: 'memory' }, { kind: 'todos' }, { kind: 'processes' }, { kind: 'schedules' },
-    { kind: 'objectives' }, { kind: 'prompts' }, { kind: 'newPrompt' }, { kind: 'rewind' }, { kind: 'undo' },
+    { kind: 'objectives' }, { kind: 'rewind' }, { kind: 'undo' },
     { kind: 'projectInstructions' }, { kind: 'profileInstructions' }, { kind: 'diagnostics' }, { kind: 'help' },
-    { kind: 'setup' }, { kind: 'project' }, { kind: 'promptEditor' },
+    { kind: 'setup' }, { kind: 'project' },
     { kind: 'confirm', confirmation: { question: 'Sure?', effect: '', verb: 'Go', run: async () => ({ to: 'close' }) } },
   ] satisfies OpenRequest[];
   const context = contextOf({ config_manager: { getConfig: () => DEFAULT_CONFIG } });

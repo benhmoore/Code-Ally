@@ -13,8 +13,6 @@ import { memoryPage } from './memory.js';
 import { objectivesPage } from './objectives.js';
 import { processesPage } from './processes.js';
 import { projectPage } from './project.js';
-import { promptEditorPage } from './promptEditor.js';
-import { newPromptPage, promptsPage } from './prompts.js';
 import { rewindPage } from './rewind.js';
 import { schedulesPage } from './schedules.js';
 import { sessionsPage } from './sessions.js';
@@ -37,9 +35,6 @@ export function surfacePages(request: OpenRequest, context: SurfaceContext): rea
     case 'processes': return [processesPage(context)];
     case 'schedules': return [schedulesPage(context)];
     case 'objectives': return [objectivesPage(context)];
-    case 'prompts': return [promptsPage(context)];
-    case 'newPrompt': return [newPromptPage(context)];
-    case 'promptEditor': return [promptEditorPage(context, request)];
     case 'rewind': return [rewindPage(context)];
     case 'undo': return [undoPage(context)];
     case 'setup': return [setupPage(context)];

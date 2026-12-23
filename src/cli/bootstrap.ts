@@ -39,7 +39,6 @@ import { PatchManager } from '../services/PatchManager.js';
 import { PermissionPolicyService } from '../services/PermissionPolicyService.js';
 import { PlanModeManager } from '../services/PlanModeManager.js';
 import { ProjectContextDetector } from '../services/ProjectContextDetector.js';
-import { PromptLibraryManager } from '../services/PromptLibraryManager.js';
 import { ReadCache } from '../services/ReadCache.js';
 import { ReadStateManager } from '../services/ReadStateManager.js';
 import { RunPolicyManager } from '../services/RunPolicyManager.js';
@@ -179,9 +178,6 @@ async function buildFoundation(launch: Launch): Promise<Foundation> {
 async function buildWorkingState({ registry, activityStream, runPolicy, sessionManager }: Foundation): Promise<void> {
   registry.registerInstance('todo_manager', new TodoManager(activityStream));
   registry.registerInstance('plan_mode_manager', new PlanModeManager(activityStream, runPolicy));
-  const prompts = new PromptLibraryManager();
-  await prompts.initialize();
-  registry.registerInstance('prompt_library_manager', prompts);
   registry.registerInstance('tool_call_history', new ToolCallHistory(MAX_TOOL_CALLS_KEPT));
 
   registry.registerInstance('focus_manager', new FocusManager());

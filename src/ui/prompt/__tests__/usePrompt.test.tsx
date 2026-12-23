@@ -72,17 +72,17 @@ it('keeps a draft for each conversation, and gives it back', async () => {
 
 it('says what was put there until it is edited, and brings back what is cleared', async () => {
   const { act, read } = await setup();
-  await act(prompt => prompt.drafts.insert('Saved prompt'));
+  await act(prompt => prompt.drafts.insert('An earlier message'));
   expect(read().drafts.isInserted('main')).toBe(true);
   await act(prompt => prompt.drafts.set('main', edit(prompt.drafts.get('main'), { type: 'insert', text: '!' })));
   expect(read().drafts.isInserted('main')).toBe(false);
   await act(prompt => prompt.drafts.replace('main', ''));
   expect(read().isEmpty).toBe(true);
   await act(prompt => prompt.drafts.set('main', edit(prompt.drafts.get('main'), { type: 'undo' })));
-  expect(read().drafts.get('main').text).toBe('Saved prompt!');
+  expect(read().drafts.get('main').text).toBe('An earlier message!');
 });
 
-it('gives back the draft that a rewind or a saved prompt was put over', async () => {
+it('gives back the draft that a rewind was put over', async () => {
   const { act, look, read } = await setup();
   await act(prompt => prompt.drafts.replace('main', 'half written'));
   await look('agent-one');

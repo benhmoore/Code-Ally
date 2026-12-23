@@ -497,14 +497,14 @@ it('shows what is said about each thing beside its name, below a heading', async
 });
 
 it('keeps the actions out of the count and in view, and says when there is nothing else', async () => {
-  const actions = [{ id: 'new', label: 'New prompt…' }];
-  const rows = Array.from({ length: 17 }, (_, at) => ({ id: String(at), label: `Prompt ${at}` }));
-  const { press } = show(page('prompts', () => list('Prompt library', rows, { actions, empty: 'No saved prompts yet.' })), { columns: 44, rows: 16 });
+  const actions = [{ id: 'new', label: 'New task…' }];
+  const rows = Array.from({ length: 17 }, (_, at) => ({ id: String(at), label: `Task ${at}` }));
+  const { press } = show(page('tasks', () => list('Tasks', rows, { actions, empty: 'No tasks yet.' })), { columns: 44, rows: 16 });
   await settle();
-  expect(press.frame()).toContain('Prompt library · 1 of 17');
-  expect(press.frame()).toContain('New prompt…');
-  expect(press.frame()).not.toContain('No saved prompts');
-  const none = show(page('prompts', () => list('Prompt library', [], { actions, empty: 'No saved prompts yet.' })));
+  expect(press.frame()).toContain('Tasks · 1 of 17');
+  expect(press.frame()).toContain('New task…');
+  expect(press.frame()).not.toContain('No tasks');
+  const none = show(page('tasks', () => list('Tasks', [], { actions, empty: 'No tasks yet.' })));
   await settle();
-  expect(none.press.frame()).toMatch(/No saved prompts yet\.\n\n *> New prompt…/);
+  expect(none.press.frame()).toMatch(/No tasks yet\.\n\n *> New task…/);
 });

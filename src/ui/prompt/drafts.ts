@@ -33,7 +33,7 @@ export class Drafts {
     this.replace(id, [this.get(id).text, text].filter(Boolean).join('\n'));
   }
 
-  /** Put a text in the prompt of the main conversation, such as a saved prompt or one that was taken back. */
+  /** Put a text in the prompt of the main conversation, such as a message that was taken back. */
   insert(text: string): void {
     this.inserted = text;
     this.replace(MAIN, text);

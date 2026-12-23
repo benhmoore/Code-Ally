@@ -13,7 +13,6 @@ import {
   SESSION_SCHEMA,
   CONFIG_SCHEMA,
   SCHEDULED_TASK_SCHEMA,
-  PROMPT_LIBRARY_SCHEMA,
 } from '../../config/schemas.js';
 
 const v1Schema: StoreSchema = defineStoreSchema({
@@ -156,7 +155,6 @@ describe('versionedStore', () => {
         SESSION_SCHEMA,
         CONFIG_SCHEMA,
         SCHEDULED_TASK_SCHEMA,
-        PROMPT_LIBRARY_SCHEMA,
       ]) {
         expect(schema.migrations.length).toBe(schema.current);
         expect(schema.current).toBeGreaterThanOrEqual(1);

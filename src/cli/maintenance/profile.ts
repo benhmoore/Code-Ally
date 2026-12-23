@@ -7,22 +7,22 @@ import type { CLIOptions } from '../arguments.js';
 const when = (timestamp: string) => formatRelativeTime(new Date(timestamp));
 
 async function list(profiles: ProfileManager, painted: (name: string) => Promise<string>): Promise<void> {
-  for (const { name, description, created_at, prompt_count } of await profiles.listProfiles()) {
+  for (const { name, description, created_at } of await profiles.listProfiles()) {
     console.log([
       await painted(name),
-      [description, `created ${when(created_at)}`, plural(prompt_count, 'prompt')].filter(Boolean).join(', '),
+      [description, `created ${when(created_at)}`].filter(Boolean).join(', '),
     ].join('  '));
   }
 }
 
 async function show(profiles: ProfileManager, name: string, painted: (name: string) => Promise<string>): Promise<void> {
   const { description, created_at, updated_at, tags } = await profiles.loadProfile(name);
-  const { prompt_count, config_overrides } = await profiles.getProfileStats(name);
+  const { config_overrides } = await profiles.getProfileStats(name);
   console.log([
     await painted(name),
     description,
     `Created ${when(created_at)}, changed ${when(updated_at)}`,
-    `${plural(config_overrides, 'setting')} and ${plural(prompt_count, 'prompt')} of its own`,
+    `${plural(config_overrides, 'setting')} of its own`,
     tags?.length && `Tags: ${tags.join(', ')}`,
   ].filter(Boolean).join('\n'));
 }

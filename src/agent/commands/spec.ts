@@ -12,8 +12,7 @@ export type HelpCategory =
   | 'Project'
   | 'Memory'
   | 'Todos'
-  | 'Tasks'
-  | 'Prompts';
+  | 'Tasks';
 
 /** Where a command can be typed: anywhere, in the main conversation only, or about whichever conversation is in front. */
 export type CommandScope = 'application' | 'primary-conversation' | 'foreground-conversation';
@@ -35,7 +34,6 @@ export type CompletionSource =
   | 'path'
   | 'plugin'
   | 'process'
-  | 'prompt'
   | 'scheduled-task'
   | 'session'
   | 'setting'

@@ -102,7 +102,6 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
         case 'error': answer([result.message, result.usage && `Usage: ${result.usage}`].filter(Boolean).join('\n'), { isError: true }); break;
         case 'open': terminal.open(result.surface); break;
         case 'confirm': terminal.open({ kind: 'confirm', confirmation: confirmationOf(result, run, 'close') }); break;
-        case 'insert': terminal.insert(result.text); break;
         case 'resume': await terminal.resume(result.sessionId); break;
         case 'exit': terminal.exit(); break;
         case 'submit':
