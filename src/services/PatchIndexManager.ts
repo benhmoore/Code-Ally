@@ -5,19 +5,18 @@
  * including reading, writing, and updating patch metadata.
  */
 
-import { promises as fs } from 'fs';
-import * as path from 'path';
 import { logger } from './Logger.js';
 import { PatchMetadata } from './PatchManager.js';
 import { PatchValidator, PatchIndex } from './PatchValidator.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
+import { JsonFile } from '../utils/jsonFile.js';
 
 /**
  * PatchIndexManager class
  * Handles all operations on the patch index
  */
 export class PatchIndexManager {
-  private indexFilePath: string | null;
+  /** None while no session is active. */
+  private file: JsonFile<PatchIndex> | undefined;
   private patchIndex: PatchIndex;
   private validator: PatchValidator;
 
@@ -28,8 +27,8 @@ export class PatchIndexManager {
    * @param validator - PatchValidator instance for validation
    */
   constructor(indexFilePath: string | null, validator: PatchValidator) {
-    this.indexFilePath = indexFilePath;
     this.validator = validator;
+    this.setIndexFilePath(indexFilePath);
     this.patchIndex = {
       next_patch_number: 1,
       patches: [],
@@ -42,73 +41,27 @@ export class PatchIndexManager {
    * @param indexFilePath - New index file path (null if no active session)
    */
   setIndexFilePath(indexFilePath: string | null): void {
-    this.indexFilePath = indexFilePath;
+    this.file = indexFilePath === null ? undefined : new JsonFile(indexFilePath, index => {
+      if (!this.validator.validatePatchIndex(index)) throw new Error('it is not an index of patches');
+      return index;
+    }, 0o600);
   }
 
   /**
    * Load patch index from disk
    */
   async loadIndex(): Promise<void> {
-    if (!this.indexFilePath) {
-      // No session active - reset to empty index
-      this.patchIndex = {
-        next_patch_number: 1,
-        patches: [],
-      };
-      return;
-    }
-
-    try {
-      const content = await fs.readFile(this.indexFilePath, 'utf-8');
-      const loaded = JSON.parse(content);
-      if (this.validator.validatePatchIndex(loaded)) {
-        this.patchIndex = loaded;
-        logger.debug(`Loaded ${loaded.patches.length} patches from index`);
-      } else {
-        logger.warn('Invalid patch index structure, resetting');
-        this.patchIndex = {
-          next_patch_number: 1,
-          patches: [],
-        };
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        // Index doesn't exist yet - start fresh
-        this.patchIndex = {
-          next_patch_number: 1,
-          patches: [],
-        };
-      } else {
-        logger.error('Failed to load patch index:', error);
-        this.patchIndex = {
-          next_patch_number: 1,
-          patches: [],
-        };
-      }
-    }
+    // Undo is lost with a damaged index, but not the patches it listed.
+    this.patchIndex = await this.file?.readOrSetAside() ?? { next_patch_number: 1, patches: [] };
+    logger.debug(`Loaded ${this.patchIndex.patches.length} patches from index`);
   }
 
   /**
    * Save patch index to disk
    */
   async saveIndex(): Promise<void> {
-    if (!this.indexFilePath) {
-      return; // No session active
-    }
-
     try {
-      // Validate index structure before saving
-      if (!this.validator.validatePatchIndex(this.patchIndex)) {
-        throw new Error('Invalid patch index structure');
-      }
-
-      // Ensure directory exists
-      const dir = path.dirname(this.indexFilePath);
-      await fs.mkdir(dir, { recursive: true });
-
-      await atomicWriteFile(this.indexFilePath, JSON.stringify(this.patchIndex, null, 2), {
-        mode: 0o600,
-      });
+      await this.file?.write(this.patchIndex);
       logger.debug('Patch index saved');
     } catch (error) {
       logger.error('Failed to save patch index:', error);

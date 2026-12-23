@@ -9,18 +9,16 @@ import { reconcileRoutes } from '../config/modelConnections.js';
  * proper lifecycle management within the service registry.
  */
 
-import { promises as fs } from 'fs';
 import { dirname, join } from 'path';
 import type { Config, IService } from '../types/index.js';
 import { DEFAULT_CONFIG, validateConfigValue } from '../config/defaults.js';
 import { getConfigFile, getBaseConfigFile, ensureDirectories } from '../config/paths.js';
 import { logger } from './Logger.js';
 import { CryptoService, CRYPTO_SALTS } from './CryptoService.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
+import { JsonFile } from '../utils/jsonFile.js';
 import {
   migrateRecord,
   stampVersion,
-  SchemaTooNewError,
   SCHEMA_VERSION_KEY,
 } from '../utils/versionedStore.js';
 import { CONFIG_SCHEMA } from '../config/schemas.js';
@@ -29,11 +27,14 @@ import { SECRET_CONFIG_KEYS } from '../config/metadata.js';
 import { providerConfigUpdates } from '../config/providers.js';
 import { normalizePermissionConfig } from '../security/PermissionMode.js';
 
+/** A config from before schema versioning is brought up to date. */
+const parseSettings = (contents: unknown) => migrateRecord<Record<string, unknown>>(contents, CONFIG_SCHEMA);
+
 export class ConfigManager implements IService {
   private _config: Config;
   /** Process-local precedence layer (for CLI flags); never written to disk. */
   private _runtimeOverrides: Partial<Config> = {};
-  private _configPath: string;
+  private readonly profileFile: JsonFile<Record<string, unknown>>;
   private readonly crypto: CryptoService;
   /**
    * Keys present in the profile config file that this build does not recognize.
@@ -45,7 +46,7 @@ export class ConfigManager implements IService {
   private _unknownProfileKeys: Record<string, unknown> = {};
 
   constructor(configPath?: string) {
-    this._configPath = configPath || getConfigFile();
+    this.profileFile = new JsonFile(configPath || getConfigFile(), parseSettings, 0o600);
     this._config = { ...DEFAULT_CONFIG };
     this.crypto = new CryptoService({
       salt: CRYPTO_SALTS.CONFIG,
@@ -76,44 +77,27 @@ export class ConfigManager implements IService {
    * @returns Base config object or empty object if not found
    */
   private async loadBaseConfig(): Promise<Partial<Config>> {
-    try {
-      const baseConfigPath = getBaseConfigFile();
-      const content = await fs.readFile(baseConfigPath, 'utf-8');
-      const baseConfig = normalizePermissionConfig(this.decryptSecrets(
-        migrateRecord<Record<string, unknown>>(JSON.parse(content), CONFIG_SCHEMA)
-      ));
+    const stored = await new JsonFile(getBaseConfigFile(), parseSettings).read();
+    return stored ? this.recognize(stored, 'base').known : {};
+  }
 
-      // Validate and coerce types
-      const validatedConfig: Partial<Config> = {};
-      for (const [key, value] of Object.entries(baseConfig)) {
-        if (key === SCHEMA_VERSION_KEY) {
-          continue;
-        }
-        if (key in DEFAULT_CONFIG) {
-          const validated = validateConfigValue(key as keyof Config, value);
-          if (validated.valid) {
-            validatedConfig[key as keyof Config] = validated.coercedValue;
-          } else {
-            logger.warn(`[CONFIG] Invalid value for ${key} in base config: ${validated.error}`);
-          }
-        } else {
-          logger.warn(`[CONFIG] Unknown key '${key}' in base config, ignoring`);
-        }
+  /** Tell the settings this build has from what it must hand on as it is. */
+  private recognize(stored: Record<string, unknown>, file: string): { known: Partial<Config>; kept: Record<string, unknown> } {
+    const known: Partial<Config> = {};
+    const { plain, locked } = this.decryptSecrets(stored);
+    // A secret that this installation cannot decrypt stays saved until there is another.
+    const kept: Record<string, unknown> = { ...locked };
+    for (const [key, value] of Object.entries(normalizePermissionConfig(plain))) {
+      if (key === SCHEMA_VERSION_KEY) continue;
+      if (!(key in DEFAULT_CONFIG)) {
+        kept[key] = value;
+        continue;
       }
-
-      return validatedConfig;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        // Base config doesn't exist, return empty
-        return {};
-      }
-      if (error instanceof SchemaTooNewError) {
-        logger.error(`[CONFIG] ${error.message}`);
-        throw error;
-      }
-      logger.warn('[CONFIG] Error loading base config:', error);
-      return {};
+      const { valid, coercedValue, error } = validateConfigValue(key as keyof Config, value);
+      if (valid) known[key as keyof Config] = coercedValue;
+      else logger.warn(`[CONFIG] Invalid value for ${key} in ${file} config: ${error}. Using inherited value.`);
     }
+    return { known, kept };
   }
 
   /**
@@ -128,85 +112,14 @@ export class ConfigManager implements IService {
    * Automatically removes unknown config keys from profile config and saves cleaned version.
    */
   private async loadConfig(): Promise<void> {
-    try {
-      // Load base config first (global defaults)
-      const baseConfig = await this.loadBaseConfig();
-
-      // Load profile-specific config
-      const profileConfig: Partial<Config> = {};
-      const unknownKeys: Record<string, unknown> = {};
-
-      try {
-        const content = await fs.readFile(this._configPath, 'utf-8');
-        // Unversioned profile configs (every existing install) read as v0.
-        const migrated = migrateRecord<Record<string, unknown>>(JSON.parse(content), CONFIG_SCHEMA);
-        const rawProfileConfig = normalizePermissionConfig(this.decryptSecrets(migrated));
-
-        // Validate and coerce types for profile config
-        for (const [key, value] of Object.entries(rawProfileConfig)) {
-          if (key === SCHEMA_VERSION_KEY) {
-            continue;
-          }
-          if (key in DEFAULT_CONFIG) {
-            const validated = validateConfigValue(key as keyof Config, value);
-            if (validated.valid) {
-              profileConfig[key as keyof Config] = validated.coercedValue;
-            } else {
-              logger.warn(`[CONFIG] Invalid value for ${key} in profile config: ${validated.error}. Using inherited value.`);
-            }
-          } else {
-            unknownKeys[key] = value;
-          }
-        }
-      } catch (error) {
-        // A profile config from a newer build is refused outright: the file is
-        // left untouched and the caller sees the error rather than a silently
-        // defaulted config that the next save would overwrite.
-        if (error instanceof SchemaTooNewError) {
-          logger.error(`[CONFIG] ${error.message}`);
-          throw error;
-        }
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-          logger.warn('[CONFIG] Error loading profile config:', error);
-        }
-        // Profile config doesn't exist or is invalid, that's ok
-      }
-
-      this._unknownProfileKeys = unknownKeys;
-
-      // Build final config with 3-tier inheritance
-      // Priority: profileConfig > baseConfig > DEFAULT_CONFIG
-      this._config = { ...DEFAULT_CONFIG };
-
-      // Apply base config
-      for (const key in baseConfig) {
-        if (key in DEFAULT_CONFIG) {
-          (this._config as any)[key] = baseConfig[key as keyof Config];
-        }
-      }
-
-      // Apply profile config (highest priority)
-      for (const key in profileConfig) {
-        if (key in DEFAULT_CONFIG) {
-          (this._config as any)[key] = profileConfig[key as keyof Config];
-        }
-      }
-
-      // Unknown keys are NOT removed. They are retained in _unknownProfileKeys
-      // and written back on every save, so a key this build doesn't know about
-      // (a newer build's setting, or one renamed since) survives untouched.
-      const unknownKeyNames = Object.keys(unknownKeys);
-      if (unknownKeyNames.length > 0) {
-        logger.debug(`[CONFIG] Preserving unrecognized profile config keys: ${unknownKeyNames.join(', ')}`);
-      }
-    } catch (error) {
-      if (error instanceof SchemaTooNewError) {
-        throw error;
-      }
-      logger.error('[CONFIG] Error in loadConfig:', error);
-      // Return defaults on error
-      this._config = { ...DEFAULT_CONFIG };
-    }
+    // A file that cannot be read stops the launch. Going on without it would
+    // look like a new installation, whose first save would replace the old one.
+    const base = await this.loadBaseConfig();
+    const stored = await this.profileFile.read();
+    const { known, kept } = this.recognize(stored ?? {}, 'profile');
+    this._unknownProfileKeys = kept;
+    this._config = { ...DEFAULT_CONFIG, ...base, ...known };
+    if (Object.keys(kept).length) logger.debug(`[CONFIG] Preserving profile config keys: ${Object.keys(kept).join(', ')}`);
   }
 
   /**
@@ -219,17 +132,10 @@ export class ConfigManager implements IService {
    * @param profileConfig The recognized profile overrides to persist
    */
   private async writeProfileConfig(profileConfig: Partial<Config>): Promise<void> {
-    const profileConfigPath = this._configPath;
-
-    // Ensure profile config directory exists
-    await fs.mkdir(dirname(profileConfigPath), { recursive: true });
-
-    const payload = stampVersion(
+    await this.profileFile.write(stampVersion(
       { ...this._unknownProfileKeys, ...this.encryptSecrets(profileConfig) },
       CONFIG_SCHEMA
-    );
-
-    await atomicWriteFile(profileConfigPath, JSON.stringify(payload, null, 2), { mode: 0o600 });
+    ));
   }
 
   /**
@@ -307,21 +213,22 @@ export class ConfigManager implements IService {
     return result;
   }
 
-  private decryptSecrets(config: Record<string, unknown>): Record<string, unknown> {
-    const result = { ...config };
+  private decryptSecrets(config: Record<string, unknown>): { plain: Record<string, unknown>; locked: Record<string, unknown> } {
+    const plain = { ...config };
+    const locked: Record<string, unknown> = {};
     for (const key of SECRET_CONFIG_KEYS) {
-      const value = result[key];
-      if (typeof value === 'string' && this.crypto.isEncrypted(value)) {
-        try {
-          const plain = this.crypto.decrypt(this.crypto.unwrapEncrypted(value));
-          result[key] = key === 'model_connections' ? JSON.parse(plain) : plain;
-        } catch {
-          logger.warn(`[CONFIG] Could not decrypt ${key}; ignoring the stored value`);
-          result[key] = null;
-        }
+      const value = plain[key];
+      if (typeof value !== 'string' || !this.crypto.isEncrypted(value)) continue;
+      try {
+        const text = this.crypto.decrypt(this.crypto.unwrapEncrypted(value));
+        plain[key] = key === 'model_connections' ? JSON.parse(text) : text;
+      } catch {
+        logger.warn(`[CONFIG] Could not decrypt ${key}; ignoring the stored value`);
+        delete plain[key];
+        locked[key] = value;
       }
     }
-    return result;
+    return { plain, locked };
   }
 
   /**
@@ -552,29 +459,8 @@ export class ConfigManager implements IService {
    * @returns 'profile' | 'base' | 'default'
    */
   async getConfigSource(key: keyof Config): Promise<'profile' | 'base' | 'default'> {
-    try {
-      // Check profile config
-      const profileConfigPath = this._configPath;
-      const profileContent = await fs.readFile(profileConfigPath, 'utf-8');
-      const profileConfig = normalizePermissionConfig(JSON.parse(profileContent));
-      if (key in profileConfig) {
-        return 'profile';
-      }
-    } catch {
-      // Profile config doesn't exist or error reading
-    }
-
-    try {
-      // Check base config
-      const baseConfig = await this.loadBaseConfig();
-      if (key in baseConfig) {
-        return 'base';
-      }
-    } catch {
-      // Base config doesn't exist or error reading
-    }
-
-    return 'default';
+    if (key in (await this.profileFile.read() ?? {})) return 'profile';
+    return key in await this.loadBaseConfig() ? 'base' : 'default';
   }
 
   /** The settings that a name can have meant: those it is a part of, or else the one it is a slip of. */

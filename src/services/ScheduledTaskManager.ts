@@ -19,8 +19,9 @@ import type { ActivityStream } from './ActivityStream.js';
 import { generateShortId } from '../utils/id.js';
 import { logger } from './Logger.js';
 import type { RunAuthorizationPolicy } from '../security/RunAuthorizationPolicy.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
-import { migrateRecord, stampVersion, SchemaTooNewError } from '../utils/versionedStore.js';
+import { JsonFile, objectWith } from '../utils/jsonFile.js';
+import { UserError } from '../utils/UserError.js';
+import { migrateRecord, stampVersion } from '../utils/versionedStore.js';
 import { SCHEDULED_TASK_SCHEMA } from '../config/schemas.js';
 
 export type ScheduledTaskStatus = 'never_run' | 'running' | 'success' | 'error' | 'skipped';
@@ -392,13 +393,11 @@ export function computeNextRunAt(schedule: ScheduledTaskSchedule, from: Date = n
   return candidate.toISOString();
 }
 
-function emptyStore(): ScheduledTaskStore {
-  return { tasks: [] };
-}
-
-function emptyIndex(): ScheduledTaskIndex {
-  return { tasks: [] };
-}
+/** A file from before schema versioning, or with the older `version: 1`, is brought up to date with its tasks. */
+const tasksAt = <T extends { tasks: unknown[] }>(file: string): JsonFile<T> => new JsonFile(file, contents =>
+  objectWith<T>('tasks')(migrateRecord(contents, SCHEDULED_TASK_SCHEMA)));
+const storeAt = tasksAt<ScheduledTaskStore>;
+const indexAt = tasksAt<ScheduledTaskIndex>;
 
 /**
  * Strip anything a persisted record may carry that is no longer code-owned.
@@ -533,11 +532,14 @@ export class ScheduledTaskManager implements IService {
     const staleIds: string[] = [];
 
     for (const entry of index.tasks) {
-      const task = await this.getTask(entry.task_id, entry.project_dir);
-      if (task) {
-        tasks.push(task);
-      } else {
-        staleIds.push(entry.task_id);
+      try {
+        const task = await this.getTask(entry.task_id, entry.project_dir);
+        if (task) tasks.push(task);
+        else staleIds.push(entry.task_id);
+      } catch (error) {
+        // The tasks of other projects still run, and these again once the file is repaired.
+        if (!(error instanceof UserError)) throw error;
+        logger.warn(`[SCHEDULER] ${error.message}`);
       }
     }
 
@@ -759,59 +761,20 @@ export class ScheduledTaskManager implements IService {
   }
 
   private async loadStore(projectDir: string = process.cwd()): Promise<ScheduledTaskStore> {
-    const file = this.getStoreFile(projectDir);
-    try {
-      const raw = await fs.readFile(file, 'utf-8');
-      // Files written before schema versioning (and files carrying the legacy
-      // `version: 1` field) read as v0 and are migrated forward with their
-      // tasks intact. A file from a newer build throws SchemaTooNewError, which
-      // propagates so no caller can follow up with a store-emptying write.
-      const parsed = migrateRecord<ScheduledTaskStore>(JSON.parse(raw), SCHEDULED_TASK_SCHEMA);
-      if (!Array.isArray(parsed.tasks)) {
-        return emptyStore();
-      }
-      return { ...parsed, tasks: parsed.tasks.map(sanitizePersistedTask) };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyStore();
-      if (error instanceof SchemaTooNewError) {
-        logger.error(`[ScheduledTaskManager] ${error.message}`);
-        throw error;
-      }
-      logger.warn('[ScheduledTaskManager] Failed to load scheduled tasks:', error);
-      return emptyStore();
-    }
+    const store = await storeAt(this.getStoreFile(projectDir)).read();
+    return { ...store, tasks: store?.tasks.map(sanitizePersistedTask) ?? [] };
   }
 
   private async saveStore(projectDir: string, store: ScheduledTaskStore): Promise<void> {
-    const file = this.getStoreFile(projectDir);
-    await fs.mkdir(dirname(file), { recursive: true });
-    await atomicWriteFile(file, JSON.stringify(stampVersion(store, SCHEDULED_TASK_SCHEMA), null, 2));
+    await storeAt(this.getStoreFile(projectDir)).write(stampVersion(store, SCHEDULED_TASK_SCHEMA));
   }
 
   private async loadIndex(): Promise<ScheduledTaskIndex> {
-    const file = this.getIndexFile();
-    try {
-      const raw = await fs.readFile(file, 'utf-8');
-      const parsed = migrateRecord<ScheduledTaskIndex>(JSON.parse(raw), SCHEDULED_TASK_SCHEMA);
-      if (!Array.isArray(parsed.tasks)) {
-        return emptyIndex();
-      }
-      return parsed;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyIndex();
-      if (error instanceof SchemaTooNewError) {
-        logger.error(`[ScheduledTaskManager] ${error.message}`);
-        throw error;
-      }
-      logger.warn('[ScheduledTaskManager] Failed to load scheduled task index:', error);
-      return emptyIndex();
-    }
+    return await indexAt(this.getIndexFile()).read() ?? { tasks: [] };
   }
 
   private async saveIndex(index: ScheduledTaskIndex): Promise<void> {
-    const file = this.getIndexFile();
-    await fs.mkdir(dirname(file), { recursive: true });
-    await atomicWriteFile(file, JSON.stringify(stampVersion(index, SCHEDULED_TASK_SCHEMA), null, 2));
+    await indexAt(this.getIndexFile()).write(stampVersion(index, SCHEDULED_TASK_SCHEMA));
   }
 
   private async upsertIndex(task: ScheduledTask): Promise<void> {

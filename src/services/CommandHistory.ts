@@ -8,11 +8,10 @@
  * - Thread-safe file operations
  */
 
-import { promises as fs } from 'fs';
 import { join } from 'path';
 import { BUFFER_SIZES, UI_DELAYS } from '../config/constants.js';
 import { getProjectSessionsDir } from '../config/paths.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
+import { JsonFile } from '../utils/jsonFile.js';
 import { logger } from './Logger.js';
 import { isSensitiveConfigCommand } from '../config/configCommandPrivacy.js';
 
@@ -32,7 +31,7 @@ export interface CommandHistoryOptions {
 export class CommandHistory {
   private history: CommandHistoryEntry[] = [];
   private maxSize: number;
-  private storagePath: string;
+  private readonly file: JsonFile<CommandHistoryEntry[]>;
   private saveDebounceTimer: NodeJS.Timeout | null = null;
   private pendingSave: { promise: Promise<void>; resolve: () => void; reject: (error: unknown) => void } | null = null;
   private writeTail: Promise<void> = Promise.resolve();
@@ -40,7 +39,10 @@ export class CommandHistory {
 
   constructor(options: CommandHistoryOptions = {}) {
     this.maxSize = options.maxSize || BUFFER_SIZES.COMMAND_HISTORY_MAX;
-    this.storagePath = options.storagePath || join(getProjectSessionsDir(), 'history.json');
+    this.file = new JsonFile(options.storagePath || join(getProjectSessionsDir(), 'history.json'), entries => {
+      if (!Array.isArray(entries)) throw new Error('it does not hold a list');
+      return entries;
+    });
   }
 
   /**
@@ -52,38 +54,13 @@ export class CommandHistory {
     }
 
     try {
-      // Get directory from storagePath
-      const dir = this.storagePath.substring(0, this.storagePath.lastIndexOf('/'));
-
-      // Ensure parent directory exists
-      if (dir) {
-        await fs.mkdir(dir, { recursive: true });
-      }
-
-      // Try to load existing history
-      const data = await fs.readFile(this.storagePath, 'utf-8');
-      const parsed = JSON.parse(data);
-
-      // Validate structure
-      if (Array.isArray(parsed)) {
-        this.history = parsed.filter(
-          (entry): entry is CommandHistoryEntry =>
-            typeof entry === 'object' &&
-            entry !== null &&
-            typeof entry.command === 'string' &&
-            typeof entry.timestamp === 'number'
-            && !isSensitiveConfigCommand(entry.command)
-        );
-      }
-
+      const stored = await this.file.readOrSetAside() ?? [];
+      this.history = stored.filter((entry): entry is CommandHistoryEntry =>
+        typeof entry?.command === 'string' && typeof entry.timestamp === 'number' && !isSensitiveConfigCommand(entry.command));
       this.loaded = true;
-      if (Array.isArray(parsed) && parsed.length !== this.history.length) await this.saveImmediate();
+      if (stored.length !== this.history.length) await this.saveImmediate();
     } catch (error) {
-      // File doesn't exist or is invalid - start with empty history
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        logger.error('Error loading command history:', error);
-      }
-      this.history = [];
+      logger.error('Error loading command history:', error);
       this.loaded = true;
     }
   }
@@ -119,22 +96,16 @@ export class CommandHistory {
    * Save immediately without debouncing
    */
   private saveImmediate(): Promise<void> {
-    const snapshot = JSON.stringify(this.history, null, 2);
+    const snapshot = [...this.history];
     const write = this.writeTail.then(() => this.writeSnapshot(snapshot));
     // A failed write rejects its callers, but cannot strand later saves.
     this.writeTail = write.catch(() => {});
     return write;
   }
 
-  private async writeSnapshot(snapshot: string): Promise<void> {
+  private async writeSnapshot(snapshot: CommandHistoryEntry[]): Promise<void> {
     try {
-      // Get directory from storagePath (not using join with '..')
-      const dir = this.storagePath.substring(0, this.storagePath.lastIndexOf('/'));
-
-      // Ensure parent directory exists
-      await fs.mkdir(dir, { recursive: true });
-
-      await atomicWriteFile(this.storagePath, snapshot);
+      await this.file.write(snapshot);
     } catch (error) {
       logger.error('Error saving command history:', error);
       throw error;

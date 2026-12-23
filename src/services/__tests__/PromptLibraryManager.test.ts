@@ -308,6 +308,19 @@ describe('PromptLibraryManager', () => {
     });
   });
 
+  describe('a damaged library', () => {
+    it.each(['{"prompts": [{"id": "1", "title": "Precious"},]}', '', '[]', '{}'])('is reported and never written over: %j', async damaged => {
+      const file = join(testDir, 'library.json');
+      await fs.writeFile(file, damaged);
+
+      await expect(manager.getPrompts()).rejects.toThrow(/library\.json cannot be read/);
+      await expect(manager.addPrompt('New', 'content')).rejects.toThrow('cannot be read');
+      await expect(manager.clearAllPrompts()).rejects.toThrow('cannot be read');
+      expect(await fs.readdir(testDir)).toEqual(['library.json']);
+      expect(await fs.readFile(file, 'utf8')).toBe(damaged);
+    });
+  });
+
   describe('data persistence', () => {
     it('should persist data across manager instances', async () => {
       // Add prompt with first manager

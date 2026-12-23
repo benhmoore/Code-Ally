@@ -19,8 +19,8 @@ import { randomUUID } from 'crypto';
 import { IService } from '../types/index.js';
 import { logger } from './Logger.js';
 import { getPromptsDir } from '../config/paths.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
-import { migrateRecord, stampVersion, SchemaTooNewError } from '../utils/versionedStore.js';
+import { JsonFile, objectWith } from '../utils/jsonFile.js';
+import { migrateRecord, stampVersion } from '../utils/versionedStore.js';
 import { PROMPT_LIBRARY_SCHEMA } from '../config/schemas.js';
 
 /**
@@ -50,7 +50,7 @@ interface PromptLibraryData {
  */
 export class PromptLibraryManager implements IService {
   private promptsDir: string;
-  private libraryFile: string;
+  private readonly file: JsonFile<PromptLibraryData>;
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(baseDir?: string) {
@@ -59,7 +59,8 @@ export class PromptLibraryManager implements IService {
     // requires application restart
     // For testing: baseDir can override the default profile-specific directory
     this.promptsDir = baseDir ?? getPromptsDir();
-    this.libraryFile = join(this.promptsDir, 'library.json');
+    this.file = new JsonFile(join(this.promptsDir, 'library.json'), contents =>
+      objectWith<PromptLibraryData>('prompts')(migrateRecord(contents, PROMPT_LIBRARY_SCHEMA)));
   }
 
   /**
@@ -77,46 +78,6 @@ export class PromptLibraryManager implements IService {
     // Wait for any pending writes to complete
     await this.writeQueue;
     logger.debug('[PROMPT_LIBRARY] Cleaned up prompt library manager');
-  }
-
-  /**
-   * Load the prompt library from disk
-   *
-   * @returns PromptLibraryData or null if file doesn't exist
-   */
-  private async loadLibrary(): Promise<PromptLibraryData | null> {
-    try {
-      const content = await fs.readFile(this.libraryFile, 'utf-8');
-
-      // Handle empty or corrupted files
-      if (!content || content.trim().length === 0) {
-        logger.warn('[PROMPT_LIBRARY] Library file is empty, returning empty library');
-        return null;
-      }
-
-      // Libraries written before versioning carry no schema_version and read as
-      // v0. One written by a newer build throws and is left untouched.
-      return migrateRecord<PromptLibraryData>(JSON.parse(content), PROMPT_LIBRARY_SCHEMA);
-    } catch (error) {
-      if (error instanceof SchemaTooNewError) {
-        logger.error(`[PROMPT_LIBRARY] ${error.message}`);
-        throw error;
-      }
-
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        // File doesn't exist yet - this is normal for first run
-        return null;
-      }
-
-      // If JSON parse fails, the file is corrupted
-      if (error instanceof SyntaxError) {
-        logger.error('[PROMPT_LIBRARY] Corrupted library file, returning empty library:', error);
-        return null;
-      }
-
-      logger.error('[PROMPT_LIBRARY] Failed to load library:', error);
-      return null;
-    }
   }
 
   /**
@@ -139,10 +100,7 @@ export class PromptLibraryManager implements IService {
       });
 
       // Now perform our atomic file write
-      await atomicWriteFile(
-        this.libraryFile,
-        JSON.stringify(stampVersion(data, PROMPT_LIBRARY_SCHEMA), null, 2)
-      );
+      await this.file.write(stampVersion(data, PROMPT_LIBRARY_SCHEMA));
       logger.debug('[PROMPT_LIBRARY] Saved library atomically');
     })();
 
@@ -159,11 +117,8 @@ export class PromptLibraryManager implements IService {
    * @returns Array of prompts sorted by createdAt (newest first)
    */
   async getPrompts(): Promise<PromptInfo[]> {
-    const library = await this.loadLibrary();
-
-    if (!library || !library.prompts) {
-      return [];
-    }
+    const library = await this.file.read();
+    if (!library) return [];
 
     // Sort by creation time (newest first)
     return library.prompts.sort((a, b) => b.createdAt - a.createdAt);
@@ -176,13 +131,7 @@ export class PromptLibraryManager implements IService {
    * @returns Prompt info or undefined if not found
    */
   async getPrompt(id: string): Promise<PromptInfo | undefined> {
-    const library = await this.loadLibrary();
-
-    if (!library || !library.prompts) {
-      return undefined;
-    }
-
-    return library.prompts.find(p => p.id === id);
+    return (await this.file.read())?.prompts.find(p => p.id === id);
   }
 
   /**
@@ -194,7 +143,7 @@ export class PromptLibraryManager implements IService {
    * @returns The newly created prompt
    */
   async addPrompt(title: string, content: string, tags?: string[]): Promise<PromptInfo> {
-    const library = await this.loadLibrary() ?? { prompts: [] };
+    const library = await this.file.read() ?? { prompts: [] };
 
     // Create new prompt with UUID
     const newPrompt: PromptInfo = {
@@ -227,9 +176,9 @@ export class PromptLibraryManager implements IService {
    * @throws Error if prompt not found
    */
   async deletePrompt(id: string): Promise<void> {
-    const library = await this.loadLibrary();
+    const library = await this.file.read();
 
-    if (!library || !library.prompts) {
+    if (!library) {
       throw new Error(`Prompt not found: ${id}`);
     }
 
@@ -251,9 +200,9 @@ export class PromptLibraryManager implements IService {
    * @returns Number of prompts cleared
    */
   async clearAllPrompts(): Promise<number> {
-    const library = await this.loadLibrary();
+    const library = await this.file.read();
 
-    if (!library || !library.prompts || library.prompts.length === 0) {
+    if (!library || library.prompts.length === 0) {
       return 0;
     }
 
@@ -278,9 +227,9 @@ export class PromptLibraryManager implements IService {
    * @throws Error if prompt not found
    */
   async updatePrompt(id: string, updates: Partial<Omit<PromptInfo, 'id' | 'createdAt'>>): Promise<PromptInfo> {
-    const library = await this.loadLibrary();
+    const library = await this.file.read();
 
-    if (!library || !library.prompts) {
+    if (!library) {
       throw new Error(`Prompt not found: ${id}`);
     }
 

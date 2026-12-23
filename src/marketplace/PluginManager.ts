@@ -10,12 +10,11 @@ import { join } from 'path';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
 import { displayPath } from '../utils/pathUtils.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
+import { JsonFile, objectWith } from '../utils/jsonFile.js';
 import {
   INSTALLED_PLUGINS_FILE,
   BLOCKLIST_FILE,
   PLUGIN_CACHE_DIR,
-  MARKETPLACE_DIR,
 } from './constants.js';
 import type { MarketplaceManager } from './MarketplaceManager.js';
 import type {
@@ -32,6 +31,9 @@ import type { IService } from '../types/index.js';
 /** What a marketplace calls things becomes a path, in which files are deleted, and `plugin@marketplace` names a plugin. */
 const isFolderName = (name: string): boolean => /^(?!\.{1,2}$)[^/\\@\0]+$/.test(name);
 
+const installedFile = new JsonFile(INSTALLED_PLUGINS_FILE, objectWith<InstalledPluginsFile>('plugins'));
+const blocklistFile = new JsonFile(BLOCKLIST_FILE, objectWith<BlocklistFile>('plugins'));
+
 export class PluginManager implements IService {
   private installedPlugins: InstalledPluginsFile = { version: 2, plugins: {} };
   private blocklist: BlocklistFile = { fetchedAt: '', plugins: [] };
@@ -43,8 +45,9 @@ export class PluginManager implements IService {
     if (this.initialized) return;
 
     await mkdir(PLUGIN_CACHE_DIR, { recursive: true });
-    await this.loadInstalledPlugins();
-    await this.loadBlocklist();
+    // Without them, hooks and blocks that someone counts on would be missing. So a damaged file stops the launch.
+    this.installedPlugins = await installedFile.read() ?? this.installedPlugins;
+    this.blocklist = await blocklistFile.read() ?? this.blocklist;
     this.initialized = true;
   }
 
@@ -450,34 +453,7 @@ export class PluginManager implements IService {
     });
   }
 
-  private async loadInstalledPlugins(): Promise<void> {
-    try {
-      const raw = await readFile(INSTALLED_PLUGINS_FILE, 'utf-8');
-      this.installedPlugins = JSON.parse(raw) as InstalledPluginsFile;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        this.installedPlugins = { version: 2, plugins: {} };
-      } else {
-        logger.error(`[PluginManager] Error loading installed plugins: ${formatError(error)}`);
-        this.installedPlugins = { version: 2, plugins: {} };
-      }
-    }
-  }
-
-  private async saveInstalledPlugins(): Promise<void> {
-    await mkdir(MARKETPLACE_DIR, { recursive: true });
-    await atomicWriteFile(
-      INSTALLED_PLUGINS_FILE,
-      JSON.stringify(this.installedPlugins, null, 2)
-    );
-  }
-
-  private async loadBlocklist(): Promise<void> {
-    try {
-      const raw = await readFile(BLOCKLIST_FILE, 'utf-8');
-      this.blocklist = JSON.parse(raw) as BlocklistFile;
-    } catch {
-      this.blocklist = { fetchedAt: '', plugins: [] };
-    }
+  private saveInstalledPlugins(): Promise<void> {
+    return installedFile.write(this.installedPlugins);
   }
 }

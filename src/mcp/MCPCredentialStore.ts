@@ -7,13 +7,12 @@
  * server's credentials.
  */
 
-import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { StoredOAuthClientInformation, StoredOAuthTokens } from '@modelcontextprotocol/client';
 import { getMCPConfigFile } from '@config/paths.js';
 import { CryptoService, CRYPTO_SALTS } from '@services/CryptoService.js';
 import { logger } from '@services/Logger.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
+import { JsonFile, objectWith } from '../utils/jsonFile.js';
 import type { MCPServerConfig } from './MCPConfig.js';
 
 /** Values the user supplies privately. They never enter the config file or the conversation. */
@@ -54,30 +53,26 @@ export class MCPCredentialStore {
     this.crypto = new CryptoService({ salt: CRYPTO_SALTS.MCP, keyPath });
   }
 
-  private get file(): string {
-    return join(dirname(getMCPConfigFile()), 'mcp-credentials.json');
+  /** By now the profile is known. */
+  private get file(): JsonFile<{ credentials: string }> {
+    return new JsonFile(join(dirname(getMCPConfigFile()), 'mcp-credentials.json'), contents => {
+      const stored = objectWith<{ credentials: string }>()(contents);
+      this.decrypt(stored.credentials);
+      return stored;
+    }, 0o600);
+  }
+
+  private decrypt(credentials: string): Entry[] {
+    return JSON.parse(this.crypto.decrypt(this.crypto.unwrapEncrypted(credentials))) as Entry[];
   }
 
   private async readEntries(): Promise<Entry[]> {
-    let content: string;
-    try {
-      content = await fs.readFile(this.file, 'utf-8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw error;
-    }
-    try {
-      const { credentials } = JSON.parse(content) as { credentials: string };
-      return JSON.parse(this.crypto.decrypt(this.crypto.unwrapEncrypted(credentials))) as Entry[];
-    } catch {
-      throw new Error(`Could not read saved MCP credentials. Delete ${this.file} and sign in again.`);
-    }
+    const stored = await this.file.read();
+    return stored ? this.decrypt(stored.credentials) : [];
   }
 
   private async writeEntries(entries: Entry[]): Promise<void> {
-    const credentials = this.crypto.wrapEncrypted(this.crypto.encrypt(JSON.stringify(entries)));
-    await fs.mkdir(dirname(this.file), { recursive: true });
-    await atomicWriteFile(this.file, JSON.stringify({ credentials }, null, 2), { mode: 0o600 });
+    await this.file.write({ credentials: this.crypto.wrapEncrypted(this.crypto.encrypt(JSON.stringify(entries))) });
   }
 
   /** Serialize read-modify-write cycles so concurrent servers keep each other's entries. */

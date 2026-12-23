@@ -108,22 +108,37 @@ describe('ConfigManager', () => {
       expect(configManager.getValue('model')).toBe('custom-model');
     });
 
-    it('should handle invalid JSON gracefully', async () => {
-      // Write invalid JSON
+    it('refuses damaged settings instead of starting as if there were none', async () => {
       await fs.writeFile(configPath, 'invalid json{');
-
-      // Spy on logger instead of console
-      const { logger } = await import('../Logger.js');
-      const loggerSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
-
       configManager = new ConfigManager(configPath);
-      await configManager.initialize();
 
-      // Should fall back to defaults
-      expect(configManager.getConfig()).toEqual(DEFAULT_CONFIG);
-      expect(loggerSpy).toHaveBeenCalled();
+      await expect(configManager.initialize()).rejects.toThrow(/config\.json cannot be read: .*It was left as it is/);
+      await expect(configManager.setValue('model', 'other')).rejects.toThrow('cannot be read');
+      expect(await fs.readFile(configPath, 'utf8')).toBe('invalid json{');
+    });
 
-      loggerSpy.mockRestore();
+    it('keeps a key that this installation cannot decrypt until there is another', async () => {
+      const elsewhere = await fs.mkdtemp(join(tmpdir(), 'ally-config-'));
+      try {
+        const other = new ConfigManager(join(elsewhere, 'config.json'));
+        await other.initialize();
+        await other.setValue('api_key', 'secret');
+        const { api_key: locked } = JSON.parse(await fs.readFile(join(elsewhere, 'config.json'), 'utf8'));
+        await fs.writeFile(configPath, JSON.stringify({ api_key: locked }));
+
+        configManager = new ConfigManager(configPath);
+        await configManager.initialize();
+        expect(configManager.getValue('api_key')).toBeNull();
+        await configManager.setValue('model', 'other');
+        expect(JSON.parse(await fs.readFile(configPath, 'utf8')).api_key).toBe(locked);
+
+        await configManager.setValue('api_key', 'new');
+        const reread = new ConfigManager(configPath);
+        await reread.initialize();
+        expect(reread.getValue('api_key')).toBe('new');
+      } finally {
+        await fs.rm(elsewhere, { recursive: true, force: true });
+      }
     });
   });
 

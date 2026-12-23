@@ -237,6 +237,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`. A saved profile that has them still loads.
 
 ### Fixed
+- A damaged file in the data folder is no longer taken for an empty one and
+  written over. Saved prompts, scheduled tasks, settings, plugins, MCP servers
+  and the search key are left as they are, and Ally names the file and what is
+  wrong with it. A damaged prompt history or undo list is kept under another name.
 - `ally --once scheduler` answers the message instead of starting the scheduler.
 - A marketplace added from a relative folder is found again after Ally is started
   in another one.

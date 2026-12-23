@@ -16,6 +16,7 @@
  *    overwritten. Downgrading Ally must not destroy data written by a newer
  *    build.
  */
+import { UserError } from './UserError.js';
 
 /** The single key under which the integer schema version is persisted. */
 export const SCHEMA_VERSION_KEY = 'schema_version';
@@ -42,7 +43,8 @@ export interface StoreSchema {
  * Raised when a store on disk was written by a newer build of Code-Ally.
  * The caller must surface this and leave the file untouched.
  */
-export class SchemaTooNewError extends Error {
+export class SchemaTooNewError extends UserError {
+  override name = 'SchemaTooNewError';
   readonly kind: string;
   readonly found: number;
   readonly supported: number;
@@ -53,7 +55,6 @@ export class SchemaTooNewError extends Error {
         `(schema v${found}; this build understands up to v${supported}). ` +
         `The file was left untouched. Upgrade Code-Ally to read it.`
     );
-    this.name = 'SchemaTooNewError';
     this.kind = kind;
     this.found = found;
     this.supported = supported;

@@ -10,12 +10,11 @@ import { VERSION } from '../utils/version.js';
 import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 import type { FetchLike, Transport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { promises as fs } from 'fs';
 import { basename, join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import { logger } from '@services/Logger.js';
 import { getMCPConfigFile } from '@config/paths.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
+import { JsonFile, objectWith } from '../utils/jsonFile.js';
 import { ToolCapability } from '@tools/ToolCapability.js';
 import type { IService } from '@shared/index.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
@@ -36,6 +35,9 @@ const CONNECTION_TIMEOUT_MS = 30_000;
 const DISCOVERY_TIMEOUT_MS = 30_000;
 const TOOL_CALL_TIMEOUT_MS = 120_000;
 const MCP_PROTOCOL_VERSION = '2026-07-28';
+
+const configAt = (path: string) => new JsonFile(path, contents =>
+  objectWith<MCPConfig>('servers')({ servers: {}, ...objectWith()(contents) }));
 
 export interface ConnectOptions {
   /** A person is present, so an OAuth server may open the browser. */
@@ -109,13 +111,8 @@ export class MCPServerManager implements IService {
    */
   async loadConfig(projectDir?: string): Promise<void> {
     this.projectRoot = projectDir ? resolve(projectDir) : undefined;
-    const profileConfig = await this.readConfigFile(getMCPConfigFile());
-    let projectConfig: MCPConfig | null = null;
-
-    if (projectDir) {
-      const projectConfigPath = join(projectDir, '.ally', 'mcp-config.json');
-      projectConfig = await this.readConfigFile(projectConfigPath);
-    }
+    const profileConfig = await configAt(getMCPConfigFile()).read();
+    const projectConfig = projectDir ? await configAt(join(projectDir, '.ally', 'mcp-config.json')).read() : undefined;
 
     // Merge: project overrides profile for same-named servers
     const merged: Record<string, MCPServerConfig> = {
@@ -519,24 +516,28 @@ export class MCPServerManager implements IService {
         throw new MCPError('TRANSPORT_ERROR', `Invalid configuration for '${name}': ${errors.join('; ')}`, name);
       }
     }
-    const profile = await this.readProfileForEdit();
+    // The servers of the profile alone, not merged with those of the project and of plugins.
+    const file = configAt(getMCPConfigFile());
+    const profile = await file.read() ?? { servers: {} };
     if (options.createOnly) {
       for (const name of Object.keys(servers)) {
         if (Object.hasOwn(profile.servers, name)) throw new Error(`Server “${name}” already exists.`);
       }
     }
     profile.servers = { ...profile.servers, ...servers };
-    await atomicWriteFile(getMCPConfigFile(), JSON.stringify(profile, null, 2));
+    await file.write(profile);
     for (const [name, config] of Object.entries(servers)) this.serverConfigs.set(name, config);
   }
 
   async removeServerConfig(name: string): Promise<void> {
     this.assertProfileServer(name);
     const config = this.serverConfigs.get(name);
-    const profile = await this.readProfileForEdit();
+    // The servers of the profile alone, not merged with those of the project and of plugins.
+    const file = configAt(getMCPConfigFile());
+    const profile = await file.read() ?? { servers: {} };
     if (!Object.hasOwn(profile.servers, name)) throw new Error(`No profile server named '${name}'`);
     delete profile.servers[name];
-    await atomicWriteFile(getMCPConfigFile(), JSON.stringify(profile, null, 2));
+    await file.write(profile);
     if (this.clients.has(name)) await this.stopServer(name);
     if (config) await this.credentials.delete(name, config);
     this.serverConfigs.delete(name);
@@ -731,28 +732,5 @@ export class MCPServerManager implements IService {
       VISUAL: 'false',
       ...configEnv,
     };
-  }
-
-  private async readConfigFile(path: string): Promise<MCPConfig | null> {
-    try {
-      const content = await fs.readFile(path, 'utf-8');
-      return JSON.parse(content) as MCPConfig;
-    } catch {
-      return null;
-    }
-  }
-
-  // Never serialize the merged project/plugin view or overwrite an unreadable profile.
-  private async readProfileForEdit(): Promise<MCPConfig> {
-    try {
-      const profile = JSON.parse(await fs.readFile(getMCPConfigFile(), 'utf-8'));
-      if (!profile?.servers || typeof profile.servers !== 'object' || Array.isArray(profile.servers)) {
-        throw new Error('Invalid MCP profile. Expected a servers object.');
-      }
-      return profile;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { servers: {} };
-      throw error;
-    }
   }
 }

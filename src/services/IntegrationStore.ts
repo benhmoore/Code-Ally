@@ -6,12 +6,12 @@
  * for sensitive fields like API keys using AES-256-GCM.
  */
 
-import { promises as fs } from 'fs';
 import { join } from 'path';
 import { ALLY_HOME } from '../config/paths.js';
 import { logger } from './Logger.js';
 import { CryptoService, CRYPTO_SALTS } from './CryptoService.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
+import { formatError } from '../utils/errorUtils.js';
+import { JsonFile, objectWith } from '../utils/jsonFile.js';
 import type { IService } from '../types/index.js';
 import type { IntegrationSettings, SearchProviderType } from '../types/integration.js';
 import {
@@ -24,19 +24,9 @@ export class IntegrationStore implements IService {
   private crypto = new CryptoService({ salt: CRYPTO_SALTS.INTEGRATION });
   private initialized = false;
 
-  /**
-   * Get the path to the integrations settings file
-   */
-  private getSettingsPath(): string {
-    return join(ALLY_HOME, INTEGRATION_FILES.SETTINGS);
-  }
-
-  /**
-   * Get the path to the .ally directory
-   */
-  private getAllyDir(): string {
-    return ALLY_HOME;
-  }
+  private readonly file = new JsonFile(join(ALLY_HOME, INTEGRATION_FILES.SETTINGS), objectWith<IntegrationSettings>(), 0o600);
+  /** A saved key that this installation cannot decrypt. It stays saved until there is another or another provider. */
+  private lockedKey: string | null = null;
 
   /**
    * Encrypt the API key for storage
@@ -72,47 +62,9 @@ export class IntegrationStore implements IService {
       const encryptedValue = this.crypto.unwrapEncrypted(key);
       return this.crypto.decrypt(encryptedValue);
     } catch (error) {
-      const errorMsg = `Failed to decrypt API key: ${
-        error instanceof Error ? error.message : String(error)
-      }. The encryption key may have changed, or the config file may be corrupted.`;
-      logger.error(`[IntegrationStore] ${errorMsg}`);
-      throw new Error(errorMsg, { cause: error });
-    }
-  }
-
-  /**
-   * Load settings from disk
-   */
-  private async loadFromDisk(): Promise<IntegrationSettings> {
-    const settingsPath = this.getSettingsPath();
-
-    try {
-      await fs.access(settingsPath);
-    } catch {
-      logger.debug(`[IntegrationStore] No settings file found at ${settingsPath}, using defaults`);
-      return { ...DEFAULT_INTEGRATION_SETTINGS };
-    }
-
-    try {
-      const content = await fs.readFile(settingsPath, 'utf-8');
-      const stored = JSON.parse(content) as IntegrationSettings;
-
-      // Decrypt the API key if present
-      const settings: IntegrationSettings = {
-        searchProvider: stored.searchProvider ?? DEFAULT_INTEGRATION_SETTINGS.searchProvider,
-        searchAPIKey: this.decryptAPIKey(stored.searchAPIKey),
-        searchCount: stored.searchCount ?? DEFAULT_INTEGRATION_SETTINGS.searchCount,
-      };
-
-      logger.debug(`[IntegrationStore] Loaded settings from ${settingsPath}`);
-      return settings;
-    } catch (error) {
-      logger.error(
-        `[IntegrationStore] Failed to load settings: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-      throw error;
+      logger.error(`[IntegrationStore] Failed to decrypt the API key: ${formatError(error)}`);
+      this.lockedKey = key;
+      return null;
     }
   }
 
@@ -124,20 +76,15 @@ export class IntegrationStore implements IService {
       return;
     }
 
-    try {
-      this.settings = await this.loadFromDisk();
-      this.initialized = true;
-      logger.debug('[IntegrationStore] Initialized successfully');
-    } catch (error) {
-      // On initialization failure, use defaults but log the error
-      logger.error(
-        `[IntegrationStore] Initialization failed, using defaults: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-      this.settings = { ...DEFAULT_INTEGRATION_SETTINGS };
-      this.initialized = true;
+    const stored = await this.file.read();
+    if (stored) {
+      this.settings = {
+        searchProvider: stored.searchProvider ?? DEFAULT_INTEGRATION_SETTINGS.searchProvider,
+        searchAPIKey: this.decryptAPIKey(stored.searchAPIKey ?? null),
+        searchCount: stored.searchCount ?? DEFAULT_INTEGRATION_SETTINGS.searchCount,
+      };
     }
+    this.initialized = true;
   }
 
   /**
@@ -179,6 +126,7 @@ export class IntegrationStore implements IService {
       this.settings.searchProvider = provider;
       // Reset API key when provider changes
       this.settings.searchAPIKey = null;
+      this.lockedKey = null;
       logger.debug(`[IntegrationStore] Search provider set to '${provider}', API key reset`);
     } else {
       logger.debug(`[IntegrationStore] Search provider unchanged: '${provider}'`);
@@ -190,6 +138,7 @@ export class IntegrationStore implements IService {
    */
   setSearchAPIKey(key: string | null): void {
     this.settings.searchAPIKey = key;
+    this.lockedKey = null;
     logger.debug(`[IntegrationStore] Search API key ${key ? 'set' : 'cleared'}`);
   }
 
@@ -219,31 +168,6 @@ export class IntegrationStore implements IService {
    * Save settings to disk
    */
   async saveSettings(): Promise<void> {
-    const allyDir = this.getAllyDir();
-    const settingsPath = this.getSettingsPath();
-
-    try {
-      // Ensure .ally directory exists
-      await fs.mkdir(allyDir, { recursive: true });
-
-      // Prepare settings for storage with encrypted API key
-      const storedSettings: IntegrationSettings = {
-        searchProvider: this.settings.searchProvider,
-        searchAPIKey: this.encryptAPIKey(this.settings.searchAPIKey),
-        searchCount: this.settings.searchCount,
-      };
-
-      const content = JSON.stringify(storedSettings, null, 2);
-      await atomicWriteFile(settingsPath, content, { mode: 0o600 });
-
-      logger.debug(`[IntegrationStore] Saved settings to ${settingsPath}`);
-    } catch (error) {
-      logger.error(
-        `[IntegrationStore] Failed to save settings: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-      throw error;
-    }
+    await this.file.write({ ...this.settings, searchAPIKey: this.encryptAPIKey(this.settings.searchAPIKey) ?? this.lockedKey });
   }
 }

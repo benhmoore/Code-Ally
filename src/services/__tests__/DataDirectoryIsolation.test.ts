@@ -19,7 +19,7 @@ it('keeps integration and profile initialization inside the configured data dire
       const integrations = new IntegrationStore();
       const profiles = new ProfileManager();
       const root = path.resolve(process.env.ALLY_DATA_DIR);
-      assert.equal(path.dirname(integrations.getSettingsPath()), root);
+      assert.equal(path.dirname(integrations.file.path), root);
       assert.equal(profiles.profilesDir, path.join(root, 'profiles'));
       const configFile = path.join(root, 'profiles/default/config.json');
       mkdirSync(path.dirname(configFile), { recursive: true });
@@ -30,7 +30,7 @@ it('keeps integration and profile initialization inside the configured data dire
       await profiles.initialize();
       assert.equal(JSON.parse(readFileSync(configFile, 'utf8')).model, 'preserve-fixture');
       assert.ok(existsSync(path.join(root, 'profiles/default/profile.json')));
-      assert.ok(existsSync(integrations.getSettingsPath()));
+      assert.ok(existsSync(integrations.file.path));
       assert.ok(existsSync(path.join(root, 'profiles', 'default')));
       console.log('isolated');
     `;

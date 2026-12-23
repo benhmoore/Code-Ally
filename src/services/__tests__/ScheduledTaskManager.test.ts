@@ -8,6 +8,7 @@ import {
   ScheduledTaskManager,
   presetPolicy,
 } from '../ScheduledTaskManager.js';
+import { getProjectScheduledTasksFile } from '../../config/paths.js';
 
 describe('ScheduledTaskManager', () => {
   let dir: string;
@@ -25,6 +26,31 @@ describe('ScheduledTaskManager', () => {
 
   afterEach(async () => {
     await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('reports a damaged file and never writes over it', async () => {
+    const file = join(dir, 'scheduled_tasks.json');
+    await fs.writeFile(file, '{"tasks": [');
+    const input = { title: 'New', run_prompt: 'Go', schedule: { type: 'daily', time: '05:00', timezone: 'UTC' }, project_dir: dir } as const;
+
+    await expect(manager.listCurrentProject({ projectDir: dir })).rejects.toThrow(/scheduled_tasks\.json cannot be read/);
+    await expect(manager.create(input)).rejects.toThrow('cannot be read');
+    expect(await fs.readFile(file, 'utf8')).toBe('{"tasks": [');
+  });
+
+  it('runs the tasks of other projects while one cannot be read, and that one again once it is repaired', async () => {
+    const projects = [join(dir, 'a'), join(dir, 'b')];
+    const all = new ScheduledTaskManager(undefined, { indexFile: join(dir, 'index.json'), lockFile: join(dir, 'lock') });
+    for (const project of projects) {
+      await all.create({ title: project, run_prompt: 'Go', schedule: { type: 'daily', time: '05:00', timezone: 'UTC' }, project_dir: project });
+    }
+    const file = getProjectScheduledTasksFile(projects[0]!);
+    const saved = await fs.readFile(file, 'utf8');
+    await fs.writeFile(file, saved.slice(0, -4));
+    expect((await all.listAll()).map(({ title }) => title)).toEqual([projects[1]]);
+
+    await fs.writeFile(file, saved);
+    expect(await all.listAll()).toHaveLength(2);
   });
 
   it('computes the next daily run in the requested timezone', () => {

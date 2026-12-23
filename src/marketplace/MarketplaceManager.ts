@@ -13,7 +13,7 @@ import { promisify } from 'util';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
 import { displayPath } from '../utils/pathUtils.js';
-import { atomicWriteFile } from '../utils/atomicFile.js';
+import { JsonFile, objectWith } from '../utils/jsonFile.js';
 import {
   KNOWN_MARKETPLACES_FILE,
   MARKETPLACE_DIR,
@@ -34,6 +34,8 @@ const execFileAsync = promisify(execFile);
 const noManifest = (location: string): Error =>
   new Error(`There is no valid .claude-plugin/marketplace.json in ${displayPath(location)}`);
 
+const knownFile = new JsonFile(KNOWN_MARKETPLACES_FILE, objectWith<KnownMarketplacesFile>());
+
 export class MarketplaceManager implements IService {
   private knownMarketplaces: KnownMarketplacesFile = {};
   private initialized = false;
@@ -44,7 +46,7 @@ export class MarketplaceManager implements IService {
     await mkdir(MARKETPLACE_DIR, { recursive: true });
     await mkdir(MARKETPLACE_CACHE_DIR, { recursive: true });
 
-    await this.loadKnownMarketplaces();
+    this.knownMarketplaces = await knownFile.read() ?? {};
     this.initialized = true;
   }
 
@@ -293,25 +295,7 @@ export class MarketplaceManager implements IService {
     }
   }
 
-  private async loadKnownMarketplaces(): Promise<void> {
-    try {
-      const raw = await readFile(KNOWN_MARKETPLACES_FILE, 'utf-8');
-      this.knownMarketplaces = JSON.parse(raw) as KnownMarketplacesFile;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        this.knownMarketplaces = {};
-      } else {
-        logger.error(`[MarketplaceManager] Error loading known marketplaces: ${formatError(error)}`);
-        this.knownMarketplaces = {};
-      }
-    }
-  }
-
-  private async saveKnownMarketplaces(): Promise<void> {
-    await mkdir(MARKETPLACE_DIR, { recursive: true });
-    await atomicWriteFile(
-      KNOWN_MARKETPLACES_FILE,
-      JSON.stringify(this.knownMarketplaces, null, 2)
-    );
+  private saveKnownMarketplaces(): Promise<void> {
+    return knownFile.write(this.knownMarketplaces);
   }
 }
