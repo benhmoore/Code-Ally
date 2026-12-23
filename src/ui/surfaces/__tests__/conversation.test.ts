@@ -119,7 +119,7 @@ describe('undo', () => {
       previewSinglePatch: vi.fn(async () => preview(7, 'src/a.ts', contents[1], contents[0])),
       undoSinglePatch: vi.fn(async () => ({ success: true, reverted_files: ['src/a.ts'], failed_operations: [] as string[] })),
     };
-    return { patches, at: walk(undoPage(contextOf({ patch_manager: patches }))) };
+    return { patches, at: walk(undoPage(contextOf({ patch_manager: patches }, { agent: { noteUndoneFiles: vi.fn() } }))) };
   };
 
   it('shows the change, undoes only on request, and returns to the list', async () => {
@@ -175,6 +175,7 @@ describe('rewind', () => {
       getMessages: () => messages,
       getSession: () => ({ getSnapshot: () => ({ ...work, activeToolCalls: [] }) }),
       rewindToMessage: vi.fn(async () => 'First'),
+      noteUndoneFiles: vi.fn(),
     };
     const todos = { setTodos: vi.fn() };
     const context = contextOf({ patch_manager: patches, todo_manager: todos }, { agent });

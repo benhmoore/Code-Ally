@@ -30,6 +30,7 @@ export interface UndoPatchManager {
 export interface RewindableAgent {
   getMessages(): readonly Message[];
   rewindToMessage(userMessageIndex: number): Promise<string>;
+  noteUndoneFiles(filePaths: readonly string[]): void;
 }
 
 /**
@@ -142,6 +143,7 @@ export class UndoCoordinator {
   async undoPatch(patchNumber: number): Promise<void> {
     const result = await this.patches.undoSinglePatch(patchNumber);
     if (!result.success) throw new Error(result.failed_operations.join('; ') || 'The change could not be undone');
+    this.deps.getAgent().noteUndoneFiles(result.reverted_files);
   }
 
   /** Why a rewind cannot start now: the agent is mid-turn or tools are in flight. */
@@ -218,6 +220,7 @@ export class UndoCoordinator {
       if (!(await this.patches.getPatchesSinceTimestamp(timestamp)).length) return { restoredFiles: [], failedRestorations: [] };
       const result = await this.patches.undoOperationsSinceTimestamp(timestamp);
       const restoredFiles = [...new Set(result.reverted_files)];
+      this.deps.getAgent().noteUndoneFiles(restoredFiles);
       const failedRestorations = result.success ? [] : result.failed_operations;
       logger.info(`Rewind restored ${restoredFiles.length} files; ${failedRestorations.length} operations failed`);
       return { restoredFiles, failedRestorations };

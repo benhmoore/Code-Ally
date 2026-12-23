@@ -7,11 +7,15 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BackgroundTaskRegistry, MissingBackgroundTasksError } from '../BackgroundTaskRegistry.js';
+import { ActivityStream } from '../ActivityStream.js';
+import { ActivityEventType } from '../../types/index.js';
 import { BashProcessManager, CircularBuffer } from '../BashProcessManager.js';
 
 function fakeAgentManager(tasks: any[] = []) {
   return {
     listTasks: () => tasks,
+    findTask: (id: string) => tasks.find(task => task.id === id),
+    claimDelivery: () => () => {},
     acknowledgeCompletedResults: vi.fn(),
     drainCompletedResults: vi.fn(() => tasks.filter((task) => task.status !== 'running' && !task.consumed)),
   } as any;
@@ -20,7 +24,7 @@ function fakeBashManager(processes: any[] = []) {
   return { listProcesses: () => processes, acknowledgeCompletedResults: vi.fn(), isResultAcknowledged: () => false } as any;
 }
 function fakeStream() {
-  return { emit: vi.fn() } as any;
+  return { emit: vi.fn(), observeTree: () => () => {} } as any;
 }
 
 describe('BackgroundTaskRegistry', () => {
@@ -39,11 +43,10 @@ describe('BackgroundTaskRegistry', () => {
       timeoutMs: 100, watched: true, check: async () => true });
     try {
       await registry.waitFor([watcher.id], { timeoutMs: 100, pollMs: 1 });
-      const results = await registry.waitFor('all', { timeoutMs: 100 });
+      const results = await registry.join('all', { timeoutMs: 100 });
       expect(results.map(task => task.id).sort()).toEqual(['review', 'verification', watcher.id].sort());
       expect(results.find(task => task.id === 'verification')?.result).toBe('verification passed');
-      registry.acknowledgeResults(results);
-      expect(await registry.waitFor('all', { timeoutMs: 100 })).toEqual([]);
+      expect(await registry.join('all', { timeoutMs: 100 })).toEqual([]);
     } finally { await registry.shutdown(); }
   });
 
@@ -149,7 +152,7 @@ describe('BackgroundTaskRegistry', () => {
     const tasks = [{ id: 'pending', agentType: 'x', status: 'running', startTime: 1, endTime: null, result: null, error: null }];
     const reg = new BackgroundTaskRegistry(fakeAgentManager(tasks), fakeBashManager(), fakeStream());
     const controller = new AbortController();
-    const waiting = reg.waitFor(all ? 'all' : ['pending'], { timeoutMs: 10000, signal: controller.signal });
+    const waiting = reg.join(all ? 'all' : ['pending'], { timeoutMs: 10000, signal: controller.signal });
     const checked = expect(waiting).rejects.toBeInstanceOf(MissingBackgroundTasksError);
     tasks.splice(0);
     controller.abort();
@@ -239,6 +242,23 @@ describe('BackgroundTaskRegistry', () => {
     const out = await reg.waitFor(['a1'], { timeoutMs: 2000, pollMs: 10 });
     expect(out[0].status).toBe('done');
     expect(out[0].result).toBe('finished');
+  });
+
+  it('returns as soon as a completion event arrives on any stream of the session', async () => {
+    const stream = new ActivityStream();
+    const agent = { id: 'a1', agentType: 'x', status: 'running', startTime: 1, endTime: null, result: null, error: null };
+    const reg = new BackgroundTaskRegistry(fakeAgentManager([agent]), fakeBashManager(), stream);
+    const waiting = reg.waitFor(['a1'], { timeoutMs: 60_000, pollMs: 60_000 });
+    agent.status = 'done';
+    stream.createScoped('child').emit({ id: 'a1', type: ActivityEventType.AGENT_BACKGROUND_COMPLETE, timestamp: 1, data: {} });
+    expect((await waiting)[0].status).toBe('done');
+  });
+
+  it('limits wait-all to the caller\'s own work', async () => {
+    const run = (id: string, ownerId: string) => ({ id, ownerId, agentType: 'x', status: 'running', startTime: 1, endTime: null, result: null, error: null });
+    const reg = new BackgroundTaskRegistry(fakeAgentManager([run('self', 'main'), run('mine', 'self-instance')]), fakeBashManager(), fakeStream());
+    const out = await reg.join('all', { timeoutMs: 5, pollMs: 1, ownerId: 'self-instance' });
+    expect(out.map(task => task.id)).toEqual(['mine']);
   });
 
   it('waitFor honors the timeout and returns partial state', async () => {

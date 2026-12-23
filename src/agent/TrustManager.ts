@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityEventType, ActivityEvent, type PermissionPhase } from '../types/index.js';
 import { API_TIMEOUTS, PERMISSION_MESSAGES } from '../config/constants.js';
-import { PermissionDeniedError, PermissionPendingError, PolicyDeniedError } from '../security/PathSecurity.js';
+import { PermissionDeniedError, PermissionInterruptedError, PermissionPendingError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { logger } from '../services/Logger.js';
 import type { ScheduledTaskPermissionPolicy } from '../services/ScheduledTaskManager.js';
 import type { RunPolicyManager } from '../services/RunPolicyManager.js';
@@ -20,6 +20,8 @@ export interface PermissionContext {
   /** Agent-owned continuation. A live waiter retains the exact original call. */
   onPrompt?: (requestId: string, recheckPolicy: () => void, reason?: string) => void;
   toolMetadata?: import('../security/ToolPermissionMetadata.js').ToolPermissionMetadata;
+  /** Agent making the call, for effects limited to its own work. */
+  agentId?: string;
   onDecision?: (decision: PermissionDecision) => void;
   requiresConfirmation: boolean;
   workspaceRoot: string;
@@ -213,12 +215,12 @@ export class TrustManager {
     path?: CommandPath,
     context?: PermissionContext
   ): Promise<boolean> {
-    if (context?.signal?.aborted) throw new PermissionDeniedError('Permission request interrupted');
+    if (context?.signal?.aborted) throw new PermissionInterruptedError();
     if (this.authorizationPolicy && this.checkPolicy(toolName, args, path)) return true;
     if (this.isTrusted(toolName, path)) return true;
     const workspaceRoot = context?.workspaceRoot ?? process.cwd();
     if (this.taskTools.has(toolName) && await this.isCoveredByTask(toolName, args, path, workspaceRoot)) return true;
-    if (context?.signal?.aborted) throw new PermissionDeniedError('Permission request interrupted');
+    if (context?.signal?.aborted) throw new PermissionInterruptedError();
     const mode = this.currentPermissionMode();
     const interactiveShell = toolName === 'bash' && Boolean(context && this.permissionPolicy && this.activityStream)
       && (this.runPolicyManager?.isPermissionPromptAvailable() ?? true);
@@ -257,14 +259,14 @@ export class TrustManager {
         reviewModel: context?.reviewModel,
       };
       const result = await this.permissionPolicy.evaluate(input);
-      if (context?.signal?.aborted) throw new PermissionDeniedError('Permission review interrupted');
+      if (context?.signal?.aborted) throw new PermissionInterruptedError('Permission review interrupted');
       if (this.authorizationPolicy && this.checkPolicy(toolName, args, path)) return true;
       // Audit observers cannot alter the authorization result being enforced.
       context?.onDecision?.(Object.freeze({
         ...result,
         ...(typeof result.explanation === 'object' ? { explanation: Object.freeze({ ...result.explanation }) } : {}),
       }));
-      if (context?.signal?.aborted) throw new PermissionDeniedError('Permission review interrupted');
+      if (context?.signal?.aborted) throw new PermissionInterruptedError('Permission review interrupted');
       if (result.verdict === 'allow') {
         if (this.currentPermissionMode() !== mode || this.permissionPolicy.getRevision?.() !== policyRevision
           || this.runPolicyManager?.getEpoch?.() !== runEpoch)
@@ -654,7 +656,7 @@ export class TrustManager {
   ): Promise<PermissionChoice> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
-        reject(new PermissionDeniedError('Permission request interrupted'));
+        reject(new PermissionInterruptedError());
         return;
       }
 
@@ -764,7 +766,7 @@ export class TrustManager {
       detach();
       this.pendingPermissions.delete(entry.requestId);
       this.signalPrompt(ActivityEventType.PERMISSION_DISMISSED, entry.requestId, {});
-      reject(new PermissionDeniedError('Permission request interrupted'));
+      reject(new PermissionInterruptedError());
     };
     const waiter = {
       resolve: (choice: PermissionChoice) => {
@@ -826,7 +828,7 @@ export class TrustManager {
     for (const pending of pendings) {
       if (pending.timeoutId) clearTimeout(pending.timeoutId);
       if (!pending.answered) this.signalPrompt(ActivityEventType.PERMISSION_DISMISSED, pending.requestId, {});
-      pending.waiter?.reject(new PermissionDeniedError('Permission request interrupted'));
+      pending.waiter?.reject(new PermissionInterruptedError());
     }
   }
 

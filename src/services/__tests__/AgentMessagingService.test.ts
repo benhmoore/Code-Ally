@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from '../../agent/Agent.js';
 import { AgentMessagingService } from '../AgentMessagingService.js';
 import { BackgroundAgentManager } from '../BackgroundAgentManager.js';
+import { BackgroundTaskRegistry } from '../BackgroundTaskRegistry.js';
+import { BashProcessManager } from '../BashProcessManager.js';
 import { ActivityStream } from '../ActivityStream.js';
 import { ConversationInputQueue } from '../ConversationInputQueue.js';
 import { ConversationViewStore } from '../ConversationViewStore.js';
@@ -71,7 +73,7 @@ function fixture() {
       agentId: 'child', messaging: service, publishCompletion: options.publish ?? false,
       run: () => child.agent.sendMessage('initial'), cleanup: async () => { await options.cleanup?.(); lease.release(); } });
   };
-  return { main, child, manager, metadata, pool, reserveById, service, launch };
+  return { main, child, manager, stream, metadata, pool, reserveById, service, launch };
 }
 
 describe('agent message ownership', () => {
@@ -184,6 +186,55 @@ describe('agent message ownership', () => {
     expect(f.manager.drainCompletedResults()).toHaveLength(0);
     expect(f.child.messages).toHaveLength(1);
     await f.service.cleanup();
+  });
+
+  describe('a joined run', () => {
+    const start = async () => {
+      const f = fixture();
+      const finish = deferred();
+      f.child.setOperation(() => finish.promise);
+      const { taskId } = await f.launch({ publish: true });
+      const registry = new BackgroundTaskRegistry(f.manager, new BashProcessManager(1), f.stream);
+      return { ...f, finish, taskId, registry };
+    };
+
+    it.each(['task', 'agent'] as const)('delivers its report through the wait alone, named by %s id', async kind => {
+      const f = await start();
+      const waiting = f.registry.join([kind === 'task' ? f.taskId : 'child'], { timeoutMs: 60_000, pollMs: 60_000 });
+      f.finish.resolve();
+      const [joined] = await waiting;
+      await tick();
+      expect(joined).toMatchObject({ id: f.taskId, status: 'done' });
+      expect(joined!.result).toContain('reply from child-instance');
+      expect(f.main.messages).toHaveLength(0);
+      await f.service.cleanup();
+    });
+
+    it('reports on its own when the wait ended first', async () => {
+      const f = await start();
+      const interrupted = new AbortController();
+      const waiting = f.registry.join([f.taskId], { timeoutMs: 60_000, signal: interrupted.signal });
+      interrupted.abort();
+      expect((await waiting)[0]!.status).toBe('running');
+      f.finish.resolve();
+      await f.manager.getTask(f.taskId)!.promise;
+      await tick();
+      expect(f.main.messages).toHaveLength(1);
+      expect(f.main.messages[0]!.text).toContain('reply from child-instance');
+      await f.service.cleanup();
+    });
+
+    it('delivers a finished run that a wait held but never returned', async () => {
+      const f = await start();
+      const release = f.manager.claimDelivery([f.taskId]);
+      f.finish.resolve();
+      await f.manager.getTask(f.taskId)!.promise;
+      await tick();
+      expect(f.main.messages).toHaveLength(0);
+      release();
+      await vi.waitFor(() => expect(f.main.messages).toHaveLength(1));
+      await f.service.cleanup();
+    });
   });
 
   it('retains a cancelled completion until a later successful canonical admission', async () => {

@@ -133,6 +133,9 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
     };
   }
   if (toolName !== 'write' && toolName !== 'apply-patch') {
+    if (metadata?.ownWork && metadata.capabilities.every(capability => capability === ToolCapability.ProcessControl)) {
+      return { kind: 'allow', reason: 'Stops only work this agent started.' };
+    }
     if (
       metadata &&
       metadata.capabilities.every(

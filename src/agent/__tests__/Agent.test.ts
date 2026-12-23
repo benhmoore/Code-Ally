@@ -450,6 +450,49 @@ describe('Agent - Interruption Handling', () => {
       expect(agent.isProcessing()).toBe(false);
     });
 
+    describe('a reply the user had begun to read', () => {
+      /** Streams `text`, lets `act` interrupt, then ends as an aborted request does. */
+      const cutShort = (text: string, act: () => void) => async (_messages: readonly Message[], options: any): Promise<LLMResponse> => {
+        options.activityStream.emit({ id: 'chunk', type: ActivityEventType.ASSISTANT_CHUNK, timestamp: 1, data: { chunk: text } });
+        act();
+        return { content: '', interrupted: true };
+      };
+      const afterTools = async (): Promise<LLMResponse> => ({
+        content: '', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'missing', arguments: {} } }],
+      });
+      const said = () => agent.getMessages()
+        .filter(message => message.role !== 'system' && message.role !== 'tool' && message.content)
+        .map(message => `${message.role}: ${message.content}`);
+
+      it.each([false, true])('stays when they stop it (after tool calls: %s)', async tools => {
+        const send = mockModelClient.send = vi.fn();
+        if (tools) send.mockImplementationOnce(afterTools);
+        send.mockImplementationOnce(cutShort('The cause is', () => agent.interrupt({ kind: 'user_cancel' })));
+        await agent.sendMessage('Why?');
+        expect(said()).toEqual(['user: Why?', 'assistant: The cause is']);
+        expect(agent.getMessages().at(-1)).toMatchObject({ metadata: { partial: true } });
+      });
+
+      it.each([false, true])('comes before the message that redirects it (after tool calls: %s)', async tools => {
+        const send = mockModelClient.send = vi.fn();
+        if (tools) send.mockImplementationOnce(afterTools);
+        send.mockImplementationOnce(cutShort('First, the long version', () => {
+          agent.addUserInterjection('Shorter.');
+          agent.interrupt({ kind: 'user_interjection' });
+        })).mockResolvedValue({ content: 'Cache.', tool_calls: [] });
+        await agent.sendMessage('Why?');
+        expect(said()).toEqual(['user: Why?', 'assistant: First, the long version', 'user: Shorter.', 'assistant: Cache.']);
+      });
+
+      it('is dropped when Ally itself cut it short', async () => {
+        mockModelClient.send = vi.fn()
+          .mockImplementationOnce(cutShort('loop loop loop', forceInternalNoProgressRecovery))
+          .mockResolvedValue({ content: 'Cache.', tool_calls: [] });
+        await agent.sendMessage('Why?');
+        expect(said()).not.toContain('assistant: loop loop loop');
+      });
+    });
+
     it('pauses the generation watchdog while a tool batch is running', async () => {
       let finishTools!: (results: any[]) => void;
       const toolGate = new Promise<any[]>(resolve => { finishTools = resolve; });

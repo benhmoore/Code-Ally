@@ -52,6 +52,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
       callId: p.callId,
     });
     task.ownerId = p.parentAgent?.getInstanceId();
+    task.agentAddress = p.agentId ?? undefined;
     p.manager.addTask(task);
     admittedTask = task;
     task.contextGeneration = p.messaging?.register(p.subAgent, p.agentId ?? task.id, p.parentAgent, !!p.pooledAgent);

@@ -39,6 +39,14 @@ describe('ContextBudgetPlanner', () => {
     expect(budget.estimatedInput).toBe(500);
   });
 
+  it('never plans a negative fixed overhead from a negative calibration', () => {
+    const tokens = new TokenManager(32_768);
+    tokens.calibrate(20_000, 5_000);
+    const plan = new ContextBudgetPlanner(tokens).plan({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(plan.fixedOverhead).toBe(0);
+    expect(plan.usableBudget).toBeLessThanOrEqual(plan.triggerBudget);
+  });
+
   it('separates request-only overhead from costs already in calibrated messages', () => {
     const tokens = new TokenManager(32_768);
     tokens.calibrate(1_000, 8_000);

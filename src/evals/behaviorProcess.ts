@@ -34,7 +34,7 @@ export function superviseBehaviorWorker(
   options: BehaviorProcessOptions
 ): Promise<BehaviorProcessOutcome> {
   return new Promise(resolve => {
-    const started = Date.now();
+    const started = performance.now();
     const state: BehaviorProcessOutcome = {
       pid: child.pid,
       exitCode: null,
@@ -192,7 +192,8 @@ export function superviseBehaviorWorker(
     process.once('SIGTERM', interrupt);
     const timeoutTimer = setTimeout(() => {
       state.timedOut = true;
-      state.timeoutTriggeredAfterMs = Date.now() - started;
+      // Timers count whole milliseconds, so one can fire a fraction early.
+      state.timeoutTriggeredAfterMs = Math.ceil(performance.now() - started);
       state.timeoutOvershootMs = Math.max(0, state.timeoutTriggeredAfterMs - options.timeoutMs);
       stop();
     }, options.timeoutMs);

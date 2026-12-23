@@ -82,7 +82,17 @@ describe('applyModelPatch', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('current file lines 1, 3');
-    expect(result.error).toContain('before resubmitting the patch');
+    expect(result.error).toContain('Current lines 1-4:\n1\texport function buildAtlas() {\n2\t  const canvas');
+  });
+
+  it('quotes the current region when a skipped blank line makes the anchors disagree', () => {
+    const result = applyModelPatch(
+      '@@\n first unique anchor\n second unique anchor\n-old closing line\n+new closing line',
+      'first unique anchor\n\nsecond unique anchor\nold closing line\n',
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('2\t\n3\tsecond unique anchor\n4\told closing line');
+    expect(result.error).not.toContain('Re-read');
   });
 
   it('shows literal whitespace differences without accepting an inexact patch', () => {
@@ -114,7 +124,7 @@ describe('applyModelPatch', () => {
     );
     expect(result.success).toBe(false);
     expect(result.error).toContain('column 501');
-    expect(result.error!.length).toBeLessThan(700);
+    expect(result.error!.length).toBeLessThan(1200);
     expect(result.error).toContain('expected');
     expect(result.error).toContain('actual');
   });

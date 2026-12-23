@@ -383,7 +383,8 @@ export async function runWithRetries<T>(params: {
       return await attempt(attemptNum);
     } catch (error: any) {
       lastError = error;
-      if (error?.name === 'AbortError') {
+      // The owner's signal is authoritative: SDKs name their abort errors differently.
+      if (signal?.aborted || error?.name === 'AbortError') {
         return onInterrupted();
       }
 

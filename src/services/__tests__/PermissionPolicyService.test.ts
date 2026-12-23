@@ -115,14 +115,18 @@ describe('primary model permission review', () => {
       schema: {
         type: 'object',
         properties: {
-          decision: { type: 'string', enum: ['allow', 'ask'] },
           summary: { type: 'string' },
           effect: { type: 'string', enum: ['read_only', 'may_change_state', 'unclear'] },
+          decision: { type: 'string', enum: ['allow', 'ask'] },
         },
-        required: ['decision', 'summary', 'effect'],
+        required: ['summary', 'effect', 'decision'],
         additionalProperties: false,
       },
     });
+    expect(send.mock.calls[0]?.[1]?.temperature).toBe(0);
+    // Models emit fields in schema order, and must describe before they decide.
+    const schema = send.mock.calls[0]![1]!.responseSchema!.schema as { properties: object };
+    expect(Object.keys(schema.properties)).toEqual(['summary', 'effect', 'decision']);
   });
 
   it.each([

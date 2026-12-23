@@ -35,7 +35,7 @@ import {
 import { ToolManager } from '../tools/ToolManager.js';
 import { ConversationOperationQueue } from './ConversationOperationQueue.js';
 import { requestOutputLimit, toolSchemaBudget } from './context/ContextBudget.js';
-import { deferredToolCatalogueMessage, renderDeferredToolCatalogue } from '../tools/ToolExposurePolicy.js';
+import { deferredToolCatalogueMessage, type DeferredToolInfo } from '../tools/ToolExposurePolicy.js';
 import { DURABLE_OBJECTIVE_TOOLS, selectRuntimeToolSurface, needsTemporalContext } from '../tools/runtimeToolSelection.js';
 import { PLAN_MODE_TOOLS, ToolSurfaceStabilizer, earlySurfaceTools } from '../tools/ToolSurfaceStabilizer.js';
 import { resolvePromptStabilityMode } from '../config/promptStability.js';
@@ -294,7 +294,9 @@ export class Agent {
   private nativeCompactionPending = false;
   private lastRequestFunctions: FunctionDefinition[] = [];
   /** Advertisement of tools whose schemas were withheld from the last request. */
-  private deferredToolCatalogue = '';
+  private deferredTools: readonly DeferredToolInfo[] = [];
+  /** Text of the reply being streamed, as the user has seen it so far. */
+  private streamedReply = '';
   private readonly toolSurfaceStabilizer = new ToolSurfaceStabilizer();
   private readonly systemPromptLatch = new SystemPromptLatch();
   private readonly repositoryTracker = new RepositoryTracker();
@@ -578,6 +580,11 @@ export class Agent {
 
   public getWriteScope(): WriteScope | undefined {
     return this.config.writeScope;
+  }
+
+  /** The user reverted edits to these files; the next change notice says so. */
+  public noteUndoneFiles(filePaths: readonly string[]): void {
+    this.workingFiles.noteUndone(filePaths);
   }
 
   public observeFiles(filePaths: readonly string[]): Promise<void> {
@@ -1471,6 +1478,9 @@ export class Agent {
    */
   addUserInterjection(message: string, agentMessage?: AgentMessageSource): void {
     this.turnController.acceptDirection();
+    // The new message answers the text before it. Recorded the other way round,
+    // the model would carry on from its own words and ignore the direction.
+    this.recordStreamedReply();
     this.conversationManager.addMessage({
       role: 'user',
       content: message,
@@ -1779,7 +1789,7 @@ export class Agent {
     ServiceRegistry.getInstance().get('tool_activation_registry')
       ?.setAvailable(this.instanceId, () => this.selectRequestTools().eligible);
     const functions = exposure.exposed;
-    this.deferredToolCatalogue = renderDeferredToolCatalogue(exposure.deferred);
+    this.deferredTools = exposure.deferred;
     this.lastRequestFunctions = [...functions];
 
     // Generate or regenerate system prompt with current context (todos, etc.) before each LLM call
@@ -1923,6 +1933,7 @@ export class Agent {
       data: { text: 'Thinking...', thinking: true },
     });
 
+    let stopTrackingReply: (() => void) | undefined;
     try {
       // Append the volatile context as a trailing ephemeral system-reminder.
       // Keeping the date, todos, and plan-mode banner
@@ -1956,9 +1967,8 @@ export class Agent {
         attachDeferredResults(this.conversationManager.getMessages(), providerState)
       );
       let sentMessages = requestMessages();
-      const estimatedRequestTokens = this.tokenManager.estimateMessagesTokens(sentMessages)
-        + this.tokenManager.estimateTokens(JSON.stringify(functions))
-        + this.tokenManager.getCalibrationOverhead();
+      const schemaTokens = this.tokenManager.estimateTokens(JSON.stringify(functions));
+      const estimatedRequestTokens = this.tokenManager.estimateRequestTokens(sentMessages, schemaTokens);
       let dynamicMaxTokens = requestOutputLimit(
         this.tokenManager.getContextSize(), estimatedRequestTokens, this.appConfig.max_tokens,
       );
@@ -1978,9 +1988,7 @@ export class Agent {
         sentMessages = requestMessages();
         dynamicMaxTokens = requestOutputLimit(
           this.tokenManager.getContextSize(),
-          this.tokenManager.estimateMessagesTokens(sentMessages)
-            + this.tokenManager.estimateTokens(JSON.stringify(functions))
-            + this.tokenManager.getCalibrationOverhead(),
+          this.tokenManager.estimateRequestTokens(sentMessages, schemaTokens),
           this.appConfig.max_tokens,
         );
       }
@@ -2034,6 +2042,7 @@ export class Agent {
       };
       const requestStartedAt = Date.now();
       this.promptCacheKeeper.requestStarted(requestStartedAt);
+      stopTrackingReply = this.trackStreamedReply();
       const response = await this.modelClient.send(sentMessages, requestOptions);
       // Keep the cache warm across an idle gap; the exact request is replayed (before the
       // ephemeral reminders are stripped below and with the providerState that was sent).
@@ -2081,6 +2090,8 @@ export class Agent {
         logger.debug('[AGENT_INTERRUPTION]', this.instanceId, 'Removed ephemeral system reminder(s) after LLM response');
       }
 
+      if (response.interrupted && !isRecoverableInterruption(this.interruptionManager.getCause())) this.recordStreamedReply();
+
       return response;
     } catch (error) {
       // Remove ephemeral system-reminder messages even on error
@@ -2097,6 +2108,7 @@ export class Agent {
 
       throw error;
     } finally {
+      stopTrackingReply?.();
       // Whether the request returned, errored, or was aborted, the prefill wait
       // is over: re-arm the watchdog for response processing and the gap before
       // the next request.
@@ -2155,27 +2167,6 @@ export class Agent {
       const cause = this.interruptionManager.getCause();
       if (cause?.kind === 'user_interjection') {
         // Preserve partial response if we have content
-        if (response.content || response.tool_calls) {
-          this.conversationManager.addMessage({
-            role: 'assistant',
-            content: response.content || '',
-            tool_calls: response.tool_calls?.map(tc => ({
-              id: tc.id,
-              type: 'function' as const,
-              function: {
-                name: tc.function.name,
-                arguments: tc.function.arguments,
-              },
-            })),
-            thinking: response.thinking,
-            timestamp: Date.now(),
-            metadata: {
-              partial: true,
-              agentName: this.agentName,
-            },
-          });
-        }
-
         this.prepareInterjectionContinuation();
 
         // Resume with continuation call
@@ -2234,16 +2225,6 @@ export class Agent {
       const interruptionCause = this.interruptionManager.getCause();
 
       if (interruptionCause?.kind === 'user_interjection') {
-        // Preserve partial response from ResponseProcessor if we have content
-        if (result && result.trim()) {
-          this.conversationManager.addMessage({
-            role: 'assistant',
-            content: result,
-            timestamp: Date.now(),
-            metadata: { partial: true },
-          });
-        }
-
         this.prepareInterjectionContinuation();
 
         // Resume with continuation call
@@ -2793,15 +2774,15 @@ export class Agent {
    * re-prefill per edit. Append-only requests cache near-perfectly, so the
    * catalogue is appended durably and never stripped.
    *
-   * When the catalogue changes (a deferred tool was loaded), a fresh copy is
-   * appended and any older copy is left in place — removing it would be
-   * another mid-sequence edit. A stale entry is harmless: loading an
-   * already-loaded tool is a no-op. Compaction folds old copies into the
+   * When tools become deferred later, only those are appended. Entries for
+   * tools since loaded are left in place: removing one would be another
+   * mid-sequence edit, and loading an already-loaded tool is a no-op.
+   * Compaction folds old copies into the
    * checkpoint; the scan below then re-emits on the next turn, which costs
    * nothing extra since compaction turns re-prefill the window anyway.
    */
   private ensureDeferredToolCatalogueMessage(): void {
-    const reminder = deferredToolCatalogueMessage(this.conversationManager.getMessages(), this.deferredToolCatalogue);
+    const reminder = deferredToolCatalogueMessage(this.conversationManager.getMessages(), this.deferredTools);
     if (reminder) this.conversationManager.addMessage(reminder);
   }
 
@@ -3041,6 +3022,35 @@ export class Agent {
     } finally {
       if (watchdogWasActive) this.resumeActivityMonitoring(completed);
     }
+  }
+
+  /** Follow the reply's visible text until the request ends. */
+  private trackStreamedReply(): () => void {
+    this.streamedReply = '';
+    const stops = [
+      this.activityStream.subscribe(ActivityEventType.ASSISTANT_CHUNK, event => { this.streamedReply += event.data?.chunk ?? ''; }),
+      this.activityStream.subscribe(ActivityEventType.MODEL_STREAM_RESET, () => { this.streamedReply = ''; }),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+      this.streamedReply = '';
+    };
+  }
+
+  /**
+   * Keep what the user had read when they stopped or redirected a reply. Its
+   * tool calls never ran and nothing will answer them, so they are left out.
+   */
+  private recordStreamedReply(): void {
+    const content = this.streamedReply;
+    this.streamedReply = '';
+    if (!content.trim()) return;
+    this.conversationManager.addMessage({
+      role: 'assistant',
+      content,
+      timestamp: Date.now(),
+      metadata: { partial: true, agentName: this.agentName },
+    });
   }
 
   /**

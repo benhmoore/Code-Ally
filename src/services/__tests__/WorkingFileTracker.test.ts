@@ -63,3 +63,14 @@ it('does not guess who made an unrecorded change', async () => {
   expect(notice?.content).toMatch(/a\.txt\n/);
   expect(notice?.content).toContain('may have been the user or a shell command');
 });
+
+it('names an undo by the user, once', async () => {
+  await tracker.observe([at('a.txt')]);
+  tracker.noteUndone([at('a.txt')]);
+  await fs.writeFile(at('a.txt'), 'as it was before the edit');
+  const notice = await tracker.poll();
+  expect(notice?.content).toMatch(/a\.txt \(the user undid an edit\)/);
+  expect(notice?.content).not.toContain('Where no editor is named');
+  await fs.writeFile(at('a.txt'), 'changed some other way');
+  expect((await tracker.poll())?.content).not.toContain('undid');
+});

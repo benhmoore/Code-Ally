@@ -73,10 +73,6 @@ function operationDetails(request: PermissionRequest, hasCommand: boolean): { se
         settings.push(`Wait: ${value === -1 ? 'unlimited' : `${value}s`}`);
         continue;
       }
-      if (key === 'output_mode' && typeof value === 'string') {
-        settings.push(`Output: ${visiblePermissionText(value)}`);
-        continue;
-      }
     }
     const label = key.replace(/_/g, ' ').replace(/^./, character => character.toUpperCase());
     const text = typeof value === 'string' ? value

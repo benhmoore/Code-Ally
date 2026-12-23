@@ -19,6 +19,11 @@ export class KillShellTool extends BaseTool {
   readonly capabilities = [ToolCapability.ProcessControl] as const;
   readonly hideOutput = false;
 
+  override controlsOwnWork(args: Record<string, any>, agentId: string): boolean {
+    const owner = ServiceRegistry.getInstance().get('bash_process_manager')?.getProcess(args.shell_id)?.ownerId;
+    return owner === agentId;
+  }
+
   constructor(activityStream: ActivityStream) {
     super(activityStream);
   }
@@ -123,6 +128,9 @@ export class KillShellTool extends BaseTool {
         'The process may have already exited or cannot be killed.'
       );
     }
+
+    // The caller chose this ending, so the exit is not news to wake it for.
+    registry.get('background_task_registry')?.clearWatched(shellId);
 
     // The model keeps the shell id (to correlate with its earlier launch); the
     // user sees the command that was running instead of the internal id.

@@ -6,7 +6,7 @@ import { ToolActivationRegistry } from '../services/ToolActivationRegistry.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import { ToolSearchTool } from '../tools/ToolSearchTool.js';
-import { deferredToolCatalogueMessage, renderDeferredToolCatalogue } from '../tools/ToolExposurePolicy.js';
+import { deferredToolCatalogueMessage } from '../tools/ToolExposurePolicy.js';
 import { selectRuntimeToolSurface } from '../tools/runtimeToolSelection.js';
 import { validateRuntimeToolCall } from './toolCallValidation.js';
 import { toolSchemaBudget } from '../agent/context/ContextBudget.js';
@@ -41,7 +41,7 @@ export async function evaluateToolDiscovery(
     { role: 'system', content: system },
     { role: 'user', content: 'Remember this preference across sessions: use pnpm instead of npm because this project uses pnpm workspaces.' },
   ];
-  const initialCatalogue = deferredToolCatalogueMessage(messages, renderDeferredToolCatalogue(initial.deferred));
+  const initialCatalogue = deferredToolCatalogueMessage(messages, initial.deferred);
   if (initialCatalogue) messages.push(initialCatalogue);
   activations.setAvailable(agentId, () => select().eligible);
   const first = await send(messages, initial.exposed);
@@ -66,7 +66,7 @@ export async function evaluateToolDiscovery(
     messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(call === search ? result : { success: false, error: 'Only tool-search executes in this discovery probe.' }) });
   }
   const next = select();
-  const nextCatalogue = deferredToolCatalogueMessage(messages, renderDeferredToolCatalogue(next.deferred));
+  const nextCatalogue = deferredToolCatalogueMessage(messages, next.deferred);
   if (nextCatalogue) messages.push(nextCatalogue);
   const second = await send(messages, next.exposed);
   const memory = next.exposed.some(definition => definition.function.name === 'memory')

@@ -318,7 +318,7 @@ export class TodoManager {
     }
 
     const tasksText = lines.join('\n');
-    const helperText = '*Manage todos with the todo tool.*';
+    const helperText = '*Update this list with todo-write.*';
     return `**Your Current Tasks:**\n${tasksText}\n\n${helperText}`;
   }
 

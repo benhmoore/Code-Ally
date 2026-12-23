@@ -38,8 +38,14 @@ const EDITOR_LABELS: Record<RecordedEditor, string> = {
 
 export class WorkingFileTracker {
   private readonly files = new Map<string, Tracked>();
+  private readonly undone = new Set<string>();
 
   constructor(private readonly currentSession: () => string | null = () => null) {}
+
+  /** The user reverted edits to these files, so their next change has a known author. */
+  noteUndone(filePaths: readonly string[]): void {
+    for (const value of filePaths) this.undone.add(path.normalize(resolvePath(value)));
+  }
 
   /** Record the content this agent just saw or wrote. */
   async observe(filePaths: readonly string[]): Promise<void> {
@@ -73,13 +79,16 @@ export class WorkingFileTracker {
     const names = [...changed.keys()].sort();
     const listed = names.slice(0, MAX_LISTED_FILES).map(file => {
       const editor = editors.get(file);
-      return `- ${plain(displayPath(file))}${changed.get(file)!.deleted ? ' (no longer exists)' : editor ? EDITOR_LABELS[editor] : ''}`;
+      return `- ${plain(displayPath(file))}${changed.get(file)!.deleted ? ' (no longer exists)' : ''}`
+        + (this.undone.has(file) ? ' (the user undid an edit)' : editor ? EDITOR_LABELS[editor] : '');
     });
+    const unattributed = names.some(file => !this.undone.has(file) && !editors.has(file));
+    for (const file of names) this.undone.delete(file);
     const reminder = createSystemReminder([
       'Files you read or edited have since changed on disk, other than through your own edit tools:',
       ...listed,
       ...(names.length > MAX_LISTED_FILES ? [`- …and ${names.length - MAX_LISTED_FILES} more`] : []),
-      ...(editors.size < changed.size ? ['Where no editor is named, it may have been the user or a shell command, including yours.'] : []),
+      ...(unattributed ? ['Where no editor is named, it may have been the user or a shell command, including yours.'] : []),
       'Read the parts you need again before relying on them. Keep changes that are not yours, and leave them out of your commits.',
     ].join('\n'), true);
     reminder.metadata = { ...reminder.metadata, promptContextUpdate: true };

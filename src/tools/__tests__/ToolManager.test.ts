@@ -194,6 +194,17 @@ describe('ToolManager', () => {
       expect(allowed).toEqual(['write', 'test-tool', 'read']);
     });
 
+    it('lets a person repeat a call that would be a repetition from the model', async () => {
+      const args = { required_param: 'same' };
+      const user = () => toolManager.executeTool('test-tool', args, undefined, false, undefined, true);
+      const model = () => toolManager.executeTool('test-tool', args);
+      for (let i = 0; i < 6; i++) expect(await user()).toMatchObject({ success: true });
+      const first = await model();
+      expect(first.success).toBe(true);
+      expect(first.warning).toBeUndefined();
+      expect(await user()).not.toHaveProperty('warning');
+    });
+
     it('does not duplicate usage guidance when definitions are regenerated', () => {
       const first = toolManager.getFunctionDefinitions()[0]?.function.description;
       toolManager.clearDefinitionsCache();

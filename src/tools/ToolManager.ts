@@ -345,7 +345,8 @@ export class ToolManager {
     toolName: string,
     args: Record<string, any>,
     currentAgentName?: string,
-    executionContext?: ToolExecutionContext
+    executionContext?: ToolExecutionContext,
+    checkRepetition = true
   ):
     | { valid: true; tool: BaseTool; duplicateCheck: { isDuplicate: boolean; shouldBlock: boolean; message: string | null } }
     | { valid: false; error: ToolResult } {
@@ -363,7 +364,9 @@ export class ToolManager {
     }
 
     // Check for duplicate calls
-    const duplicateCheck = this.getDuplicateDetector(executionContext, currentAgentName).check(toolName, args);
+    const duplicateCheck = checkRepetition
+      ? this.getDuplicateDetector(executionContext, currentAgentName).check(toolName, args)
+      : { isDuplicate: false, shouldBlock: false, message: null };
     if (duplicateCheck.shouldBlock) {
       const result = createStructuredError(
         duplicateCheck.message || 'Duplicate tool call detected',
@@ -433,8 +436,9 @@ export class ToolManager {
     currentAgentName?: string,
     executionContext?: ToolExecutionContext
   ): Promise<ToolResult> {
-    // Perform common validation
-    const validationResult = this.validateToolCall(toolName, args, currentAgentName, executionContext);
+    // Repetition is a model failure mode. A person who names a file twice wants
+    // it twice, so their calls are neither checked nor counted.
+    const validationResult = this.validateToolCall(toolName, args, currentAgentName, executionContext, !isUserInitiated);
     if (!validationResult.valid) {
       return validationResult.error;
     }
@@ -444,7 +448,7 @@ export class ToolManager {
     try {
       const result = await tool.execute(args, callId, abortSignal, isUserInitiated, isContextFile, executionContext);
 
-      if (result.success) {
+      if (result.success && !isUserInitiated) {
         this.getDuplicateDetector(executionContext, currentAgentName).recordCall(toolName, args);
 
         if (duplicateCheck.isDuplicate && duplicateCheck.message) {

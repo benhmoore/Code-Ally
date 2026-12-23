@@ -71,6 +71,7 @@ function makeAgent(messages: Message[]): RewindableAgent & { rewindToMessage: Re
   const state = { messages };
   const agent = {
     getMessages: () => state.messages,
+    noteUndoneFiles: vi.fn(),
     rewindToMessage: vi.fn(async (index: number) => {
       const target = state.messages.filter((m) => m.role === 'user')[index];
       if (!target) throw new Error(`Invalid message index: ${index}`);
@@ -132,8 +133,10 @@ describe('UndoCoordinator', () => {
       const patchManager = makePatchManager({
         undoSinglePatch: vi.fn(async () => makeResult({ reverted_files: ['src/a.ts'] })),
       });
-      await makeCoordinator(patchManager).undoPatch(5);
+      const agent = makeAgent([]);
+      await makeCoordinator(patchManager, agent).undoPatch(5);
       expect(patchManager.undoSinglePatch).toHaveBeenCalledExactlyOnceWith(5);
+      expect(agent.noteUndoneFiles).toHaveBeenCalledExactlyOnceWith(['src/a.ts']);
     });
 
     it('rejects with every reason when the change could not be undone', async () => {

@@ -6,16 +6,15 @@ import { MissingBackgroundTasksError } from '../../services/BackgroundTaskRegist
 import { InterruptionAbortReason } from '../../agent/InterruptionManager.js';
 
 describe('WaitTool', () => {
-  it('reports a lost dependency without acknowledging partial results', async () => {
-    const acknowledgeResults = vi.fn();
+  it('names the known tasks when a dependency is unavailable', async () => {
     ServiceRegistry.getInstance().registerInstance('background_task_registry', {
-      waitFor: vi.fn().mockRejectedValue(new MissingBackgroundTasksError(['lost'])),
-      acknowledgeResults,
+      join: vi.fn().mockRejectedValue(new MissingBackgroundTasksError(['lost'])),
+      list: () => [{ id: 'agent-7', status: 'running' }],
     } as any);
     const result = await new WaitTool(new ActivityStream()).execute({ task_ids: ['done', 'lost'] });
     expect(result.success).toBe(false);
     expect(result.error).toContain('lost');
-    expect(acknowledgeResults).not.toHaveBeenCalled();
+    expect(result.suggestion).toContain('agent-7 [running]');
   });
   beforeEach(async () => {
     await ServiceRegistry.getInstance().shutdown();
@@ -28,11 +27,10 @@ describe('WaitTool', () => {
   it('keeps the agent report in model context and preserves unrelated shell output', async () => {
     const task = { status: 'done', startTime: 100, endTime: 200 };
     ServiceRegistry.getInstance().registerInstance('background_task_registry', {
-      waitFor: async () => [
+      join: async () => [
         { ...task, id: 'agent-1', label: 'Reviewer', kind: 'agent', result: 'Detailed report' },
         { ...task, id: 'shell-1', label: 'Tests', kind: 'shell', result: 'Tests passed' },
       ],
-      acknowledgeResults: vi.fn(),
     } as any);
     const result = await new WaitTool(new ActivityStream()).execute({ all: true });
     expect(result.content).toContain('Detailed report');
@@ -55,7 +53,7 @@ describe('WaitTool', () => {
       blocksCompletion: true,
     } as const;
     let observedSignal: AbortSignal | undefined;
-    const waitFor = vi.fn(async (_target: unknown, opts: { signal?: AbortSignal }) => {
+    const join = vi.fn(async (_target: unknown, opts: { signal?: AbortSignal }) => {
       observedSignal = opts.signal;
       await new Promise<void>((resolve) => {
         if (opts.signal?.aborted) resolve();
@@ -63,11 +61,9 @@ describe('WaitTool', () => {
       });
       return [task];
     });
-    const acknowledgeResults = vi.fn();
     ServiceRegistry.getInstance().registerInstance('background_task_registry', {
       get: () => task,
-      waitFor,
-      acknowledgeResults,
+      join,
     } as any);
 
     const controller = new AbortController();
@@ -91,6 +87,5 @@ describe('WaitTool', () => {
     expect((result as any).interrupted_by).toBe('user_interjection');
     expect(result.content).toContain('still running');
     expect(task.status).toBe('running');
-    expect(acknowledgeResults).toHaveBeenCalledWith([task]);
   });
 });

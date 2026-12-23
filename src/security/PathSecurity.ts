@@ -373,6 +373,18 @@ export class PlanRejectedError extends PermissionDeniedError {
   }
 }
 
+/**
+ * The request was abandoned because its turn was interrupted. It ends the turn
+ * as a denial does, but nobody refused the operation and it must not be
+ * reported as though they had.
+ */
+export class PermissionInterruptedError extends PermissionDeniedError {
+  constructor(message: string = 'Permission request interrupted') {
+    super(message);
+    this.name = 'PermissionInterruptedError';
+  }
+}
+
 /** A non-interactive policy decision, distinct from a human denying a prompt. */
 export class PolicyDeniedError extends PermissionDeniedError {
   readonly code = 'policy_denied';
@@ -417,6 +429,11 @@ export function isPermissionPendingError(error: unknown): error is PermissionPen
  * @param error Error to check
  * @returns true if error is a PermissionDeniedError
  */
+/** How a permission failure is reported on the tool call it ended. */
+export function permissionErrorType(error: PermissionDeniedError): 'interrupted' | 'permission_denied' {
+  return error instanceof PermissionInterruptedError ? 'interrupted' : 'permission_denied';
+}
+
 export function isPermissionDeniedError(error: unknown): error is PermissionDeniedError {
   return error instanceof PermissionDeniedError;
 }
