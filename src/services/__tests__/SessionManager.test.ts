@@ -473,18 +473,21 @@ describe('SessionManager', () => {
         .toMatchObject({ display_name: 'Question 1', lastUserMessage: 'Question 4', message_count: 7 });
     });
 
-    it.each([
-      ['hash', '../../../secrets'], ['message_count', -1], ['discussion', undefined],
-    ])('neither lists, opens nor writes over a session whose segment has a damaged %s', async (field, value) => {
+    it.each<[string, string, (manifest: Record<string, any>) => void]>([
+      ['a segment without a real hash', 'archived messages', manifest => { manifest.transcript_segments[0].hash = '../../../secrets'; }],
+      ['a segment with an impossible count', 'archived messages', manifest => { manifest.transcript_segments[0].message_count = -1; }],
+      ['a segment nobody summarized', 'archived messages', manifest => { delete manifest.transcript_segments[0].discussion; }],
+      ['segments that are no list', 'archived messages', manifest => { manifest.transcript_segments = 'none'; }],
+      ['a message that is none', 'messages are damaged', manifest => { manifest.transcript_tail[1] = null; }],
+    ])('neither lists, opens nor writes over a session with %s', async (_, reason, damage) => {
       await sessionManager.createSession('damaged');
       await sessionManager.saveSession('damaged', Array.from({ length: 70 }, (_, index) => ({ role: 'user', content: `Message ${index}` })));
       const file = join(tempDir, 'damaged.json');
       const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
-      manifest.transcript_segments[0][field] = value;
+      damage(manifest);
       const contents = JSON.stringify(manifest);
       await fs.writeFile(file, contents);
-      const unreadable = expect.stringContaining('its transcript segment 1 is not described completely');
-      expect(await sessionManager.getSessionsInfo()).toMatchObject([{ session_id: 'damaged', unreadable }]);
+      expect(await sessionManager.getSessionsInfo()).toMatchObject([{ session_id: 'damaged', unreadable: expect.stringContaining(reason) }]);
       await expect(sessionManager.getSessionData('damaged')).rejects.toThrow('cannot be read');
       expect(await sessionManager.saveSession('damaged', [])).toBe(false);
       expect(await fs.readFile(file, 'utf8')).toBe(contents);

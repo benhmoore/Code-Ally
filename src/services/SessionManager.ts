@@ -1512,10 +1512,15 @@ function joinTranscripts(waiting: readonly Message[], later: readonly Message[])
 /** A manifest that can be relied on. What it says about its segments decides which files are read. */
 function readManifest(contents: unknown): Session {
   const session = migrateRecord<Session>(contents, SESSION_SCHEMA);
-  const damaged = session.transcript_segments?.findIndex(ref => !isSegmentRef(ref)) ?? -1;
-  if (damaged >= 0) throw new Error(`its transcript segment ${damaged + 1} is not described completely`);
+  if (!isListOf(session.transcript_segments, isSegmentRef)) throw new Error('its archived messages are not described completely');
+  const lists = [session.messages, session.transcript, session.transcript_tail];
+  if (!lists.every(messages => isListOf(messages, message => typeof message?.role === 'string'))) throw new Error('some of its messages are damaged');
   return session;
 }
+
+/** Whether a list, if there is one, has nothing but such entries. */
+const isListOf = <T>(list: T[] | undefined, is: (entry: Partial<T> | null) => boolean): boolean =>
+  list == null || (Array.isArray(list) && list.every(is));
 
 const isCount = (value: unknown, least: number): boolean => Number.isSafeInteger(value) && value as number >= least;
 
