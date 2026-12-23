@@ -108,13 +108,3 @@ export async function validateIsDirectory(pathStr: string): Promise<ValidationRe
     return { valid: false, error: `Cannot access directory: ${pathStr}` };
   }
 }
-
-/**
- * Check if multiple paths exist and are accessible
- *
- * @param paths - Array of paths to validate
- * @returns Array of validation results
- */
-export async function validateMultiplePaths(paths: string[]): Promise<ValidationResult[]> {
-  return Promise.all(paths.map(p => validateExists(p)));
-}

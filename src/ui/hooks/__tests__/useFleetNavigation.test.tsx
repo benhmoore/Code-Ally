@@ -35,7 +35,7 @@ describe('fleet conversation ownership', () => {
       const [activeAgentId, setActiveAgentId] = useState('main');
       const [foreground, setForeground] = useState({ agent: main, id: 'main' });
       const current = useFleetNavigation({ activeAgentId, primaryAgent: main, foregroundAgent: foreground.agent, foregroundAgentId: foreground.id, notify: () => {},
-        actions: { setActiveAgentId, repaintConversationSurface: () => {} },
+        actions: { setActiveAgentId, resetTranscriptView: () => {} },
         selectForegroundConversation: (selected, id) => setForeground({ agent: selected, id }),
         returnToPrimaryConversation: () => setForeground({ agent: main, id: 'main' }) });
       useEffect(() => { fleet = current; });
@@ -74,7 +74,7 @@ describe('fleet conversation ownership', () => {
     vi.spyOn(ServiceRegistry.getInstance(),'get').mockImplementation(name => name==='background_agent_manager' ? manager as any : name==='bash_process_manager' ? {backgroundForeground} as any : null);
     let fleet!: ReturnType<typeof useFleetNavigation>;
     const notify = vi.fn();
-    function Harness() { fleet=useFleetNavigation({notify,activeAgentId:'agent-child',primaryAgent:main,foregroundAgent:child,foregroundAgentId:'agent-child',actions:{setActiveAgentId:vi.fn(),repaintConversationSurface:vi.fn()},selectForegroundConversation:vi.fn(),returnToPrimaryConversation:vi.fn()}); return null; }
+    function Harness() { fleet=useFleetNavigation({notify,activeAgentId:'agent-child',primaryAgent:main,foregroundAgent:child,foregroundAgentId:'agent-child',actions:{setActiveAgentId:vi.fn(),resetTranscriptView:vi.fn()},selectForegroundConversation:vi.fn(),returnToPrimaryConversation:vi.fn()}); return null; }
     mounted.push(render(<ActivityProvider activityStream={stream}><Harness/></ActivityProvider>,{stdout:new Stdout() as unknown as NodeJS.WriteStream,debug:true,exitOnCtrlC:false,patchConsole:false}));
     await vi.waitFor(()=>expect(fleet).toBeDefined());
     fleet.handleBackgroundCommand();
@@ -97,7 +97,7 @@ describe('fleet conversation ownership', () => {
     let current!: ReturnType<typeof useFleetNavigation>;
     function Harness() {
       const fleet = useFleetNavigation({ activeAgentId: 'done', primaryAgent: main, foregroundAgent: reused, foregroundAgentId: 'done', notify: () => {},
-        actions: { setActiveAgentId: () => {}, repaintConversationSurface: () => {} }, selectForegroundConversation: () => {}, returnToPrimaryConversation: () => {} });
+        actions: { setActiveAgentId: () => {}, resetTranscriptView: () => {} }, selectForegroundConversation: () => {}, returnToPrimaryConversation: () => {} });
       useEffect(() => { current = fleet; });
       return null;
     }
@@ -118,7 +118,7 @@ describe('the list of agents', () => {
     const manager = { listTasks: () => tasks.map((task, index) => ({ ...task, subAgent: agents[index] })), cancelTask };
     vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(name => name === 'background_agent_manager' ? manager as any : null);
     const seen = { fleet: undefined as unknown as ReturnType<typeof useFleetNavigation>, view, composer: [] as string[] };
-    const actions = { repaintConversationSurface: () => {} };
+    const actions = { resetTranscriptView: () => {} };
     function Harness() {
       const [activeAgentId, setActiveAgentId] = useState(view);
       const [foreground, setForeground] = useState({ agent: main, id: 'main' });

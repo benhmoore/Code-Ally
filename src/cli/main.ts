@@ -1,7 +1,8 @@
 /** From the command line to a conversation, an answer, or the upkeep of what is saved. */
 import chalk from 'chalk';
 import { setActiveProfile } from '../config/paths.js';
-import { isHeadlessRun, resolveStructuredOutputSchema } from '../headless/index.js';
+import { isHeadlessRun } from '../headless/HeadlessSession.js';
+import { resolveStructuredOutputSchema } from '../headless/jsonSchemaOption.js';
 import { ConfigManager } from '../services/ConfigManager.js';
 import { logger } from '../services/Logger.js';
 import { ProfileManager } from '../services/ProfileManager.js';

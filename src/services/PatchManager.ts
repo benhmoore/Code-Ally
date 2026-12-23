@@ -10,7 +10,7 @@ import * as path from 'path';
 import { logger } from './Logger.js';
 import { createUnifiedDiff, createPatchFileContent, extractDiffContent, calculateDiffStats, DiffStats } from '../utils/diffUtils.js';
 import { applyUnifiedDiff, simulatePatchApplication } from '../utils/patchApplier.js';
-import { IService, ServiceLifecycle } from '../types/index.js';
+import type { IService } from '../types/index.js';
 import { resolvePath } from '../utils/pathUtils.js';
 import { getProjectSessionsDir } from '../config/paths.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
@@ -153,13 +153,6 @@ export class PatchManager implements IService {
   }
 
   /**
-   * Service lifecycle type
-   */
-  static readonly lifecycle = ServiceLifecycle.SINGLETON;
-
-  // ========== Error Helpers ==========
-
-  /**
    * Create a structured UndoResult error
    */
   private createUndoError(
@@ -177,25 +170,6 @@ export class PatchManager implements IService {
       },
     };
   }
-
-  /**
-   * Create a structured error for simple operations
-   */
-  private createPatchError(
-    message: string,
-    operation: string
-  ): { success: boolean; message: string; error_details?: { message: string; operation: string; } } {
-    return {
-      success: false,
-      message,
-      error_details: {
-        message,
-        operation,
-      },
-    };
-  }
-
-  // ========== Capture Operations ==========
 
   /**
    * Capture a file operation and create a patch
@@ -293,89 +267,6 @@ export class PatchManager implements IService {
     }
   }
 
-  // ========== Undo Operations ==========
-
-  /**
-   * Undo the last N operations
-   *
-   * @param count - Number of operations to undo (default: 1)
-   * @returns Result with success status and affected files
-   */
-  async undoOperations(count: number = 1): Promise<UndoResult> {
-    if (this.indexManager.getPatchCount() === 0) {
-      return this.createUndoError(
-        'No operations to undo',
-        'undoOperations',
-        ['No operations to undo']
-      );
-    }
-
-    if (count <= 0) {
-      return this.createUndoError(
-        'Invalid undo count',
-        'undoOperations',
-        ['Invalid undo count']
-      );
-    }
-
-    const patchesToUndo = this.indexManager.getLastPatches(count);
-    if (patchesToUndo.length < count) {
-      logger.warn(`Only ${patchesToUndo.length} operations available to undo`);
-    }
-
-    const revertedFiles: string[] = [];
-    const failedOperations: string[] = [];
-
-    // Apply patches in reverse order
-    for (let i = patchesToUndo.length - 1; i >= 0; i--) {
-      const patchEntry = patchesToUndo[i]!;
-      try {
-        const success = await this.applyReversePatch(patchEntry);
-        if (success) {
-          revertedFiles.push(patchEntry.file_path);
-          logger.info(`Reverted ${patchEntry.operation_type} on ${patchEntry.file_path}`);
-        } else {
-          const msg = `Failed to revert ${patchEntry.operation_type} on ${patchEntry.file_path}`;
-          failedOperations.push(msg);
-          logger.error(`${msg} (patch #${patchEntry.patch_number})`);
-        }
-      } catch (error) {
-        const msg = `Error reverting ${patchEntry.file_path}: ${error instanceof Error ? error.message : 'Unknown error'}`;
-        failedOperations.push(msg);
-        logger.error(`Exception while reverting ${patchEntry.file_path} (patch #${patchEntry.patch_number}):`, error);
-      }
-    }
-
-    // If all succeeded, remove patches from index and delete files
-    if (failedOperations.length === 0) {
-      this.indexManager.removeLastPatches(patchesToUndo.length);
-      await this.indexManager.saveIndex();
-
-      for (const patchEntry of patchesToUndo) {
-        await this.fileManager.deletePatchFile(patchEntry.patch_file);
-      }
-    }
-
-    const overallSuccess = revertedFiles.length > 0 && failedOperations.length === 0;
-    const result: UndoResult = {
-      success: overallSuccess,
-      reverted_files: revertedFiles,
-      failed_operations: failedOperations,
-    };
-
-    // Validate result structure before returning
-    if (!this.validator.validateUndoResult(result)) {
-      logger.error('Generated invalid UndoResult structure');
-      return this.createUndoError(
-        'Internal error: invalid result structure',
-        'undoOperations',
-        ['Internal error: invalid result structure']
-      );
-    }
-
-    return result;
-  }
-
   /**
    * Apply a stored patch in reverse
    *
@@ -443,29 +334,6 @@ export class PatchManager implements IService {
     }
   }
 
-  // ========== Preview & Stats ==========
-
-  /**
-   * Preview what would happen if we undo the last N operations
-   *
-   * @param count - Number of operations to preview
-   * @returns Array of preview data or null if no operations to undo
-   */
-  async previewUndoOperations(count: number = 1): Promise<UndoPreview[] | null> {
-    if (this.indexManager.getPatchCount() === 0) {
-      return null;
-    }
-
-    const actualCount = Math.min(count, this.indexManager.getPatchCount());
-    if (actualCount <= 0) {
-      return null;
-    }
-
-    return this.previewPatches(this.indexManager.getLastPatches(actualCount));
-  }
-
-  // ========== Timestamp-Based Operations ==========
-
   /**
    * Get all patches created after a specific timestamp
    *
@@ -523,10 +391,6 @@ export class PatchManager implements IService {
 
   /**
    * Undo all operations since a specific timestamp
-   *
-   * This method undoes the specific patches that were created after the given timestamp,
-   * not just the last N patches. This ensures correct behavior even if patches are added
-   * concurrently or if the patch order doesn't perfectly match timestamp order.
    *
    * @param timestamp - Unix timestamp in milliseconds
    * @returns Result with success status and affected files
@@ -750,67 +614,6 @@ export class PatchManager implements IService {
   }
 
   /**
-   * Get patch history
-   *
-   * @param limit - Maximum number of patches to return (most recent first)
-   * @returns Array of patch metadata
-   */
-  getPatchHistory(limit?: number): PatchMetadata[] {
-    return this.indexManager.getPatchHistory(limit);
-  }
-
-  /**
-   * Clear all patch history
-   *
-   * @returns Result with success status and message
-   */
-  async clearPatchHistory(): Promise<{ success: boolean; message: string; error_details?: { message: string; operation: string; } }> {
-    try {
-      const removedCount = await this.cleanupManager.cleanupAll();
-
-      return {
-        success: true,
-        message: `Cleared ${removedCount} patches from history`,
-      };
-    } catch (error) {
-      logger.error('Failed to clear patch history:', error);
-      return this.createPatchError(
-        `Failed to clear patch history: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'clearPatchHistory'
-      );
-    }
-  }
-
-  /**
-   * Get statistics about patches
-   *
-   * @returns Statistics object
-   */
-  async getStats(): Promise<{
-    patches_directory: string;
-    total_patches: number;
-    operation_counts: Record<string, number>;
-    total_size_bytes: number;
-    next_patch_number: number;
-  }> {
-    const patchCount = this.indexManager.getPatchCount();
-    const operationCounts = this.indexManager.getOperationCounts();
-    const patchesDir = this.fileManager.getPatchesDir();
-    const totalSize = await this.fileManager.calculateTotalSize();
-
-    return {
-      patches_directory: patchesDir || 'N/A',
-      total_patches: patchCount,
-      operation_counts: operationCounts,
-      total_size_bytes: totalSize,
-      next_patch_number: this.indexManager.getNextPatchNumber(),
-    };
-  }
-
-  // ========== Two-Stage Undo Support ==========
-
-
-  /**
    * Get list of recent file changes with diff stats
    *
    * @param limit - Maximum number of files to return (default 10)
@@ -965,8 +768,6 @@ export class PatchManager implements IService {
       return null;
     }
   }
-
-  // ========== Session Management & Cleanup ==========
 
   /**
    * Validate patch integrity on session change
@@ -1196,22 +997,5 @@ export class PatchManager implements IService {
 
     // Validate patch integrity and quarantine corrupted patches
     await this.validatePatchIntegrity();
-  }
-
-  /**
-   * Delete all patches for a specific session
-   * Should be called when a session is deleted
-   *
-   * @param sessionId - Session ID to clean up patches for
-   */
-  async cleanupSessionPatches(sessionId: string): Promise<void> {
-    const patchesDir = path.join(this.sessionsDir, sessionId, 'patches');
-
-    try {
-      await fs.rm(patchesDir, { recursive: true, force: true });
-      logger.info(`Deleted patches directory for session: ${sessionId}`);
-    } catch (error) {
-      logger.warn(`Failed to delete patches for session ${sessionId}:`, error);
-    }
   }
 }

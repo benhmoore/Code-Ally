@@ -6,7 +6,6 @@ import {
   currentHarnessEditDefinition,
   inclusiveRangeSemantics,
   RANGE_FIXTURE_SOURCE,
-  RANGE_FIXTURE_EXPECTED,
   scoreRangeFixtureEdit,
 } from '../rangeEditScoring.js';
 import type { FunctionDefinition } from '../../types/index.js';
@@ -38,7 +37,7 @@ it('uses the unified production schema and accepts the explicit exact candidate 
   expect(scoreRangeFixtureEdit(exact, exactDefinition)).toBe(true);
   expect(
     scoreRangeFixtureEdit(
-      { file_path: 'src/range.ts', old_text: RANGE_FIXTURE_SOURCE, new_text: RANGE_FIXTURE_EXPECTED },
+      { file_path: 'src/range.ts', old_text: RANGE_FIXTURE_SOURCE, new_text: RANGE_FIXTURE_SOURCE.replace('end - start', 'end - start + 1') },
       exactDefinition
     )
   ).toBe(true);

@@ -20,7 +20,7 @@ export const ConversationPane = React.memo(function ConversationPane({ source, .
   const view = useConversationSelector(source, selectTranscript, shallowEqual);
   const width = useContentWidth();
   return <Box width={width}>
-    <ErrorBoundary label="ConversationView" resetKey={props.staticRemountKey}>
+    <ErrorBoundary label="ConversationView" resetKey={props.transcriptViewKey}>
       <ConversationView {...props} {...view}/>
     </ErrorBoundary>
   </Box>;

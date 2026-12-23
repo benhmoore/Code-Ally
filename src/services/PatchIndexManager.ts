@@ -46,15 +46,6 @@ export class PatchIndexManager {
   }
 
   /**
-   * Get the current index file path
-   *
-   * @returns Index file path or null if no active session
-   */
-  getIndexFilePath(): string | null {
-    return this.indexFilePath;
-  }
-
-  /**
    * Load patch index from disk
    */
   async loadIndex(): Promise<void> {
@@ -165,17 +156,6 @@ export class PatchIndexManager {
   }
 
   /**
-   * Remove the last N patches from the index
-   *
-   * @param count - Number of patches to remove from the end
-   * @returns Array of removed patches
-   */
-  removeLastPatches(count: number): PatchMetadata[] {
-    const removed = this.patchIndex.patches.splice(-count);
-    return removed;
-  }
-
-  /**
    * Remove the first N patches from the index (oldest)
    *
    * @param count - Number of patches to remove from the beginning
@@ -184,31 +164,6 @@ export class PatchIndexManager {
   removeOldestPatches(count: number): PatchMetadata[] {
     const removed = this.patchIndex.patches.splice(0, count);
     return removed;
-  }
-
-  /**
-   * Update patch metadata in the index
-   *
-   * @param patchNumber - Patch number to update
-   * @param updates - Partial patch metadata to update
-   * @returns True if updated, false if not found
-   */
-  updatePatch(patchNumber: number, updates: Partial<PatchMetadata>): boolean {
-    const patch = this.patchIndex.patches.find(p => p.patch_number === patchNumber);
-    if (!patch) {
-      return false;
-    }
-    Object.assign(patch, updates);
-    return true;
-  }
-
-  /**
-   * Get the current patch index
-   *
-   * @returns Current patch index
-   */
-  getIndex(): PatchIndex {
-    return this.patchIndex;
   }
 
   /**
@@ -284,43 +239,5 @@ export class PatchIndexManager {
    */
   getPatchCount(): number {
     return this.patchIndex.patches.length;
-  }
-
-  /**
-   * Clear all patches from the index and reset
-   */
-  clearIndex(): void {
-    this.patchIndex = {
-      next_patch_number: 1,
-      patches: [],
-    };
-  }
-
-  /**
-   * Get operation counts by type
-   *
-   * @returns Record of operation types to counts
-   */
-  getOperationCounts(): Record<string, number> {
-    const operationCounts: Record<string, number> = {};
-    for (const patch of this.patchIndex.patches) {
-      const op = patch.operation_type;
-      operationCounts[op] = (operationCounts[op] || 0) + 1;
-    }
-    return operationCounts;
-  }
-
-  /**
-   * Get patch history (most recent first)
-   *
-   * @param limit - Maximum number of patches to return
-   * @returns Array of patch metadata
-   */
-  getPatchHistory(limit?: number): PatchMetadata[] {
-    const patches = [...this.patchIndex.patches].reverse();
-    if (limit !== undefined && limit > 0) {
-      return patches.slice(0, limit);
-    }
-    return patches;
   }
 }

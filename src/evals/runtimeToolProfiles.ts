@@ -4,23 +4,17 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import { createBuiltInTools } from '../tools/createBuiltInTools.js';
 import {
-  getRuntimeToolExclusions,
+  getRuntimeToolEligibilityExclusions,
   selectRuntimeToolSurface,
   DURABLE_OBJECTIVE_TOOLS,
   type RuntimeToolSelectionContext,
 } from '../tools/runtimeToolSelection.js';
 import { toolSchemaBudget } from '../agent/context/ContextBudget.js';
-import { getRuntimeToolEligibilityExclusions } from '../tools/runtimeToolSelection.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import type { Config, FunctionDefinition } from '../types/index.js';
 
 /** Tools hidden from an interactive root agent by the durable-run policy. */
 const DURABLE_ROOT_EXCLUSIONS = DURABLE_OBJECTIVE_TOOLS;
-
-export const INTERACTIVE_ROOT_EXCLUSIONS = [
-  ...DURABLE_ROOT_EXCLUSIONS,
-  ...getRuntimeToolExclusions({ planModeActive: false }),
-] as const;
 
 /**
  * Produce the same built-in schemas an interactive root Ally receives.

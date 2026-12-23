@@ -78,7 +78,7 @@ export interface ContextBudgetSnapshot {
 const TOOL_SCHEMA_SHARE_OF_TRIGGER = 0.25;
 
 /** The fixed reserves and reclaim ceiling, independent of conversation content. */
-export function requestCeilings(contextWindow: number, modelMaxOutput?: number): {
+function requestCeilings(contextWindow: number, modelMaxOutput?: number): {
   outputReserve: number;
   safetyReserve: number;
   triggerBudget: number;

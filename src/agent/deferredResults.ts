@@ -12,7 +12,7 @@ export function deferredResultContent(toolName: string, callId: string, output: 
   return fenceText(TAG, { tool: toolName, call_id: callId }, NOTICE + output);
 }
 
-export function isDeferredResultText(content: string): boolean {
+function isDeferredResultText(content: string): boolean {
   return content.startsWith(`<${TAG} `) || content.startsWith(LEGACY_PREFIX);
 }
 

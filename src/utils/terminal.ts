@@ -128,13 +128,6 @@ export function setTerminalTitle(title: string): void {
 }
 
 /**
- * Clear the terminal title (reset to default)
- */
-export function clearTerminalTitle(): void {
-  process.stdout.write('\x1b]0;\x07');
-}
-
-/**
  * Send a terminal bell
  *
  * Triggers a bell/badge when the terminal is unfocused.

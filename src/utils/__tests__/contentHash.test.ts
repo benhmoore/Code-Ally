@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { contentHash, markdownHash, verifyHashDistribution } from '@utils/contentHash.js';
+import { contentHash } from '@utils/contentHash.js';
 
 describe('contentHash', () => {
   describe('basic functionality', () => {
@@ -189,64 +189,10 @@ function example() {
       expect(hash1).not.toBe(hash2);
       expect(hash1).not.toBe(hash3);
     });
-  });
 
-  describe('markdownHash', () => {
-    it('should be an alias for contentHash', () => {
-      const content = '# Markdown Content\n\nParagraph';
-      const hash1 = contentHash(content);
-      const hash2 = markdownHash(content);
-
-      expect(hash1).toBe(hash2);
-    });
-  });
-
-  describe('verifyHashDistribution', () => {
-    it('should detect no collisions in similar strings', () => {
-      const testStrings = [
-        'test',
-        'test ',
-        ' test',
-        'Test',
-        'TEST',
-      ];
-
-      const noCollisions = verifyHashDistribution(testStrings);
-
-      expect(noCollisions).toBe(true);
-    });
-
-    it('should return true for empty array', () => {
-      const noCollisions = verifyHashDistribution([]);
-
-      expect(noCollisions).toBe(true);
-    });
-
-    it('should return true for single string', () => {
-      const noCollisions = verifyHashDistribution(['test']);
-
-      expect(noCollisions).toBe(true);
-    });
-
-    it('should detect collision if duplicate strings provided', () => {
-      const testStrings = [
-        'test',
-        'different',
-        'test', // Duplicate - will have same hash
-      ];
-
-      const noCollisions = verifyHashDistribution(testStrings);
-
-      expect(noCollisions).toBe(false);
-    });
-
-    it('should work with large sets of strings', () => {
-      // Generate 1000 unique strings
-      const testStrings = Array.from({ length: 1000 }, (_, i) => `string_${i}`);
-
-      const noCollisions = verifyHashDistribution(testStrings);
-
-      expect(noCollisions).toBe(true);
+    it('should keep many similar strings apart', () => {
+      const texts = ['test', 'test ', ' test', 'Test', ...Array.from({ length: 1000 }, (_, i) => `string_${i}`)];
+      expect(new Set(texts.map(contentHash)).size).toBe(texts.length);
     });
   });
 

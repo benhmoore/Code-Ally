@@ -45,7 +45,7 @@ export interface CreateModelClientOptions {
  * Build the provider-agnostic ModelClientConfig from a Config + overrides.
  * Exposed for clients that are constructed directly (e.g. existing tests).
  */
-export function toModelClientConfig(opts: CreateModelClientOptions): ModelClientConfig {
+function toModelClientConfig(opts: CreateModelClientOptions): ModelClientConfig {
   const { config } = opts;
   return {
     endpoint: config.endpoint,

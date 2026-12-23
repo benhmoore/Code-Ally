@@ -134,7 +134,7 @@ export function findSafeSplitIndex(messages: Message[], candidateIndex: number):
  * (no user-visible content or tool calls). These are artifacts from
  * interrupted reasoning.
  */
-export function filterOrphanedThinkingMessages(messages: Message[]): Message[] {
+function filterOrphanedThinkingMessages(messages: Message[]): Message[] {
   return messages.filter(msg => {
     if (msg.role === 'assistant') {
       const hasContent = msg.content && msg.content.trim().length > 0;
@@ -155,7 +155,7 @@ export function filterOrphanedThinkingMessages(messages: Message[]): Message[] {
  * Filter out assistant messages that are whitespace-only.
  * These can appear when streaming was interrupted before meaningful content arrived.
  */
-export function filterWhitespaceOnlyAssistantMessages(messages: Message[]): Message[] {
+function filterWhitespaceOnlyAssistantMessages(messages: Message[]): Message[] {
   return messages.filter(msg => {
     if (msg.role === 'assistant') {
       const hasContent = msg.content && msg.content.trim().length > 0;
@@ -179,7 +179,7 @@ export function filterWhitespaceOnlyAssistantMessages(messages: Message[]): Mess
  *   - 'interrupted_prompt' — last message is from user (model never responded)
  *   - null — conversation ended cleanly
  */
-export function detectTurnInterruption(
+function detectTurnInterruption(
   messages: Message[]
 ): 'interrupted_turn' | 'interrupted_prompt' | null {
   if (messages.length === 0) return null;

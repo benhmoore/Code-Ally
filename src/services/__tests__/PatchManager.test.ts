@@ -111,7 +111,7 @@ describe('PatchManager', () => {
 
     it('should initialize with empty patch list when no session exists', async () => {
       // Get patch history should return empty array
-      const history = patchManager.getPatchHistory();
+      const history = await patchManager.getPatchesSinceTimestamp(0);
       expect(history).toEqual([]);
     });
   });
@@ -242,7 +242,7 @@ describe('PatchManager', () => {
     });
   });
 
-  describe('previewUndoOperations', () => {
+  describe('previewUndoSinceTimestamp', () => {
     it('should preview a single undo operation', async () => {
       const testFilePath = path.join(testFilesDir, 'test_file.txt');
       const original = 'Hello\n';
@@ -257,7 +257,7 @@ describe('PatchManager', () => {
       // Modify the file to simulate the edit happening
       await fs.writeFile(testFilePath, modified, 'utf-8');
 
-      const preview = await patchManager.previewUndoOperations(1);
+      const preview = await patchManager.previewUndoSinceTimestamp(0);
 
       expect(preview).toBeDefined();
       expect(preview?.length).toBe(1);
@@ -285,7 +285,7 @@ describe('PatchManager', () => {
       await patchManager.captureOperation('edit', file3, 'e', 'f');
       await fs.writeFile(file3, 'f', 'utf-8');
 
-      const preview = await patchManager.previewUndoOperations(3);
+      const preview = await patchManager.previewUndoSinceTimestamp(0);
 
       expect(preview).toBeDefined();
       expect(preview?.length).toBe(3);
@@ -298,42 +298,17 @@ describe('PatchManager', () => {
       await patchManager.captureOperation('edit', testFilePath, 'one\n', 'two\n');
       await fs.writeFile(testFilePath, 'two\n', 'utf-8');
 
-      const preview = await patchManager.previewUndoOperations(2);
+      const preview = await patchManager.previewUndoSinceTimestamp(0);
 
       expect(preview).toHaveLength(2);
       expect(preview?.map(item => [item.current_content, item.predicted_content])).toEqual([
         ['two\n', 'one\n'],
         ['one\n', 'zero\n'],
       ]);
-    });
-
-    it('should preview timestamp-based sequential edits cumulatively', async () => {
-      const testFilePath = path.join(testFilesDir, 'timestamp-sequential.txt');
-      const since = Date.now() - 1_000;
-
-      await patchManager.captureOperation('edit', testFilePath, 'zero\n', 'one\n');
-      await patchManager.captureOperation('edit', testFilePath, 'one\n', 'two\n');
-      await fs.writeFile(testFilePath, 'two\n', 'utf-8');
-
-      const preview = await patchManager.previewUndoSinceTimestamp(since);
-
-      expect(preview).toHaveLength(2);
-      expect(preview?.map(item => [item.current_content, item.predicted_content])).toEqual([
-        ['two\n', 'one\n'],
-        ['one\n', 'zero\n'],
-      ]);
-    });
-
-    it('should return null if count exceeds available patches', async () => {
-      await patchManager.captureOperation('edit', '/test/file.txt', 'a', 'b');
-
-      const preview = await patchManager.previewUndoOperations(5);
-
-      expect(preview).toBeNull();
     });
 
     it('should return null if no patches exist', async () => {
-      const preview = await patchManager.previewUndoOperations(1);
+      const preview = await patchManager.previewUndoSinceTimestamp(0);
 
       expect(preview).toBeNull();
     });
@@ -349,7 +324,7 @@ describe('PatchManager', () => {
       // Create the file
       await fs.writeFile(testFilePath, modified, 'utf-8');
 
-      const preview = await patchManager.previewUndoOperations(1);
+      const preview = await patchManager.previewUndoSinceTimestamp(0);
 
       expect(preview).toBeDefined();
       expect(preview![0].current_content).toBe(modified);
@@ -357,13 +332,13 @@ describe('PatchManager', () => {
     });
   });
 
-  describe('undoOperations', () => {
+  describe('undoOperationsSinceTimestamp', () => {
     it.each(['apply-patch', 'format', 'edit'])('restores a zero-byte existing file when undoing %s',async operation => {
       const filePath=path.join(testFilesDir,'existing-empty.txt');
       await fs.writeFile(filePath,'');
       await patchManager.captureOperation(operation,filePath,'','initialized\n');
       await fs.writeFile(filePath,'initialized\n');
-      expect((await patchManager.undoOperations()).success).toBe(true);
+      expect((await patchManager.undoOperationsSinceTimestamp(0)).success).toBe(true);
       expect(await fs.readFile(filePath)).toEqual(Buffer.alloc(0));
     });
 
@@ -371,7 +346,7 @@ describe('PatchManager', () => {
       const filePath=path.join(testFilesDir,'newly-created.txt');
       await patchManager.captureOperation('write',filePath,'','created\n');
       await fs.writeFile(filePath,'created\n');
-      expect((await patchManager.undoOperations()).success).toBe(true);
+      expect((await patchManager.undoOperationsSinceTimestamp(0)).success).toBe(true);
       await expect(fs.access(filePath)).rejects.toMatchObject({code:'ENOENT'});
     });
 
@@ -390,7 +365,7 @@ describe('PatchManager', () => {
       await fs.writeFile(filePath, modified, 'utf-8');
 
       // Undo
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       expect(result.success).toBe(true);
       expect(result.reverted_files.length).toBe(1);
@@ -414,7 +389,7 @@ describe('PatchManager', () => {
       await fs.writeFile(file1, 'b', 'utf-8');
       await fs.writeFile(file2, 'd', 'utf-8');
 
-      const result = await patchManager.undoOperations(2);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       expect(result.success).toBe(true);
       expect(result.reverted_files.length).toBe(2);
@@ -431,7 +406,7 @@ describe('PatchManager', () => {
       await patchManager.captureOperation('edit', filePath, 'a', 'b');
       await fs.writeFile(filePath, 'b', 'utf-8');
 
-      await patchManager.undoOperations(1);
+      await patchManager.undoOperationsSinceTimestamp(0);
 
       const indexPath = path.join(getPatchesDir(), 'patch_index.json');
       const content = await fs.readFile(indexPath, 'utf-8');
@@ -446,7 +421,7 @@ describe('PatchManager', () => {
       await patchManager.captureOperation('edit', filePath, 'a', 'b');
       await fs.writeFile(filePath, 'b', 'utf-8');
 
-      await patchManager.undoOperations(1);
+      await patchManager.undoOperationsSinceTimestamp(0);
 
       const patchPath = path.join(getPatchesDir(), 'patch_001.diff');
       const exists = await fs
@@ -457,20 +432,11 @@ describe('PatchManager', () => {
       expect(exists).toBe(false);
     });
 
-    it('should fail if count exceeds available patches', async () => {
-      await patchManager.captureOperation('edit', '/test/file.txt', 'a', 'b');
-
-      const result = await patchManager.undoOperations(5);
-
-      // Should warn that only 1 patch is available but still succeed in undoing that 1 patch
-      expect(result.reverted_files.length).toBeLessThanOrEqual(1);
-    });
-
     it('should fail if no patches exist', async () => {
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       expect(result.success).toBe(false);
-      expect(result.failed_operations[0]).toContain('No operations to undo');
+      expect(result.failed_operations[0]).toContain('No operations found');
     });
 
     it('should handle partial failure gracefully', async () => {
@@ -483,7 +449,7 @@ describe('PatchManager', () => {
 
       await fs.writeFile(file1, 'b', 'utf-8');
 
-      const result = await patchManager.undoOperations(2);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       // Should report failure with details
       expect(result.success).toBe(false);
@@ -519,7 +485,7 @@ describe('PatchManager', () => {
       await fs.unlink(patchPath);
 
       // Undo should fail gracefully
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
       expect(result.success).toBe(false);
     });
 
@@ -808,7 +774,7 @@ describe('PatchManager', () => {
       expect(newPatchNum).toBeGreaterThan(0);
 
       // Should be able to get history
-      const history = patchManager.getPatchHistory();
+      const history = await patchManager.getPatchesSinceTimestamp(0);
       expect(history.length).toBeGreaterThan(0);
     });
   });

@@ -285,11 +285,3 @@ export class ActivityStream {
       .sort((a, b) => b.count - a.count); // Sort by count descending
   }
 }
-
-/**
- * Global activity stream instance
- *
- * This can be used as a default stream, but in most cases you should
- * pass the stream through React context to enable proper scoping.
- */
-export const globalActivityStream = new ActivityStream();

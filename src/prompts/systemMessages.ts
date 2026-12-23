@@ -425,19 +425,3 @@ ${context}
 **Return to parent**
 Return only what the parent needs to proceed. Give the finding or change, precise locations, relevant verification and any blocker. Keep routine reports to a few lines unless the task requires detail. At 90% context, stop using tools and summarize.`;
 }
-
-// Dictionary of specific system messages
-export const SYSTEM_MESSAGES = {
-  compaction_notice: 'Context compacted to save space.',
-  git_commit_template: `( o)> Generated with Code Ally`,
-};
-
-/**
- * Retrieve a specific system message by its key
- */
-export async function getSystemMessage(key: string): Promise<string> {
-  if (key === 'main_prompt') {
-    return await getMainSystemPrompt();
-  }
-  return SYSTEM_MESSAGES[key as keyof typeof SYSTEM_MESSAGES] || '';
-}

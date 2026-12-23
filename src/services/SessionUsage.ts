@@ -36,7 +36,7 @@ const amount = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
 /** Add one billed request. Unreported fields count as zero. */
-export function addUsage(totals: SessionUsageTotals, data: Partial<ModelUsageActivityData>): SessionUsageTotals {
+function addUsage(totals: SessionUsageTotals, data: Partial<ModelUsageActivityData>): SessionUsageTotals {
   return {
     requests: totals.requests + 1,
     inputTokens: totals.inputTokens + amount(data.inputTokens),

@@ -85,7 +85,7 @@ describe('ApplyPatchTool', () => {
     const result = await tool.execute({ file_path: file, patch: '@@ -2,1 +2,1 @@\n-old � café\n+new � 東京' });
     expect(result.success).toBe(true);
     expect(await fs.readFile(file, 'utf8')).toBe(source.replace('old � café', 'new � 東京'));
-    expect((await patches.undoOperations()).success).toBe(true);
+    expect((await patches.undoOperationsSinceTimestamp(0)).success).toBe(true);
     expect(await fs.readFile(file)).toEqual(Buffer.from(source));
   });
 
@@ -141,7 +141,7 @@ describe('ApplyPatchTool', () => {
     const result = await tool.execute(args, undefined, undefined, false, false, context);
     expect(result.success, result.error).toBe(true);
     expect(await fs.readFile(file, 'utf8')).toBe('export const café = "東京";\n');
-    expect((await patches.undoOperations()).success).toBe(true);
+    expect((await patches.undoOperationsSinceTimestamp(0)).success).toBe(true);
     expect(await fs.readFile(file)).toEqual(Buffer.alloc(0));
   });
 

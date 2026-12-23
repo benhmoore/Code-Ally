@@ -229,7 +229,7 @@ describe('a resumed conversation', () => {
       const { messages, activeToolCalls } = store.getSnapshot();
       return renderToString(
         <TerminalContext.Provider value={deriveWidths(columns, 200)}>
-          <ConversationView messages={messages} activeToolCalls={activeToolCalls} staticRemountKey={0} expandTools={expandTools}/>
+          <ConversationView messages={messages} activeToolCalls={activeToolCalls} transcriptViewKey={0} expandTools={expandTools}/>
         </TerminalContext.Provider>, { columns });
     };
     expect(entriesOf(resumed, false).map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message', 'call', 'call', 'thought', 'message']);

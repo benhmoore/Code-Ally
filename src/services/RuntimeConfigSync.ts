@@ -123,11 +123,6 @@ export function applyRuntimeConfigUpdates(
     agentPool.applyConfigUpdates(updates);
   }
 
-  if (hasUpdate(updates, 'context_size')) {
-    const messageHistory = serviceRegistry.get('message_history');
-    messageHistory?.setMaxTokens(fullConfig.context_size);
-  }
-
   if (['permission_mode', 'model', 'reviewer_shadow', 'reviewer_effort', 'provider', 'endpoint', 'api_key'].some(key => hasUpdate(updates, key as keyof Config))) {
     serviceRegistry.get('permission_policy')?.configure(fullConfig);
     serviceRegistry.get('trust_manager')?.setPermissionMode(fullConfig.permission_mode);

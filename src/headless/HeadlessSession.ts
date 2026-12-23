@@ -41,7 +41,7 @@ export interface HeadlessSessionHandle {
 }
 
 /** The session name this run writes to, or null when it keeps no session. */
-export function resolveHeadlessSessionName(options: CLIOptions): string | null {
+function resolveHeadlessSessionName(options: CLIOptions): string | null {
   const { session, sessionId, resume } = options;
   if (session === false) return null;
   if (sessionId) assertSafeSessionId(sessionId);

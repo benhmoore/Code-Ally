@@ -46,7 +46,7 @@ describe('ConversationView terminal stability', () => {
     add('Example / Update', '2 modified');
     add('Example / Render', '1 image');
     const view = (expandTools: boolean) => <ConversationView messages={[]} activeToolCalls={calls}
-      staticRemountKey={0} isThinking expandTools={expandTools}/>;
+      transcriptViewKey={0} isThinking expandTools={expandTools}/>;
     const instance = render(view(false), { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
@@ -68,7 +68,7 @@ describe('ConversationView terminal stability', () => {
       { id: 'b', toolName: 'bash', arguments: {}, status: 'success', startTime: 1,
         result: { success: true, error: '', warning: 'Earlier step returned nonzero' } },
       { id: 'c', toolName: 'bash', arguments: {}, status: 'success', startTime: 3 },
-    ]} staticRemountKey={0} isThinking/>, { stdout: stdout as unknown as NodeJS.WriteStream,
+    ]} transcriptViewKey={0} isThinking/>, { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, exitOnCtrlC: false, patchConsole: false }));
     await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain('Ran 3 commands'));
     expect(stdout.frames.at(-1)).not.toMatch(/Earlier step returned nonzero|⚠/);
@@ -85,7 +85,7 @@ describe('ConversationView terminal stability', () => {
       { role: 'assistant', content: '', thinking: 'hidden', timestamp: 4, thinkingStartTime: 4, thinkingEndTime: 5 },
     ];
     const view = (calls: ToolCallState[], expandTools = false) => <ConversationView messages={messages}
-      activeToolCalls={calls} staticRemountKey={0} expandTools={expandTools}/>;
+      activeToolCalls={calls} transcriptViewKey={0} expandTools={expandTools}/>;
     const instance = render(view([failed]), { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
@@ -104,7 +104,7 @@ describe('ConversationView terminal stability', () => {
     const names = ['bash', 'bash', 'web-search', 'web-search', 'web-search', 'read', 'read', 'read'];
     const messages: Message[] = [{ role: 'assistant', content: 'Checking.', timestamp: 2,
       tool_calls: names.map((name, index) => ({ id: `${index}`, type: 'function', function: { name, arguments: {} } })) }];
-    const view = (finished: number) => <ConversationView messages={messages} staticRemountKey={0} isThinking
+    const view = (finished: number) => <ConversationView messages={messages} transcriptViewKey={0} isThinking
       activeToolCalls={names.map((toolName, index) => ({
         id: `${index}`, toolName, arguments: { description: `Step ${index}` }, startTime: 3 + index,
         status: index < finished ? 'success' : index === finished ? 'executing' : 'pending',
@@ -133,7 +133,7 @@ describe('ConversationView terminal stability', () => {
         tool_calls: ids.map(id => ({ id, type: 'function', function: { name: 'bash', arguments: {} } })) },
     ];
     const view = (statuses: ToolCallState['status'][], expandTools = false) => <ConversationView messages={messages}
-      staticRemountKey={0} isThinking expandTools={expandTools} activeToolCalls={ids.map((id, index) => ({
+      transcriptViewKey={0} isThinking expandTools={expandTools} activeToolCalls={ids.map((id, index) => ({
         id, toolName: 'bash', arguments: { description: `Step ${id}` }, status: statuses[index]!, startTime: 3 + index,
         ...(statuses[index] === 'error' && { error: 'Unexpected failure' }),
       }))}/>;
@@ -171,7 +171,7 @@ describe('ConversationView terminal stability', () => {
         { id: 'a', toolName: 'bash', arguments: {}, status: 'error', error: 'first failure', startTime: 2 },
         { id: 'b', toolName: 'bash', arguments: {}, status, startTime: 3,
           error: status === 'error' ? 'second failure' : undefined },
-      ]} staticRemountKey={0} isThinking/>;
+      ]} transcriptViewKey={0} isThinking/>;
     const instance = render(view('executing'), { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
@@ -207,7 +207,7 @@ describe('ConversationView terminal stability', () => {
         output: 'Loaded 2 tools: custom-first, custom-second. They are callable now.' },
     ];
     const view = (expandTools: boolean) => <ConversationView messages={messages} activeToolCalls={calls}
-      staticRemountKey={0} isThinking expandTools={expandTools}/>;
+      transcriptViewKey={0} isThinking expandTools={expandTools}/>;
     const instance = render(view(false), { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
@@ -253,7 +253,7 @@ describe('ConversationView terminal stability', () => {
         compactionNotices={[]}
         rewindNotices={[]}
         statusMessages={[]}
-        staticRemountKey={0}
+        transcriptViewKey={0}
         isThinking
         config={{ show_thinking_in_chat: false }}
       />
@@ -298,7 +298,7 @@ describe('ConversationView terminal stability', () => {
               compactionNotices={[]}
               rewindNotices={[]}
               statusMessages={[]}
-              staticRemountKey={0}
+              transcriptViewKey={0}
               streamingContent="working"
               config={{ show_thinking_in_chat: false }}
             />
@@ -326,7 +326,7 @@ describe('ConversationView terminal stability', () => {
       compactionNotices: [],
       rewindNotices: [],
       statusMessages: [],
-      staticRemountKey: 0,
+      transcriptViewKey: 0,
       config: { show_thinking_in_chat: false },
     };
     const instance = render(<ConversationView {...baseProps} />, {
@@ -369,7 +369,7 @@ describe('ConversationView terminal stability', () => {
           compactionNotices={[]}
           rewindNotices={[]}
           statusMessages={[]}
-          staticRemountKey={0}
+          transcriptViewKey={0}
           config={{ show_thinking_in_chat: false }}
         />
       </ActivityProvider>,

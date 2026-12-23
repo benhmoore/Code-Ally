@@ -1,5 +1,6 @@
 /** Answers for a script: `--once`, and messages read from standard input. */
-import { advertisedToolNames, HeadlessSession } from '../headless/index.js';
+import { HeadlessSession } from '../headless/HeadlessSession.js';
+import { advertisedToolNames } from '../headless/wire.js';
 import type { RunOutcome } from '../services/RunSupervisor.js';
 import type { Application } from './bootstrap.js';
 import { endProcess } from './exit.js';

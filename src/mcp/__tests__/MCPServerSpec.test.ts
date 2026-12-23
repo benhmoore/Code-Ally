@@ -7,7 +7,6 @@ import {
   parseServerObject,
   parseImportPayload,
   parseKeyValuePairs,
-  tokenizeCommand,
   validateConfig,
 } from '@mcp/MCPServerSpec.js';
 
@@ -140,26 +139,6 @@ describe('parseKeyValuePairs', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors.join(' ')).toMatch(/key=value/i);
-  });
-});
-
-describe('tokenizeCommand', () => {
-  it('splits on whitespace', () => {
-    expect(tokenizeCommand('npx -y @scope/pkg')).toEqual(['npx', '-y', '@scope/pkg']);
-  });
-
-  it('preserves quoted segments with spaces', () => {
-    expect(tokenizeCommand('npx -y "@scope/pkg" --flag "a b"')).toEqual([
-      'npx', '-y', '@scope/pkg', '--flag', 'a b',
-    ]);
-  });
-
-  it('handles single quotes', () => {
-    expect(tokenizeCommand("node 'my server.js'")).toEqual(['node', 'my server.js']);
-  });
-
-  it('collapses extra whitespace', () => {
-    expect(tokenizeCommand('  npx    -y   pkg ')).toEqual(['npx', '-y', 'pkg']);
   });
 });
 

@@ -15,19 +15,16 @@ import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { logger } from '../services/Logger.js';
 import { validateToolName } from '../utils/namingValidation.js';
 import { isPermissionDeniedError } from '../security/PathSecurity.js';
-import { DelegationContextManager } from '../services/DelegationContextManager.js';
 
 export class ToolManager {
   private tools: Map<string, BaseTool>;
   private validator: ToolValidator;
   private duplicateDetectors = new Map<string, DuplicateDetector>();
   private functionDefinitionsCache: Map<string, FunctionDefinition[]> = new Map();
-  private delegationContextManager: DelegationContextManager;
 
   constructor(tools: BaseTool[]) {
     this.tools = new Map();
     this.validator = new ToolValidator();
-    this.delegationContextManager = new DelegationContextManager();
 
     for (const tool of tools) {
       this.validateRegistration(tool);
@@ -468,13 +465,6 @@ export class ToolManager {
    */
   clearState(): void {
     this.duplicateDetectors.clear();
-  }
-
-  /**
-   * Get delegation context manager for delegation state tracking
-   */
-  getDelegationContextManager(): DelegationContextManager {
-    return this.delegationContextManager;
   }
 
   private getDuplicateDetector(

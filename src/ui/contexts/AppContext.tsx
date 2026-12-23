@@ -17,8 +17,8 @@ export interface RewindNotice {
 export interface AppState {
   config: Config;
   rewindNotices: RewindNotice[];
-  staticRemountKey: number;
-  activeSubAgents: string[];
+  /** Changes when the transcript view must start over: see `resetTranscriptView`. */
+  transcriptViewKey: number;
   activeAgentId: string;
 }
 
@@ -28,11 +28,8 @@ export interface AppActions {
   setContextUsage: (percentage: number) => void;
   addRewindNotice: (notice: RewindNotice) => void;
   clearRewindNotices: () => void;
-  forceStaticRemount: () => void;
-  /** Repaint the owner's current projection without replacing conversation state. */
-  repaintConversationSurface: () => void;
-  addSubAgent: (agentName: string) => void;
-  removeSubAgent: (agentName: string) => void;
+  /** Show another conversation, or this one after its history was replaced: scrolled to its end, nothing selected. */
+  resetTranscriptView: () => void;
   setActiveAgentId: (agentId: string) => void;
 }
 
@@ -40,7 +37,7 @@ export interface AppContextValue {
   state: AppState;
   actions: AppActions;
 }
-export const AppContext = createContext<AppContextValue | null>(null);
+const AppContext = createContext<AppContextValue | null>(null);
 
 export interface AppProviderProps {
   conversationStore: Pick<ConversationViewStore,
@@ -49,13 +46,11 @@ export interface AppProviderProps {
   children: React.ReactNode;
 }
 
-
 /** Keep UI preferences and navigation local; the session owns conversation state. */
 export const AppProvider: React.FC<AppProviderProps> = ({ initialConfig, conversationStore, children }) => {
   const [config, setConfig] = useState(initialConfig);
   const [rewindNotices, setRewindNotices] = useState<RewindNotice[]>([]);
-  const [staticRemountKey, setStaticRemountKey] = useState(0);
-  const [activeSubAgents, setActiveSubAgents] = useState<string[]>([]);
+  const [transcriptViewKey, setTranscriptViewKey] = useState(0);
   const [activeAgentId, setActiveAgentId] = useState('main');
 
   const updateConfig = useCallback((updates: Partial<Config>) => {
@@ -65,26 +60,16 @@ export const AppProvider: React.FC<AppProviderProps> = ({ initialConfig, convers
     setRewindNotices(previous => [...previous, notice].slice(-100));
   }, []);
   const clearRewindNotices = useCallback(() => setRewindNotices([]), []);
-  const forceStaticRemount = useCallback(() => setStaticRemountKey(previous => previous + 1), []);
-  const repaintConversationSurface = forceStaticRemount;
-  const addSubAgent = useCallback((name: string) => {
-    setActiveSubAgents(previous => previous.includes(name) ? previous : [...previous, name]);
-  }, []);
-  const removeSubAgent = useCallback((name: string) => {
-    setActiveSubAgents(previous => previous.filter(candidate => candidate !== name));
-  }, []);
+  const resetTranscriptView = useCallback(() => setTranscriptViewKey(previous => previous + 1), []);
 
   const state: AppState = React.useMemo(() => ({
-    config,
-    rewindNotices, staticRemountKey, activeSubAgents, activeAgentId,
-  }), [config, rewindNotices, staticRemountKey, activeSubAgents, activeAgentId]);
+    config, rewindNotices, transcriptViewKey, activeAgentId,
+  }), [config, rewindNotices, transcriptViewKey, activeAgentId]);
   const actions: AppActions = React.useMemo(() => ({
     addMessage: conversationStore.addDisplayMessage,
     setContextUsage: conversationStore.setContextUsage,
-    updateConfig, addRewindNotice, clearRewindNotices, forceStaticRemount,
-    repaintConversationSurface, addSubAgent, removeSubAgent, setActiveAgentId,
-  }), [conversationStore, updateConfig, addRewindNotice, clearRewindNotices, forceStaticRemount,
-    repaintConversationSurface, addSubAgent, removeSubAgent]);
+    updateConfig, addRewindNotice, clearRewindNotices, resetTranscriptView, setActiveAgentId,
+  }), [conversationStore, updateConfig, addRewindNotice, clearRewindNotices, resetTranscriptView]);
   const value = React.useMemo(() => ({ state, actions }), [state, actions]);
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };

@@ -44,7 +44,7 @@ interface ConversationViewProps {
   /** Durable notices, such as a connection that could not be reached. */
   statusMessages?: StatusMessage[];
   /** A new key resets transcript navigation, as after compaction or rewind. */
-  staticRemountKey: number;
+  transcriptViewKey: number;
   config?: Partial<Config>;
   connectionState?: ConnectionState;
   activePluginCount?: number;
@@ -176,7 +176,7 @@ export const ConversationView = React.memo(function ConversationView({
   compactionNotices,
   rewindNotices,
   statusMessages,
-  staticRemountKey,
+  transcriptViewKey,
   config,
   connectionState,
   activePluginCount = 0,
@@ -267,7 +267,7 @@ export const ConversationView = React.memo(function ConversationView({
     <Box flexDirection="column">
       {starting && <StartScreen width={width} config={config} connectionState={connectionState} notices={startupNotices}
         plugins={{ active: activePluginCount, total: totalPluginCount }} mcpServers={{ active: activeMcpCount, total: totalMcpCount }}/>}
-      <TranscriptViewport key={staticRemountKey} entries={entries} width={width} renderItem={renderEntry} searchableText={searchEntry}>
+      <TranscriptViewport key={transcriptViewKey} entries={entries} width={width} renderItem={renderEntry} searchableText={searchEntry}>
         <ActiveContent
           runningToolCalls={liveRows}
           spacingBefore={entries.length > 0}

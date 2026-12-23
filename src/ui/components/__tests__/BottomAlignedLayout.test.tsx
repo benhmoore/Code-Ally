@@ -34,7 +34,7 @@ function surface(messages: Message[] = [], options: { rows?: number; columns?: n
     <BottomAlignedLayout historyKey={0} footer={options.footer ?? <Box flexDirection="column">
       <Text>READY</Text><Prompt key={options.draft} text={options.draft}/><Text>MODEL</Text>
     </Box>}>
-      <ConversationView messages={messages} streamingContent={options.stream} staticRemountKey={0} config={{ model: 'test' }}/>
+      <ConversationView messages={messages} streamingContent={options.stream} transcriptViewKey={0} config={{ model: 'test' }}/>
     </BottomAlignedLayout>
   </TerminalContext.Provider>;
 }
@@ -157,7 +157,7 @@ describe('bottom interaction layout', () => {
     await settle();
     expect(frame().match(/MATCH-\d+/)?.[0]).toBe('MATCH-0');
     instance.rerender(<BottomAlignedLayout historyKey="other" footer={<Text>OTHER</Text>}>
-      <ConversationView messages={messages} staticRemountKey={1}/>
+      <ConversationView messages={messages} transcriptViewKey={1}/>
     </BottomAlignedLayout>);
     await settle();
     expect(frame()).not.toContain('Find match');

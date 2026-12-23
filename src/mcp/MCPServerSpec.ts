@@ -359,48 +359,6 @@ export function parseKeyValuePairs(tokens: string[]): ParseResult {
 }
 
 /**
- * Split a command line into argv, honoring single and double quotes so that
- * `npx -y "@scope/pkg" --flag "a b"` tokenizes correctly. Unterminated quotes
- * are tolerated (the trailing token is taken as-is).
- */
-export function tokenizeCommand(input: string): string[] {
-  const tokens: string[] = [];
-  let current = '';
-  let quote: '"' | "'" | null = null;
-  let hasToken = false;
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    if (quote) {
-      if (ch === quote) {
-        quote = null;
-      } else {
-        current += ch;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      hasToken = true;
-      continue;
-    }
-    if (ch === ' ' || ch === '\t') {
-      if (hasToken) {
-        tokens.push(current);
-        current = '';
-        hasToken = false;
-      }
-      continue;
-    }
-    current += ch;
-    hasToken = true;
-  }
-  if (hasToken) tokens.push(current);
-
-  return tokens;
-}
-
-/**
  * Semantic validation of an already-shaped config. This is the gate that
  * prevents broken servers from being persisted, and is invoked both by the
  * parsers above and at the {@link MCPServerManager} boundary.

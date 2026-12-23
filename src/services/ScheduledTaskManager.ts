@@ -18,7 +18,7 @@ import { ActivityEventType, IService } from '../types/index.js';
 import type { ActivityStream } from './ActivityStream.js';
 import { generateShortId } from '../utils/id.js';
 import { logger } from './Logger.js';
-import type { CommandRule, RunAuthorizationPolicy } from '../security/RunAuthorizationPolicy.js';
+import type { RunAuthorizationPolicy } from '../security/RunAuthorizationPolicy.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { migrateRecord, stampVersion, SchemaTooNewError } from '../utils/versionedStore.js';
 import { SCHEDULED_TASK_SCHEMA } from '../config/schemas.js';
@@ -63,12 +63,6 @@ export type CreateScheduledTaskOnceSchedule = {
   grace_minutes?: number;
 };
 
-/**
- * A scheduled task policy is a run authorization policy installed strictly:
- * the shape is shared with `--allowed-tools` / `--disallowed-tools`, only the
- * treatment of an unmatched call differs. See `RunAuthorizationPolicy`.
- */
-export type ScheduledCommandRule = CommandRule;
 export type ScheduledTaskPermissionPolicy = RunAuthorizationPolicy;
 
 /**

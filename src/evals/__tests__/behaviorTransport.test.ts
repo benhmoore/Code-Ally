@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installBehaviorTransport } from '../behaviorTransport.js';
-import { BASELINE_OPERATION_RULE, OUTCOME_OPERATION_RULE } from '../behaviorPolicies.js';
+import { OPERATION_RULE } from '../../prompts/systemMessages.js';
+import { OUTCOME_OPERATION_RULE } from '../behaviorPolicies.js';
 const endpoint = 'http://local:11434';
 const body = JSON.stringify({
   model: 'test',
-  messages: [{ role: 'system', content: `You are Ally\n${BASELINE_OPERATION_RULE}` }],
+  messages: [{ role: 'system', content: `You are Ally\n${OPERATION_RULE}` }],
   stream: false,
   options: { temperature: 0 },
 });

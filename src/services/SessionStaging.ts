@@ -128,7 +128,7 @@ async function planFile(
  * committed, so find the newest point where every edit before it can be taken
  * out of the base and every edit after it can be put in.
  */
-export function replayMissingEdits(base: string, diffs: readonly string[]): string | undefined {
+function replayMissingEdits(base: string, diffs: readonly string[]): string | undefined {
   for (let included = diffs.length; included >= 0; included--) {
     let content: string | undefined = base;
     for (let index = included - 1; index >= 0 && content !== undefined; index--) {

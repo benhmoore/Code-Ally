@@ -1,7 +1,7 @@
 /**
  * CommandHistory unit tests
  *
- * Tests command history storage, navigation, persistence, and search
+ * Tests command history storage, navigation and persistence
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -10,6 +10,13 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { CommandHistory } from '../CommandHistory.js';
 import * as atomicFile from '../../utils/atomicFile.js';
+
+/** Every command, oldest first, as the prompt recalls them. */
+function commandsIn(history: CommandHistory): string[] {
+  const commands: string[] = [];
+  for (let at = history.getPrevious(-1); at; at = history.getPrevious(at.index)) commands.unshift(at.command);
+  return commands;
+}
 
 describe('CommandHistory', () => {
   let tempDir: string;
@@ -32,36 +39,32 @@ describe('CommandHistory', () => {
     }
   });
 
-  it('omits credential assignments from append, import and loaded recall while preserving normal commands', async () => {
+  it('omits credential assignments from append and loaded recall while preserving normal commands', async () => {
     const sensitive = ['api_key', 'search_api_key', 'reviewer_api_key'].map(key => ({ command: `/config set ${key} = "UX-FAKE-CANARY=tail"`, timestamp: 1 }));
     const normal = { command: '/config set context_size=131072', timestamp: 2 };
     const history = new CommandHistory({ storagePath: historyPath });
     for (const entry of sensitive) history.addCommand(entry.command);
     history.addCommand(normal.command);
     await history.save();
-    expect(history.getCommands()).toEqual([normal.command]);
+    expect(commandsIn(history)).toEqual([normal.command]);
     expect(await fs.readFile(historyPath, 'utf8')).not.toContain('UX-FAKE-CANARY');
-    history.import(JSON.stringify([...sensitive, normal]));
-    await history.save();
-    expect(history.getCommands()).toEqual([normal.command]);
     await fs.writeFile(historyPath, JSON.stringify([...sensitive, normal]));
     const reloaded = new CommandHistory({ storagePath: historyPath });
     await reloaded.load();
-    expect(reloaded.getCommands()).toEqual([normal.command]);
+    expect(commandsIn(reloaded)).toEqual([normal.command]);
     expect(await fs.readFile(historyPath, 'utf8')).not.toContain('UX-FAKE-CANARY');
   });
 
   describe('initialization and loading', () => {
     it('should initialize with empty history', () => {
       const history = new CommandHistory({ storagePath: historyPath });
-      expect(history.isEmpty()).toBe(true);
-      expect(history.size()).toBe(0);
+      expect(commandsIn(history)).toEqual([]);
     });
 
     it('should load from non-existent file without error', async () => {
       const history = new CommandHistory({ storagePath: historyPath });
       await history.load();
-      expect(history.isEmpty()).toBe(true);
+      expect(commandsIn(history)).toEqual([]);
     });
 
     it('should load existing history from file', async () => {
@@ -75,9 +78,7 @@ describe('CommandHistory', () => {
 
       const history = new CommandHistory({ storagePath: historyPath });
       await history.load();
-
-      expect(history.size()).toBe(3);
-      expect(history.getCommands()).toEqual(['echo hello', 'ls -la', '/help']);
+      expect(commandsIn(history)).toEqual(['echo hello', 'ls -la', '/help']);
     });
 
     it('should handle malformed JSON gracefully', async () => {
@@ -86,7 +87,7 @@ describe('CommandHistory', () => {
       const history = new CommandHistory({ storagePath: historyPath });
       await history.load();
 
-      expect(history.isEmpty()).toBe(true);
+      expect(commandsIn(history)).toEqual([]);
     });
 
     it('should filter out invalid entries', async () => {
@@ -100,9 +101,7 @@ describe('CommandHistory', () => {
 
       const history = new CommandHistory({ storagePath: historyPath });
       await history.load();
-
-      expect(history.size()).toBe(2);
-      expect(history.getCommands()).toEqual(['echo hello', 'pwd']);
+      expect(commandsIn(history)).toEqual(['echo hello', 'pwd']);
     });
   });
 
@@ -110,16 +109,14 @@ describe('CommandHistory', () => {
     it('should add a command', () => {
       const history = new CommandHistory({ storagePath: historyPath });
       history.addCommand('echo test');
-
-      expect(history.size()).toBe(1);
-      expect(history.getCommands()).toEqual(['echo test']);
+      expect(commandsIn(history)).toEqual(['echo test']);
     });
 
     it('should trim whitespace', () => {
       const history = new CommandHistory({ storagePath: historyPath });
       history.addCommand('  echo test  ');
 
-      expect(history.getCommands()).toEqual(['echo test']);
+      expect(commandsIn(history)).toEqual(['echo test']);
     });
 
     it('should skip empty commands', () => {
@@ -128,7 +125,7 @@ describe('CommandHistory', () => {
       history.addCommand('   ');
       history.addCommand('\n\t');
 
-      expect(history.isEmpty()).toBe(true);
+      expect(commandsIn(history)).toEqual([]);
     });
 
     it('should skip consecutive duplicates', () => {
@@ -138,9 +135,7 @@ describe('CommandHistory', () => {
       history.addCommand('ls');
       history.addCommand('ls');
       history.addCommand('ls');
-
-      expect(history.size()).toBe(2);
-      expect(history.getCommands()).toEqual(['echo hello', 'ls']);
+      expect(commandsIn(history)).toEqual(['echo hello', 'ls']);
     });
 
     it('should allow non-consecutive duplicates', () => {
@@ -148,9 +143,7 @@ describe('CommandHistory', () => {
       history.addCommand('echo hello');
       history.addCommand('ls');
       history.addCommand('echo hello'); // Allowed - not consecutive
-
-      expect(history.size()).toBe(3);
-      expect(history.getCommands()).toEqual(['echo hello', 'ls', 'echo hello']);
+      expect(commandsIn(history)).toEqual(['echo hello', 'ls', 'echo hello']);
     });
 
     it('should respect max size', () => {
@@ -159,10 +152,8 @@ describe('CommandHistory', () => {
       for (let i = 0; i < 10; i++) {
         history.addCommand(`command ${i}`);
       }
-
-      expect(history.size()).toBe(5);
       // Should keep the last 5
-      expect(history.getCommands()).toEqual([
+      expect(commandsIn(history)).toEqual([
         'command 5',
         'command 6',
         'command 7',
@@ -218,65 +209,6 @@ describe('CommandHistory', () => {
       expect(result).toBeNull(); // End of history
     });
 
-    it('should get command by index', () => {
-      expect(history.getCommand(0)).toBe('first');
-      expect(history.getCommand(1)).toBe('second');
-      expect(history.getCommand(2)).toBe('third');
-      expect(history.getCommand(-1)).toBeNull();
-      expect(history.getCommand(999)).toBeNull();
-    });
-  });
-
-  describe('search', () => {
-    let history: CommandHistory;
-
-    beforeEach(() => {
-      history = new CommandHistory({ storagePath: historyPath });
-      history.addCommand('echo hello world');
-      history.addCommand('ls -la');
-      history.addCommand('echo goodbye');
-      history.addCommand('/help agent');
-      history.addCommand('/config show');
-      history.addCommand('echo test');
-    });
-
-    it('should search for matching commands', () => {
-      const results = history.search('echo');
-      expect(results).toEqual(['echo test', 'echo goodbye', 'echo hello world']);
-    });
-
-    it('should search case-insensitively', () => {
-      const results = history.search('ECHO');
-      expect(results.length).toBe(3);
-    });
-
-    it('should return most recent first', () => {
-      const results = history.search('echo');
-      expect(results[0]).toBe('echo test'); // Most recent
-    });
-
-    it('should respect limit', () => {
-      const results = history.search('echo', 2);
-      expect(results.length).toBe(2);
-      expect(results).toEqual(['echo test', 'echo goodbye']);
-    });
-
-    it('should deduplicate results', () => {
-      history.addCommand('echo hello world'); // Add duplicate
-      const results = history.search('hello');
-      // Should only return one instance
-      expect(results.filter(cmd => cmd === 'echo hello world').length).toBe(1);
-    });
-
-    it('should return empty array for no matches', () => {
-      const results = history.search('nonexistent');
-      expect(results).toEqual([]);
-    });
-
-    it('should handle partial matches', () => {
-      const results = history.search('/');
-      expect(results).toEqual(['/config show', '/help agent']);
-    });
   });
 
   describe('persistence', () => {
@@ -301,7 +233,7 @@ describe('CommandHistory', () => {
       expect(JSON.parse(await fs.readFile(historyPath, 'utf8'))).toEqual([]);
     });
 
-    it('orders clear after an in-flight save so stale history cannot return', async () => {
+    it('orders a save after one in flight so stale history cannot return', async () => {
       const history = new CommandHistory({ storagePath: historyPath });
       let release!: () => void;
       const gate = new Promise<void>(resolve => { release = resolve; });
@@ -318,15 +250,16 @@ describe('CommandHistory', () => {
       history.addCommand('old command');
       const saved = history.save();
       await writing;
-      const cleared = history.clear();
+      history.addCommand('new command');
+      const savedAgain = history.save();
       try {
         await new Promise(resolve => setTimeout(resolve, 20));
         expect(write.mock.calls.filter(args => args[0] === historyPath)).toHaveLength(1);
       } finally {
         release();
-        await Promise.all([saved, cleared]);
+        await Promise.all([saved, savedAgain]);
       }
-      expect(JSON.parse(await fs.readFile(historyPath, 'utf8'))).toEqual([]);
+      expect(JSON.parse(await fs.readFile(historyPath, 'utf8'))).toMatchObject([{ command: 'old command' }, { command: 'new command' }]);
     });
 
     it('settles every caller when saves are coalesced', async () => {
@@ -386,105 +319,8 @@ describe('CommandHistory', () => {
       // Load in new instance
       const history2 = new CommandHistory({ storagePath: historyPath });
       await history2.load();
-
-      expect(history2.size()).toBe(2);
-      expect(history2.getCommands()).toEqual(['command 1', 'command 2']);
+      expect(commandsIn(history2)).toEqual(['command 1', 'command 2']);
     });
   });
 
-  describe('clear', () => {
-    it('should clear all history', async () => {
-      const history = new CommandHistory({ storagePath: historyPath });
-      history.addCommand('test 1');
-      history.addCommand('test 2');
-
-      await history.clear();
-
-      expect(history.isEmpty()).toBe(true);
-      expect(history.size()).toBe(0);
-    });
-
-    it('should remove file when cleared', async () => {
-      const history = new CommandHistory({ storagePath: historyPath });
-      history.addCommand('test');
-      await history.save();
-
-      await new Promise(resolve => setTimeout(resolve, 150));
-
-      await history.clear();
-
-      const content = await fs.readFile(historyPath, 'utf-8');
-      expect(JSON.parse(content)).toEqual([]);
-    });
-  });
-
-  describe('import/export', () => {
-    it('should export history as JSON', () => {
-      const history = new CommandHistory({ storagePath: historyPath });
-      history.addCommand('test 1');
-      history.addCommand('test 2');
-
-      const exported = history.export();
-      const parsed = JSON.parse(exported);
-
-      expect(parsed.length).toBe(2);
-      expect(parsed[0].command).toBe('test 1');
-    });
-
-    it('should import history from JSON', () => {
-      const testData = [
-        { command: 'imported 1', timestamp: Date.now() },
-        { command: 'imported 2', timestamp: Date.now() },
-      ];
-
-      const history = new CommandHistory({ storagePath: historyPath });
-      history.import(JSON.stringify(testData));
-
-      expect(history.size()).toBe(2);
-      expect(history.getCommands()).toEqual(['imported 1', 'imported 2']);
-    });
-
-    it('should trim to max size on import', () => {
-      const testData = Array.from({ length: 10 }, (_, i) => ({
-        command: `command ${i}`,
-        timestamp: Date.now(),
-      }));
-
-      const history = new CommandHistory({ storagePath: historyPath, maxSize: 5 });
-      history.import(JSON.stringify(testData));
-
-      expect(history.size()).toBe(5);
-    });
-
-    it('should throw on invalid JSON import', () => {
-      const history = new CommandHistory({ storagePath: historyPath });
-      expect(() => history.import('invalid json{')).toThrow();
-    });
-  });
-
-  describe('getHistory', () => {
-    it('should return full history entries', () => {
-      const history = new CommandHistory({ storagePath: historyPath });
-      history.addCommand('test 1');
-      history.addCommand('test 2');
-
-      const entries = history.getHistory();
-
-      expect(entries.length).toBe(2);
-      expect(entries[0].command).toBe('test 1');
-      expect(entries[0].timestamp).toBeTypeOf('number');
-      expect(entries[1].command).toBe('test 2');
-    });
-
-    it('should return a copy (not original)', () => {
-      const history = new CommandHistory({ storagePath: historyPath });
-      history.addCommand('test');
-
-      const entries1 = history.getHistory();
-      const entries2 = history.getHistory();
-
-      expect(entries1).not.toBe(entries2); // Different references
-      expect(entries1).toEqual(entries2); // Same content
-    });
-  });
 });

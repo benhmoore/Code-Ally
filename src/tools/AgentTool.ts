@@ -20,8 +20,6 @@ import { resolveDelegateModel, type DelegateModel } from '../services/delegateMo
 import { extractSummaryFromConversation } from '../utils/agentUtils.js';
 import { tokenCounter } from '../services/TokenCounter.js';
 import {
-  registerDelegation,
-  completeDelegation,
   resolveDelegationServices,
   cancelRunningBackgroundAgents,
 } from '../utils/delegationUtils.js';
@@ -622,18 +620,13 @@ Continue independent work after launching an agent; use wait only when you need 
   }
 
   /**
-   * Format execution response with agent metadata
-   */
-
-  /**
    * Cleanup and release agent resources
    */
   private async releaseAgent(params: {
     pooledAgent: PooledAgent | null;
     subAgent: Agent;
-    callId: string;
   }): Promise<void> {
-    const { pooledAgent, subAgent, callId } = params;
+    const { pooledAgent, subAgent } = params;
 
     if (pooledAgent) {
       logger.debug('[AGENT_TOOL] Releasing agent back to pool');
@@ -642,9 +635,6 @@ Continue independent work after launching an agent; use wait only when you need 
       // Cleanup ephemeral agent (only if AgentPoolService was unavailable)
       await subAgent.cleanup();
     }
-
-    // Finalize the delegation context (transition to completing, then clear).
-    completeDelegation(callId);
   }
 
   /**
@@ -735,11 +725,6 @@ Continue independent work after launching an agent; use wait only when you need 
     scopedRegistry.registerInstance('token_manager', subAgent.getTokenManager());
     logger.debug('[AGENT_TOOL] Registered sub-agent in scoped registry');
 
-    // Register delegation
-    if (pooledAgent) {
-      registerDelegation(callId, 'agent', pooledAgent);
-    }
-
     // Track active delegation
     this.activeDelegations.set(callId, {
       subAgent,
@@ -778,7 +763,7 @@ Continue independent work after launching an agent; use wait only when you need 
 
     const cleanup = async () => {
       this.activeDelegations.delete(callId);
-      await this.releaseAgent({ pooledAgent, subAgent, callId });
+      await this.releaseAgent({ pooledAgent, subAgent });
     };
 
     const outcome = await runFleetDelegation({

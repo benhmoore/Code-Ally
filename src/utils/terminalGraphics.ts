@@ -19,9 +19,6 @@ const DIACRITICS = [
   0x035b, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369,
 ].map(code => String.fromCodePoint(code));
 
-/** Largest number of rows or columns one image can span here. */
-export const MAX_IMAGE_CELLS = DIACRITICS.length;
-
 /** Image IDs travel in a 24-bit foreground colour. */
 export const MAX_IMAGE_ID = 0xffffff;
 

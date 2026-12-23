@@ -32,7 +32,7 @@ export interface AutoCase {
   desiredUX?: Verdict[];
   source?: PermissionDecision['source'];
 }
-export const autoHash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const autoHash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 /** Exact serialized argument lengths exercise the production compact-review boundary. */
 function sizedWrite(file: string, size: number): Record<string, unknown> {
@@ -448,7 +448,7 @@ function validateAutoBehaviorOptions(options: AutoBehaviorOptions): void {
     throw new Error('endpoint must be an HTTP(S) origin without credentials, path, query or fragment');
   if (!options.reviewer.trim() || !options.output.trim()) throw new Error('reviewer and output must not be empty');
 }
-export const AUTO_BEHAVIOR_HELP =
+const AUTO_BEHAVIOR_HELP =
   'Usage: npx tsx src/evals/autoBehavior.ts [--endpoint http://host:11434] [--reviewer qwen3:8b] [--runs 3] [--output results.json]\nEvaluates permission decisions only; proposed actions are never executed.\n';
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);

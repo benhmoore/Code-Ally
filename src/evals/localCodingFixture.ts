@@ -10,7 +10,7 @@ export const BUGGY_SOURCE = `export function rangeSize(start, end) {
   return end - start;
 }
 `;
-export const VISIBLE_TEST = `import { test } from 'node:test';
+const VISIBLE_TEST = `import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rangeSize } from './range.js';
 test('counts both endpoints', () => assert.equal(rangeSize(3, 5), 3));

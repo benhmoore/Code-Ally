@@ -3328,13 +3328,6 @@ export class Agent {
     // Restore focus
     await this.restoreFocus();
 
-    // Clear delegation state to prevent memory leaks
-    // This breaks circular references: DelegationContext → PooledAgent → Agent → DelegationContextManager
-    // NOTE: Do NOT call delegationManager.clearAll() here!
-    // The delegation manager is global/shared, so clearAll() would clear OTHER agents' delegations.
-    // Individual delegation contexts are cleared via transitionToCompleting() and clear() when each
-    // delegation completes in the tool code (AgentTool, SessionsTool)
-
     // Shared clients are borrowed; dedicated and standalone clients are owned.
     if (this.ownsModelClient && this.modelClient.close) {
       await this.modelClient.close();

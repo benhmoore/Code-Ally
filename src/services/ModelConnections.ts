@@ -7,8 +7,6 @@ import {
   type ConnectionConfig,
   type ModelRole,
   requireConnection,
-  savedEffort,
-  slotEffort,
   withModelEffort,
   type Target,
 } from '../config/modelConnections.js';
@@ -49,12 +47,6 @@ export async function setEffort(registry: ServiceRegistry, role: ModelRole, effo
   applyRuntimeConfigUpdates(registry, updates);
   notifySelection(registry, updates);
   return 'Reasoning effort · ' + effortLabel(effort) + ' for ' + target.model + ' on ' + target.connection;
-}
-
-/** Current choice for a model: its remembered effort, else what the global setting gives it. */
-export function currentEffort(config: Config, role: ModelRole): { saved?: string; effective?: string } {
-  const target = currentTarget(config, role);
-  return { saved: target && savedEffort(config, target), effective: role === 'vision' ? undefined : slotEffort(config, role) };
 }
 
 export async function setVision(registry: ServiceRegistry, target?: Target, effort?: string) {

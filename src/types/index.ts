@@ -9,7 +9,6 @@ import type { PermissionMode } from '../security/PermissionMode.js';
 import type { PermissionDecision } from '../security/PermissionDecision.js';
 import type { SessionUsageTotals } from '../services/SessionUsage.js';
 export type { PermissionDecision } from '../security/PermissionDecision.js';
-export type { PermissionMode } from '../security/PermissionMode.js';
 
 
 // ===========================
@@ -761,7 +760,6 @@ export interface TranscriptPage {
 // Prompt Library Types
 // ===========================
 
-export type { PromptInfo } from '../services/PromptLibraryManager.js';
 
 // ===========================
 // Tool Execution Context Types
@@ -861,32 +859,3 @@ export interface FormRequest {
   initialValues?: FormValues;
   callId?: string;  // Associated tool call ID
 }
-
-/** Response from tool form submission */
-export interface FormResponse {
-  requestId: string;
-  data: FormValues;
-}
-
-// ===========================
-// Integration Types
-// ===========================
-
-export type {
-  SearchProviderType,
-  SearchResult,
-  IntegrationSettings,
-  SearchValidationResult,
-  SearchProviderInfo,
-  ISearchProvider,
-  SerperSearchResponse,
-  BraveSearchResponse,
-} from './integration.js';
-
-export {
-  DEFAULT_INTEGRATION_SETTINGS,
-  SEARCH_PROVIDER_INFO,
-  INTEGRATION_FILES,
-  SEARCH_TIMEOUTS,
-  SEARCH_ENDPOINTS,
-} from './integration.js';

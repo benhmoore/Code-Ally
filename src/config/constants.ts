@@ -301,9 +301,6 @@ export const ANIMATION_TIMING = {
  * Buffer sizes and queue limits
  */
 export const BUFFER_SIZES = {
-  /** Default list/preview size for displaying items (10 items) */
-  DEFAULT_LIST_PREVIEW: 10,
-
   /** Top items preview size (3 items) */
   TOP_ITEMS_PREVIEW: 3,
 
@@ -609,9 +606,6 @@ export const TOKEN_MANAGEMENT = {
   /** Overhead characters for message role and structure */
   MESSAGE_OVERHEAD_CHARS: 20,
 
-  /** Context near capacity warning threshold (80%) */
-  NEAR_CAPACITY_THRESHOLD: 80,
-
   /** Ephemeral read maximum percentage of context (90%) */
   EPHEMERAL_READ_MAX_PERCENT: 0.9,
 
@@ -707,12 +701,6 @@ export const AGENT_CONFIG = {
   /** Maximum consecutive permission denial interjections before giving up */
   MAX_INTERJECTION_RETRIES: 5,
 
-  /** Maximum concurrent delegations per manager (prevents resource exhaustion) */
-  MAX_CONCURRENT_DELEGATIONS: 20,
-
-  /** Delegation age warning threshold in milliseconds (1 hour) */
-  DELEGATION_STALE_THRESHOLD: 60 * 60 * 1000,
-
   /** Agent pool size with nesting support (increased to handle nested agents) */
   AGENT_POOL_SIZE_WITH_NESTING: 15,
 } as const;
@@ -807,10 +795,10 @@ export const RESPONSE_LOOP_DETECTOR = {
  * Tool names that delegate to agents and should be displayed with agent-specific UI
  * Their reports are for the model, so the conversation shows them without output
  */
-export const AGENT_DELEGATION_TOOLS = ['agent', 'sessions'] as const;
+const AGENT_DELEGATION_TOOLS = ['agent', 'sessions'] as const;
 
 /** Set form of {@link AGENT_DELEGATION_TOOLS} for O(1) membership checks. */
-export const AGENT_DELEGATION_TOOL_SET: ReadonlySet<string> = new Set(AGENT_DELEGATION_TOOLS);
+const AGENT_DELEGATION_TOOL_SET: ReadonlySet<string> = new Set(AGENT_DELEGATION_TOOLS);
 
 /** Whether a tool name delegates to an agent. Single source of truth for delegation-tool checks. */
 export function isAgentDelegationTool(toolName: string | undefined | null): boolean {
@@ -899,11 +887,6 @@ export const REASONING_EFFORT = {
   /** Maximum effort, for models that offer it */
   MAX: 'max',
 } as const;
-
-/**
- * Type for reasoning effort values
- */
-export type ReasoningEffort = typeof REASONING_EFFORT[keyof typeof REASONING_EFFORT];
 
 /**
  * Valid reasoning effort values for API (excludes INHERIT)

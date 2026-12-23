@@ -75,7 +75,7 @@ describe('exact edit candidate', () => {
     expect(result.success, result.error).toBe(true);
     expect(result.patch_number).toBeTypeOf('number');
     expect(await readFile(file, 'utf8')).toBe(input.new_text);
-    expect((await patches.undoOperations()).success).toBe(true);
+    expect((await patches.undoOperationsSinceTimestamp(0)).success).toBe(true);
     expect(await readFile(file)).toEqual(Buffer.alloc(0));
   });
   it('does not borrow another agent’s observation of an empty file', async () => {
@@ -192,7 +192,7 @@ describe('exact edit candidate', () => {
       const result = await tool.execute(input, undefined, undefined, false, false, context);
       expect(result.success, result.error).toBe(true);
       expect(await readFile(file)).toEqual(Buffer.from(original.replace('beta', 'BETA'), 'utf8'));
-      expect((await patches.undoOperations()).success).toBe(true);
+      expect((await patches.undoOperationsSinceTimestamp(0)).success).toBe(true);
       expect(await readFile(file)).toEqual(Buffer.from(original, 'utf8'));
     }
   );
@@ -317,7 +317,7 @@ describe('exact edit candidate', () => {
     const result = await tool.execute(args(file));
     expect(result.success, result.error).toBe(true);
     expect(result.patch_number).toBeTypeOf('number');
-    expect((await patches.undoOperations()).success).toBe(true);
+    expect((await patches.undoOperationsSinceTimestamp(0)).success).toBe(true);
     expect(await readFile(file, 'utf8')).toBe('alpha\nbeta\ngamma\n');
   });
 });

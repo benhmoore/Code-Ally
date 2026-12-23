@@ -30,7 +30,7 @@
     "eval:coding": "tsx src/evals/localCoding.ts",
     "eval:behavior": "node --import tsx src/evals/behaviorCampaign.ts",
     "eval:auto": "node --import tsx src/evals/autoBehavior.ts",
-    "lint": "eslint src --max-warnings 0",
+    "lint": "eslint src --max-warnings 0 && node scripts/unused-exports.mjs",
     "format": "prettier --write 'src/**/*.{ts,tsx}'",
     "type-check": "tsc --noEmit",
     "check": "npm run type-check && npm run lint && npm test && npm run build",

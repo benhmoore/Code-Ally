@@ -27,7 +27,7 @@ function Shell({ store, stream }: { store: ConversationViewStore; stream: Activi
     {!thinking && <IdleStatus/>}
     <Prompt/><Text>MODEL</Text>
   </Box>}>
-    <ConversationPane source={store} staticRemountKey={0} config={{ model: 'test' }}/>
+    <ConversationPane source={store} transcriptViewKey={0} config={{ model: 'test' }}/>
   </BottomAlignedLayout>;
 }
 

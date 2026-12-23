@@ -165,19 +165,6 @@ export class PatchFileManager {
   }
 
   /**
-   * Get the full path to a patch file
-   *
-   * @param patchFileName - Name of the patch file
-   * @returns Full path or null if no active session
-   */
-  getPatchPath(patchFileName: string): string | null {
-    if (!this.patchesDir) {
-      return null;
-    }
-    return path.join(this.patchesDir, patchFileName);
-  }
-
-  /**
    * Calculate total size of all patch files in directory
    *
    * @returns Total size in bytes

@@ -6,7 +6,7 @@
  * unmodified under the other. Ally-specific fields are additive and optional.
  */
 
-export const HOOK_EVENTS = [
+const HOOK_EVENTS = [
   'SessionStart',
   'UserPromptSubmit',
   'PreToolUse',
@@ -69,16 +69,6 @@ export interface HookEventPayloads {
   Stop: { stop_hook_active: boolean };
   SessionEnd: { reason: string };
 }
-
-/** Fields present on every payload. */
-export interface HookInputBase {
-  session_id: string;
-  cwd: string;
-  hook_event_name: HookEvent;
-  transcript_path?: string;
-}
-
-export type HookInput<E extends HookEvent = HookEvent> = HookInputBase & HookEventPayloads[E];
 
 /** Parsed from a hook's stdout when the hook exits 0 and writes JSON. */
 export interface HookOutput {

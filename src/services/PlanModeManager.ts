@@ -39,7 +39,7 @@ export interface PlanModeState {
 /**
  * Allowed tools during plan mode (read-only + plan-specific)
  */
-export const PLAN_MODE_ALLOWED_TOOLS = new Set([
+const PLAN_MODE_ALLOWED_TOOLS = new Set([
   'read',
   'glob',
   'grep',

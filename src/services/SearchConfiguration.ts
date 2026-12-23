@@ -3,7 +3,7 @@ import type { Config } from '../types/index.js';
 import { validateConfigValue } from '../config/defaults.js';
 import type { IntegrationStore } from './IntegrationStore.js';
 
-export const SEARCH_CONFIG_FIELDS = ['search_provider', 'search_api_key'] as const;
+const SEARCH_CONFIG_FIELDS = ['search_provider', 'search_api_key'] as const;
 export type SearchConfigField = typeof SEARCH_CONFIG_FIELDS[number];
 export function isSearchConfigField(key: string): key is SearchConfigField {
   return SEARCH_CONFIG_FIELDS.includes(key as SearchConfigField);

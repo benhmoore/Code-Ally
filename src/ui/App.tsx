@@ -183,7 +183,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     actions
   );
 
-  useActivitySubscriptions(state, actions, primaryAgent);
+  useActivitySubscriptions(state.config, actions, primaryAgent);
 
   const agents = ServiceRegistry.getInstance().get('background_agent_manager');
   const mainRoute = useMemo(() => primaryRoute(primaryAgent, activityStream), [primaryAgent, activityStream]);
@@ -409,7 +409,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         expandTools={detailsFor === conversationSource}
         onToggleToolCall={conversationControls?.toggleToolCallExpanded}
         rewindNotices={isChildSelected ? [] : state.rewindNotices}
-        staticRemountKey={state.staticRemountKey}
+        transcriptViewKey={state.transcriptViewKey}
         connectionState={connectionState}
         config={effectiveConfig}
         activePluginCount={activePluginCount}
@@ -474,5 +474,3 @@ export const App: React.FC<AppProps> = ({ config, activityStream, agent, accent,
     </TerminalProvider>
   );
 };
-
-export default App;

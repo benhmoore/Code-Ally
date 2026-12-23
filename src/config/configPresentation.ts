@@ -54,7 +54,7 @@ export function settingDetails(config: Readonly<Config>, key: keyof Config): str
   return lines.join('\n');
 }
 
-export function describeConfigSetting(config: Readonly<Config>, key: keyof Config): string {
+function describeConfigSetting(config: Readonly<Config>, key: keyof Config): string {
   if (key === 'model_connections') return settingDetails(config, key);
   const lines = ['**' + key + '**', settingDetails(config, key)];
   const choices = CONFIG_CHOICES[key] ?? CONFIG_SUGGESTIONS[key];

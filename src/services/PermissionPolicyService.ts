@@ -9,7 +9,6 @@ import { authorizeAutoReadCommand, type ReadCommandPlan } from '../security/Read
 import { authorizeAutoGrepRead } from '../security/GrepReadBoundary.js';
 
 import type { PermissionDecision } from '../security/PermissionDecision.js';
-export type { PermissionDecision } from '../security/PermissionDecision.js';
 export interface PermissionSnapshot {
   requestedMode: PermissionMode;
   effectiveMode: PermissionMode;

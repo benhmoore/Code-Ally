@@ -186,7 +186,7 @@ export function isStreamTimeoutError(error: any): boolean {
 }
 
 /** Human-readable label per retry category, for status messages. */
-export function retryLabel(errorClass: ErrorClass, httpStatus?: number): string {
+function retryLabel(errorClass: ErrorClass, httpStatus?: number): string {
   const labels: Record<string, string> = {
     network: 'Connection failed',
     server: `Server error (HTTP ${httpStatus})`,
@@ -203,7 +203,7 @@ export function retryLabel(errorClass: ErrorClass, httpStatus?: number): string 
  * Formula: base * 2^attempt + random(0, 0.25 * base * 2^attempt), capped.
  * The jitter spreads retries across time to avoid thundering herds.
  */
-export function getRetryDelayMs(attempt: number, maxDelaySeconds: number = RETRY_CONFIG.MAX_BACKOFF_SECONDS): number {
+function getRetryDelayMs(attempt: number, maxDelaySeconds: number = RETRY_CONFIG.MAX_BACKOFF_SECONDS): number {
   const baseDelayMs = Math.min(1000 * Math.pow(2, attempt), maxDelaySeconds * 1000);
   const jitter = Math.random() * 0.25 * baseDelayMs;
   return baseDelayMs + jitter;

@@ -39,7 +39,7 @@ async function open(initial: State, columns = 60, rows = 30) {
       <Prompt/><Text>STATUS</Text>
     </Box>}>
       <ConversationView messages={messages} streamingContent={stream} streamingKey="reply" activeToolCalls={tools}
-        expandTools={expandTools} onToggleToolCall={onToggle} staticRemountKey={0} config={{ model: 'test' }}/>
+        expandTools={expandTools} onToggleToolCall={onToggle} transcriptViewKey={0} config={{ model: 'test' }}/>
     </BottomAlignedLayout>
   </TerminalProvider>;
   const screen = new TerminalScreen(columns, rows);

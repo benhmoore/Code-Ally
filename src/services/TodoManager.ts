@@ -20,51 +20,6 @@ export interface TodoItem {
   status: TodoStatus;
 }
 
-/**
- * Generate active form (present continuous) from a task description
- * This is used for UI display when a task is in progress
- */
-export function getActiveForm(task: string): string {
-  // Simple heuristic: if task starts with a verb, convert to -ing form
-  // Otherwise, just return the task as-is
-  // Examples: "Fix bug" -> "Fixing bug", "Update tests" -> "Updating tests"
-  const words = task.trim().split(/\s+/);
-  if (words.length === 0) return task;
-
-  const firstWord = words[0]!.toLowerCase();
-
-  // Common verb mappings
-  const verbMappings: Record<string, string> = {
-    'fix': 'Fixing',
-    'add': 'Adding',
-    'update': 'Updating',
-    'create': 'Creating',
-    'remove': 'Removing',
-    'delete': 'Deleting',
-    'implement': 'Implementing',
-    'refactor': 'Refactoring',
-    'test': 'Testing',
-    'write': 'Writing',
-    'read': 'Reading',
-    'check': 'Checking',
-    'verify': 'Verifying',
-    'build': 'Building',
-    'run': 'Running',
-    'install': 'Installing',
-    'configure': 'Configuring',
-    'setup': 'Setting up',
-    'clean': 'Cleaning',
-    'deploy': 'Deploying',
-  };
-
-  if (verbMappings[firstWord]) {
-    return `${verbMappings[firstWord]} ${words.slice(1).join(' ')}`;
-  }
-
-  // Default: just return the task
-  return task;
-}
-
 export class TodoManager {
   private todos: TodoItem[] = [];
   private activityStream: ActivityStream | null = null;

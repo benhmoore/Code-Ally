@@ -57,11 +57,6 @@ export const ALLY_HOME = process.env.ALLY_DATA_DIR
   ? pathResolve(process.env.ALLY_DATA_DIR)
   : join(homedir(), '.ally');
 
-/**
- * Command history file path (shared across profiles)
- */
-export const COMMAND_HISTORY_FILE = join(ALLY_HOME, 'command_history');
-
 /** What `/debug` saves to files (shared across profiles). */
 export const EXPORTS_DIR = join(ALLY_HOME, 'exports');
 
@@ -78,7 +73,7 @@ export const PROFILES_DIR = join(ALLY_HOME, 'profiles');
  * keyed by absolute project path. Living outside the project tree keeps this
  * data private and out of version control.
  */
-export const PROJECTS_DIR = join(ALLY_HOME, 'projects');
+const PROJECTS_DIR = join(ALLY_HOME, 'projects');
 
 /**
  * Derive a stable, filesystem-safe key for a project directory.
@@ -90,7 +85,7 @@ export const PROJECTS_DIR = join(ALLY_HOME, 'projects');
  * @param projectDir - Absolute path to the project root (defaults to cwd)
  * @returns A safe directory name unique to this project path
  */
-export function getProjectKey(projectDir: string = process.cwd()): string {
+function getProjectKey(projectDir: string = process.cwd()): string {
   const hash = createHash('sha256').update(projectDir).digest('hex').slice(0, 8);
   const slug = basename(projectDir)
     .toLowerCase()
@@ -107,7 +102,7 @@ export function getProjectKey(projectDir: string = process.cwd()): string {
  * @param projectDir - Absolute path to the project root (defaults to cwd)
  * @returns Path to the project's data directory
  */
-export function getProjectDataDir(projectDir: string = process.cwd()): string {
+function getProjectDataDir(projectDir: string = process.cwd()): string {
   return join(PROJECTS_DIR, getProjectKey(projectDir));
 }
 
@@ -184,42 +179,6 @@ export function getSchedulerLockFile(): string {
 // ============================================================================
 // Profile-Specific Paths (Functions)
 // ============================================================================
-
-/**
- * Get the marketplace/plugins directory (global, not profile-specific)
- *
- * @returns Path to marketplace plugins directory
- */
-export function getMarketplaceDir(): string {
-  return join(ALLY_HOME, 'plugins');
-}
-
-/**
- * Get the plugin cache directory (where installed plugins are stored)
- *
- * @returns Path to plugin cache directory
- */
-export function getPluginCacheDir(): string {
-  return join(ALLY_HOME, 'plugins', 'cache');
-}
-
-/**
- * Get the cache directory for the active profile
- *
- * @returns Path to profile-specific cache directory
- */
-export function getCacheDir(): string {
-  return join(PROFILES_DIR, ACTIVE_PROFILE, 'cache');
-}
-
-/**
- * Get the completion cache directory for the active profile
- *
- * @returns Path to profile-specific completion cache directory
- */
-export function getCompletionCacheDir(): string {
-  return join(getCacheDir(), 'completion');
-}
 
 /**
  * Get the configuration file path for the active profile
@@ -334,7 +293,7 @@ export function getMCPConfigFile(): string {
  *
  * @returns Array of directory paths
  */
-export function getStandardDirectories(): string[] {
+function getStandardDirectories(): string[] {
   return [
     ALLY_HOME,
     PROFILES_DIR,

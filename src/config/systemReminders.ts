@@ -235,24 +235,6 @@ otherwise continue directly.`,
         `You've called "${toolName}" with identical arguments ${count} times recently, getting the same results. This suggests you're stuck in a loop. Consider trying a different approach or re-reading previous results.`,
       persist: false,
     },
-
-    /** Empty search streak - multiple searches returning nothing */
-    // PERSIST: false - Ephemeral: One-time coaching about search strategy
-    // Cleaned up after turn since agent should adjust approach immediately
-    EMPTY_SEARCH_STREAK: {
-      text: (streakCount: number) =>
-        `You've had ${streakCount} consecutive searches return no results. Consider broadening your search patterns, checking different directories, or trying alternative search strategies.`,
-      persist: false,
-    },
-
-    /** Low hit rate - many searches, few successes */
-    // PERSIST: false - Ephemeral: One-time coaching about search effectiveness
-    // Cleaned up after turn since agent should refine search patterns
-    LOW_HIT_RATE: {
-      text: (hitRate: number, searchCount: number) =>
-        `Your search success rate is low (${Math.round(hitRate * 100)}% across ${searchCount} searches). Consider: 1) Using more specific patterns, 2) Searching in the right directories, 3) Using glob to first find relevant files.`,
-      persist: false,
-    },
   },
 
   // ===========================================

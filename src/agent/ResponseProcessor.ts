@@ -26,7 +26,6 @@ import { ConversationManager } from './ConversationManager.js';
 import { Message, ActivityEventType, ToolCallContext } from '../types/index.js';
 import { logger } from '../services/Logger.js';
 import { PERMISSION_MESSAGES } from '../config/constants.js';
-import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import {
   createHttpErrorReminder,
   createEmptyResponseReminder,
@@ -48,7 +47,7 @@ import {
  * - Turn Management: clearCurrentTurn, startToolExecution
  */
 /** The provider failed again after the bounded partial-stream continuation. */
-export class ModelStreamRecoveryError extends Error {
+class ModelStreamRecoveryError extends Error {
   readonly code = 'model_stream_recovery_exhausted';
   constructor(reason: string) {
     super(`Model stream failed after one recovery attempt: ${reason}`);
@@ -123,16 +122,6 @@ export interface ResponseContext {
 /** What a recorded reply keeps of the reasoning before it. */
 const reasoningOf = ({ thinking, thoughtTiming }: LLMResponse): Pick<Message, 'thinking' | 'thinkingStartTime' | 'thinkingEndTime'> =>
   ({ thinking, ...thoughtTiming });
-
-/**
- * Result of processing an LLM response
- */
-export interface ResponseResult {
-  /** Final text response to return to caller */
-  content: string;
-  /** Whether the response was interrupted */
-  interrupted?: boolean;
-}
 
 /**
  * Processes LLM responses and coordinates validation/retry logic
@@ -577,19 +566,9 @@ export class ResponseProcessor {
     // Start tool execution and create abort controller
     context.startToolExecution();
 
-    let toolResults: Array<{ success: boolean; [key: string]: any }> | undefined;
-
-    try {
-      // Execute tool calls and let any errors (including permission denied) propagate to Agent.ts
-      toolResults = await context.executeToolCalls(toolCalls, cycles);
-      logger.debug('[AGENT_CONTEXT]', context.instanceId, 'Tool calls completed. Total messages now:', this.conversationManager.getMessageCount());
-    } finally {
-      // ALWAYS clear delegation context, even on error/interruption
-      // This keeps permission-request attribution from referencing stale agents.
-      // Pass the specific call IDs that just completed to avoid clearing concurrent delegations
-      const completedCallIds = toolCalls.map(tc => tc.id);
-      this.clearDelegationContexts(completedCallIds);
-    }
+    // Errors, including a denied permission, are for the agent to handle.
+    const toolResults = await context.executeToolCalls(toolCalls, cycles);
+    logger.debug('[AGENT_CONTEXT]', context.instanceId, 'Tool calls completed. Total messages now:', this.conversationManager.getMessageCount());
 
     // Check if agent was interrupted during tool execution
     const interruptMessage1 = this.checkForInterruption();
@@ -946,45 +925,6 @@ export class ResponseProcessor {
       logger.debug('[RESPONSE_PROCESSOR]', 'ActivityStream instance:', this.activityStream?.constructor?.name || 'unknown');
     }
     this.activityStream.emit(event);
-  }
-
-  /**
-   * Clear delegation context for specific tool calls after parent processes tool results
-   *
-   * This method only clears delegations for the specific tool call IDs that just completed,
-   * avoiding race conditions with concurrent delegations. If a callId doesn't exist in the
-   * delegation manager, it's silently skipped (e.g., for non-delegation tools like Read, Write).
-   *
-   * @param completedCallIds - Array of tool call IDs that just finished execution
-   */
-  private clearDelegationContexts(completedCallIds: string[]): void {
-    try {
-      const registry = ServiceRegistry.getInstance();
-      const toolManager = registry.get('tool_manager');
-      const delegationManager = toolManager?.getDelegationContextManager();
-
-      if (!delegationManager) {
-        return;
-      }
-
-      // Clear only the specific delegations that just completed
-      // This prevents race conditions with concurrent delegations (e.g., Main → agent-1 + agent-2)
-      let clearedCount = 0;
-      for (const callId of completedCallIds) {
-        // Check if this callId has a delegation context (not all tools register delegations)
-        if (delegationManager.has(callId)) {
-          delegationManager.clear(callId);
-          logger.debug(`[RESPONSE_PROCESSOR] Cleared delegation: callId=${callId}`);
-          clearedCount++;
-        }
-      }
-
-      if (clearedCount > 0) {
-        logger.debug(`[RESPONSE_PROCESSOR] Cleared ${clearedCount} delegation(s) for completed tool calls`);
-      }
-    } catch (error) {
-      logger.warn(`[RESPONSE_PROCESSOR] Error clearing delegations: ${error}`);
-    }
   }
 
   /**

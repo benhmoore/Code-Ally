@@ -50,7 +50,7 @@ const isInView = (call: ToolCallState, parentId?: string) => !call.parentId || c
 /** What the user runs themselves says nothing about the agent. */
 const isOwnCall = (call: ToolCallState, parentId?: string) => !call.userCommand && isInView(call, parentId);
 
-export function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): string | undefined {
+function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): string | undefined {
   const executing = toolCalls.filter(call => isOwnCall(call, parentId) && call.status === 'executing');
   const wait = executing.find(call => call.toolName === 'wait');
   if (wait) {

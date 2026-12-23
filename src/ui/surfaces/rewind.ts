@@ -73,7 +73,7 @@ async function performRewind(context: SurfaceContext, undo: UndoCoordinator, id:
     await undo.performRewind(id, restoreFiles);
   actions.clearRewindNotices();
   undo.clearTodos();
-  actions.repaintConversationSurface();
+  actions.resetTranscriptView();
   const contextUsage = undo.refreshContextUsage();
   if (contextUsage !== undefined) actions.setContextUsage(contextUsage);
   // After the reset has been drawn, at the place in the conversation that was rewound to.

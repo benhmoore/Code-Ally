@@ -76,7 +76,7 @@ type WireMapper = (event: ActivityEvent, sessionId: string) => WireEvent | null;
  * Group events carry `groupExecution` and describe a batch rather than a tool
  * call, so they are dropped: the wire reports the individual calls inside.
  */
-export const WIRE_EVENT_MAP: Partial<Record<ActivityEventType, WireMapper>> = {
+const WIRE_EVENT_MAP: Partial<Record<ActivityEventType, WireMapper>> = {
   [ActivityEventType.ASSISTANT_MESSAGE_COMPLETE]: (event, sessionId) => {
     const content = String(event.data.content ?? '');
     if (!content) return null;

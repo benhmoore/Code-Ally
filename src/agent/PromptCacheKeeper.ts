@@ -27,7 +27,7 @@ import type { ActivityStream } from '../services/ActivityStream.js';
 import { logger } from '../services/Logger.js';
 
 /** Refresh this long before the entry lapses, covering prefill and clock slack. */
-export const PROMPT_CACHE_REFRESH_MARGIN_MS = 30_000;
+const PROMPT_CACHE_REFRESH_MARGIN_MS = 30_000;
 
 /** Request fields that define the cached prefix; abort and activity plumbing are the keeper's. */
 export type PromptCacheRequestOptions = Omit<SendOptions, 'signal' | 'activityStream'>;

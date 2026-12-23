@@ -11,7 +11,6 @@ import { RunJournalStore } from './RunJournalStore.js';
 import { RunExecution } from './RunExecution.js';
 import { isResumableRunStatus, reduceRunEvent, type RunState } from './RunState.js';
 import { logger } from './Logger.js';
-export type { RunJournalEvent } from './RunJournal.js';
 
 export type RunStatus = 'running' | 'waiting_retry' | 'completed' | 'blocked' | 'cancelled' | 'failed' | 'interrupted';
 /** The agent's completion claim, retained without treating it as independent verification. */

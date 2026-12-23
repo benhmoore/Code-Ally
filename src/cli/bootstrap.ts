@@ -7,10 +7,9 @@ import { Agent, type AgentConfig } from '../agent/Agent.js';
 import { createCommandRegistry } from '../agent/commands/builtInCommands.js';
 import { TrustManager } from '../agent/TrustManager.js';
 import { AGENT_CONFIG } from '../config/constants.js';
-import { isHeadlessRun, openHeadlessSession, type HeadlessSessionHandle } from '../headless/index.js';
-import { HookRunner } from '../hooks/index.js';
+import { isHeadlessRun, openHeadlessSession, type HeadlessSessionHandle } from '../headless/HeadlessSession.js';
+import { HookRunner } from '../hooks/HookRunner.js';
 import { createModelClient } from '../llm/createModelClient.js';
-import { MessageHistory } from '../llm/MessageHistory.js';
 import type { ModelClient } from '../llm/ModelClient.js';
 import { MarketplaceManager } from '../marketplace/MarketplaceManager.js';
 import { PluginLifecycle } from '../marketplace/PluginLifecycle.js';
@@ -37,7 +36,6 @@ import { logger } from '../services/Logger.js';
 import { MemoryService } from '../services/MemoryService.js';
 import { ModelPriceService } from '../services/ModelPriceService.js';
 import { PatchManager } from '../services/PatchManager.js';
-import { PathResolver } from '../services/PathResolver.js';
 import { PermissionPolicyService } from '../services/PermissionPolicyService.js';
 import { PlanModeManager } from '../services/PlanModeManager.js';
 import { ProjectContextDetector } from '../services/ProjectContextDetector.js';
@@ -186,7 +184,6 @@ async function buildWorkingState({ registry, activityStream, runPolicy, sessionM
   registry.registerInstance('prompt_library_manager', prompts);
   registry.registerInstance('tool_call_history', new ToolCallHistory(MAX_TOOL_CALLS_KEPT));
 
-  registry.registerInstance('path_resolver', new PathResolver());
   registry.registerInstance('focus_manager', new FocusManager());
   registry.registerInstance('additional_dirs_manager', new AdditionalDirectoriesManager());
   registry.registerInstance('read_state_manager', new ReadStateManager());
@@ -214,7 +211,6 @@ async function buildModels(foundation: Foundation): Promise<WithModels> {
   registry.registerInstance('model_prices', prices);
   // Nothing at the start waits for them.
   void prices.configure(config);
-  registry.registerInstance('message_history', new MessageHistory({ maxTokens: config.context_size }));
 
   const titles = new SessionTitleGenerator(backgroundClient, sessionManager, config.enable_session_title_generation);
   registry.registerInstance('session_title_generator', titles);

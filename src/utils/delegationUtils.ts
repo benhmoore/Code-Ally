@@ -3,7 +3,6 @@ import { logger } from '../services/Logger.js';
 import { TEXT_LIMITS } from '../config/constants.js';
 import { extractSummaryFromConversation } from './agentUtils.js';
 import type { Agent } from '../agent/Agent.js';
-import type { PooledAgent } from '../services/AgentPoolService.js';
 import type { ModelClient } from '../llm/ModelClient.js';
 import type { ToolManager } from '../tools/ToolManager.js';
 
@@ -11,7 +10,7 @@ import type { ToolManager } from '../tools/ToolManager.js';
  * Canonical reminder appended to every delegated-agent result, telling the
  * calling model that the user never sees the sub-agent's raw output.
  */
-export const AGENT_RESPONSE_SUFFIX =
+const AGENT_RESPONSE_SUFFIX =
   "\n\nIMPORTANT: The user CANNOT see this agent's output. You must share relevant information, summarized or verbatim with the user in your own response, if appropriate.";
 
 /**
@@ -53,49 +52,6 @@ export function resolveSubstantiveResponse(
   }
 
   return response;
-}
-
-/**
- * Resolve the DelegationContextManager from the service registry, returning null
- * if the registry or manager is unavailable (e.g. in unit tests).
- */
-function getDelegationManager(): {
-  register: (callId: string, agentType: string, pooledAgent: PooledAgent) => void;
-  transitionToCompleting: (callId: string) => void;
-  clear: (callId: string) => void;
-} | null {
-  try {
-    const toolManager = ServiceRegistry.getInstance().get('tool_manager');
-    return toolManager?.getDelegationContextManager?.() ?? null;
-  } catch (error) {
-    logger.debug(`[DELEGATION] Context manager unavailable: ${error}`);
-    return null;
-  }
-}
-
-/**
- * Register an active delegation so permission prompts can identify the agent
- * that owns the request. No-op when the context manager is unavailable.
- */
-export function registerDelegation(callId: string, agentType: string, pooledAgent: PooledAgent): void {
-  const manager = getDelegationManager();
-  if (manager) {
-    manager.register(callId, agentType, pooledAgent);
-    logger.debug(`[DELEGATION] Registered delegation: callId=${callId}, agentType=${agentType}`);
-  }
-}
-
-/**
- * Finalize a delegation: transition to 'completing' and clear it. No-op when the
- * context manager is unavailable.
- */
-export function completeDelegation(callId: string): void {
-  const manager = getDelegationManager();
-  if (manager) {
-    manager.transitionToCompleting(callId);
-    manager.clear(callId);
-    logger.debug(`[DELEGATION] Completed delegation: callId=${callId}`);
-  }
 }
 
 /** Core services every delegation tool needs to spin up a sub-agent. */

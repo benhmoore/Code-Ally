@@ -85,7 +85,7 @@ export function resolveImageAttachments(text: string): Promise<string[]> {
 export const imageTokenSpans = (text: string): { start: number; end: number }[] =>
   [...text.matchAll(TOKEN)].map(({ index, 0: token }) => ({ start: index, end: index + token.length }));
 
-/** Forget every attachment (tests). */
+/** Forget every attachment. @testonly */
 export function clearImageAttachments(): void {
   attachments.clear();
   lastId = 0;

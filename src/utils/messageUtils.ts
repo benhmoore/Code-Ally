@@ -297,22 +297,6 @@ export function createCycleWarning(toolName: string, count: number): string {
   return resolveReminderText(config, toolName, count);
 }
 
-/**
- * Create empty search streak warning
- */
-export function createEmptySearchStreakWarning(streakCount: number): string {
-  const config = SYSTEM_REMINDERS.CYCLE_DETECTION.EMPTY_SEARCH_STREAK;
-  return resolveReminderText(config, streakCount);
-}
-
-/**
- * Create low hit rate warning
- */
-export function createLowHitRateWarning(hitRate: number, searchCount: number): string {
-  const config = SYSTEM_REMINDERS.CYCLE_DETECTION.LOW_HIT_RATE;
-  return resolveReminderText(config, hitRate, searchCount);
-}
-
 // ===========================================
 // TOOL-SPECIFIC REMINDERS
 // ===========================================

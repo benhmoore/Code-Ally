@@ -37,26 +37,6 @@ export function parseToolCallArguments(args: string | Record<string, any>): Reco
 }
 
 /**
- * Extract tool name and arguments from a tool call
- *
- * @param toolCall - Tool call object
- * @returns Tool name and parsed arguments
- */
-export function extractToolCallData(toolCall: any): {
-  name: string;
-  arguments: Record<string, any>;
-  id: string;
-} {
-  const functionObj = toolCall.function || {};
-
-  return {
-    name: functionObj.name || '',
-    arguments: parseToolCallArguments(functionObj.arguments || {}),
-    id: toolCall.id || `call-${Date.now()}`,
-  };
-}
-
-/**
  * Mark failed output so the model can tell it from successful output. This is
  * the only error signal for Ollama models, which have no protocol-level flag.
  */
@@ -108,44 +88,4 @@ export function createToolResultMessage(
     content,
     ...(isError ? { is_error: true } : {}),
   };
-}
-
-/**
- * Check if a message contains tool calls
- *
- * @param message - Message to check
- * @returns True if message has tool calls
- */
-export function hasToolCalls(message: any): boolean {
-  return Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
-}
-
-/**
- * Check if a tool call is valid
- *
- * @param toolCall - Tool call to validate
- * @returns True if valid
- */
-export function isValidToolCall(toolCall: any): boolean {
-  if (!toolCall || typeof toolCall !== 'object') {
-    return false;
-  }
-
-  if (!toolCall.id) {
-    return false;
-  }
-
-  if (toolCall.type !== 'function') {
-    return false;
-  }
-
-  if (!toolCall.function || typeof toolCall.function !== 'object') {
-    return false;
-  }
-
-  if (!toolCall.function.name || typeof toolCall.function.name !== 'string') {
-    return false;
-  }
-
-  return true;
 }

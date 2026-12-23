@@ -74,7 +74,7 @@ export function layoutRow({ word, name, target = '', trailing = [] }: RowContent
 }
 
 /** Milliseconds a call has run, current to the second while it runs. */
-export function useExecutionTime(call: ToolCallState): number {
+function useExecutionTime(call: ToolCallState): number {
   const running = call.status === 'executing';
   const [now, setNow] = useState(() => Date.now());
   const start = call.executionStartTime;

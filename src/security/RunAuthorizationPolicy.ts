@@ -149,7 +149,7 @@ export function policyFromToolList(tools: readonly string[]): RunAuthorizationPo
  * a typo, a rule smuggled into a hand-edited store - returns false. There is
  * no regex branch, because a regex allow-rule fails open.
  */
-export function matchesCommandRules(command: string, rules: readonly CommandRule[]): boolean {
+function matchesCommandRules(command: string, rules: readonly CommandRule[]): boolean {
   return rules.some((rule) => {
     switch (rule?.match) {
       case 'exact':
@@ -166,7 +166,7 @@ export function matchesCommandRules(command: string, rules: readonly CommandRule
  * Deny-list matcher. Regex is safe in this direction: a broad or malformed
  * pattern can only deny more, never grant.
  */
-export function matchesAnyPattern(command: string, patterns: readonly string[]): boolean {
+function matchesAnyPattern(command: string, patterns: readonly string[]): boolean {
   return patterns.some((pattern) => {
     try {
       return new RegExp(pattern).test(command);

@@ -66,15 +66,12 @@ let extraAllowedRoots: readonly string[] = [];
  * `vitest.setup.ts`, the single caller. Production authorization comes from the
  * project directory, the configured temp directory, and the user's explicitly
  * added directories.
+ * @testonly
  */
 export function setExtraAllowedRoots(roots: readonly string[]): void {
   extraAllowedRoots = [...roots];
 }
 
-/**
- * Symlink-aware path authorization for filesystem operations. Unlike the
- * legacy synchronous helper, this validates the path the OS will actually use.
- */
 export interface PathAccessOptions {
   /**
    * `read` additionally admits files and directories the user referenced in
@@ -84,6 +81,7 @@ export interface PathAccessOptions {
   access?: 'read' | 'write';
 }
 
+/** Whether the path the OS will actually use, after following symlinks, is one the agent may touch. */
 export async function isPathWithinAllowedDirectories(
   checkPath: string,
   options: PathAccessOptions = {}
@@ -170,174 +168,6 @@ function isSafeTempDirectory(tempDir: string): boolean {
     logger.debug(`Error validating temp directory: ${error}`);
     return false;
   }
-}
-
-/**
- * Check if a path is within the current working directory, temp directory,
- * or any directory added via /dirs add
- *
- * @param checkPath Path to validate
- * @returns true if path is within an allowed directory, false otherwise
- */
-export function isPathWithinCwd(checkPath: string): boolean {
-  try {
-    // Reject paths starting with ~ (home directory)
-    // Node.js path.resolve() doesn't expand ~ like a shell does
-    if (checkPath.startsWith('~')) {
-      return false;
-    }
-
-    // Get the absolute path and normalize it
-    const absPath = path.resolve(checkPath);
-
-    // Get the current working directory
-    const workingDir = path.resolve(cwd());
-
-    // Check if the path is within CWD
-    if (isPathWithinDirectory(absPath, workingDir)) {
-      return true;
-    }
-
-    // Allow access to this project's own sessions directory. Sessions live
-    // outside the working tree (under ~/.ally), but they are Ally-managed data
-    // that features like session analysis must be able to read.
-    try {
-      if (isPathWithinDirectory(absPath, path.resolve(getProjectSessionsDir()))) {
-        return true;
-      }
-    } catch {
-      // Ignore - fall through to remaining checks
-    }
-
-    // Allow access to this project's own plans directory. Like sessions, plans
-    // live outside the working tree (under ~/.ally) but are Ally-managed data
-    // that must be readable (e.g. to re-open a plan written during plan mode).
-    try {
-      if (isPathWithinDirectory(absPath, path.resolve(getProjectPlansDir()))) {
-        return true;
-      }
-    } catch {
-      // Ignore - fall through to remaining checks
-    }
-
-    // Check additional directories and temp directory via ServiceRegistry
-    try {
-      const registry = ServiceRegistry.getInstance();
-
-      // Check additional directories added via /dirs add
-      const additionalDirsManager = registry.get('additional_dirs_manager');
-      if (additionalDirsManager?.isPathInAdditionalDirectory(absPath)) {
-        return true;
-      }
-
-      // Also allow access to configured temp directory
-      const configManager = registry.get('config_manager');
-      if (configManager) {
-        const config = configManager.getConfig();
-        const tempDir = path.resolve(config.temp_directory);
-
-        // Validate that temp directory is in a safe location
-        if (!isSafeTempDirectory(tempDir)) {
-          logger.warn(
-            `Security: Configured temp_directory "${tempDir}" is outside safe locations. ` +
-            'Access denied to prevent potential security risk.'
-          );
-          return false;
-        }
-
-        // Check if the path is within temp directory
-        if (isPathWithinDirectory(absPath, tempDir)) {
-          return true;
-        }
-      }
-    } catch (error) {
-      // If we can't get services, just use CWD check
-      logger.debug(`Could not check additional directories: ${error}`);
-    }
-
-    return false;
-  } catch (error) {
-    logger.debug(`Error checking path traversal: ${error}`);
-    // If there's an error, assume it's not safe
-    return false;
-  }
-}
-
-/**
- * Check if a string contains path traversal patterns
- *
- * @param inputStr String to check for path traversal patterns
- * @returns true if path traversal patterns detected, false otherwise
- */
-export function hasPathTraversalPatterns(inputStr: string): boolean {
-  if (!inputStr) {
-    return false;
-  }
-
-  // Patterns that indicate traversal (can appear anywhere)
-  const anywherePatterns = [
-    '..',
-    '~/',
-    '$HOME',
-    '${HOME}',
-    '$(pwd)',
-    '`pwd`',
-  ];
-
-  // First, check for dangerous patterns in the string itself
-  // This catches things like "foo/../bar" which contain ".." even if they resolve safely
-  for (const pattern of anywherePatterns) {
-    if (inputStr.includes(pattern)) {
-      return true;
-    }
-  }
-
-  // Check for command substitution patterns
-  if (inputStr.includes('$(') || inputStr.includes('`') || inputStr.includes('${')) {
-    return true;
-  }
-
-  // Check for absolute paths - but allow if they're within the current working directory
-  if (inputStr.startsWith('/')) {
-    // Handle glob patterns within absolute paths
-    if (inputStr.includes('*')) {
-      // Extract the directory part without the glob
-      let basePath = inputStr.split('*')[0] ?? '';
-      if (basePath.endsWith('/')) {
-        basePath = basePath.slice(0, -1);
-      }
-      // Check if the base directory is within CWD
-      if (basePath && isPathWithinCwd(basePath)) {
-        // It's a glob pattern within CWD, so it's safe
-        return false;
-      } else {
-        // It's a glob pattern outside CWD, so it's dangerous
-        return true;
-      }
-    } else if (isPathWithinCwd(inputStr)) {
-      // It's an absolute path within CWD, so it's safe
-      return false;
-    } else {
-      // It's an absolute path outside CWD, so it's dangerous
-      return true;
-    }
-  }
-
-  // For relative paths without dangerous patterns, check if they're within CWD
-  if (!inputStr.startsWith('/') && !inputStr.startsWith('~')) {
-    try {
-      // If it doesn't resolve to within CWD, it's dangerous
-      if (!isPathWithinCwd(inputStr)) {
-        return true;
-      }
-    } catch (error) {
-      // If resolution fails, consider it dangerous
-      return true;
-    }
-  }
-
-  // No dangerous patterns found and path is safe
-  return false;
 }
 
 /**

@@ -89,9 +89,3 @@ export class InteractionUnavailableError extends Error {
     this.name = 'InteractionUnavailableError';
   }
 }
-
-export function isInteractionUnavailableError(
-  error: unknown
-): error is InteractionUnavailableError {
-  return error instanceof InteractionUnavailableError;
-}

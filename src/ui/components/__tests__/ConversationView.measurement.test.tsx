@@ -83,7 +83,7 @@ describe('live tools use actual rendered heights', () => {
     let actual: DOMElement | null = null;
     mounted.push(render(<Box ref={node => { actual = node; }}>
       <ConversationView messages={[{ id: 'prompt', role: 'user', content: 'Go', timestamp: 1 }]} activeToolCalls={[call]}
-        staticRemountKey={0} isThinking streamingContent="LATEST STREAM TOKEN" config={{ show_full_tool_output: true }}/>
+        transcriptViewKey={0} isThinking streamingContent="LATEST STREAM TOKEN" config={{ show_full_tool_output: true }}/>
     </Box>, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }));
     await vi.waitFor(() => expect(plain(stdout.frames.at(-1) ?? '')).toContain('LATEST STREAM TOKEN'));
     // A padded prompt, the reply and its gap, then at most twelve tool rows.

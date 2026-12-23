@@ -35,7 +35,7 @@ export interface ObjectiveArchitecture {
 }
 
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
-export const criterionHash = (criterion: AcceptanceCriterion): string => digest(JSON.stringify([
+const criterionHash = (criterion: AcceptanceCriterion): string => digest(JSON.stringify([
   criterion.id, criterion.description, criterion.command, [...criterion.artifacts].sort(),
 ]));
 

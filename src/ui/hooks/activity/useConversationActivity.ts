@@ -1,13 +1,13 @@
 /** Terminal activity domain: conversation. */
-import { ActivityEventType } from '@shared/index.js';
+import { ActivityEventType, type Config } from '@shared/index.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { toolEndStatus } from '../../../utils/toolStatus.js';
 import { resolveDisplayContent } from '../../../utils/toolResultContent.js';
 import type { Agent } from '@agent/Agent.js';
-import type { AppActions, AppState } from '../../contexts/AppContext.js';
+import type { AppActions } from '../../contexts/AppContext.js';
 import { useActivityEvent } from '../useActivityEvent.js';
 
-export function useConversationActivity(state: AppState, actions: AppActions, agent: Agent): void {
+export function useConversationActivity(config: Config, actions: AppActions, agent: Agent): void {
   useActivityEvent(
     ActivityEventType.TOOL_CALL_END,
     event => {
@@ -36,34 +36,13 @@ export function useConversationActivity(state: AppState, actions: AppActions, ag
       const agentType = event.data?.agentType || 'Agent';
       const systemPrompt = event.data?.systemPrompt || '';
 
-      if (state.config?.show_system_prompt_in_chat && systemPrompt) {
+      if (config.show_system_prompt_in_chat && systemPrompt) {
         actions.addMessage({
           role: 'assistant',
           content: `**System Prompt for ${agentType}:**\n\n\`\`\`\n${systemPrompt}\n\`\`\``,
           timestamp: Date.now(),
         });
       }
-    }
-  );
-
-  useActivityEvent(
-    ActivityEventType.AGENT_START,
-    event => {
-      if (event.data?.isDelegatedAgent && event.data.agentName) actions.addSubAgent(event.data.agentName);
-    }
-  );
-
-  useActivityEvent(
-    ActivityEventType.AGENT_END,
-    event => {
-      if (event.data?.isDelegatedAgent && event.data.agentName) actions.removeSubAgent(event.data.agentName);
-    }
-  );
-
-  useActivityEvent(
-    ActivityEventType.USER_INTERRUPT_INITIATED,
-    () => {
-      state.activeSubAgents.forEach(agentName => actions.removeSubAgent(agentName));
     }
   );
 
@@ -80,7 +59,7 @@ export function useConversationActivity(state: AppState, actions: AppActions, ag
       todoManager?.setTodos([]);
 
       // Reset conversation view to empty (like initial app load)
-      actions.repaintConversationSurface();
+      actions.resetTranscriptView();
 
       // Reset context usage
       actions.setContextUsage(0);

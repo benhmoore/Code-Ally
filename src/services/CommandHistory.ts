@@ -5,7 +5,6 @@
  * - Persistent storage to ~/.ally/projects/<key>/sessions/history.json
  * - Deduplication of consecutive commands
  * - Maximum history size management
- * - Search functionality
  * - Thread-safe file operations
  */
 
@@ -180,33 +179,6 @@ export class CommandHistory {
   }
 
   /**
-   * Get all history entries
-   */
-  getHistory(): CommandHistoryEntry[] {
-    return [...this.history];
-  }
-
-  /**
-   * Get commands only (without timestamps)
-   */
-  getCommands(): string[] {
-    return this.history.map(entry => entry.command);
-  }
-
-  /**
-   * Get a command at specific index
-   *
-   * @param index - Index in history (0 = oldest, length-1 = newest)
-   */
-  getCommand(index: number): string | null {
-    if (index < 0 || index >= this.history.length) {
-      return null;
-    }
-    const entry = this.history[index];
-    return entry ? entry.command : null;
-  }
-
-  /**
    * Get previous command relative to current index
    *
    * @param currentIndex - Current position in history (-1 = not in history)
@@ -241,90 +213,5 @@ export class CommandHistory {
     }
     const entry = this.history[index];
     return entry ? { command: entry.command, index } : null;
-  }
-
-  /**
-   * Search history for commands matching query
-   *
-   * @param query - Search query
-   * @param limit - Maximum results to return
-   * @returns Matching commands (most recent first)
-   */
-  search(query: string, limit: number = BUFFER_SIZES.DEFAULT_LIST_PREVIEW): string[] {
-    const lowerQuery = query.toLowerCase();
-    const matches: string[] = [];
-
-    // Search backwards (most recent first)
-    for (let i = this.history.length - 1; i >= 0 && matches.length < limit; i--) {
-      const entry = this.history[i];
-      if (entry && entry.command.toLowerCase().includes(lowerQuery)) {
-        const cmd = entry.command;
-        // Avoid duplicates
-        if (!matches.includes(cmd)) {
-          matches.push(cmd);
-        }
-      }
-    }
-
-    return matches;
-  }
-
-  /**
-   * Clear all history
-   */
-  async clear(): Promise<void> {
-    this.history = [];
-    await this.saveImmediate();
-  }
-
-  /**
-   * Get the size of the history
-   */
-  size(): number {
-    return this.history.length;
-  }
-
-  /**
-   * Check if history is empty
-   */
-  isEmpty(): boolean {
-    return this.history.length === 0;
-  }
-
-  /**
-   * Export history as JSON string
-   */
-  export(): string {
-    return JSON.stringify(this.history, null, 2);
-  }
-
-  /**
-   * Import history from JSON string
-   */
-  import(jsonString: string): void {
-    try {
-      const parsed = JSON.parse(jsonString);
-      if (Array.isArray(parsed)) {
-        this.history = parsed.filter(
-          (entry): entry is CommandHistoryEntry =>
-            typeof entry === 'object' &&
-            entry !== null &&
-            typeof entry.command === 'string' &&
-            typeof entry.timestamp === 'number'
-            && !isSensitiveConfigCommand(entry.command)
-        );
-
-        // Trim to max size
-        if (this.history.length > this.maxSize) {
-          this.history = this.history.slice(-this.maxSize);
-        }
-
-        this.save().catch(err => {
-          logger.error('Failed to save imported history:', err);
-        });
-      }
-    } catch (error) {
-      throw new Error(`Invalid history JSON: ${error}`, { cause: error });
-    }
   }
 }

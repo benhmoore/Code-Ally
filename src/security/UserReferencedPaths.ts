@@ -196,7 +196,7 @@ export function isUserReferencedPath(canonicalPath: string): boolean {
   return false;
 }
 
-/** Drop all grants (tests, and when a session's conversation is replaced). */
+/** Drop all grants. @testonly */
 export function clearUserReferencedPaths(): void {
   grants.clear();
 }

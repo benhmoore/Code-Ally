@@ -9,7 +9,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Agent } from '@agent/Agent.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { AppActions } from '../contexts/AppContext.js';
-export { reconstructToolCallsFromMessages } from '@services/conversationTools.js';
 import { setTerminalTitle } from '../../utils/terminal.js';
 import {
   SessionRestoreCoordinator,
@@ -19,7 +18,6 @@ import {
 } from '@services/SessionRestoreCoordinator.js';
 import { logger } from '@services/Logger.js';
 import { prepareConversationResume } from '@services/ConversationResume.js';
-export { supplementTranscriptToolResults } from '@services/ConversationResume.js';
 
 /**
  * Result of session resume operation
@@ -82,7 +80,7 @@ async function loadSessionData(
   agent.cleanupStaleReminders();
 
   // Resume already replaced the owner projection, including reconstructed tools.
-  actions.repaintConversationSurface();
+  actions.resetTranscriptView();
 
   // Update context usage
   // loadConversationState already refreshed the agent-owned TokenManager. Read
@@ -124,7 +122,7 @@ function captureSessionRollback(agent: Agent, actions: AppActions): (resume?: Se
         if (!result.success) throw new Error(`Failed to restore directory '${path}': ${result.message}`);
       }
     }
-    actions.repaintConversationSurface();
+    actions.resetTranscriptView();
     actions.setContextUsage(agent.getContextUsagePercentage());
   };
 }

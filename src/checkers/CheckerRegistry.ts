@@ -118,7 +118,8 @@ async function initializeDefaultCheckers(registry: CheckerRegistry): Promise<voi
 }
 
 /**
- * Reset the registry (useful for testing)
+ * Forget the registry, so that the next use builds it again.
+ * @testonly
  */
 export function resetRegistry(): void {
   defaultRegistry = null;

@@ -18,7 +18,7 @@ export function contextOf(services: Record<string, unknown>, { agent = {} }: { a
     registry: registryOf({ command_registry: createCommandRegistry(), activity_stream: new ActivityStream(), agent, ...services }),
     agent: agent as Agent,
     actions: {
-      clearRewindNotices: vi.fn(), repaintConversationSurface: vi.fn(), setContextUsage: vi.fn(), addRewindNotice: vi.fn(),
+      clearRewindNotices: vi.fn(), resetTranscriptView: vi.fn(), setContextUsage: vi.fn(), addRewindNotice: vi.fn(),
     } as unknown as AppActions,
     child: false,
     insert: vi.fn<(text: string) => void>(),

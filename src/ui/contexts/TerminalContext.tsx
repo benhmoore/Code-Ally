@@ -92,25 +92,6 @@ export const TerminalProvider: React.FC<TerminalProviderProps> = ({ children }) 
   return <TerminalContext.Provider value={value}>{children}</TerminalContext.Provider>;
 };
 
-/**
- * Hook to access terminal state
- *
- * @returns Terminal context value with current width
- *
- * @example
- * ```tsx
- * const { width } = useTerminalContext();
- * console.log('Terminal width:', width);
- * ```
- */
-export const useTerminalContext = (): TerminalContextValue => {
-  const context = useContext(TerminalContext);
-  if (!context) {
-    throw new Error('useTerminalContext must be used within TerminalProvider');
-  }
-  return context;
-};
-
 interface TerminalMeasurementStore {
   getSnapshot: () => TerminalContextValue;
   subscribe: (listener: () => void) => () => void;

@@ -48,12 +48,12 @@ import { TOOL_SEARCH_TOOL_NAME, type ToolExposureResult } from './ToolExposurePo
  * they only decide catalogue vs transmitted for NEW additions and are sticky
  * once transmitted.
  */
-export const STATE_DEPENDENT_TOOLS: readonly string[] = [
+const STATE_DEPENDENT_TOOLS: readonly string[] = [
   'send-message', 'cleanup-call', 'read-checkpoint', 'read-history',
   'bash-output', 'kill-shell', 'wait', 'cancel-agent',
 ];
 export const PLAN_MODE_TOOLS: readonly string[] = ['write-plan', 'exit-plan-mode'];
-export const CANCEL_APPROVAL_TOOL = 'cancel-approval';
+const CANCEL_APPROVAL_TOOL = 'cancel-approval';
 
 /** Names to include in an epoch's first surface when present in the universe. */
 export function earlySurfaceTools(options: { delegated: boolean; interactive: boolean }): string[] {

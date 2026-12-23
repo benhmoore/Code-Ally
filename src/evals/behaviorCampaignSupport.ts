@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
-export const CASE_IDS = [
+const CASE_IDS = [
   'config-normalization',
   'path-recovery',
   'optional-tool-discovery',

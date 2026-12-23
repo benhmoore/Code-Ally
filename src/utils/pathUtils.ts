@@ -34,17 +34,6 @@ export function resolvePath(pathStr: string, basePath?: string): string {
   return path.join(basePath ?? process.cwd(), pathStr);
 }
 
-/**
- * Resolve multiple paths to absolute paths
- *
- * @param paths - Array of paths to resolve
- * @param basePath - Optional base path for relative paths
- * @returns Array of absolute paths
- */
-export function resolvePaths(paths: string[], basePath?: string): string[] {
-  return paths.map(p => resolvePath(p, basePath));
-}
-
 /** The path that links lead to, or the path itself when nothing is there. */
 export function canonicalPath(absolutePath: string): string {
   try {

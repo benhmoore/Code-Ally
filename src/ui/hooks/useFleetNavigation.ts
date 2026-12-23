@@ -17,7 +17,7 @@ interface FleetNavigationOptions {
   foregroundAgentId: string;
   selectForegroundConversation: (agent: Agent, id: string) => void;
   returnToPrimaryConversation: () => void;
-  actions: Pick<AppActions, 'setActiveAgentId' | 'repaintConversationSurface'>;
+  actions: Pick<AppActions, 'setActiveAgentId' | 'resetTranscriptView'>;
   notify: Notify;
 }
 
@@ -64,7 +64,7 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
   useEffect(() => {
     if (previousView.current === activeAgentId) return;
     previousView.current = activeAgentId;
-    actions.repaintConversationSurface();
+    actions.resetTranscriptView();
   }, [activeAgentId, actions]);
   const returnToMain = useCallback(() => {
     returnToPrimaryConversation();

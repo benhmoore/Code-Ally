@@ -74,7 +74,7 @@ describe('PatchManager Integration Tests', () => {
       await fs.writeFile(testFile, modifiedContent, 'utf-8');
 
       // 4. Preview undo
-      const preview = await patchManager.previewUndoOperations(1);
+      const preview = await patchManager.previewUndoSinceTimestamp(0);
       expect(preview).not.toBeNull();
       expect(preview?.length).toBe(1);
       expect(preview![0].operation_type).toBe('write');
@@ -83,7 +83,7 @@ describe('PatchManager Integration Tests', () => {
       expect(preview![0].predicted_content).toBe(originalContent);
 
       // 5. Execute undo
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       // 6. Verify result structure
       expect(result).toBeDefined();
@@ -115,13 +115,12 @@ describe('PatchManager Integration Tests', () => {
       await fs.writeFile(file1, 'Modified 1\n', 'utf-8');
 
       // Preview available operations
-      const preview = await patchManager.previewUndoOperations(3);
+      const preview = await patchManager.previewUndoSinceTimestamp(0);
       expect(preview).not.toBeNull();
-      const actualPatchCount = preview?.length || 0;
-      expect(actualPatchCount).toBeGreaterThan(0);
+      expect(preview?.length).toBeGreaterThan(0);
 
       // Undo all available patches
-      const result = await patchManager.undoOperations(actualPatchCount);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
       expect(result.success).toBe(true);
       expect(result.reverted_files.length).toBeGreaterThan(0);
     });
@@ -138,7 +137,7 @@ describe('PatchManager Integration Tests', () => {
       await fs.writeFile(testFile, 'Different\n', 'utf-8');
 
       // Attempt undo - should fail
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
       expect(result.success).toBe(false);
       expect(result.failed_operations.length).toBeGreaterThan(0);
     });
@@ -149,7 +148,7 @@ describe('PatchManager Integration Tests', () => {
       await fs.writeFile(testFile, 'Test\n', 'utf-8');
       await patchManager.captureOperation('write', testFile, '', 'Test\n');
 
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       // Verify result has correct structure
       expect(result).toHaveProperty('success');
@@ -163,24 +162,12 @@ describe('PatchManager Integration Tests', () => {
 
   describe('Error Handling', () => {
     it('should return proper error when undoing with no patches', async () => {
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       expect(result.success).toBe(false);
       expect(result.reverted_files).toHaveLength(0);
       expect(result.failed_operations.length).toBeGreaterThan(0);
-      expect(result.failed_operations[0]).toContain('No operations to undo');
-    });
-
-    it('should return proper error when count exceeds available patches', async () => {
-      const testFile = path.join(testFilesDir, 'test.txt');
-      await fs.writeFile(testFile, '', 'utf-8');
-      await patchManager.captureOperation('write', testFile, '', 'Content\n');
-
-      const result = await patchManager.undoOperations(5);
-
-      // Should still succeed but only undo the 1 available patch
-      // (based on actual implementation behavior)
-      expect(result.reverted_files.length).toBeLessThanOrEqual(1);
+      expect(result.failed_operations[0]).toContain('No operations found');
     });
 
     it('should handle missing patch file gracefully', async () => {
@@ -192,7 +179,7 @@ describe('PatchManager Integration Tests', () => {
       const patchFile = path.join(getPatchesDir(), 'patch_001.diff');
       await fs.unlink(patchFile);
 
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       expect(result.success).toBe(false);
       expect(result.failed_operations.length).toBeGreaterThan(0);
@@ -216,7 +203,7 @@ describe('PatchManager Integration Tests', () => {
       // Delete file1 to cause failure, but file2 should succeed
       await fs.unlink(file1);
 
-      const result = await patchManager.undoOperations(2);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       // Should fail overall due to partial failure
       expect(result.success).toBe(false);
@@ -240,11 +227,12 @@ describe('PatchManager Integration Tests', () => {
         await fs.writeFile(testFile, `Content ${i}\n`, 'utf-8');
       }
 
-      // Undo 2 operations
-      await patchManager.undoOperations(2);
+      // Undo the last 2 operations
+      await patchManager.undoSinglePatch(3);
+      await patchManager.undoSinglePatch(2);
 
       // Verify only 1 patch remains
-      const preview = await patchManager.previewUndoOperations(10);
+      const preview = await patchManager.previewUndoSinceTimestamp(0);
       expect(preview?.length).toBe(1);
     });
 
@@ -262,7 +250,7 @@ describe('PatchManager Integration Tests', () => {
       expect(existsBefore).toBe(true);
 
       // Undo
-      await patchManager.undoOperations(1);
+      await patchManager.undoOperationsSinceTimestamp(0);
 
       // Verify patch file is deleted
       const existsAfter = await fs.access(patchFile).then(() => true).catch(() => false);
@@ -272,7 +260,7 @@ describe('PatchManager Integration Tests', () => {
 
   describe('Type Safety', () => {
     it('should return correctly typed UndoResult', async () => {
-      const result = await patchManager.undoOperations(1);
+      const result = await patchManager.undoOperationsSinceTimestamp(0);
 
       // TypeScript should ensure these properties exist
       const _success: boolean = result.success;

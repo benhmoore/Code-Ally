@@ -56,7 +56,7 @@ const read = (id: number, images: string[]): ToolCallState => ({
 });
 const user = (images?: string[]): Message => ({ id: 'user', role: 'user', content: '[Image #1] compare', timestamp: 1, images });
 const conversation = (messages: Message[], calls: ToolCallState[]) =>
-  <ConversationView messages={messages} activeToolCalls={calls} staticRemountKey={0}/>;
+  <ConversationView messages={messages} activeToolCalls={calls} transcriptViewKey={0}/>;
 
 describe('conversation previews', () => {
   it('shows the message image above its text and new images from grouped reads below them', async () => {

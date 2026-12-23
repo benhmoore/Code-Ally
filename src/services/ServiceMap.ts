@@ -23,7 +23,6 @@ import type { HookRunner } from '../hooks/HookRunner.js';
 import type { CommandRegistry } from '../agent/commands/CommandRegistry.js';
 import type { TokenManager } from '../agent/TokenManager.js';
 import type { TrustManager } from '../agent/TrustManager.js';
-import type { MessageHistory } from '../llm/MessageHistory.js';
 import type { ModelClient } from '../llm/ModelClient.js';
 import type { MarketplaceManager } from '../marketplace/MarketplaceManager.js';
 import type { PluginLifecycle } from '../marketplace/PluginLifecycle.js';
@@ -49,7 +48,6 @@ import type { IntegrationStore } from './IntegrationStore.js';
 import type { MemoryService } from './MemoryService.js';
 import type { ModelPriceService } from './ModelPriceService.js';
 import type { PatchManager } from './PatchManager.js';
-import type { PathResolver } from './PathResolver.js';
 import type { PlanModeManager } from './PlanModeManager.js';
 import type { ProjectContextDetector } from './ProjectContextDetector.js';
 import type { PromptLibraryManager } from './PromptLibraryManager.js';
@@ -84,7 +82,6 @@ export interface ServiceMap {
   model_client: ModelClient;
   /** Cheaper/background model for titles and cleanup. */
   service_model_client: ModelClient;
-  message_history: MessageHistory;
   model_prices: ModelPriceService;
 
   // --- Configuration & profiles ---
@@ -107,7 +104,6 @@ export interface ServiceMap {
   structured_output_sink: StructuredOutputSink;
 
   // --- Workspace state ---
-  path_resolver: PathResolver;
   focus_manager: FocusManager;
   additional_dirs_manager: AdditionalDirectoriesManager;
   read_state_manager: ReadStateManager;

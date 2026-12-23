@@ -1,5 +1,5 @@
 /** Serializes mutations to the same canonical file path within this process. */
-export class FileMutationCoordinator {
+class FileMutationCoordinator {
   private readonly queues = new Map<string, Promise<void>>();
 
   async run<T>(filePath: string, operation: () => Promise<T>): Promise<T> {

@@ -34,8 +34,9 @@ it('resolves actual factory schemas with exactly one factor changed per pair', a
   const { createBuiltInTools } = await import('../../tools/createBuiltInTools.js');
   const { ActivityStream } = await import('../../services/ActivityStream.js');
   const { DEFAULT_CONFIG } = await import('../../config/defaults.js');
-  const { applyBehaviorVariant, BASELINE_OPERATION_RULE } = await import('../behaviorPolicies.js');
-  const messages = [{ role: 'system' as const, content: `Identity\n${BASELINE_OPERATION_RULE}` }];
+  const { applyBehaviorVariant } = await import('../behaviorPolicies.js');
+  const { OPERATION_RULE } = await import('../../prompts/systemMessages.js');
+  const messages = [{ role: 'system' as const, content: `Identity\n${OPERATION_RULE}` }];
   const payload = (factors: {
     editSurface: 'exact' | 'unified';
     promptVariant: 'baseline' | 'outcome';

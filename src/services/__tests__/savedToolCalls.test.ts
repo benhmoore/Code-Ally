@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  reconstructToolCallsFromMessages,
-  supplementTranscriptToolResults,
-} from '../useSessionResume.js';
-import type { ServiceRegistry } from '../../../services/ServiceRegistry.js';
-import type { Message } from '../../../types/index.js';
+import { supplementTranscriptToolResults } from '../ConversationResume.js';
+import { reconstructToolCallsFromMessages } from '../conversationTools.js';
+import type { ServiceRegistry } from '../ServiceRegistry.js';
+import type { Message } from '../../types/index.js';
 
 const registryWithoutTools = { get: () => undefined } as unknown as ServiceRegistry;
 

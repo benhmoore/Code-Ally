@@ -90,12 +90,12 @@ function setup(target: string | null = 'B') {
   const messages = vi.fn();
   const actions = {
     addMessage: messages,
-    repaintConversationSurface: vi.fn(),
+    resetTranscriptView: vi.fn(),
     setContextUsage: vi.fn(),
   } as unknown as AppActions;
   let ready = false;
   function Harness({ request, repaint }: { request: string | null; repaint: number }) {
-    const result = useSessionResume(request, agent, { ...actions, repaintConversationSurface: () => repaint } as AppActions);
+    const result = useSessionResume(request, agent, { ...actions, resetTranscriptView: () => repaint } as AppActions);
     useEffect(() => {
       ready = result.sessionLoaded;
     }, [result.sessionLoaded]);

@@ -6,7 +6,7 @@
  */
 
 /** Kebab-case pattern: must start with a letter, then lowercase letters/numbers with hyphens between segments */
-export const KEBAB_CASE_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const KEBAB_CASE_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 export interface ValidationResult {
   valid: boolean;
@@ -35,7 +35,7 @@ export function validateToolName(name: string): ValidationResult {
 }
 
 /** Maximum skill name length (64 characters) */
-export const SKILL_NAME_MAX_LENGTH = 64;
+const SKILL_NAME_MAX_LENGTH = 64;
 
 /** Maximum skill description length (1024 characters) */
 export const SKILL_DESCRIPTION_MAX_LENGTH = 1024;

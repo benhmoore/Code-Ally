@@ -1,12 +1,10 @@
 /**
  * PatchCleanupManager - Clean up old patches based on policies
  *
- * This service handles automatic cleanup of patches based on various policies
- * including age, count limits, and size limits.
+ * Keeps a session's patches within its count and size limits.
  */
 
 import { logger } from './Logger.js';
-import { PatchMetadata } from './PatchManager.js';
 import { PatchFileManager } from './PatchFileManager.js';
 import { PatchIndexManager } from './PatchIndexManager.js';
 import { BUFFER_SIZES } from '../config/constants.js';
@@ -126,81 +124,6 @@ export class PatchCleanupManager {
   }
 
   /**
-   * Clean up patches older than a specific age
-   *
-   * @param maxAgeMs - Maximum age in milliseconds
-   * @returns Number of patches removed
-   */
-  async cleanupByAge(maxAgeMs: number): Promise<number> {
-    const now = Date.now();
-    const cutoffTime = now - maxAgeMs;
-    const allPatches = this.indexManager.getAllPatches();
-
-    const patchesToRemove: PatchMetadata[] = [];
-
-    for (const patch of allPatches) {
-      try {
-        const patchTime = new Date(patch.timestamp).getTime();
-        if (patchTime < cutoffTime) {
-          patchesToRemove.push(patch);
-        }
-      } catch (error) {
-        logger.warn(`Failed to parse timestamp for patch ${patch.patch_number}:`, error);
-      }
-    }
-
-    if (patchesToRemove.length === 0) {
-      return 0;
-    }
-
-    // Delete patch files
-    let deletedCount = 0;
-    const patchNumbersToRemove = new Set<number>();
-
-    for (const patch of patchesToRemove) {
-      const deleted = await this.fileManager.deletePatchFile(patch.patch_file);
-      if (deleted) {
-        patchNumbersToRemove.add(patch.patch_number);
-        deletedCount++;
-      }
-    }
-
-    // Remove from index
-    if (deletedCount > 0) {
-      this.indexManager.removePatches(patchNumbersToRemove);
-      await this.indexManager.saveIndex();
-      logger.debug(`Cleaned up ${deletedCount} old patches (age limit)`);
-    }
-
-    return deletedCount;
-  }
-
-  /**
-   * Clean up all patches (clear history)
-   *
-   * @returns Number of patches removed
-   */
-  async cleanupAll(): Promise<number> {
-    const allPatches = this.indexManager.getAllPatches();
-    let removedCount = 0;
-
-    // Delete all patch files
-    for (const patch of allPatches) {
-      const deleted = await this.fileManager.deletePatchFile(patch.patch_file);
-      if (deleted) {
-        removedCount++;
-      }
-    }
-
-    // Clear index
-    this.indexManager.clearIndex();
-    await this.indexManager.saveIndex();
-
-    logger.info(`Cleared patch history: removed ${removedCount} patch files`);
-    return removedCount;
-  }
-
-  /**
    * Run automatic cleanup based on configured policies
    * This checks both count and size limits
    *
@@ -227,32 +150,5 @@ export class PatchCleanupManager {
       logger.warn('Failed to run automatic cleanup:', error);
       return 0;
     }
-  }
-
-  /**
-   * Update cleanup configuration
-   *
-   * @param maxPatchesPerSession - New max patches per session
-   * @param maxPatchesSizeBytes - New max size in bytes
-   */
-  updateConfig(maxPatchesPerSession?: number, maxPatchesSizeBytes?: number): void {
-    if (maxPatchesPerSession !== undefined) {
-      this.maxPatchesPerSession = maxPatchesPerSession;
-    }
-    if (maxPatchesSizeBytes !== undefined) {
-      this.maxPatchesSizeBytes = maxPatchesSizeBytes;
-    }
-  }
-
-  /**
-   * Get current cleanup configuration
-   *
-   * @returns Cleanup configuration
-   */
-  getConfig(): { maxPatchesPerSession: number; maxPatchesSizeBytes: number } {
-    return {
-      maxPatchesPerSession: this.maxPatchesPerSession,
-      maxPatchesSizeBytes: this.maxPatchesSizeBytes,
-    };
   }
 }

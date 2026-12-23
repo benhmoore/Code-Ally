@@ -31,7 +31,7 @@ import {
 } from './types.js';
 
 /** Hook timeout when the hook does not declare one, in milliseconds. */
-export const DEFAULT_HOOK_TIMEOUT_MS = 60_000;
+const DEFAULT_HOOK_TIMEOUT_MS = 60_000;
 
 /**
  * How long after a hook exits its buffered output is still collected. Only

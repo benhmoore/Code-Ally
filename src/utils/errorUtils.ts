@@ -22,7 +22,7 @@ export function formatError(error: unknown): string {
  * Truncate an error message to prevent context waste from long stack traces or command output.
  * Keeps the beginning and end of the message with a truncation notice in between.
  */
-export function truncateErrorMessage(
+function truncateErrorMessage(
   message: string,
   maxChars: number = ERROR_TRUNCATION.MAX_CHARS
 ): string {
@@ -84,19 +84,6 @@ export function createStructuredError(
 }
 
 /**
- * Format an error with stack trace information
- *
- * @param error - The error to format
- * @returns Object with message and optional stack trace
- */
-export function formatErrorWithStack(error: unknown): { message: string; stack?: string } {
-  if (error instanceof Error) {
-    return { message: error.message, stack: error.stack };
-  }
-  return { message: String(error) };
-}
-
-/**
  * Check if an error is a file not found error
  *
  * @param error - The error to check
@@ -112,7 +99,7 @@ export function isFileNotFoundError(error: unknown): boolean {
  * @param error - The error to check
  * @returns True if the error is EACCES or EPERM
  */
-export function isPermissionError(error: unknown): boolean {
+function isPermissionError(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
   return code === 'EACCES' || code === 'EPERM';
 }
@@ -123,7 +110,7 @@ export function isPermissionError(error: unknown): boolean {
  * @param error - The error to check
  * @returns True if the error indicates network failure
  */
-export function isNetworkError(error: unknown): boolean {
+function isNetworkError(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
   return code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || code === 'ENOTFOUND';
 }

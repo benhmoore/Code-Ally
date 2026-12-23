@@ -10,8 +10,6 @@ import type { FunctionDefinition } from '../types/index.js';
 
 export const RANGE_FIXTURE_SOURCE =
   'export function rangeSize(start: number, end: number) {\n  return end - start;\n}\n';
-export const RANGE_FIXTURE_EXPECTED =
-  'export function rangeSize(start: number, end: number) {\n  return end - start + 1;\n}\n';
 const editTool = new ApplyPatchTool(new ActivityStream());
 
 // This is a resource-bounded execution boundary, NOT an OS security sandbox or

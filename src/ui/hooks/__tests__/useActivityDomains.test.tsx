@@ -8,7 +8,7 @@ import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ActivityEventType as E } from '@shared/index.js';
 import { mount } from '../../components/__tests__/helpers/keys.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
-import type { AppActions, AppState } from '../../contexts/AppContext.js';
+import type { AppActions } from '../../contexts/AppContext.js';
 import { useActivitySubscriptions } from '../useActivitySubscriptions.js';
 
 const registry = ServiceRegistry.getInstance();
@@ -16,14 +16,14 @@ const register = (services: Record<string, unknown>) =>
   Object.entries(services).forEach(([name, service]) => registry.registerInstance(name as 'agent', service as never));
 let stream: ActivityStream;
 const actions = {
-  addMessage: vi.fn(), updateConfig: vi.fn(), clearRewindNotices: vi.fn(), repaintConversationSurface: vi.fn(), setContextUsage: vi.fn(),
+  addMessage: vi.fn(), updateConfig: vi.fn(), clearRewindNotices: vi.fn(), resetTranscriptView: vi.fn(), setContextUsage: vi.fn(),
 };
 
 beforeEach(async () => {
   stream = new ActivityStream();
   register({ activity_stream: stream });
   function Harness() {
-    useActivitySubscriptions({ activeSubAgents: [] } as unknown as AppState, actions as unknown as AppActions, {} as Agent);
+    useActivitySubscriptions(DEFAULT_CONFIG, actions as unknown as AppActions, {} as Agent);
     return null;
   }
   await mount(<ActivityProvider activityStream={stream}><Harness/></ActivityProvider>)();
@@ -64,6 +64,6 @@ it('starts over when the conversation is cleared', () => {
   register({ todo_manager: { setTodos } });
   stream.emit({ id: 'clear', type: E.CONVERSATION_CLEAR, timestamp: 1, data: {} });
   expect(setTodos).toHaveBeenCalledWith([]);
-  expect(actions.repaintConversationSurface).toHaveBeenCalledOnce();
+  expect(actions.resetTranscriptView).toHaveBeenCalledOnce();
   expect(actions.setContextUsage).toHaveBeenCalledWith(0);
 });

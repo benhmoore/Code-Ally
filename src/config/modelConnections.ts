@@ -94,14 +94,6 @@ export function modelEffort(
   return saved === MODEL_DEFAULT_EFFORT ? undefined : saved;
 }
 
-/** Remembered choice for a model, or undefined when it follows the global setting. */
-export function savedEffort(config: Pick<Config, 'model_efforts'>, target: Target): string | undefined {
-  const models = config.model_efforts && Object.hasOwn(config.model_efforts, target.connection)
-    ? config.model_efforts[target.connection]
-    : undefined;
-  return models && Object.hasOwn(models, target.model) ? models[target.model] : undefined;
-}
-
 /** Return `model_efforts` with one model's choice recorded. */
 export function withModelEffort(config: Pick<Config, 'model_efforts'>, target: Target, effort: string): ModelEfforts {
   const all = config.model_efforts ?? {};

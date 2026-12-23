@@ -12,7 +12,7 @@ import { ActivityStream } from '@services/ActivityStream.js';
 /**
  * Context for ActivityStream
  */
-export const ActivityContext = createContext<ActivityStream | null>(null);
+const ActivityContext = createContext<ActivityStream | null>(null);
 
 /**
  * Props for ActivityProvider
