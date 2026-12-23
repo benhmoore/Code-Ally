@@ -17,7 +17,7 @@ describe('RunPolicyManager', () => {
       interaction: 'human',
       execution: 'terminal',
       completion: 'durable_objective',
-      authorizationPresetId: 'auto-confirm',
+      authorizationPresetId: 'allow-all',
     });
 
     manager.setTerminalAutoAllow(true);
@@ -32,7 +32,7 @@ describe('RunPolicyManager', () => {
       interaction: 'human',
       execution: 'terminal',
       completion: 'durable_objective',
-      authorizationPresetId: 'auto-confirm',
+      authorizationPresetId: 'allow-all',
     });
   });
 
@@ -55,7 +55,7 @@ describe('RunPolicyManager', () => {
       interaction: 'human',
       execution: 'headless',
       completion: 'durable_objective',
-      authorizationPresetId: 'auto-confirm',
+      authorizationPresetId: 'allow-all',
     });
 
     expect(manager.getPolicy()).toMatchObject({
@@ -69,7 +69,7 @@ describe('RunPolicyManager', () => {
       interaction: 'human',
       execution: 'headless',
       completion: 'durable_objective',
-      authorizationPresetId: 'auto-confirm',
+      authorizationPresetId: 'allow-all',
     });
   });
 

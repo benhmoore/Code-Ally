@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionPersistence } from '../SessionPersistence.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { ConversationManager } from '../ConversationManager.js';
-import { emptySemanticCheckpoint, type ConversationCheckpointV1 } from '../compaction/types.js';
+import { emptySemanticCheckpoint, type ConversationCheckpoint } from '../compaction/types.js';
 import type { Message } from '../../types/index.js';
 
 describe('SessionPersistence.replaceConversation', () => {
@@ -62,8 +62,8 @@ describe('SessionPersistence.replaceConversation', () => {
   it('owns the checkpoint handoff before awaiting autosave admission', async () => {
     const messages: Message[] = [{ id: 'm1', role: 'user', content: 'submitted' }];
     const conversation = new ConversationManager({ initialMessages: messages });
-    const checkpoint: ConversationCheckpointV1 = {
-      schemaVersion: 1, id: 'checkpoint', generation: 1, createdAt: new Date().toISOString(),
+    const checkpoint: ConversationCheckpoint = {
+      id: 'checkpoint', generation: 1, createdAt: new Date().toISOString(),
       trigger: 'manual', phase: 'manual', strategy: 'local-structured', portability: 'model-validated',
       provider: 'ollama', model: 'test',
       source: { firstMessageId: 'm1', lastMessageId: 'm1', messageIds: ['m1'], digest: 'digest' },

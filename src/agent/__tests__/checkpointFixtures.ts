@@ -1,7 +1,7 @@
-import type { SemanticCheckpointStateV1 } from '../compaction/types.js';
+import type { SemanticCheckpointState } from '../compaction/types.js';
 
 /** Model proposals contain evidence changes, never authoritative requests. */
-export function proposalFromState(state: SemanticCheckpointStateV1) {
+export function proposalFromState(state: SemanticCheckpointState) {
   const { userConstraints, decisions, completedWork, durableFacts, artifacts,
     activeWork, blockers, nextActions, unresolvedQuestions } = state;
   return {

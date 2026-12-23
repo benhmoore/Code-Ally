@@ -7,21 +7,13 @@ import { DEFAULT_CONFIG, isDefault, validateConfigValue } from '../config/defaul
 import { CONFIG_FILE } from '../config/paths.js';
 import { logger } from './Logger.js';
 import { CryptoService, CRYPTO_SALTS } from './CryptoService.js';
-import { JsonFile } from '../utils/jsonFile.js';
+import { JsonFile, objectWith } from '../utils/jsonFile.js';
 import { nearest } from '../utils/nearest.js';
 import { UserError } from '../utils/UserError.js';
-import {
-  migrateRecord,
-  stampVersion,
-  SCHEMA_VERSION_KEY,
-} from '../utils/versionedStore.js';
-import { CONFIG_SCHEMA } from '../config/schemas.js';
 import { SECRET_CONFIG_KEYS } from '../config/metadata.js';
 import { providerConfigUpdates } from '../config/providers.js';
-import { normalizePermissionConfig } from '../security/PermissionMode.js';
 
-/** A config from before schema versioning is brought up to date. */
-const parseSettings = (contents: unknown) => migrateRecord<Record<string, unknown>>(contents, CONFIG_SCHEMA);
+const settingsObject = objectWith<Record<string, unknown>>();
 
 export class ConfigManager implements IService {
   private _config: Config;
@@ -33,7 +25,11 @@ export class ConfigManager implements IService {
   private kept: Record<string, unknown> = {};
 
   constructor(configPath: string = CONFIG_FILE) {
-    this.file = new JsonFile(configPath, parseSettings, 0o600);
+    this.file = new JsonFile(configPath, contents => {
+      const settings = settingsObject(contents);
+      this.recognize(settings);
+      return settings;
+    }, 0o600);
     this._config = { ...DEFAULT_CONFIG };
     this.crypto = new CryptoService({ salt: CRYPTO_SALTS.CONFIG, keyPath: join(dirname(configPath), '.secret-key') });
   }
@@ -43,27 +39,29 @@ export class ConfigManager implements IService {
     const { known, kept } = this.recognize(await this.file.read() ?? {});
     this.kept = kept;
     this._config = { ...DEFAULT_CONFIG, ...known };
-    if (Object.keys(kept).length) logger.debug(`[CONFIG] Keeping unused settings: ${Object.keys(kept).join(', ')}`);
+    for (const key of Object.keys(kept)) {
+      if (this.hasKey(key)) logger.warn(`[CONFIG] Could not decrypt ${key}; ignoring the stored value`);
+      else logger.debug(`[CONFIG] Keeping the unknown setting ${key}`);
+    }
   }
 
   /** Every change is saved as it is made. */
   async cleanup(): Promise<void> {}
 
-  /** Tell the settings this build has from what it must hand on as it is. */
+  /** Tell the settings this build has from what it must hand on as it is, and refuse a value that a setting cannot have. */
   private recognize(stored: Record<string, unknown>): { known: Partial<Config>; kept: Record<string, unknown> } {
     const known: Partial<Config> = {};
     const { plain, locked } = this.decryptSecrets(stored);
     // A secret that this installation cannot decrypt stays saved until there is another.
     const kept: Record<string, unknown> = { ...locked };
-    for (const [key, value] of Object.entries(normalizePermissionConfig(plain))) {
-      if (key === SCHEMA_VERSION_KEY) continue;
-      if (!(key in DEFAULT_CONFIG)) {
+    for (const [key, value] of Object.entries(plain)) {
+      if (!this.hasKey(key)) {
         kept[key] = value;
         continue;
       }
-      const { valid, coercedValue, error } = validateConfigValue(key as keyof Config, value);
-      if (valid) known[key as keyof Config] = coercedValue;
-      else logger.warn(`[CONFIG] Invalid value for ${key}: ${error}. Using the default.`);
+      const { valid, coercedValue, error } = validateConfigValue(key, value);
+      if (!valid) throw new Error(error);
+      known[key] = coercedValue;
     }
     return { known, kept };
   }
@@ -73,7 +71,7 @@ export class ConfigManager implements IService {
     const changed = Object.fromEntries(this.getKeys()
       .filter(key => !isDefault(this._config, key))
       .map(key => [key, this._config[key] ?? null]));
-    await this.file.write(stampVersion({ ...this.kept, ...this.encryptSecrets(changed) }, CONFIG_SCHEMA));
+    await this.file.write({ ...this.kept, ...this.encryptSecrets(changed) });
   }
 
   /**
@@ -118,7 +116,6 @@ export class ConfigManager implements IService {
         const text = this.crypto.decrypt(this.crypto.unwrapEncrypted(value));
         plain[key] = key === 'model_connections' ? JSON.parse(text) : text;
       } catch {
-        logger.warn(`[CONFIG] Could not decrypt ${key}; ignoring the stored value`);
         delete plain[key];
         locked[key] = value;
       }
@@ -157,9 +154,7 @@ export class ConfigManager implements IService {
    * @param value - New value to set
    * @throws Error if validation fails
    */
-  async setValue(key: 'auto_confirm', value: boolean | string): Promise<void>;
-  async setValue<K extends keyof Config>(key: K, value: Config[K]): Promise<void>;
-  async setValue(key: keyof Config | 'auto_confirm', value: unknown): Promise<void> {
+  async setValue<K extends keyof Config>(key: K, value: Config[K]): Promise<void> {
     await this.setValues({ [key]: value } as Partial<Config>);
   }
 
@@ -169,23 +164,8 @@ export class ConfigManager implements IService {
    * @param values - Object with key-value pairs to set
    * @throws Error if any validation fails
    */
-  async setValues(values: Partial<Config> & { auto_confirm?: unknown }): Promise<void> {
-    // Validate all values first
-    const validations: Array<[keyof Config, any]> = [];
-
-    for (const [key, value] of Object.entries(this.normalizePermissionUpdates(values))) {
-      if (key in DEFAULT_CONFIG) {
-        const validation = validateConfigValue(key as keyof Config, value);
-
-        if (!validation.valid) throw new UserError(validation.error);
-
-        validations.push([key as keyof Config, validation.coercedValue]);
-      } else {
-        throw new UserError(`No setting "${key}"`);
-      }
-    }
-
-    const updates = reconcileRoutes(this.getConfig(), providerConfigUpdates(this.getConfig(), Object.fromEntries(validations) as Partial<Config>));
+  async setValues(values: Partial<Config>): Promise<void> {
+    const updates = this.resolveUpdates(values);
     const previous = { ...this._config };
     const previousOverrides = { ...this._runtimeOverrides };
     // Apply all validated values, including dependent provider defaults.
@@ -209,30 +189,24 @@ export class ConfigManager implements IService {
    * Explicit persistent updates later in the run take ownership of their keys
    * and remove the corresponding overlay entry.
    */
-  applyRuntimeOverrides(values: Partial<Config> & { auto_confirm?: unknown }): void {
+  applyRuntimeOverrides(values: Partial<Config>): void {
+    this._runtimeOverrides = { ...this._runtimeOverrides, ...this.resolveUpdates(values) };
+  }
+
+  /** Validate every value before any is applied, and add the settings that follow from them. */
+  private resolveUpdates(values: Partial<Config>): Partial<Config> {
     const validated: Partial<Config> = {};
-    for (const [key, value] of Object.entries(this.normalizePermissionUpdates(values))) {
-      if (!(key in DEFAULT_CONFIG)) throw new UserError(`No setting "${key}"`);
-      const result = validateConfigValue(key as keyof Config, value);
-      if (!result.valid) {
-        throw new UserError(result.error);
-      }
-      (validated as any)[key] = result.coercedValue;
+    for (const [key, value] of Object.entries(values)) {
+      if (!this.hasKey(key)) throw new UserError(`No setting "${key}"`);
+      const { valid, coercedValue, error } = validateConfigValue(key, value);
+      if (!valid) throw new UserError(error);
+      validated[key] = coercedValue;
     }
-    this._runtimeOverrides = { ...this._runtimeOverrides, ...reconcileRoutes(this.getConfig(), providerConfigUpdates(this.getConfig(), validated)) };
+    return reconcileRoutes(this.getConfig(), providerConfigUpdates(this.getConfig(), validated));
   }
 
   hasConnectionOverrides(): boolean {
     return ['provider', 'endpoint', 'api_key', 'model_connections'].some(key => key in this._runtimeOverrides);
-  }
-
-  private normalizePermissionUpdates(values: Partial<Config> & { auto_confirm?: unknown }): Record<string, unknown> {
-    if (Object.hasOwn(values, 'auto_confirm')) {
-      const validation = validateConfigValue('parallel_tools', values.auto_confirm);
-      if (!validation.valid) throw new UserError(`Invalid legacy auto_confirm value: ${validation.error}`);
-      return normalizePermissionConfig({ ...values, auto_confirm: validation.coercedValue });
-    }
-    return values;
   }
 
   /**
@@ -377,13 +351,6 @@ export class ConfigManager implements IService {
 
     const { key, valueString } = parsed;
     if (key === 'model_connections') throw new UserError('Manage endpoints with /connections.');
-    if (key === 'auto_confirm') {
-      let value: unknown = valueString;
-      try { value = JSON.parse(valueString); } catch { /* Legacy boolean strings remain accepted. */ }
-      const validation = validateConfigValue('parallel_tools', value);
-      if (!validation.valid) throw new UserError(`Invalid legacy auto_confirm value: ${validation.error}`);
-      return this.setFromString(`permission_mode=${validation.coercedValue ? 'allow-all' : 'manual'}`);
-    }
 
     this.requireKey(key);
 

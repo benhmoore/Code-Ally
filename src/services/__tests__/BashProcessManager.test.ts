@@ -30,7 +30,7 @@ describe('BashProcessManager lifecycle', () => {
     const manager = new BashProcessManager();
     manager.addProcess(processInfo({ id: 'first-running', ownerId: 'first' }));
     manager.addProcess(processInfo({ id: 'second-exited', ownerId: 'second', status: 'exited', exitCode: 0, exitTime: Date.now() }));
-    manager.addProcess(processInfo({ id: 'legacy-unowned' }));
+    manager.addProcess(processInfo({ id: 'unowned' }));
     expect(manager.getStatusReminders('first').map(line => line.text)).toEqual([expect.stringContaining('first-running')]);
     expect(manager.getStatusReminders('second').map(line => line.text)).toEqual([expect.stringContaining('second-exited')]);
     expect(manager.getStatusReminders('unknown')).toEqual([]);

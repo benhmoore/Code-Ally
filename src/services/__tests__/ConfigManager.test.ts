@@ -10,7 +10,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { ConfigManager } from '../ConfigManager.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
-import { CONFIG_SCHEMA } from '@config/schemas.js';
 
 describe('ConfigManager', () => {
   let tempDir: string;
@@ -34,13 +33,6 @@ describe('ConfigManager', () => {
   });
 
   describe('initialization', () => {
-    it.each(['manual', 'auto', 'allow-all'] as const)('retains explicit %s over a conflicting legacy alias', async permission_mode => {
-      await fs.writeFile(configPath, JSON.stringify({ auto_confirm: true, permission_mode }));
-      configManager = new ConfigManager(configPath);
-      await configManager.initialize();
-      expect(configManager.getConfig().permission_mode).toBe(permission_mode);
-    });
-
     it('should initialize with default config when no file exists', async () => {
       configManager = new ConfigManager(configPath);
       await configManager.initialize();
@@ -87,6 +79,20 @@ describe('ConfigManager', () => {
       await expect(configManager.initialize()).rejects.toThrow(/config\.json cannot be read: .*It was left as it is/);
       await expect(configManager.setValue('model', 'other')).rejects.toThrow('cannot be read');
       expect(await fs.readFile(configPath, 'utf8')).toBe('invalid json{');
+    });
+
+    it.each([
+      ['a value of the wrong kind', { theme: 'solarized' }, /Theme must be one of/],
+      ['a number out of range', { model: 'mine', temperature: 9 }, /Temperature must be at most 2/],
+      ['a list', [], /does not hold an object/],
+    ])('neither guesses nor replaces %s', async (_what, contents, reason) => {
+      const saved = JSON.stringify(contents);
+      await fs.writeFile(configPath, saved);
+      configManager = new ConfigManager(configPath);
+
+      await expect(configManager.initialize()).rejects.toThrow(reason);
+      await expect(configManager.setValue('model', 'other')).rejects.toThrow('cannot be read');
+      expect(await fs.readFile(configPath, 'utf8')).toBe(saved);
     });
 
     it('keeps a key that this installation cannot decrypt until there is another', async () => {
@@ -187,8 +193,8 @@ describe('ConfigManager', () => {
     });
 
     it('should set valid boolean values', async () => {
-      await configManager.setValue('auto_confirm', true);
-      expect(configManager.getValue('permission_mode')).toBe('allow-all');
+      await configManager.setValue('parallel_tools', false);
+      expect(configManager.getValue('parallel_tools')).toBe(false);
     });
 
     it('encrypts and redacts provider credentials while preserving runtime access', async () => {
@@ -206,22 +212,6 @@ describe('ConfigManager', () => {
       expect(reloaded.getValue('api_key')).toBe('sk-test-secret-value');
     });
 
-    it('ignores retired reviewer credentials and preserves their encrypted representation', async () => {
-      await fs.writeFile(configPath, JSON.stringify({ reviewer_api_key: 'encrypted-legacy-value' }));
-      const restored = new ConfigManager(configPath);
-      await restored.initialize();
-      expect(restored.getConfig()).not.toHaveProperty('reviewer_api_key');
-      await restored.setValue('model', 'chat');
-      expect(JSON.parse(await fs.readFile(configPath, 'utf8')).reviewer_api_key).toBe('encrypted-legacy-value');
-    });
-
-    it('accepts legacy string command writes as canonical mode and rejects invalid aliases', async () => {
-      expect(await configManager.setFromString('auto_confirm=true')).toMatchObject({ key: 'permission_mode', newValue: 'allow-all' });
-      expect(await configManager.setFromString('auto_confirm=false')).toMatchObject({ key: 'permission_mode', newValue: 'manual' });
-      await expect(configManager.setFromString('auto_confirm=not-a-boolean')).rejects.toThrow('Invalid legacy');
-      expect(configManager.getConfig().permission_mode).toBe('manual');
-    });
-
     it('should reject invalid types', async () => {
       await expect(
         configManager.setValue('temperature', 'invalid' as any)
@@ -234,11 +224,11 @@ describe('ConfigManager', () => {
     });
 
     it('should coerce string booleans', async () => {
-      await configManager.setValue('auto_confirm', 'true' as any);
-      expect(configManager.getValue('permission_mode')).toBe('allow-all');
+      await configManager.setValue('parallel_tools', 'false' as any);
+      expect(configManager.getValue('parallel_tools')).toBe(false);
 
-      await configManager.setValue('auto_confirm', 'false' as any);
-      expect(configManager.getValue('permission_mode')).toBe('manual');
+      await configManager.setValue('parallel_tools', 'true' as any);
+      expect(configManager.getValue('parallel_tools')).toBe(true);
     });
   });
 
@@ -252,7 +242,7 @@ describe('ConfigManager', () => {
       await configManager.setValues({
         temperature: 0.7,
         model: 'multi-test',
-        auto_confirm: true,
+        permission_mode: 'allow-all',
       });
 
       expect(configManager.getValue('temperature')).toBe(0.7);
@@ -292,7 +282,7 @@ describe('ConfigManager', () => {
       await configManager.setValues({
         temperature: 0.9,
         model: 'custom-model',
-        auto_confirm: true,
+        permission_mode: 'allow-all',
       });
 
       // Reset
@@ -385,40 +375,16 @@ describe('ConfigManager', () => {
   });
 
   describe('unknown keys', () => {
-    it('should preserve user settings and unknown keys across a load/save cycle', async () => {
-      // A config written by a newer build: known settings plus a key this build
-      // does not recognize. Dropping the unknown key would silently destroy the
-      // user's setting, so it must survive the round trip.
-      const oldConfig = {
-        model: 'custom-model',
-        temperature: 0.7,
-        auto_confirm: true,
-        future_only_field: 'must-survive', // Unknown to this build
-      };
-
-      await fs.writeFile(configPath, JSON.stringify(oldConfig, null, 2));
-
+    it('are saved again as they were, whatever they are', async () => {
+      const unknown = { auto_confirm: true, schema_version: 7, later_setting: { nested: [1] } };
+      await fs.writeFile(configPath, JSON.stringify({ ...unknown, model: 'mine' }));
       configManager = new ConfigManager(configPath);
       await configManager.initialize();
+      expect(configManager.getConfig()).toEqual({ ...DEFAULT_CONFIG, model: 'mine' });
 
-      // Verify user settings are preserved in memory
-      expect(configManager.getValue('model')).toBe('custom-model');
-      expect(configManager.getValue('temperature')).toBe(0.7);
-      expect(configManager.getValue('permission_mode')).toBe('allow-all');
-
-      // Loading alone must not rewrite the file
-      expect(JSON.parse(await fs.readFile(configPath, 'utf-8'))).toEqual(oldConfig);
-
-      // A subsequent save keeps both the known settings and the unknown key
       await configManager.setValue('temperature', 0.4);
-
-      const savedConfig = JSON.parse(await fs.readFile(configPath, 'utf-8'));
-      expect(savedConfig.model).toBe('custom-model');
-      expect(savedConfig.temperature).toBe(0.4);
-      expect(savedConfig.permission_mode).toBe('allow-all');
-      expect(savedConfig.auto_confirm).toBeUndefined();
-      expect(savedConfig.future_only_field).toBe('must-survive');
-      expect(savedConfig.schema_version).toBe(CONFIG_SCHEMA.current);
+      expect(JSON.parse(await fs.readFile(configPath, 'utf-8'))).toEqual({ ...unknown, model: 'mine', temperature: 0.4 });
+      await expect(configManager.setFromString('auto_confirm=true')).rejects.toThrow('No setting "auto_confirm"');
     });
 
     it('should not reset config when defaults change', async () => {

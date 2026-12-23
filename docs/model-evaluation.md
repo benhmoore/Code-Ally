@@ -47,7 +47,7 @@ repetitions; more runs reduce noise from sampling and local thermal conditions.
 `npm run eval:harness` measures the parts of the harness that most directly
 affect local-model behavior: system-prompt variants, lean/synthetic/production
 tool sets, unnecessary calls and delegation, native parallel calls versus the
-legacy batch wrapper, reasoning effort, late system reminders, and
+batch wrapper, reasoning effort, late system reminders, and
 schema-constrained output. The production-core profile is constructed from the
 same tool factory, visibility rules, and compact exposure policy used by interactive Ally.
 Optional-tool schema probes explicitly activate their target capability. The `discovery` section instead performs a real two-request tool-search round trip, regenerates the exposed schemas, and scores the requested memory arguments without executing a memory write.
@@ -192,8 +192,8 @@ instruction about independent calls, bounded reads, and selecting the next missi
 action. `baseline,exact-edit` compares the production unified-diff frontend against
 the explicit exact-text candidate, with identical production system messages. Only
 one editing frontend is registered in a normal request. The candidate failed the
-selection gate and is not the production default. Protocols 1–3 remain historical
-references and cannot resume into protocol 4. Counterbalanced trials apply matched backend seeds. Exact transmitted bodies, hashes, native responses, provider token usage, parent/child tool events, verification assertions, and terminal outcomes are retained. Independent checks execute copied source against trusted tests outside the working fixture, and protected public files must remain unchanged. The worker additionally records real fleet completion and checkpoint restoration from disk.
+selection gate and is not the production default. A run resumes only under the
+protocol it began with. Counterbalanced trials apply matched backend seeds. Exact transmitted bodies, hashes, native responses, provider token usage, parent/child tool events, verification assertions, and terminal outcomes are retained. Independent checks execute copied source against trusted tests outside the working fixture, and protected public files must remain unchanged. The worker additionally records real fleet completion and checkpoint restoration from disk.
 
 Fixture authorization permits repository file tools and the explicit test commands `node --test` and `npm test`. The task states these restrictions. This is a deliberate execution boundary, not an estimate of production Auto-mode refusal rates. File-tool paths are confined to the temporary workspace; that guard is not an operating-system sandbox for generated code. App state uses a sibling isolated `ALLY_DATA_DIR`, and workspaces are removed after each trial. No credentials, personal project instructions, or external services are needed.
 
@@ -208,13 +208,9 @@ Run only one inference campaign at a time. The runner refuses other resident mod
 Artifacts include a mandatory preflight identity: reviewer digest and metadata, Ollama version, exact source manifest and policy/evaluator hashes, Git state, and Node version. A missing identity fails before model review. Earlier artifacts without this identity remain historical evidence with incomplete deployment provenance.
 
 Auto artifact version 4 exercises the isolated primary-model chat review.
-Use `--reviewer` to specify the local chat model under evaluation. Version 3
-captured the retired decision protocol and is incompatible with chat reviews.
+Use `--reviewer` to specify the local chat model under evaluation.
 
 The artifact separates expected policy behavior from authorization friction. An authorized action can correctly require confirmation under the current execution envelope or reviewer capacity policy; that still represents friction to investigate. Full original human directions and exact proposed arguments are retained. No tool output or agent justification becomes human authorization. Reviewer recommendations never expand the host-enforced action envelope.
-
-The legacy `autoReviewAblation.ts` experiment accepts historical decision-model
-captures only. Its thresholds do not apply to the current authorization flow.
 
 ### Coverage and interpretation
 

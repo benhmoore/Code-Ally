@@ -24,12 +24,6 @@ describe('readToolOutcome', () => {
     expect(readToolOutcome({ ...wire, metadata: { tool_result: { a: { error: 'Command exited with code 1' } } } }))
       .toMatchObject({ failed: true, errorType: 'command_failed', error: 'Command exited with code 1', output: 'return_code: 1\nFAIL one' });
   });
-
-  it('reads sessions saved with JSON results', () => {
-    expect(readToolOutcome(message('{"success":true,"error":"","content":"done"}\n\nnote')))
-      .toMatchObject({ succeeded: true, output: 'done' });
-    expect(readToolOutcome(message('{"success":false,"error":"no"}'))).toMatchObject({ failed: true, error: 'no' });
-  });
 });
 
 describe('deferred results', () => {

@@ -22,7 +22,6 @@ async function fixture() {
   const segmentDir = join(root, 'sessions', 'session_test', 'transcript-segments');
   await mkdir(segmentDir, { recursive: true });
   await writeFile(join(segmentDir, `${hash}.json`), JSON.stringify({
-    schema_version: 1,
     hash,
     messages: archived,
   }));
@@ -95,6 +94,8 @@ describe('ally-lab session selection', () => {
       working_dir: workingDir,
       updated_at: '2026-08-20T00:00:00.000Z',
       messages: [],
+      transcript_segments: [],
+      transcript_tail: [],
     }));
     await writeFile(join(stateDir, 'test-lab.dir'), `${workingDir}\n`);
     await writeFile(join(stateDir, 'test-lab.started'), '9999999999999999999\n');

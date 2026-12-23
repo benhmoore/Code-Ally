@@ -101,7 +101,7 @@ describe('selective Auto deterministic envelope', () => {
     expect((await classify('grep', { pattern: '.', glob: '**/.env*' })).kind).toBe('allow');
     expect((await classify('glob', { patterns: ['{../outside,source.ts}'] })).kind).toBe('ask');
     expect((await classify('glob', { patterns: ['{source.ts,/tmp/*}'] })).kind).toBe('ask');
-    expect((await classify('glob', { pattern: '../*' })).kind).toBe('ask');
+    expect((await classify('glob', { patterns: ['../*'] })).kind).toBe('ask');
   });
 
   it('does not let symlinks or missing descendants escape the workspace', async () => {

@@ -62,7 +62,7 @@ describe('describeGroup', () => {
     expect(describeGroup([
       call('grep-1', 'grep', { arguments: { pattern: 'ToolCall' } }),
       call('grep-2', 'grep', { arguments: { pattern: 'Conversation' } }),
-      call('glob-3', 'glob', { arguments: { pattern: '**/*.tsx' }, result: { success: true, error: '', total_matches: 12 } }),
+      call('glob-3', 'glob', { arguments: { patterns: ['**/*.tsx'] }, result: { success: true, error: '', total_matches: 12 } }),
       call('ls-4', 'ls', { arguments: { path: 'src/ui' } }),
       call('tree-5', 'tree', { arguments: { paths: ['src/ui', 'src/tools'] } }),
       call('read-6', 'read', { arguments: { file_path: 'src/ui/View.tsx' }, result: { success: true, error: '', files_read: 3, total_lines: 42 } }),
@@ -75,11 +75,11 @@ describe('describeGroup', () => {
 
   it('says what a search for files found, not what it was asked', () => {
     const glob = (id: string, total_matches?: number) => call(id, 'glob', {
-      arguments: { pattern: '**/*.ts' }, result: { success: true, error: '', ...(total_matches !== undefined && { total_matches }) },
+      arguments: { patterns: ['**/*.ts'] }, result: { success: true, error: '', ...(total_matches !== undefined && { total_matches }) },
     });
     expect(describeGroup([glob('a-1', 0), glob('b-2', 0)]).text).toBe('Looked for files (no matches)');
     expect(describeGroup([glob('a-1', 0), glob('b-2', 3)]).text).toBe('Looked for files (3 found)');
-    // Sessions from before the number was saved.
+    // One of them still runs.
     expect(describeGroup([glob('a-1'), glob('b-2', 3)]).text).toBe('Looked for files');
   });
 

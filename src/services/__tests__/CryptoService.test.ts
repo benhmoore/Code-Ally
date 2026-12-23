@@ -1,9 +1,7 @@
-import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ENCRYPTION_CONFIG } from '../../config/encryption.js';
 import { CRYPTO_SALTS, CryptoService } from '../CryptoService.js';
 
 describe('CryptoService', () => {
@@ -24,22 +22,10 @@ describe('CryptoService', () => {
     expect(crypto.decrypt(crypto.encrypt('secret-value'))).toBe('secret-value');
   });
 
-  it('rejects ciphertext made with the removed username-derived key', () => {
-    const iv = randomBytes(ENCRYPTION_CONFIG.IV_LENGTH);
-    const legacyMaterial = process.env.USER || process.env.USERNAME || 'ally-default';
-    const legacyKey = scryptSync(
-      legacyMaterial,
-      Buffer.from(CRYPTO_SALTS.CONFIG),
-      ENCRYPTION_CONFIG.KEY_LENGTH
-    );
-    const cipher = createCipheriv(ENCRYPTION_CONFIG.ALGORITHM, legacyKey, iv);
-    const ciphertext = cipher.update('legacy-secret', 'utf8', 'hex') + cipher.final('hex');
-    const encrypted = [iv.toString('hex'), cipher.getAuthTag().toString('hex'), ciphertext].join(
-      ENCRYPTION_CONFIG.SEPARATOR
-    );
-
-    const crypto = new CryptoService({ salt: CRYPTO_SALTS.CONFIG, keyPath });
-    expect(() => crypto.decrypt(encrypted)).toThrow();
+  it('rejects what another installation encrypted', () => {
+    const [mine, other] = [keyPath, join(testDirectory, '.other-key')]
+      .map(path => new CryptoService({ salt: CRYPTO_SALTS.CONFIG, keyPath: path })) as [CryptoService, CryptoService];
+    expect(() => mine.decrypt(other.encrypt('secret-value'))).toThrow();
   });
 
   it('rejects a corrupt installation key instead of silently replacing it', async () => {

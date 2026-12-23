@@ -102,8 +102,7 @@ function trailingOf(call: ToolCallState, executionMs: number, open: boolean): Tr
       items.push({ text: `${GLYPHS.added}${changed.added} ${GLYPHS.removed}${changed.removed}`, roles: ['success', 'danger'] });
     }
   }
-  // Older sessions do not know how long an agent worked, only that it was started.
-  if ((call.toolName !== 'agent' || call.task) && executionMs >= SHOW_TIME_AFTER_MS) items.push({ text: formatDuration(executionMs) });
+  if (executionMs >= SHOW_TIME_AFTER_MS) items.push({ text: formatDuration(executionMs) });
   return items;
 }
 

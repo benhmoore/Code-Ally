@@ -5,6 +5,7 @@ import { render } from './helpers/keys.js';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Message, ToolCallState } from '@shared/index.js';
 import { ActivityStream } from '@services/ActivityStream.js';
+import { deferredResultContent } from '@agent/deferredResults.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { ConversationView } from '../ConversationView.js';
 import { MessageDisplay } from '../MessageDisplay.js';
@@ -190,8 +191,8 @@ describe('ConversationView terminal stability', () => {
       { role: 'assistant', content: '', thinking: 'repeat', timestamp: 2, thinkingStartTime: 1, thinkingEndTime: 2001 },
       { role: 'assistant', content: '', thinking: 'untimed', timestamp: 3 },
       { role: 'assistant', content: 'Checking files.', thinking: 'next', timestamp: 4, thinkingStartTime: 8001, thinkingEndTime: 9001 },
-      { role: 'user', content: 'Deferred tool result for write\n<system-reminder>internal</system-reminder>',
-        metadata: { backgroundTaskResult: true }, timestamp: 5 },
+      { role: 'user', content: deferredResultContent('write', 'edit', 'internal'),
+        metadata: { backgroundTaskResult: true, tool_status: { edit: 'success' } }, timestamp: 5 },
     ];
     const calls: ToolCallState[] = [
       { id: 'edit', toolName: 'apply-patch', status: 'success', startTime: 3.5, arguments: {},
@@ -221,14 +222,14 @@ describe('ConversationView terminal stability', () => {
     expect(frame()).toContain('−1');
     expect(frame()).not.toMatch(/File check|Missing import|unread lines/);
     expect(frame()).not.toContain('Run verification');
-    expect(frame()).not.toMatch(/raw stdout|custom-first|before|after|internal|Deferred tool/);
+    expect(frame()).not.toMatch(/raw stdout|custom-first|before|after|internal|deferred-tool/);
     instance.rerender(view(true));
     await vi.waitFor(() => expect(frame()).toContain('custom-first'));
     expect(frame()).toContain('last output line');
     expect(frame()).toContain('before');
     expect(frame()).toContain('Missing import');
     expect(frame()).toContain('unread lines');
-    expect(frame()).not.toMatch(/internal|Deferred tool/);
+    expect(frame()).not.toMatch(/internal|deferred-tool/);
     instance.rerender(view(false));
     await vi.waitFor(() => expect(frame()).toContain('loaded 2 tools'));
     expect(frame()).not.toMatch(/raw stdout|last output line|custom-first|before|unread lines/);

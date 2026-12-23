@@ -17,10 +17,9 @@ import { isPersistentMessage, persistentMessage, persistentMessages } from '../u
 import { logger } from '../services/Logger.js';
 import { SYSTEM_REMINDER } from '../config/constants.js';
 import { createToolResultMessage } from '../llm/FunctionCalling.js';
-import { readToolOutcome } from '../utils/toolOutcome.js';
 import { isMarkRecord, markRecord } from '../utils/conversationMarks.js';
 import { reconcileToolCallPairs } from '../utils/conversationRecovery.js';
-import type { ConversationCheckpointV1, ProviderCheckpointState } from './compaction/types.js';
+import type { ConversationCheckpoint, ProviderCheckpointState } from './compaction/types.js';
 
 /** Detached durable append records from one conversation branch. */
 export interface TranscriptAppendSnapshot {
@@ -37,7 +36,7 @@ export interface ConversationManagerConfig {
   initialTranscript?: Message[];
   /** Canonical originals for active messages whose model-facing payloads were evicted. */
   initialCanonicalMessages?: Message[];
-  initialCheckpoint?: ConversationCheckpointV1;
+  initialCheckpoint?: ConversationCheckpoint;
   initialProviderState?: ProviderCheckpointState;
 }
 
@@ -107,7 +106,7 @@ export class ConversationManager {
     this.transcriptOutbox.clear();
   }
 
-  private checkpoint: ConversationCheckpointV1 | null = null;
+  private checkpoint: ConversationCheckpoint | null = null;
   private providerState: ProviderCheckpointState = { kind: 'chat' };
 
   /** Index mapping tool_call_id to tool result message for O(1) lookup */
@@ -288,7 +287,7 @@ export class ConversationManager {
       : resolved as Message[];
   }
 
-  getCheckpoint(): ConversationCheckpointV1 | null {
+  getCheckpoint(): ConversationCheckpoint | null {
     return this.checkpoint ? structuredClone(this.checkpoint) : null;
   }
 
@@ -301,7 +300,7 @@ export class ConversationManager {
     return this.checkpoint?.id;
   }
 
-  setCheckpoint(checkpoint: ConversationCheckpointV1 | null): void {
+  setCheckpoint(checkpoint: ConversationCheckpoint | null): void {
     this.checkpoint = checkpoint ? structuredClone(checkpoint) : null;
   }
 
@@ -316,7 +315,7 @@ export class ConversationManager {
   /**
    * Set messages (replaces entire conversation)
    *
-   * Used when replacing the entire conversation branch (clear, rewind, legacy load).
+   * Used when replacing the entire conversation branch (clear, rewind, load).
    * Ensures all messages have IDs.
    *
    * @param messages - New message array to replace current messages
@@ -354,7 +353,7 @@ export class ConversationManager {
   loadConversation(
     activeMessages: readonly Message[],
     transcript: readonly Message[],
-    checkpoint: ConversationCheckpointV1 | null = null,
+    checkpoint: ConversationCheckpoint | null = null,
     providerState: ProviderCheckpointState = checkpoint?.providerState ?? { kind: 'chat' },
     canonicalMessages: readonly Message[] = [],
   ): void {
@@ -772,74 +771,6 @@ export class ConversationManager {
       removed_ids: removedIds,
       not_found_ids: notFoundIds,
     };
-  }
-
-  /**
-   * Check if a file has been successfully read in the conversation
-   *
-   * Searches through conversation history to find 'read' tool calls that include
-   * the specified file path, then verifies if any of those reads completed successfully
-   * by checking the corresponding tool result messages.
-   *
-   * This is useful for determining if a file's contents are already in conversation
-   * context, allowing downstream code to avoid redundant reads or handle file state.
-   *
-   * @param filePath - Absolute path to the file to check
-   * @returns True if the file has been successfully read at least once, false otherwise
-   */
-  hasSuccessfulReadFor(filePath: string): boolean {
-    // Find all assistant messages with tool_calls
-    for (const message of this.messages) {
-      if (message.role !== 'assistant' || !message.tool_calls) {
-        continue;
-      }
-
-      // Look for 'read' tool calls that include the target file path
-      for (const toolCall of message.tool_calls) {
-        if (toolCall.function.name !== 'read') {
-          continue;
-        }
-
-        // Extract file_paths from tool call arguments
-        // Handle both array and single file_path formats
-        const args = toolCall.function.arguments;
-        let filePaths: string[] = [];
-
-        if (args.file_paths) {
-          filePaths = Array.isArray(args.file_paths) ? args.file_paths : [args.file_paths];
-        } else if (args.file_path) {
-          filePaths = Array.isArray(args.file_path) ? args.file_path : [args.file_path];
-        }
-
-        // Check if target file is in this read call
-        if (!filePaths.includes(filePath)) {
-          continue;
-        }
-
-        // Get the corresponding tool result message from index (O(1) lookup)
-        const toolResult = this.toolResultIndex.get(toolCall.id);
-
-        if (!toolResult) {
-          logger.debug(
-            '[CONVERSATION_MANAGER]',
-            this.instanceId,
-            'hasSuccessfulReadFor: No tool result found for tool_call_id',
-            toolCall.id
-          );
-          continue;
-        }
-
-        if (readToolOutcome(toolResult).succeeded) return true;
-      }
-    }
-
-    logger.debug(
-      '[CONVERSATION_MANAGER]',
-      this.instanceId,
-      'hasSuccessfulReadFor: No successful read found for',
-      filePath
-    );
-    return false;
   }
 
   /**

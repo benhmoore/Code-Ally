@@ -2,11 +2,8 @@ import type { Message } from '../../types/index.js';
 
 export type CompactionTrigger = 'automatic' | 'manual' | 'recovery' | 'model-switch';
 export type CompactionPhase = 'pre-turn' | 'mid-turn' | 'post-turn' | 'manual' | 'resume';
-/**
- * `provider-native` checkpoints carry provider-owned compaction state.
- * `openai-native` is the pre-generalization spelling, still read from saved sessions.
- */
-export type CompactionStrategy = 'local-structured' | 'local-extractive' | 'provider-native' | 'openai-native';
+/** `provider-native` checkpoints carry provider-owned compaction state. */
+export type CompactionStrategy = 'local-structured' | 'local-extractive' | 'provider-native';
 export type CheckpointPortability = 'model-validated' | 'extractive';
 
 export interface SemanticFact {
@@ -34,12 +31,11 @@ export interface ArtifactReference {
 }
 
 /** Portable, provider-neutral task state carried across context windows. */
-export interface SemanticCheckpointStateV1 {
-  schemaVersion: 1;
+export interface SemanticCheckpointState {
   objective: SemanticFact | null;
   currentRequest: SemanticFact | null;
-  /** Exact user directions in chronological order. Absent in older v1 checkpoints. */
-  userDirections?: SemanticFact[];
+  /** Exact user directions in chronological order. */
+  userDirections: SemanticFact[];
   userConstraints: SemanticFact[];
   decisions: SemanticDecision[];
   completedWork: SemanticFact[];
@@ -95,8 +91,7 @@ export type ProviderCheckpointState =
  * A committed handoff between context windows. This is persisted independently
  * from wire messages so regenerated system prompts can never erase it.
  */
-export interface ConversationCheckpointV1 {
-  schemaVersion: 1;
+export interface ConversationCheckpoint {
   id: string;
   parentId?: string;
   generation: number;
@@ -114,7 +109,7 @@ export interface ConversationCheckpointV1 {
     digest: string;
   };
   retainedMessageIds: string[];
-  semanticState: SemanticCheckpointStateV1;
+  semanticState: SemanticCheckpointState;
   providerState: ProviderCheckpointState;
   replacementMessages: Message[];
   budget: CompactionBudgetMetrics;
@@ -122,9 +117,8 @@ export interface ConversationCheckpointV1 {
   degradedReason?: string;
 }
 
-export function emptySemanticCheckpoint(): SemanticCheckpointStateV1 {
+export function emptySemanticCheckpoint(): SemanticCheckpointState {
   return {
-    schemaVersion: 1,
     objective: null,
     currentRequest: null,
     userDirections: [],

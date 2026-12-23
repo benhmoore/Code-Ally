@@ -178,32 +178,6 @@ describe('OllamaClient', () => {
       expect(result.tool_calls![0].function.arguments).toEqual({ command: 'ls -la' });
     });
 
-    it('should convert legacy function_call to tool_calls', async () => {
-      const mockResponse = {
-        message: {
-          role: 'assistant',
-          content: '',
-          function_call: {
-            name: 'bash',
-            arguments: '{"command": "ls -la"}',
-          },
-        },
-      };
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockResponse,
-      });
-
-      const messages: Message[] = [{ role: 'user', content: 'List files' }];
-
-      const result = await client.send(messages, { stream: false, signal: new AbortController().signal });
-
-      expect(result.tool_calls).toBeDefined();
-      expect(result.tool_calls).toHaveLength(1);
-      expect(result.tool_calls![0].function.name).toBe('bash');
-    });
-
     it('should include function definitions in request', async () => {
       const mockResponse = {
         message: {

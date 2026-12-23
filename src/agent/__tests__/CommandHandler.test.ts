@@ -12,24 +12,11 @@ describe('running a command', () => {
   it.each([
     ['/moddel', 'Unknown command /moddel. Did you mean /model?'],
     ['/config sett x=1', '/config has no action "sett". Did you mean /config set?'],
+    ['/task', 'Unknown command /task. Use /help to see them all.'],
+    ['/focus src', 'Unknown command /focus. Use /help to see them all.'],
     ['/quux', 'Unknown command /quux. Use /help to see them all.'],
     ['/exit now', '/exit takes no arguments'],
   ])('answers %s with what was meant', async (input, message) => {
-    expect(await commandSession().run(input)).toEqual({ kind: 'error', message });
-  });
-
-  it.each([
-    ['/task', '/task was renamed to /processes'],
-    ['/task kill 1', '/task kill was renamed to /processes stop'],
-    ['/init', '/init was renamed to /config setup'],
-    ['/add-dir ../x', '/add-dir was renamed to /dirs add'],
-    ['/memory forget idea', '/memory forget was renamed to /memory remove'],
-    ['/prompt list', '/prompt was removed. The prompts you saved are still in the data folder.'],
-    ['/schedule run t1', '/schedule was removed. Use the scheduler of your system with ally --once.'],
-    ['/focus src', '/focus was removed. Say in your message which folder to work in.'],
-    ['/marketplace install tool', '/marketplace was removed. Skills, hooks and MCP servers of your own still work without a plugin.'],
-    ['/history', '/history was removed. Scroll the conversation to read it.'],
-  ])('says where %s went', async (input, message) => {
     expect(await commandSession().run(input)).toEqual({ kind: 'error', message });
   });
 

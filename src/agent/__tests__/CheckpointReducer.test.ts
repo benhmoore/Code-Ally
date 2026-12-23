@@ -7,23 +7,30 @@ import {
   renderCheckpointForModel,
   restoreCheckpointDiagnostics,
 } from '../compaction/CheckpointReducer.js';
-import { emptySemanticCheckpoint, type SemanticCheckpointStateV1 } from '../compaction/types.js';
-import type { Message } from '../../types/index.js';
+import { emptySemanticCheckpoint, type SemanticCheckpointState } from '../compaction/types.js';
+import type { Message, ToolResult } from '../../types/index.js';
+import { createToolResultMessage } from '../../llm/FunctionCalling.js';
+import { displayRecord } from '../../utils/toolResultContent.js';
+import { deferredResultContent } from '../deferredResults.js';
 import { proposalFromState } from './checkpointFixtures.js';
 
-function toolResult(overrides: Partial<Message> & { id: string; content: string }): Message {
+type ToolMessage = Partial<Message> & { id: string };
+
+/** A tool message with the given text, or as Ally records the given result. */
+function toolResult({ result, ...overrides }: ToolMessage & ({ content: string; result?: never } | { result: ToolResult })): Message {
+  const name = overrides.name ?? 'read';
+  const id = overrides.tool_call_id ?? `call-${overrides.id}`;
   return {
     role: 'tool',
-    name: 'read',
-    tool_call_id: `call-${overrides.id}`,
+    name,
+    tool_call_id: id,
     timestamp: 1,
+    ...(result && {
+      ...createToolResultMessage(id, name, result, !result.success, result.error_type),
+      metadata: { tool_status: { [id]: result.success ? 'success' : 'error' }, tool_result: { [id]: displayRecord(result) } },
+    }),
     ...overrides,
   } as Message;
-}
-
-/** Content shaped exactly like FunctionCalling.createToolResultMessage output. */
-function envelopeContent(callId: string, payload: Record<string, unknown>): string {
-  return `[Tool Call ID: ${callId}]\n${JSON.stringify(payload, null, 2)}`;
 }
 
 describe('checkpoint diagnostic provenance', () => {
@@ -104,16 +111,6 @@ describe('extractSemanticCheckpoint', () => {
     expect(state.currentRequest?.text).toBe('Original request.');
   });
 
-  it('reads legacy v1 checkpoints without an archive and retains their exact authoritative requests', () => {
-    const legacy = emptySemanticCheckpoint();
-    delete legacy.userDirections;
-    legacy.objective = { text: 'Original objective', sourceMessageIds: ['old-first'] };
-    legacy.currentRequest = { text: 'Prior steering', sourceMessageIds: ['old-last'] };
-    const state = extractSemanticCheckpoint([{ id: 'new', role: 'user', content: 'Newest steering' }], legacy);
-    expect(state.userDirections?.map(item => item.text)).toEqual(['Original objective', 'Prior steering', 'Newest steering']);
-    expect(legacy.userDirections).toBeUndefined();
-  });
-
   it('fails explicitly instead of dropping directions at the durable retention bound', () => {
     const previous = emptySemanticCheckpoint();
     previous.userDirections = [{ text: 'x'.repeat(1000000), sourceMessageIds: ['prior'] }];
@@ -162,19 +159,19 @@ describe('extractSemanticCheckpoint', () => {
     expect(state.durableFacts).toEqual([{ text: report, sourceMessageIds: ['bg1'] }]);
   });
 
-  it('does not classify successful tool envelopes as blockers despite the empty error field', () => {
+  it('does not classify a successful result as a blocker despite its empty error field', () => {
     const messages: Message[] = [
       { id: 'u1', role: 'user', content: 'Build the app.', timestamp: 1 },
       toolResult({
         id: 't1',
         name: 'read',
-        content: envelopeContent('call-t1', {
+        result: {
           success: true,
           error: '',
           content: '=== /repo/src/World.js ===\n[188 lines]\n     1\texport default class World {}',
           files_read: 1,
           total_lines: 188,
-        }),
+        },
       }),
     ];
 
@@ -187,10 +184,10 @@ describe('extractSemanticCheckpoint', () => {
   it('retains a failing assertion after a long build log without todo validation noise', () => {
     const state = extractSemanticCheckpoint([
       toolResult({ id: 'todo', name: 'todo', is_error: true, content: 'invalid status' }),
-      toolResult({ id: 'test', name: 'bash', content: envelopeContent('test', {
+      toolResult({ id: 'test', name: 'bash', result: {
         success: false, error_type: 'command_failed', error: 'Command exited with code 1',
         content: 'building\n'.repeat(300) + 'AssertionError: expected 8472 to be below 8200',
-      }) }),
+      } }),
     ]);
     expect(state.blockers).toHaveLength(1);
     expect(state.blockers[0]?.text).toContain('expected 8472 to be below 8200');
@@ -201,8 +198,8 @@ describe('extractSemanticCheckpoint', () => {
     const state = extractSemanticCheckpoint([
       { id: 'a', role: 'assistant', content: intent },
       { id: 'v', role: 'user', content: 'Image analysis failed', metadata: { backgroundTaskResult: true, visionObservation: true } },
-      { id: 'd', role: 'user', content: 'Deferred tool result for bash (z).\n{}', metadata: { backgroundTaskResult: true } },
-      toolResult({ id: 'm', name: 'bash', content: envelopeContent('m', { success: true, content: 'machine: 8472 tris' }) }),
+      { id: 'd', role: 'user', content: deferredResultContent('bash', 'z', '{}'), metadata: { backgroundTaskResult: true } },
+      toolResult({ id: 'm', name: 'bash', result: { success: true, content: 'machine: 8472 tris' } }),
     ]);
     expect(state.durableFacts).toEqual([]);
     expect(state.activeWork[0]?.text).toContain(intent);
@@ -210,47 +207,16 @@ describe('extractSemanticCheckpoint', () => {
     expect(state.completedWork[0]?.text).toContain('8472 tris');
   });
 
-  it('summarizes envelopes that carry a trailing system-reminder block', () => {
-    // Observed in a live 16k run: the harness appends turn guidance after the
-    // JSON envelope, so a whole-payload parse fails and both the raw envelope
-    // and the reminder text get embedded verbatim into checkpoint facts.
-    const messages: Message[] = [toolResult({
-      id: 't1',
-      name: 'write',
-      content: `[Tool Call ID: call-t1]\n${JSON.stringify({
-        success: true,
-        error: '',
-        content: 'Created new file /repo/src/config.js (903 bytes)',
-        file_path: '/repo/src/config.js',
-        file_check: { checker: 'javascript', passed: true },
-      })}\n\n<system-reminder>\nStay on task. Use todo-write to update status.\n</system-reminder>`,
-    })];
+  it('summarizes a result without the reminder that follows it', () => {
+    const written = toolResult({ id: 't1', name: 'write', result: {
+      success: true, error: '', content: 'Created new file /repo/src/config.js (903 bytes)',
+    } });
+    const failed = toolResult({ id: 't2', name: 'bash', result: { success: false, error: 'command exited with status 1' } });
+    const reminder = '\n\n<system-reminder>\nStay on task. Use todo-write to update status.\n</system-reminder>';
+    const state = extractSemanticCheckpoint([written, failed].map(message => ({ ...message, content: message.content + reminder })));
 
-    const state = extractSemanticCheckpoint(messages);
-
-    expect(state.blockers).toHaveLength(0);
-    const summary = state.completedWork[0]!.text;
-    expect(summary).toBe('write: Created new file /repo/src/config.js (903 bytes)');
-    expect(summary).not.toContain('system-reminder');
-    expect(summary).not.toContain('"success"');
-  });
-
-  it('detects envelope failure even when a system-reminder follows it', () => {
-    const messages: Message[] = [toolResult({
-      id: 't1',
-      name: 'bash',
-      content: `[Tool Call ID: call-t1]\n${JSON.stringify({
-        success: false,
-        error: 'command exited with status 1',
-        content: '',
-      })}\n\n<system-reminder>Stay on task.</system-reminder>`,
-    })];
-
-    const state = extractSemanticCheckpoint(messages);
-
-    expect(state.completedWork).toHaveLength(0);
-    expect(state.blockers).toHaveLength(1);
-    expect(state.blockers[0]!.exactError).toContain('exited with status 1');
+    expect(state.completedWork.map(({ text }) => text)).toEqual(['write: Created new file /repo/src/config.js (903 bytes)']);
+    expect(state.blockers.map(({ exactError }) => exactError)).toEqual(['command exited with status 1']);
   });
 
   it('preserves significant whitespace in literal error evidence', () => {
@@ -258,7 +224,7 @@ describe('extractSemanticCheckpoint', () => {
     const preserved = extractSemanticCheckpoint([toolResult({
       id: 'literal-error',
       name: 'apply-patch',
-      content: envelopeContent('literal-error-call', { success: false, error: exactError }),
+      result: { success: false, error: exactError },
     })]);
     expect(preserved.blockers[0]!.exactError).toBe(exactError);
     const carried = extractSemanticCheckpoint([], preserved);
@@ -276,11 +242,11 @@ describe('extractSemanticCheckpoint', () => {
       toolResult({
         id: 't2',
         name: 'bash',
-        content: envelopeContent('call-t2', {
+        result: {
           success: false,
           error: 'command exited with status 1',
           content: '',
-        }),
+        },
       }),
     ];
 
@@ -377,9 +343,9 @@ describe('extractSemanticCheckpoint', () => {
       } }],
     }, toolResult({
       id: 't1', tool_call_id: 'call-curl', name: 'bash',
-      content: envelopeContent('call-curl', {
+      result: {
         success: true, error: '', output: '<!DOCTYPE html><html><body>…</body></html>',
-      }),
+      },
     })]);
 
     expect(state.completedWork.map(item => item.text)).toEqual(['bash `curl -s http://localhost:5173/` succeeded']);
@@ -392,9 +358,9 @@ describe('extractSemanticCheckpoint', () => {
     });
     const result = (id: string, success: boolean): Message => toolResult({
       id: `r-${id}`, tool_call_id: id, name: 'bash',
-      content: envelopeContent(id, success
+      result: success
         ? { success: true, error: '' }
-        : { success: false, error: 'Command exited with code 128' }),
+        : { success: false, error: 'Command exited with code 128' },
     });
 
     const failed = extractSemanticCheckpoint([
@@ -423,7 +389,7 @@ describe('extractSemanticCheckpoint', () => {
     const messages = [call];
     if (success !== undefined) messages.push(toolResult({
       id: 'outcome', tool_call_id: 'patch-call', name: 'apply-patch',
-      content: envelopeContent('patch-call', { success, error: success ? '' : 'No hunks applied' }),
+      result: { success, error: success ? '' : 'No hunks applied' },
     }));
     const state = extractSemanticCheckpoint(messages);
     expect(state.artifacts[0]!.operation).toBe(success ? 'modified' : 'referenced');
@@ -452,7 +418,7 @@ describe('extractSemanticCheckpoint', () => {
 
     for (const callId of ['call-js', 'call-py']) messages.push(toolResult({
       id: `result-${callId}`, tool_call_id: callId, name: 'write',
-      content: envelopeContent(callId, { success: true }),
+      result: { success: true },
     }));
     const state = extractSemanticCheckpoint(messages);
     const world = state.artifacts.find(artifact => artifact.path === '/repo/world.ts')!;
@@ -521,7 +487,6 @@ describe('parseCheckpointProposal', () => {
 
   it('salvages valid evidence when an independent array bucket is malformed', () => {
     const raw = JSON.stringify(proposalFromState({
-      schemaVersion: 1,
       objective: { text: 'Build the project.', sourceMessageIds: ['u1'] },
       currentRequest: { text: 'Continue implementation.', sourceMessageIds: ['u1'] },
       userConstraints: [],
@@ -637,7 +602,7 @@ describe('mergeSemanticCheckpoint', () => {
 describe('fitSemanticCheckpointToTokenBudget', () => {
   const estimate = (text: string) => Math.ceil(text.length / 4);
 
-  function crowdedState(): SemanticCheckpointStateV1 {
+  function crowdedState(): SemanticCheckpointState {
     const state = emptySemanticCheckpoint();
     state.completedWork = Array.from({ length: 12 }, (_, index) => ({
       text: `completed step ${index}: ${'detail '.repeat(40)}`,

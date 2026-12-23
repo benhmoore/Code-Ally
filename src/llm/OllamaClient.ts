@@ -3,7 +3,7 @@
  *
  * Handles communication with Ollama's chat API, including:
  * - Streaming and non-streaming responses
- * - Function calling (both legacy and modern formats)
+ * - Function calling
  * - Tool call validation and repair
  * - Infinite retry with capped exponential backoff (network errors, HTTP 500/503, JSON errors, stream timeouts)
  * - Backoff capped at 60 seconds, timeout capped at 10 minutes
@@ -44,7 +44,7 @@ interface OllamaPayload {
   format?: Record<string, unknown>;
   /**
    * Model unload timing. Ollama reads keep_alive as a TOP-LEVEL field of
-   * /api/chat — placing it under `options` (as earlier versions did) silently
+   * /api/chat — placing it under `options` silently
    * has no effect.
    */
   keep_alive?: number;
@@ -853,39 +853,9 @@ export class OllamaClient extends ModelClient {
       response.tool_calls = message.tool_calls;
     }
 
-    // Convert legacy function_call to tool_calls
-    if (message.function_call && !message.tool_calls) {
-      this.convertFunctionCallToToolCalls(response, message.function_call);
-    }
-
     const usage = extractOllamaUsage(data);
     if (usage) response.usage = usage;
 
     return response;
-  }
-
-  /**
-   * Convert legacy function_call format to modern tool_calls format
-   */
-  private convertFunctionCallToToolCalls(response: LLMResponse, functionCall: any): void {
-    try {
-      const args =
-        typeof functionCall.arguments === 'string'
-          ? JSON.parse(functionCall.arguments)
-          : functionCall.arguments;
-
-      response.tool_calls = [
-        {
-          id: `function-${Date.now()}`,
-          type: 'function',
-          function: {
-            name: functionCall.name,
-            arguments: args,
-          },
-        },
-      ];
-    } catch (error) {
-      logger.warn('Failed to convert function_call to tool_calls:', error);
-    }
   }
 }

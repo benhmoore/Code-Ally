@@ -1,12 +1,12 @@
 import type { Message } from '../types/index.js';
-import type { ConversationCheckpointV1, ProviderCheckpointState } from '../agent/compaction/types.js';
+import type { ConversationCheckpoint, ProviderCheckpointState } from '../agent/compaction/types.js';
 import type { ConversationViewStore, ConversationViewSnapshot } from './ConversationViewStore.js';
 import type { ConversationInputQueue, PendingConversationInput } from './ConversationInputQueue.js';
 
 export interface SessionResumeState {
   messages: Message[];
   transcript?: Message[];
-  checkpoint?: ConversationCheckpointV1 | null;
+  checkpoint?: ConversationCheckpoint | null;
   providerState?: ProviderCheckpointState;
   canonicalMessages?: Message[];
 }

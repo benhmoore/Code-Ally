@@ -25,9 +25,9 @@ import {
 import type {
   CompactionPhase,
   CompactionTrigger,
-  ConversationCheckpointV1,
+  ConversationCheckpoint,
   ProviderCheckpointState,
-  SemanticCheckpointStateV1,
+  SemanticCheckpointState,
 } from './compaction/types.js';
 import type { ToolArgumentCompactionPolicy } from '../tools/BaseTool.js';
 
@@ -86,7 +86,7 @@ export interface CompactionOptions {
 }
 
 export interface AppliedCompactionResult {
-  checkpoint: ConversationCheckpointV1;
+  checkpoint: ConversationCheckpoint;
   compactedMessages: Message[];
   oldContextUsage: number;
   newContextUsage: number;
@@ -97,7 +97,7 @@ export interface AppliedCompactionResult {
 }
 
 interface Candidate {
-  checkpoint: ConversationCheckpointV1;
+  checkpoint: ConversationCheckpoint;
   replacement: Message[];
   sourceMessages: Message[];
 }
@@ -121,7 +121,7 @@ export interface CompactionDebugState {
 
 export type CheckpointCommitter = (
   messages: readonly Message[],
-  checkpoint: ConversationCheckpointV1,
+  checkpoint: ConversationCheckpoint,
 ) => Promise<boolean>;
 
 /**
@@ -596,7 +596,7 @@ export class ConversationCompactor {
     };
     const replacement = [...candidate.replacement];
     replacement[checkpointIndex] = checkpointMessage;
-    const checkpoint: ConversationCheckpointV1 = {
+    const checkpoint: ConversationCheckpoint = {
       ...candidate.checkpoint,
       // Fitting changes the model view, not the knowledge carried to the next
       // checkpoint generation.
@@ -607,7 +607,7 @@ export class ConversationCompactor {
 
   private async commitWithRetry(
     messages: readonly Message[],
-    checkpoint: ConversationCheckpointV1,
+    checkpoint: ConversationCheckpoint,
     signal: AbortSignal,
   ): Promise<boolean> {
     for (let attempt = 0; attempt < CHECKPOINT_COMMIT_DELAYS_MS.length; attempt++) {
@@ -657,8 +657,8 @@ export class ConversationCompactor {
       ? this.collectSemanticSourceIds(previous.semanticState)
       : [];
     const validSourceIds = [...new Set([...previousSemanticIds, ...deltaIds])];
-    let portability: ConversationCheckpointV1['portability'] = 'model-validated';
-    let semanticState: SemanticCheckpointStateV1;
+    let portability: ConversationCheckpoint['portability'] = 'model-validated';
+    let semanticState: SemanticCheckpointState;
     let degradedReason: string | undefined;
     // Deterministic extraction is the invariant floor, not merely an error
     // fallback. A schema-valid reducer response may still omit the objective or
@@ -706,7 +706,7 @@ export class ConversationCompactor {
     }
 
     let providerState: ProviderCheckpointState = { kind: 'chat' };
-    let strategy: ConversationCheckpointV1['strategy'] = portability === 'model-validated'
+    let strategy: ConversationCheckpoint['strategy'] = portability === 'model-validated'
       ? 'local-structured'
       : 'local-extractive';
     if (options.providerStateOverride && options.providerStateOverride.kind !== 'chat') {
@@ -761,8 +761,7 @@ export class ConversationCompactor {
       throw new Error('Compaction source messages are missing from the canonical active window.');
     }
 
-    const checkpoint: ConversationCheckpointV1 = {
-      schemaVersion: 1,
+    const checkpoint: ConversationCheckpoint = {
       id: checkpointId,
       ...(previous ? { parentId: previous.id } : {}),
       generation,
@@ -776,8 +775,7 @@ export class ConversationCompactor {
       source: {
         firstMessageId: previous?.source.firstMessageId ?? deltaIds[0]!,
         lastMessageId: deltaIds.at(-1)!,
-        // This field is retained for schema compatibility but is deliberately
-        // per-generation, not cumulative. Semantic provenance is carried by the
+        // Per generation, not cumulative. Semantic provenance is carried by the
         // checkpoint itself and validated separately.
         messageIds: deltaIds,
         digest: checkpointSourceDigest(canonicalSource),
@@ -847,12 +845,12 @@ export class ConversationCompactor {
 
   private async reduceStructured(
     delta: readonly Message[],
-    previous: SemanticCheckpointStateV1 | null,
+    previous: SemanticCheckpointState | null,
     validSourceIds: readonly string[],
     focus: string | undefined,
     signal: AbortSignal,
     modelMaxOutput?: number,
-  ): Promise<SemanticCheckpointStateV1> {
+  ): Promise<SemanticCheckpointState> {
     const maxTokens = Math.max(1000, Math.floor(this.tokenManager.getContextSize() * MAX_REDUCER_INPUT_RATIO));
     const chunks: Message[][] = [];
     let chunk: Message[] = [];
@@ -997,14 +995,14 @@ export class ConversationCompactor {
     return state;
   }
 
-  private collectSemanticSourceIds(state: SemanticCheckpointStateV1): string[] {
+  private collectSemanticSourceIds(state: SemanticCheckpointState): string[] {
     const ids = new Set<string>();
     const add = (items: readonly { sourceMessageIds: string[] }[]) => {
       for (const item of items) for (const id of item.sourceMessageIds) ids.add(id);
     };
     if (state.objective) add([state.objective]);
     if (state.currentRequest) add([state.currentRequest]);
-    add(state.userDirections ?? []);
+    add(state.userDirections);
     add(state.userConstraints);
     add(state.decisions);
     add(state.completedWork);

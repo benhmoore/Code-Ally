@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CompletionProvider } from '@services/CompletionProvider.js';
 import { createCommandRegistry } from '../builtInCommands.js';
 import { parseArgs, usageOf } from '../parseArgs.js';
-import type { ActionSpec, ArgSpec, CommandSpec } from '../spec.js';
-import { movedTo } from '../renamed.js';
+import type { ActionSpec, ArgSpec } from '../spec.js';
 import { commandSession } from './helpers/commandSession.js';
 
 const { commands, registry } = commandSession();
@@ -52,17 +51,4 @@ describe.each(commands.list().map(command => [command.name, command] as const))(
     const names = command.actions.map(action => action.name);
     expect(new Set(names).size).toBe(names.length);
   });
-});
-
-it('sends every former name to one that is there', () => {
-  const registry = createCommandRegistry();
-  const former = ['add-dir', 'init', 'list-dirs', 'remove-dir', 'task', 'mcp status', 'memory delete',
-    'memory forget', 'model ally', 'model main', 'model service', 'project clear'];
-  for (const name of former) {
-    const [command = '', action = ''] = name.split(' ');
-    const [, newName = '', newAction] = /renamed to \/(\S+)(?: (\S+))?$/.exec(movedTo(command, action, !!registry.get(command)) ?? '') ?? [];
-    const target: CommandSpec | undefined = registry.get(newName);
-    expect(target, name).toBeDefined();
-    if (newAction) expect(target?.actions.map(action => action.name), name).toContain(newAction);
-  }
 });

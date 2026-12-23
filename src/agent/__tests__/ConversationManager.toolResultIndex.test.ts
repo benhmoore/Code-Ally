@@ -28,30 +28,7 @@ describe('ConversationManager Tool Result Index', () => {
 
       manager.addMessage(toolResult);
 
-      // Verify via hasSuccessfulReadFor (which uses the index)
-      // We need to set up a proper read scenario
-      const assistantMsg: Message = {
-        id: 'msg-0',
-        role: 'assistant',
-        content: '',
-        tool_calls: [{
-          id: 'call-123',
-          type: 'function',
-          function: {
-            name: 'read',
-            arguments: { file_path: '/test/file.ts' },
-          },
-        }],
-        timestamp: Date.now() - 100,
-      };
-
-      // Clear and rebuild with proper order
-      manager.clearMessages();
-      manager.addMessage(assistantMsg);
-      manager.addMessage(toolResult);
-
-      // The index should allow O(1) lookup
-      expect(manager.getMessageCount()).toBe(2);
+      expect(manager.addMissingToolResults([{ id: 'call-123', function: { name: 'read' } }], 'missing')).toBe(0);
     });
 
     it('should not index non-tool messages', () => {
@@ -130,7 +107,7 @@ describe('ConversationManager Tool Result Index', () => {
       manager.setMessages(messages);
 
       expect(manager.getMessageCount()).toBe(2);
-      expect(manager.hasSuccessfulReadFor('/a.ts')).toBe(true);
+      expect(manager.addMissingToolResults([{ id: 'call-1', function: { name: 'read' } }], 'missing')).toBe(0);
     });
 
     it('should remove from index on removeMessages', () => {
@@ -147,149 +124,6 @@ describe('ConversationManager Tool Result Index', () => {
 
       manager.removeMessages(msg => msg.tool_call_id === 'call-123');
       expect(manager.getMessageCount()).toBe(0);
-    });
-  });
-
-  describe('hasSuccessfulReadFor', () => {
-    it('should find successful read for file path', () => {
-      const filePath = '/test/example.ts';
-
-      const assistantMsg: Message = {
-        id: 'msg-1',
-        role: 'assistant',
-        content: '',
-        tool_calls: [{
-          id: 'call-read-1',
-          type: 'function',
-          function: {
-            name: 'read',
-            arguments: { file_path: filePath },
-          },
-        }],
-        timestamp: 1000,
-      };
-
-      const toolResult: Message = {
-        id: 'msg-2',
-        role: 'tool',
-        content: JSON.stringify({ success: true, content: 'file content' }),
-        tool_call_id: 'call-read-1',
-        timestamp: 1001,
-      };
-
-      manager.addMessage(assistantMsg);
-      manager.addMessage(toolResult);
-
-      expect(manager.hasSuccessfulReadFor(filePath)).toBe(true);
-    });
-
-    it('should return false for unread file', () => {
-      expect(manager.hasSuccessfulReadFor('/never/read.ts')).toBe(false);
-    });
-
-    it('should return false for failed read', () => {
-      const filePath = '/test/failed.ts';
-
-      const assistantMsg: Message = {
-        id: 'msg-1',
-        role: 'assistant',
-        content: '',
-        tool_calls: [{
-          id: 'call-read-1',
-          type: 'function',
-          function: {
-            name: 'read',
-            arguments: { file_path: filePath },
-          },
-        }],
-        timestamp: 1000,
-      };
-
-      const toolResult: Message = {
-        id: 'msg-2',
-        role: 'tool',
-        content: JSON.stringify({ success: false, error: 'File not found' }),
-        tool_call_id: 'call-read-1',
-        timestamp: 1001,
-      };
-
-      manager.addMessage(assistantMsg);
-      manager.addMessage(toolResult);
-
-      expect(manager.hasSuccessfulReadFor(filePath)).toBe(false);
-    });
-
-    it('should handle file_paths array argument', () => {
-      const filePath = '/test/multi.ts';
-
-      const assistantMsg: Message = {
-        id: 'msg-1',
-        role: 'assistant',
-        content: '',
-        tool_calls: [{
-          id: 'call-read-1',
-          type: 'function',
-          function: {
-            name: 'read',
-            arguments: { file_paths: [filePath, '/other/file.ts'] },
-          },
-        }],
-        timestamp: 1000,
-      };
-
-      const toolResult: Message = {
-        id: 'msg-2',
-        role: 'tool',
-        content: JSON.stringify({ success: true }),
-        tool_call_id: 'call-read-1',
-        timestamp: 1001,
-      };
-
-      manager.addMessage(assistantMsg);
-      manager.addMessage(toolResult);
-
-      expect(manager.hasSuccessfulReadFor(filePath)).toBe(true);
-    });
-
-    it('should use O(1) index lookup for tool results', () => {
-      // Add many tool results
-      for (let i = 0; i < 100; i++) {
-        const assistantMsg: Message = {
-          id: `assist-${i}`,
-          role: 'assistant',
-          content: '',
-          tool_calls: [{
-            id: `call-${i}`,
-            type: 'function',
-            function: {
-              name: 'read',
-              arguments: { file_path: `/file-${i}.ts` },
-            },
-          }],
-          timestamp: i * 2,
-        };
-
-        const toolResult: Message = {
-          id: `tool-${i}`,
-          role: 'tool',
-          content: JSON.stringify({ success: true }),
-          tool_call_id: `call-${i}`,
-          timestamp: i * 2 + 1,
-        };
-
-        manager.addMessage(assistantMsg);
-        manager.addMessage(toolResult);
-      }
-
-      // Lookup should be fast
-      const start = performance.now();
-      for (let i = 0; i < 100; i++) {
-        manager.hasSuccessfulReadFor(`/file-${i}.ts`);
-      }
-      const elapsed = performance.now() - start;
-
-      // Should complete quickly (< 50ms for 100 lookups)
-      expect(elapsed).toBeLessThan(50);
     });
   });
 

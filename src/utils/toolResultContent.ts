@@ -23,7 +23,7 @@
 import type { Message, ToolResult } from '../types/index.js';
 import { isAgentDelegationTool } from '../config/constants.js';
 
-/** These bodies are model context, even in older sessions with a display payload. */
+/** What these tools return is for the model alone. */
 export function isModelOnlyToolOutput(name: string): boolean {
   return isAgentDelegationTool(name) || name === 'read-history' || name === 'read-checkpoint';
 }

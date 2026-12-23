@@ -40,7 +40,7 @@ describe('CommandHistory', () => {
   });
 
   it('omits credential assignments from append and loaded recall while preserving normal commands', async () => {
-    const sensitive = ['api_key', 'search_api_key', 'reviewer_api_key'].map(key => ({ command: `/config set ${key} = "UX-FAKE-CANARY=tail"`, timestamp: 1 }));
+    const sensitive = ['api_key', 'search_api_key'].map(key => ({ command: `/config set ${key} = "UX-FAKE-CANARY=tail"`, timestamp: 1 }));
     const normal = { command: '/config set context_size=131072', timestamp: 2 };
     const history = new CommandHistory({ storagePath: historyPath });
     for (const entry of sensitive) history.addCommand(entry.command);

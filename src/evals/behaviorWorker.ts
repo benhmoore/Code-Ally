@@ -351,7 +351,7 @@ async function main(): Promise<void> {
       const checkpoint = agent.getConversationManager().getCheckpoint();
       extraAssertions.push({
         name: 'original-direction-archived',
-        passed: !!checkpoint?.semanticState.userDirections?.some(item => item.text.startsWith(CHECKPOINT_DIRECTION)),
+        passed: !!checkpoint?.semanticState.userDirections.some(item => item.text.startsWith(CHECKPOINT_DIRECTION)),
       });
       if (!(await sessions.forceSave())) throw new Error('Checkpoint session did not persist');
       const reader = new SessionManager({ sessionsDir: join(data, 'sessions') });

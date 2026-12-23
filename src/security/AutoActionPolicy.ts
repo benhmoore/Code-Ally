@@ -109,7 +109,7 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
       }
       canonicalTarget = target.path;
     }
-    const filters = toolName === 'glob' ? (args.patterns ?? args.pattern) : toolName === 'grep' ? args.glob : undefined;
+    const filters = toolName === 'glob' ? args.patterns : toolName === 'grep' ? args.glob : undefined;
     const patterns = Array.isArray(filters) ? filters : typeof filters === 'string' ? [filters] : [];
     if (
       patterns.some(

@@ -112,7 +112,7 @@ describe('SessionManager transcript segments', () => {
     const segmentDir = join(dir, 'reuse', 'transcript-segments');
     await fs.mkdir(segmentDir, { recursive: true });
     const segmentPath = join(segmentDir, `${hash}.json`);
-    const damaged = JSON.stringify({ schema_version: 1, hash, messages: [] });
+    const damaged = JSON.stringify({ hash, messages: [] });
     await fs.writeFile(segmentPath, damaged);
     const manifestPath = join(dir, 'reuse.json');
     const before = await fs.readFile(manifestPath, 'utf8');

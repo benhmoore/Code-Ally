@@ -85,8 +85,6 @@ async function sessionToResume(options: CLIOptions, sessions: SessionManager): P
 }
 
 function overridesFrom(options: CLIOptions): Parameters<ConfigManager['applyRuntimeOverrides']>[0] {
-  const { autoConfirm } = options;
-  const permissionMode = options.permissionMode ?? (autoConfirm === undefined ? undefined : autoConfirm ? 'allow-all' : 'manual');
   return Object.fromEntries(Object.entries({
     model: options.model,
     provider: options.provider,
@@ -95,6 +93,6 @@ function overridesFrom(options: CLIOptions): Parameters<ConfigManager['applyRunt
     context_size: options.contextSize,
     max_tokens: options.maxTokens,
     reasoning_effort: options.reasoningEffort,
-    permission_mode: permissionMode,
+    permission_mode: options.permissionMode,
   }).filter(([, value]) => value !== undefined));
 }

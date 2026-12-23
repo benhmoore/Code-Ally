@@ -60,7 +60,6 @@ The model’s current view can omit older instructions; `read-checkpoint` retrie
 Newer user instructions supersede conflicting older instructions.
 
 Direction archive limits are explicit and checked before commit.
-Older checkpoints remain readable, but previously discarded text cannot be reconstructed.
 `SessionManager` stores manifests and immutable transcript segments independently of the live UI tail.
 Pending persistence must retain admitted messages even after the visible tail evicts them.
 Rewind changes the active branch without mixing pending appends from the previous branch.

@@ -147,7 +147,6 @@ function structuredClient() {
       return {
         role: 'assistant',
         content: JSON.stringify(proposalFromState({
-          schemaVersion: 1,
           objective: { text: 'Complete the durable objective.', sourceMessageIds: [firstId] },
           currentRequest: { text: 'Continue from the latest evidence.', sourceMessageIds: [lastId] },
           userConstraints: [],
@@ -546,7 +545,6 @@ describe('ConversationCompactor', () => {
       return {
         role: 'assistant',
         content: JSON.stringify(proposalFromState({
-          schemaVersion: 1,
           objective: null,
           currentRequest: null,
           userConstraints: [], decisions: [], completedWork: [], activeWork: [], blockers: [],

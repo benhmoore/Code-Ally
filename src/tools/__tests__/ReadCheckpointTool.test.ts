@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ReadCheckpointTool } from '../ReadCheckpointTool.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
-import { emptySemanticCheckpoint, type ConversationCheckpointV1 } from '../../agent/compaction/types.js';
+import { emptySemanticCheckpoint, type ConversationCheckpoint } from '../../agent/compaction/types.js';
 import { tokenCounter } from '../../services/TokenCounter.js';
 import { renderToolResult } from '../../utils/toolResultContent.js';
 import { SessionManager } from '../../services/SessionManager.js';
@@ -33,8 +33,8 @@ function fixture() {
 describe('ReadCheckpointTool', () => {
   it.each(['userConstraints', 'userDirections'])('reads the same durable %s after session persistence and reload', async section => {
     const source = fixture();
-    const checkpoint: ConversationCheckpointV1 = {
-      ...source.checkpoint, schemaVersion: 1, createdAt: new Date().toISOString(),
+    const checkpoint: ConversationCheckpoint = {
+      ...source.checkpoint, createdAt: new Date().toISOString(),
       trigger: 'manual', phase: 'manual', strategy: 'local-structured', portability: 'model-validated',
       provider: 'test', model: 'test',
       source: { firstMessageId: 'u-0', lastMessageId: 'u-0', messageIds: ['u-0'], digest: 'test' },
@@ -85,15 +85,6 @@ describe('ReadCheckpointTool', () => {
       offset = result.next_offset;
     } while (offset < 100_000);
     expect(content).toBe(JSON.stringify(checkpoint.semanticState[section], null, 2));
-  });
-
-  it('reads directions still available in older v1 checkpoints', async () => {
-    const { tool, registryScope, checkpoint } = fixture();
-    delete checkpoint.semanticState.userDirections;
-    checkpoint.semanticState.objective = { text: 'Legacy objective', sourceMessageIds: ['old'] };
-    const result = await tool.execute({ section: 'userDirections' }, 'page', undefined, false, false, { registryScope });
-    expect(result.success).toBe(true);
-    expect(JSON.parse(result.content as string)).toEqual([checkpoint.semanticState.objective]);
   });
 
   it('rejects stale generations and unidentified continuation pages', async () => {

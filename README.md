@@ -325,7 +325,7 @@ Skills are reusable workflows that Ally loads on-demand. They follow an [open st
 **Skill locations** (in priority order):
 ```
 .github/skills/      # Project (standard)
-.claude/skills/      # Project (legacy)
+.claude/skills/      # Project (Claude Code)
 .ally/skills/        # Project (Ally-native)
 ~/.ally/skills/      # User (global)
 ```
@@ -378,7 +378,9 @@ ally --resume            # Resume last session
 Run `ally --init` for interactive setup. Your settings live in
 `~/.ally/config.json`, which holds only what differs from the defaults, and your
 instructions for every project in `~/.ally/instructions.md`. Without a saved model
-Ally starts with setup. Set `ALLY_DATA_DIR` to keep everything in another folder.
+Ally starts with setup. A settings file with an invalid value stops the launch with
+the reason and is never written over. Set `ALLY_DATA_DIR` to keep everything in another
+folder.
 
 Inside Ally, use `/config setup` to choose a provider, enter its endpoint and
 optional API key, select a model and context window, configure permissions, then
@@ -580,7 +582,6 @@ the global `reasoning_effort` default of `low` applies to models without a
 saved choice. The status line shows estimated session cost and net cache
 savings. Ally subtracts cache write premiums and the full cost of idle
 refreshes. If those costs outweigh read discounts, it shows the extra cost.
-Previously saved sessions retain their historical savings estimates.
 
 While an Anthropic or OpenAI Responses connection is enabled, Ally downloads
 public list prices once a day from LiteLLM's
@@ -649,9 +650,6 @@ its parent instructions.
   Hard run-policy denials and path restrictions still apply. Extremely sensitive
   operations still prompt in Allow-all, without an "always allow" option; unattended
   runs, which cannot prompt, are denied.
-  The legacy `--auto-confirm` flag remains an alias; `--no-auto-confirm` selects
-  manual approval. Saved legacy `auto_confirm` values migrate to the matching
-  canonical mode, without overriding an explicitly saved `permission_mode`.
 - Prompts for ordinary commands and workspace edits offer **Allow this tool until
   the task ends**. It covers later calls of that tool, and ones already waiting,
   until Ally finishes responding. Sensitive commands, protected files and targets

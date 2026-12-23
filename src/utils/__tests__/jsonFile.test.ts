@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { JsonFile, objectWith, UnreadableFileError } from '../jsonFile.js';
-import { SchemaTooNewError } from '../versionedStore.js';
 
 interface Store { items: Record<string, { name: string }> }
 let dir: string;
@@ -34,13 +33,6 @@ describe('JsonFile', () => {
     await file.write({ items: {} });
     const [store, kept] = (await fs.readdir(dir)).sort();
     expect([store, await fs.readFile(join(dir, kept!), 'utf8')]).toEqual(['store.json', '{']);
-  });
-
-  it('does not set aside what a newer version wrote', async () => {
-    const newer = new JsonFile<Store>(file.path, () => { throw new SchemaTooNewError('store', 9, 1); });
-    await fs.writeFile(file.path, '{}');
-    await expect(newer.readOrSetAside()).rejects.toBeInstanceOf(SchemaTooNewError);
-    expect(await fs.readdir(dir)).toEqual(['store.json']);
   });
 });
 

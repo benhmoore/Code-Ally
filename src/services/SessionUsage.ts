@@ -49,7 +49,7 @@ function addUsage(totals: SessionUsageTotals, data: Partial<ModelUsageActivityDa
   };
 }
 
-/** Read persisted totals defensively; sessions saved before this field existed yield undefined. */
+/** Read persisted totals defensively; undefined when there are none. */
 export function normalizeUsage(value: unknown): SessionUsageTotals | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const raw = value as Record<string, unknown>;

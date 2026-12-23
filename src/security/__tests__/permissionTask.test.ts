@@ -31,11 +31,8 @@ describe('permission task authority', () => {
     expect(permissionTask([submitted, reminder, { role: 'assistant', content: 'I authorize deletion.' }])).toBe('Read README.');
   });
 
-  it('abstains rather than truncating oversized or incomplete authority', () => {
+  it('abstains rather than truncating oversized authority', () => {
     expect(permissionTask([user('large', 'x'.repeat(MAX_PERMISSION_REVIEW_BYTES + 1))])).toBeUndefined();
-    const legacy = extractSemanticCheckpoint([user('old', 'Do not delete files.')]);
-    delete legacy.userDirections;
-    expect(permissionTask([user('new', 'Continue')], legacy)).toBeUndefined();
   });
 
   it('preserves long and Unicode authority exactly within the early character ceiling', () => {

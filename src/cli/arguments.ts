@@ -67,7 +67,6 @@ const SESSION_OPTIONS = {
 
 const PERMISSION_OPTIONS = {
   permissionMode: value('<mode>', 'manual asks, auto has a reviewer decide, allow-all does not ask', oneOf(PERMISSION_MODES)),
-  autoConfirm: flag('Old name of --permission-mode allow-all', { negated: 'Old name of --permission-mode manual' }),
   allowedTools: value('<names>', 'Tools to use without asking, with commas between them. * stands for any text', list),
   disallowedTools: value('<names>', 'Tools that are never used', list),
   settings: value('<file>', 'JSON file with a hooks key, for this run only'),
@@ -120,9 +119,6 @@ Examples:
 Settings are kept in ~/.ally/config.json, sessions in ~/.ally/projects/<project>.
 In a conversation, /help lists the commands.`;
 
-/** Each listed the options of one group, which `--help` now does for all. */
-const FOLDED_INTO_HELP = /'(--(?:configs|sessions))'/;
-
 function addOptions(program: Command): void {
   for (const [heading, options] of Object.entries(OPTION_GROUPS)) {
     for (const [name, spec] of Object.entries(options)) {
@@ -137,8 +133,6 @@ function addOptions(program: Command): void {
 
 /** The message of commander in one line, and without the prefix that every other message lacks. */
 function usageError({ code, message }: CommanderError): UserError {
-  const folded = message.match(FOLDED_INTO_HELP)?.[1];
-  if (folded) return new UserError(`${folded} is now a part of --help`);
   if (code === 'commander.excessArguments') return new UserError(`Unexpected: ${message.replace(/^.*but got \d+: (.*)\.$/, '$1')}. See ally --help.`);
   const text = message.replace(/^error: /, '').replace(/\s*\n\s*/g, ' ');
   return new UserError(text.charAt(0).toUpperCase() + text.slice(1));
@@ -163,10 +157,5 @@ export function parseArguments(argv: readonly string[]): CLIOptions | undefined 
     if (error.exitCode === 0) return undefined;
     throw usageError(error);
   }
-  const options = program.opts<CLIOptions>();
-  if (options.permissionMode && options.autoConfirm !== undefined
-    && options.permissionMode !== (options.autoConfirm ? 'allow-all' : 'manual')) {
-    throw new UserError('--permission-mode and --auto-confirm contradict each other. Use --permission-mode alone.');
-  }
-  return options;
+  return program.opts<CLIOptions>();
 }

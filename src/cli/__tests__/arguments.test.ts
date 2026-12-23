@@ -32,8 +32,6 @@ describe('options', () => {
     [['--output-format', 'stream-json', '--input-format', 'stream-json'], { outputFormat: 'stream-json', inputFormat: 'stream-json' }],
     [['--ready-file', '/tmp/ally.ready'], { readyFile: '/tmp/ally.ready' }],
     [['--permission-mode', 'auto'], { permissionMode: 'auto' }],
-    [['--auto-confirm'], { autoConfirm: true }],
-    [['--no-auto-confirm'], { autoConfirm: false }],
     [['--allowed-tools', 'Read, Bash(git diff:*) ,'], { allowedTools: ['Read', 'Bash(git diff:*)'] }],
     [['--durable-objective'], { durableObjective: true }],
     [['--init'], { init: true }],
@@ -64,9 +62,8 @@ describe('what cannot be understood', () => {
     [['--output-format', 'xml'], /Choose one of: text, json, stream-json/],
     [['--model'], /argument missing/],
     [['fix', 'the', 'bug'], /^Unexpected: fix, the, bug\. See ally --help\.$/],
+    [['--auto-confirm'], /^Unknown option '--auto-confirm'/],
     [['scheduler', 'tick'], /^Unexpected: scheduler, tick\. See ally --help\.$/],
-    [['--configs'], /^--configs is now a part of --help$/],
-    [['--permission-mode', 'auto', '--auto-confirm'], /contradict each other/],
   ])('%j is one line that says so', (args, message) => {
     const attempt = () => parse(...args);
     expect(attempt).toThrow(UserError);

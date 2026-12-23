@@ -55,14 +55,14 @@ Content lines are prefixed "12:" for a match and "13-" for context.`;
     // since JS RegExp and Rust regex have different syntax rules.
     // Invalid patterns will be caught and reported by ripgrep.
 
-    // Validate context line parameters
+    // Models also write the flags of ripgrep, which would otherwise be ignored without a word.
     const contextParams = [
       ['after_context', '-A'],
       ['before_context', '-B'],
       ['context', '-C'],
     ] as const;
-    for (const [param, legacyParam] of contextParams) {
-      const raw = args[param] ?? args[legacyParam];
+    for (const [param, flag] of contextParams) {
+      const raw = args[param] ?? args[flag];
       if (raw !== undefined && raw !== null) {
         const value = Number(raw);
         if (isNaN(value) || value < 0) {

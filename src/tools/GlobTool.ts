@@ -84,13 +84,7 @@ export class GlobTool extends BaseTool {
     this.captureParams(args);
 
     // Extract and validate parameters
-    // `pattern` remains an execution-only legacy alias for saved sessions and
-    // older clients. The provider schema exposes batched `patterns` only.
-    const patterns: string[] = Array.isArray(args.patterns)
-      ? args.patterns
-      : typeof args.pattern === 'string'
-        ? [args.pattern]
-        : [];
+    const patterns: string[] = Array.isArray(args.patterns) ? args.patterns : [];
     const searchPath = (args.path as string) || '.';
     const excludePatterns = (args.exclude as string[]) || [];
     const maxResults = Math.min(
@@ -227,19 +221,14 @@ export class GlobTool extends BaseTool {
     const description = args.description as string;
     if (description) return description;
 
-    const patterns: string[] = Array.isArray(args.patterns)
-      ? args.patterns
-      : typeof args.pattern === 'string' ? [args.pattern] : [];
-    if (patterns.length === 0) return null;
-
-    return patterns.join(', ');
+    return Array.isArray(args.patterns) && args.patterns.length ? args.patterns.join(', ') : null;
   }
 
   /**
    * Get parameters shown in subtext
    */
   getSubtextParameters(): string[] {
-    return ['description', 'patterns', 'pattern'];
+    return ['description', 'patterns'];
   }
 
   /**

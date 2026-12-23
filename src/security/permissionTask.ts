@@ -1,15 +1,14 @@
 import { MAX_PERMISSION_REVIEW_BYTES } from './PermissionReviewLimits.js';
 import type { Message } from '../types/index.js';
-import type { SemanticCheckpointStateV1 } from '../agent/compaction/types.js';
+import type { SemanticCheckpointState } from '../agent/compaction/types.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
 
-/** Exact human authority only. Oversize or incomplete archives require human review. */
+/** Exact human authority only. An oversize archive requires human review. */
 export function permissionTask(
   transcript: readonly Message[],
-  checkpoint?: SemanticCheckpointStateV1,
+  checkpoint?: SemanticCheckpointState,
   limit = MAX_PERMISSION_REVIEW_BYTES,
 ): string | undefined {
-  if (checkpoint && !checkpoint.userDirections) return undefined;
   const parts: string[] = [];
   const seen = new Set<string>();
   let length = 0;

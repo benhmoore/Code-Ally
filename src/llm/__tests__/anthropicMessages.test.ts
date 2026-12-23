@@ -13,7 +13,7 @@ import {
   withCacheBreakpoints,
   type WireMessage,
 } from '../anthropicMessages.js';
-import { attachDeferredResults } from '../../agent/deferredResults.js';
+import { attachDeferredResults, deferredResultContent } from '../../agent/deferredResults.js';
 import { persistentMessage } from '../../utils/messagePersistence.js';
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
@@ -36,7 +36,7 @@ describe('prepareConversation', () => {
     const history: Message[] = [
       { id: 'receipt', role: 'tool', tool_call_id: 'a', name: 'bash', content: 'Waiting',
         metadata: { tool_result: { a: { error_type: 'permission_pending' } } } },
-      { id: 'completed', role: 'user', content: 'Deferred tool result for bash (a).\nActual output',
+      { id: 'completed', role: 'user', content: deferredResultContent('bash', 'a', 'Actual output'),
         metadata: { backgroundTaskResult: true, tool_status: { a: 'success' } } },
     ];
     const prefix = [

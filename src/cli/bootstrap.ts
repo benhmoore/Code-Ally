@@ -137,7 +137,7 @@ async function buildFoundation(launch: Launch): Promise<Foundation> {
     interaction: headless ? 'none' : 'human',
     execution: headless ? 'headless' : 'terminal',
     completion: headless || options.durableObjective ? 'durable_objective' : 'chat',
-    authorizationPresetId: config.permission_mode === 'allow-all' ? 'auto-confirm'
+    authorizationPresetId: config.permission_mode === 'allow-all' ? 'allow-all'
       : headless ? 'deny-by-default' : 'interactive',
   });
   registry.registerInstance('run_policy_manager', runPolicy);

@@ -24,7 +24,7 @@ describe('RunSupervisor', () => {
     interaction: 'none' as const,
     execution: 'headless' as const,
     completion: 'durable_objective' as const,
-    authorizationPresetId: 'auto-confirm',
+    authorizationPresetId: 'allow-all',
   };
 
   beforeEach(async () => {

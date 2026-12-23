@@ -84,8 +84,8 @@ cmd_start() {
     esac
   done
   # Labs run unattended stretches; a permission prompt silently stalls the
-  # experiment. Auto-confirm by default; pass --manual to keep prompts.
-  [[ $manual -eq 0 ]] && extra=(--auto-confirm "${extra[@]}")
+  # experiment. Allow everything by default; pass --manual to keep prompts.
+  [[ $manual -eq 0 ]] && extra=(--permission-mode allow-all "${extra[@]}")
   # A lab run is an objective evaluation by default. Keep the interactive TUI
   # and interjection channel, but require structured completion instead of
   # accepting unsupported final prose. Use --chat for conversational probes.

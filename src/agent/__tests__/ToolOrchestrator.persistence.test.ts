@@ -58,7 +58,7 @@ describe('execution-scoped run ownership', () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'ally-execution-owner-'));
     const supervisor = new RunSupervisor(directory);
     registry.registerInstance('run_supervisor', supervisor);
-    const policy = { interaction: 'none', execution: 'headless', completion: 'durable_objective', authorizationPresetId: 'auto-confirm' } as const;
+    const policy = { interaction: 'none', execution: 'headless', completion: 'durable_objective', authorizationPresetId: 'allow-all' } as const;
     let unblock!: () => void;
     let arrived!: () => void;
     const pending = new Promise<void>(resolve => { unblock = resolve; });

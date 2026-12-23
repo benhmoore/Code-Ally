@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { SessionManager } from '../SessionManager.js';
 import type { Message } from '../../types/index.js';
 import type { TodoItem } from '../TodoManager.js';
-import { emptySemanticCheckpoint, type ConversationCheckpointV1 } from '../../agent/compaction/types.js';
+import { emptySemanticCheckpoint, type ConversationCheckpoint } from '../../agent/compaction/types.js';
 import { ConversationManager } from '../../agent/ConversationManager.js';
 
 describe('explicit session snapshot ownership', () => {
@@ -105,8 +105,8 @@ describe('explicit session snapshot ownership', () => {
   it.each(['save', 'replace', 'checkpoint'] as const)('owns messages and related state at %s admission', async mode => {
     const messages: Message[] = [{ id: 'm1', role: 'user', content: 'submitted' }];
     const transcript = structuredClone(messages);
-    const checkpoint: ConversationCheckpointV1 = {
-      schemaVersion: 1, id: 'checkpoint', generation: 1, createdAt: new Date().toISOString(),
+    const checkpoint: ConversationCheckpoint = {
+      id: 'checkpoint', generation: 1, createdAt: new Date().toISOString(),
       trigger: 'manual', phase: 'manual', strategy: 'local-structured', portability: 'model-validated',
       provider: 'ollama', model: 'test',
       source: { firstMessageId: 'm1', lastMessageId: 'm1', messageIds: ['m1'], digest: 'digest' },

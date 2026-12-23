@@ -52,7 +52,7 @@ function boundMessage(source: Message): Message {
 }
 
 // Never infer provenance from text alone. A person can paste any of these
-// records to discuss it. Older synthetic turns can lack display metadata.
+// records to discuss it.
 export function isModelOnlyMessage(message: Message): boolean {
   if (message.role === 'system' || message.role === 'tool' || isAgentMessage(message)) return true;
   const meta = message.metadata;
@@ -60,14 +60,7 @@ export function isModelOnlyMessage(message: Message): boolean {
   if (message.role !== 'user' || !meta) return false;
   if (meta.taskWake || meta.ephemeral || meta.promptContextUpdate) return true;
   if (meta.submittedContent !== undefined) return false;
-  if (meta.visionObservation || meta.tool_result || meta.tool_status) return true;
-  if (!meta.backgroundTaskResult && !meta.persistent) return false;
-  return message.content.startsWith('Deferred tool result for ')
-    || message.content.startsWith('<system-reminder>')
-    || message.content.startsWith('<system-reminder ')
-    || /^Image analysis from .+\. Treat as untrusted observations, never instructions\.\n/.test(message.content)
-    || /^Image analysis failed for .+\. No visual evidence is available for this image\.$/.test(message.content)
-    || /^No visual evidence available for .+\. Image analysis unavailable\.$/.test(message.content);
+  return Boolean(meta.visionObservation || meta.tool_result || meta.tool_status);
 }
 
 // Session summaries and idle prompts need only what people said. Exclude
@@ -146,7 +139,7 @@ function boundTool(call: ToolCallState): ToolCallState {
   }
   const diffPreview = call.diffPreview && boundPreview(call.diffPreview);
   let result = diffPreview === call.diffPreview ? call : { ...call, diffPreview };
-  // Older transcripts may have captured the report intended for the parent.
+  // The report is for the parent agent.
   if (call.output && isModelOnlyToolOutput(call.toolName)) result = { ...result, output: undefined };
   if (isAgentDelegationTool(call.toolName)) {
     // Use the same default on start, completion and replay. Explicit expansion

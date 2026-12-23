@@ -2,10 +2,8 @@
  * What a tool can do to the machine it runs on.
  *
  * This is the single declaration from which the framework computes whether an
- * invocation must be confirmed. It replaces the former per-tool
- * `requiresConfirmation` boolean, which let each tool author set its own
- * security posture — and which two tools got wrong, reaching unprompted
- * arbitrary command execution.
+ * invocation must be confirmed. No tool author sets a security posture of
+ * their own: getting that wrong reaches unprompted arbitrary command execution.
  *
  * Declare what the tool actually does; the gate is derived, never declared.
  */

@@ -38,8 +38,8 @@ export class ServiceDescriptor<T = unknown> {
   /**
    * Create an instance of the service with dependency injection
    *
-   * For services implementing IService, initialization is started but not awaited
-   * to maintain backward compatibility. Callers who need to ensure initialization
+   * For services implementing IService, initialization is started but not awaited,
+   * because this is synchronous. Callers who need to ensure initialization
    * is complete should call ensureInitialized() after getting the instance.
    */
   createInstance(registry: ServiceRegistry): T {
@@ -217,8 +217,8 @@ export class ServiceRegistry {
   /**
    * Get a service by name with optional type checking
    *
-   * Note: For services implementing IService, initialization starts but is not awaited
-   * to maintain backward compatibility. If you need to ensure initialization is complete,
+   * Note: For services implementing IService, initialization starts but is not awaited,
+   * because this is synchronous. If you need to ensure initialization is complete,
    * use getRequired() or manually call ensureServiceInitialized() after getting the instance.
    */
   get<K extends ServiceName>(name: K): ServiceMap[K] | null {

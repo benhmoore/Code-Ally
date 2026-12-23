@@ -10,7 +10,6 @@ import { atomicWriteFile } from './atomicFile.js';
 import { formatError } from './errorUtils.js';
 import { displayPath } from './pathUtils.js';
 import { UserError } from './UserError.js';
-import { SchemaTooNewError } from './versionedStore.js';
 
 export class UnreadableFileError extends UserError {
   constructor(file: string, cause: unknown) {
@@ -32,8 +31,6 @@ export class JsonFile<T extends object> {
       return this.parse(JSON.parse(await fs.readFile(this.path, 'utf8')));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-      // A file of a newer version is in order, and says so itself.
-      if (error instanceof SchemaTooNewError) throw error;
       throw new UnreadableFileError(this.path, error);
     }
   }
@@ -52,16 +49,15 @@ export class JsonFile<T extends object> {
     try {
       return await this.read();
     } catch (error) {
-      if (!(error instanceof UnreadableFileError)) throw error;
       const kept = `${this.path}.damaged-${Date.now()}`;
       await fs.rename(this.path, kept);
-      logger.warn(`${error.message} It is now ${displayPath(kept)}.`);
+      logger.warn(`${formatError(error)} It is now ${displayPath(kept)}.`);
       return undefined;
     }
   }
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
+export const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** An object whose maps hold objects, so that nobody stumbles over an entry later on. */

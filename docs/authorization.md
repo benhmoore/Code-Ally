@@ -29,8 +29,8 @@ For each tool call, in order:
 2. An allowed shell command rule: allowed.
 3. `--allowed-tools` match: allowed.
 4. Otherwise: the ordinary permission flow decides, exactly as if no flags
-   were given. Auto-confirm, auto-allow mode, session trust and the
-   interactive prompt all still apply.
+   were given. The permission mode, session trust and the interactive prompt
+   all still apply.
 
 An answer given at a prompt lasts as long as its option says: **Allow** covers
 one call, **Allow this target** the same file or command for the session, and

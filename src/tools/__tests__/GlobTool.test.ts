@@ -70,7 +70,7 @@ describe('GlobTool', () => {
   describe('execute', () => {
     it('should find TypeScript files', async () => {
       const result = await globTool.execute({
-        pattern: '*.ts',
+        patterns: ['*.ts'],
         path: tempDir,
       });
 
@@ -83,7 +83,7 @@ describe('GlobTool', () => {
 
     it('should find files recursively', async () => {
       const result = await globTool.execute({
-        pattern: '**/*.ts',
+        patterns: ['**/*.ts'],
         path: tempDir,
       });
 
@@ -105,7 +105,7 @@ describe('GlobTool', () => {
 
     it('should find test files', async () => {
       const result = await globTool.execute({
-        pattern: '**/*.test.*',
+        patterns: ['**/*.test.*'],
         path: tempDir,
       });
 
@@ -116,7 +116,7 @@ describe('GlobTool', () => {
 
     it('should match multiple extensions', async () => {
       const result = await globTool.execute({
-        pattern: '**/*.{ts,js}',
+        patterns: ['**/*.{ts,js}'],
         path: tempDir,
       });
 
@@ -129,7 +129,7 @@ describe('GlobTool', () => {
 
     it('should respect max_results parameter', async () => {
       const result = await globTool.execute({
-        pattern: '**/*',
+        patterns: ['**/*'],
         path: tempDir,
         max_results: 2,
       });
@@ -144,7 +144,7 @@ describe('GlobTool', () => {
       await fs.writeFile(path.join(tempDir, 'node_modules', 'lib.js'), 'module.exports = {};\n');
 
       const result = await globTool.execute({
-        pattern: '**/*.js',
+        patterns: ['**/*.js'],
         path: tempDir,
         exclude: ['**/node_modules/**'],
       });
@@ -165,7 +165,7 @@ describe('GlobTool', () => {
 
     it('should return error for non-existent path', async () => {
       const result = await globTool.execute({
-        pattern: '*.ts',
+        patterns: ['*.ts'],
         path: path.join(tempDir, 'nonexistent'),
       });
 
@@ -175,7 +175,7 @@ describe('GlobTool', () => {
 
     it('should return error for path traversal attempts', async () => {
       const result = await globTool.execute({
-        pattern: '../*.ts',
+        patterns: ['../*.ts'],
         path: tempDir,
       });
 
@@ -187,7 +187,7 @@ describe('GlobTool', () => {
     it('should return error when path is not a directory', async () => {
       const filePath = path.join(tempDir, 'index.ts');
       const result = await globTool.execute({
-        pattern: '*.ts',
+        patterns: ['*.ts'],
         path: filePath,
       });
 
@@ -205,7 +205,7 @@ describe('GlobTool', () => {
       await fs.writeFile(newFile, 'new');
 
       const result = await globTool.execute({
-        pattern: '*.ts',
+        patterns: ['*.ts'],
         path: tempDir,
       });
 
@@ -220,7 +220,7 @@ describe('GlobTool', () => {
 
     it('should include file details', async () => {
       const result = await globTool.execute({
-        pattern: '*.ts',
+        patterns: ['*.ts'],
         path: tempDir,
       });
 
@@ -237,7 +237,7 @@ describe('GlobTool', () => {
 
     it('should handle empty results', async () => {
       const result = await globTool.execute({
-        pattern: '*.nonexistent',
+        patterns: ['*.nonexistent'],
         path: tempDir,
       });
 

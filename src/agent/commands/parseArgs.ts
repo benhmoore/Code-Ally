@@ -92,7 +92,7 @@ export function parseArgs(command: CommandSpec, text: string): ParsedCommand {
       continue;
     }
     if (!spec) {
-      // `/prompt remvoe notes`: the first word was meant as an action.
+      // `/memory remvoe notes`: the first word was meant as an action.
       const meant = !named && first !== undefined && nearest(first, names);
       return meant ? unknown(first) : { error: `Unexpected "${token.value}"`, usage };
     }

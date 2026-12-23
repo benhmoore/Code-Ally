@@ -509,8 +509,8 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
    * the stub would falsely claim the content is available.
    *
    * When no owning conversation can be resolved (direct invocation, tests),
-   * legacy mtime-only dedup applies — without a model conversation there is no
-   * context the stub can lie about.
+   * the modification time alone decides — without a model conversation there
+   * is no context the stub can lie about.
    */
   private isCachedReadStillVisible(
     cached: ReadCacheEntry,

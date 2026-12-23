@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { prepareConversationResume } from '../ConversationResume.js';
 import type { Message } from '../../types/index.js';
-import { emptySemanticCheckpoint, type ConversationCheckpointV1 } from '../../agent/compaction/types.js';
+import { emptySemanticCheckpoint, type ConversationCheckpoint } from '../../agent/compaction/types.js';
 
 const call: Message = { id: 'call-message', role: 'assistant', content: '', tool_calls: [
   { id: 'unfinished', type: 'function', function: { name: 'bash', arguments: '{"command":"npm test"}' } },
 ] };
-const checkpoint: ConversationCheckpointV1 = {
-  schemaVersion: 1, id: 'checkpoint', generation: 1, createdAt: '2026-10-10T00:00:00.000Z',
-  trigger: 'automatic', phase: 'mid-turn', strategy: 'openai-native', portability: 'extractive',
+const checkpoint: ConversationCheckpoint = {
+  id: 'checkpoint', generation: 1, createdAt: '2026-10-10T00:00:00.000Z',
+  trigger: 'automatic', phase: 'mid-turn', strategy: 'provider-native', portability: 'extractive',
   provider: 'test', model: 'test', source: { firstMessageId: 'old', lastMessageId: 'old', messageIds: ['old'], digest: 'hash' },
   retainedMessageIds: ['call-message'], semanticState: emptySemanticCheckpoint(),
   providerState: { kind: 'openai-responses', items: [{ type: 'compaction' }], coveredMessageIds: ['old'] },
@@ -34,11 +34,11 @@ describe('portable session recovery', () => {
   it('retains opaque replay when the corresponding wire history needs no repair', () => {
     const { state } = prepareConversationResume({ messages: [{ role: 'user', content: 'Continue' }], checkpoint });
     expect(state.providerState).toEqual(checkpoint.providerState);
-    expect(state.checkpoint?.strategy).toBe('openai-native');
+    expect(state.checkpoint?.strategy).toBe('provider-native');
   });
 
-  it('retains Anthropic replay state under the provider-native strategy', () => {
-    const anthropic: ConversationCheckpointV1 = { ...structuredClone(checkpoint), strategy: 'provider-native',
+  it('retains Anthropic replay state the same way', () => {
+    const anthropic: ConversationCheckpoint = { ...structuredClone(checkpoint),
       providerState: { kind: 'anthropic-messages', messages: [{ role: 'assistant', content: [] }], coveredMessageIds: ['old'] } };
     const { state } = prepareConversationResume({ messages: [{ role: 'user', content: 'Continue' }], checkpoint: anthropic });
     expect(state.providerState).toEqual(anthropic.providerState);

@@ -102,8 +102,7 @@ export function reconstructToolCallsFromMessages(
       toolResultsMap.set(msg.tool_call_id, {
         output: resolveDisplayContent(display),
         error: display?.error,
-        // `is_error` is the protocol-level source of truth and is present even
-        // on recovery results created before display metadata existed.
+        // Every failure sets it, also one without a display payload.
         isError: msg.is_error === true,
         timestamp: msg.timestamp,
         metadata: msg.metadata,
@@ -119,10 +118,6 @@ export function reconstructToolCallsFromMessages(
 
       msg.tool_calls.forEach((tc, index) => {
         const result = toolResultsMap.get(tc.id);
-        const hasDisplayError = typeof result?.error === 'string'
-          ? result.error.length > 0
-          : result?.error != null;
-        const hasError = result?.isError === true || hasDisplayError;
 
         // Parse arguments if they're a string
         let parsedArgs: any;
@@ -137,20 +132,10 @@ export function reconstructToolCallsFromMessages(
         // Stored visibility wins: the tool may have changed since.
         const tool = toolManager?.getTool(tc.function.name);
         const visibleInChat = msg.metadata?.tool_visibility?.[tc.id] ?? tool?.visibleInChat ?? true;
-        let status: ToolCallState['status'] = result ? 'success' : 'pending';
-
-        // Try to get status from stored metadata (prefer tool result message metadata over assistant message)
-        // Tool result message metadata is more accurate as it's set at execution time
         const errorType = result?.metadata?.tool_result?.[tc.id]?.error_type;
-        // A permission receipt contains display text in the error field. Its
-        // structured reason takes precedence over legacy binary failure flags.
-        if (errorType) {
-          status = toolEndStatus(false, errorType);
-        } else if (result?.isError === true) {
-          status = 'error';
-        } else if (result) {
-          status = result.metadata?.tool_status?.[tc.id] ?? (hasError ? 'error' : 'success');
-        }
+        // Not every reason is a failure: a call that waits for approval has one too.
+        const status: ToolCallState['status'] = !result ? 'pending'
+          : toolEndStatus(!result.isError && !errorType, errorType);
 
         // Merge tool_context from both assistant message and tool result message
         // Assistant message contains: parentId, thinking, thinkingDuration
@@ -218,9 +203,8 @@ export function reconstructToolCallsFromMessages(
           error: status === 'awaiting_user' ? undefined : result?.error,
           error_type: errorType,
           startTime: baseTimestamp + index, // Slightly offset multiple calls in same message
-          // Legacy recovery results had no timestamp. A terminal call with an
-          // unknown end time should render zero/unknown duration, not keep
-          // aging every time the session is opened.
+          // Without a recorded end the duration is unknown. It must not grow
+          // every time the session is opened.
           endTime: result && status !== 'awaiting_user' ? (result.timestamp ?? baseTimestamp + index) : undefined,
           visibleInChat,
           alwaysShowFullOutput: tool?.alwaysShowFullOutput ?? false,

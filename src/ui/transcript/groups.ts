@@ -56,10 +56,10 @@ const ACTIONS: Readonly<Record<string, Kind>> = {
 const LOOKUPS: Readonly<Record<string, Kind>> = {
   grep: { verb: 'searched for', noun: ['pattern'], targets: args => list(args.pattern) },
   glob: {
-    verb: 'looked for', noun: ['file'], targets: args => list(args.patterns ?? args.pattern),
+    verb: 'looked for', noun: ['file'], targets: args => list(args.patterns),
     tell: calls => {
       const found = calls.map(call => call.result?.total_matches);
-      // Older sessions did not save the number.
+      // A search that runs or failed has no number.
       if (found.some(number => number === undefined)) return 'looked for files';
       const total = found.reduce<number>((sum, number) => sum + number!, 0);
       return `looked for files (${total ? `${total} found` : 'no matches'})`;

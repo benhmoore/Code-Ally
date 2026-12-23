@@ -19,15 +19,9 @@ def load_manifest(path: Path) -> dict[str, Any]:
 
 
 def transcript_parts(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    refs = manifest.get("transcript_segments") or []
-    if not isinstance(refs, list):
-        raise ValueError("transcript_segments must be an array")
-    if refs:
-        tail = manifest.get("transcript_tail") or []
-    else:
-        tail = manifest.get("transcript") or manifest.get("transcript_tail") or manifest.get("messages") or []
-    if not isinstance(tail, list):
-        raise ValueError("transcript tail must be an array")
+    refs, tail = manifest.get("transcript_segments"), manifest.get("transcript_tail")
+    if not isinstance(refs, list) or not isinstance(tail, list):
+        raise ValueError("transcript_segments and transcript_tail must be arrays")
     return refs, tail
 
 
@@ -66,8 +60,7 @@ def print_status(path: Path, manifest: dict[str, Any]) -> None:
     refs, tail = transcript_parts(manifest)
     archived = sum(ref.get("message_count", 0) for ref in refs if isinstance(ref, dict))
     total = archived + len(tail)
-    meta = manifest.get("metadata") or {}
-    checkpoint = meta.get("checkpoint") or manifest.get("checkpoint") or manifest.get("conversation_checkpoint")
+    checkpoint = manifest.get("conversation_checkpoint")
     print(f"session:      {manifest.get('id')}")
     print(f"file:         {path}")
     print(f"working_dir:  {manifest.get('working_dir')}")

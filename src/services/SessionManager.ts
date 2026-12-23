@@ -25,9 +25,8 @@ import { TEXT_LIMITS, BUFFER_SIZES } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { formatError } from '../utils/errorUtils.js';
 import { JsonFile } from '../utils/jsonFile.js';
-import { migrateRecord, stampVersion } from '../utils/versionedStore.js';
-import { SESSION_SCHEMA } from '../config/schemas.js';
-import type { ConversationCheckpointV1, ProviderCheckpointState } from '../agent/compaction/types.js';
+import { parseSession } from './sessionFile.js';
+import type { ConversationCheckpoint, ProviderCheckpointState } from '../agent/compaction/types.js';
 import { checkpointSourceDigest } from '../agent/compaction/CheckpointReducer.js';
 import { isPersistentMessage, persistentMessages } from '../utils/messagePersistence.js';
 import { SessionUsageLedger, normalizeUsage, trackModelUsage, type SessionUsageTotals } from './SessionUsage.js';
@@ -300,7 +299,7 @@ export class SessionManager implements IService {
       await fs.mkdir(segmentDir, { recursive: true });
       try {
         await atomicWriteFile(join(segmentDir, `${ref.hash}.json`),
-          JSON.stringify({ schema_version: 1, hash: ref.hash, messages: snapshot }), { overwrite: false });
+          JSON.stringify({ hash: ref.hash, messages: snapshot }), { overwrite: false });
       } catch (publicationError) {
         if ((publicationError as NodeJS.ErrnoException).code !== 'EEXIST') throw publicationError;
         // Another creator may have published after our read. Reuse only after
@@ -312,36 +311,24 @@ export class SessionManager implements IService {
   }
 
   private async hydrateTranscript(sessionName: string, session: Session): Promise<Session> {
-    const refs = session.transcript_segments ?? [];
-    if (refs.length === 0) {
-      if (!session.transcript && session.transcript_tail) {
-        session.transcript = structuredClone(session.transcript_tail);
-      }
-      return session;
-    }
-
-    const chunks = await Promise.all(refs.map(ref => this.readTranscriptSegment(sessionName, ref)));
-    session.transcript = [
-      ...chunks.flat(),
-      ...structuredClone(session.transcript_tail ?? []),
-    ];
-    return session;
+    const chunks = await Promise.all(session.transcript_segments.map(ref => this.readTranscriptSegment(sessionName, ref)));
+    return { ...session, transcript: [...chunks.flat(), ...structuredClone(session.transcript_tail)] };
   }
 
   /** Write immutable full chunks before the manifest that references them. */
-  private async externalizeTranscript(sessionName: string, session: Session): Promise<Session> {
-    const transcript = session.transcript ?? session.messages;
+  private async externalizeTranscript(
+    sessionName: string,
+    transcript: readonly Message[],
+  ): Promise<Pick<Session, 'transcript_segments' | 'transcript_tail'>> {
     const chunkSize = SessionManager.TRANSCRIPT_SEGMENT_MESSAGES;
     const fullChunkCount = Math.floor(transcript.length / chunkSize);
-    const refs: NonNullable<Session['transcript_segments']> = [];
+    const refs: Session['transcript_segments'] = [];
     for (let index = 0; index < fullChunkCount; index++) {
       const messages = transcript.slice(index * chunkSize, (index + 1) * chunkSize);
       refs.push(await this.storeTranscriptSegment(sessionName, messages));
     }
 
-    const { transcript: _transcript, ...manifest } = session;
     return {
-      ...manifest,
       transcript_segments: refs,
       transcript_tail: structuredClone(transcript.slice(fullChunkCount * chunkSize)),
     };
@@ -391,6 +378,8 @@ export class SessionManager implements IService {
       working_dir: process.cwd(),
       messages: [],
       transcript: [],
+      transcript_segments: [],
+      transcript_tail: [],
       metadata: {},
     };
 
@@ -480,7 +469,7 @@ export class SessionManager implements IService {
 
   /** Read a manifest without hydrating immutable transcript segments. */
   private async loadSessionManifest(sessionName: string): Promise<Session | null> {
-    return await new JsonFile(this.getSessionPath(sessionName), contents => migrateRecord<Session>(contents, SESSION_SCHEMA)).read() ?? null;
+    return await new JsonFile(this.getSessionPath(sessionName), parseSession).read() ?? null;
   }
 
   /**
@@ -495,8 +484,7 @@ export class SessionManager implements IService {
   ): Promise<TranscriptPage> {
     const manifest = await this.loadSessionManifest(sessionName);
     if (!manifest) return { messages: [], nextCursor: null, totalMessages: 0 };
-    const refs = manifest.transcript_segments ?? [];
-    const tail = manifest.transcript_tail ?? manifest.transcript ?? manifest.messages ?? [];
+    const { transcript_segments: refs, transcript_tail: tail } = manifest;
     const segmentCount = refs.reduce((sum, ref) => sum + ref.message_count, 0);
     const totalMessages = segmentCount + tail.length;
     const end = Math.max(0, Math.min(beforeCursor ?? totalMessages, totalMessages));
@@ -561,7 +549,7 @@ export class SessionManager implements IService {
 
   private async validateCheckpointSource(
     sessionName: string,
-    checkpoint: ConversationCheckpointV1,
+    checkpoint: ConversationCheckpoint,
   ): Promise<boolean> {
     const found = await this.findTranscriptMessagesById(sessionName, checkpoint.source.messageIds);
     const source = checkpoint.source.messageIds
@@ -614,7 +602,7 @@ export class SessionManager implements IService {
       // Replacing history must not silently overwrite a damaged archive. Pure
       // manifest updates leave that archive untouched and need no segment reads.
       if (session.transcript !== undefined) {
-        for (const ref of manifest.transcript_segments ?? []) {
+        for (const ref of manifest.transcript_segments) {
           await this.readTranscriptSegment(sessionName, ref);
         }
       }
@@ -632,19 +620,16 @@ export class SessionManager implements IService {
     transcriptTail: readonly Message[],
   ): Promise<boolean> {
     return this.enqueueSessionOperation(sessionName, async () => {
-      let manifest = await this.loadSessionManifest(sessionName);
+      const manifest = await this.loadSessionManifest(sessionName);
       if (!manifest) throw new Error(`Session ${sessionName} does not exist`);
-      if (manifest.transcript && !manifest.transcript_segments) {
-        manifest = await this.externalizeTranscript(sessionName, manifest);
-      }
 
       const { transcript: _ignoredTranscript, transcript_segments: _ignoredSegments,
         transcript_tail: _ignoredTail, ...safeUpdates } = updates;
       Object.assign(manifest, safeUpdates);
       const incoming = this.filterMessagesForPersistence(transcriptTail);
-      const existingTail = structuredClone(manifest.transcript_tail ?? []);
+      const existingTail = manifest.transcript_tail;
       let recent = existingTail;
-      const refs = [...(manifest.transcript_segments ?? [])];
+      const refs = [...manifest.transcript_segments];
       if (refs.length > 0) {
         const last = refs[refs.length - 1]!;
         recent = [...await this.readTranscriptSegment(sessionName, last), ...existingTail];
@@ -665,13 +650,12 @@ export class SessionManager implements IService {
         refs.push(await this.storeTranscriptSegment(sessionName, messages));
       }
 
-      const { transcript: _legacy, ...withoutTranscript } = manifest;
-      const next = stampVersion({
-        ...withoutTranscript,
+      const next: Session = {
+        ...manifest,
         transcript_segments: refs,
         transcript_tail: combinedTail,
         updated_at: new Date().toISOString(),
-      }, SESSION_SCHEMA);
+      };
       await atomicWriteFile(this.getSessionPath(sessionName), JSON.stringify(next, null, 2));
       this.sessionCache.delete(sessionName);
       return true;
@@ -717,27 +701,22 @@ export class SessionManager implements IService {
     const sessionPath = this.getSessionPath(sessionName);
     // A supplied transcript replaces history. A manifest-only mutation retains
     // immutable archive references without loading or re-encoding their contents.
-    const replacesHistory = session.transcript !== undefined || session.transcript_segments === undefined;
-    const manifest = replacesHistory ? await this.externalizeTranscript(sessionName, session) : session;
-    const versionedManifest = stampVersion(manifest, SESSION_SCHEMA);
-    await atomicWriteFile(sessionPath, JSON.stringify(versionedManifest, null, 2), { overwrite });
+    const { transcript, ...stored } = session;
+    const manifest: Session = transcript ? { ...stored, ...await this.externalizeTranscript(sessionName, transcript) } : stored;
+    await atomicWriteFile(sessionPath, JSON.stringify(manifest, null, 2), { overwrite });
     // Only collect old chunks after the new manifest is durable.
-    if (replacesHistory) {
+    if (transcript) {
       try {
-        await this.pruneTranscriptSegments(sessionName, manifest.transcript_segments ?? []);
+        await this.pruneTranscriptSegments(sessionName, manifest.transcript_segments);
       } catch (error) {
         // Garbage collection is never part of the commit's success condition.
         logger.warn(`[SESSION] Could not prune old transcript segments for ${sessionName}:`, error);
       }
     }
     // Callers always see the hydrated shape, regardless of cache vs disk path.
-    if (replacesHistory) {
-      const versioned = stampVersion({
-        ...manifest,
-        transcript: structuredClone(session.transcript ?? session.messages),
-      }, SESSION_SCHEMA);
+    if (transcript) {
       this.sessionCache.set(sessionName, {
-        session: structuredClone(versioned),
+        session: structuredClone({ ...manifest, transcript }),
         loadedAt: Date.now(),
       });
       this.evictOldestCacheEntryIfNeeded();
@@ -758,7 +737,7 @@ export class SessionManager implements IService {
     sessionName: string,
     messages: readonly Message[],
     transcript: readonly Message[] = messages,
-    checkpoint?: ConversationCheckpointV1,
+    checkpoint?: ConversationCheckpoint,
   ): Promise<boolean> {
     try {
       await this.mutateSession(sessionName, { messages, transcript, checkpoint }, (session, snapshot) => {
@@ -891,7 +870,7 @@ export class SessionManager implements IService {
     this.usage.restoreCurrent(totals);
   }
 
-  /** Persisted totals of a session, or undefined for sessions saved before usage tracking. */
+  /** Persisted totals of a session, or undefined when nothing was billed. */
   async readSessionUsage(sessionName: string): Promise<SessionUsageTotals | undefined> {
     return normalizeUsage((await this.loadSessionManifest(sessionName))?.usage);
   }
@@ -942,7 +921,7 @@ export class SessionManager implements IService {
     messages: Message[];
     transcript: Message[];
     canonicalMessages: Message[];
-    checkpoint: ConversationCheckpointV1 | null;
+    checkpoint: ConversationCheckpoint | null;
     providerState: ProviderCheckpointState;
     todos: TodoItem[];
     projectContext: Session['project_context'] | null;
@@ -955,7 +934,7 @@ export class SessionManager implements IService {
     if (!session) throw new Error(`Session not found: ${sessionName}`);
 
     const recent = await this.getTranscriptPage(sessionName, undefined, 500, 4 * 1024 * 1024);
-    const activeCanonicalIds = (session.messages ?? [])
+    const activeCanonicalIds = session.messages
       .filter(message => isPersistentMessage(message)
         && !message.metadata?.isConversationCheckpoint)
       .map(message => message.id)
@@ -972,7 +951,7 @@ export class SessionManager implements IService {
       checkpoint = null;
     }
     return {
-      messages: session.messages ?? [],
+      messages: session.messages,
       transcript: recent.messages,
       canonicalMessages: activeCanonicalIds
         .map(id => canonicalById.get(id))
@@ -1000,7 +979,7 @@ export class SessionManager implements IService {
     // Read only manifests plus a bounded recent page. Session selection must
     // not hydrate every immutable transcript segment in every session.
     const sessions = await Promise.all(
-      // One that is damaged or of a newer version is named as such, and does not keep the others from being listed.
+      // One that is damaged is named as such, and does not keep the others from being listed.
       sessionNames.map(async name => {
         try {
           const session = await this.loadSessionManifest(name);
@@ -1324,7 +1303,7 @@ export class SessionManager implements IService {
   private async retainConversationBranch(sourceName: string, source: Session, branchPointId: string): Promise<void> {
     const name = this.generateSessionName();
     // Copy verified immutable chunks one at a time, without hydrating long history.
-    for (const ref of source.transcript_segments ?? []) {
+    for (const ref of source.transcript_segments) {
       await this.storeTranscriptSegment(name, await this.readTranscriptSegment(sourceName, ref));
     }
     const now = new Date().toISOString();
@@ -1355,8 +1334,6 @@ export class SessionManager implements IService {
         session.transcript = this.filterMessagesForPersistence(snapshot.transcript);
         session.provider_state = snapshot.providerState;
         delete session.conversation_checkpoint;
-        delete session.transcript_segments;
-        delete session.transcript_tail;
       }, retainBranchAt ? manifest => this.retainConversationBranch(name, manifest, retainBranchAt) : undefined);
     } catch (error) {
       logger.error(`[SESSION] Failed to replace conversation for ${name}:`, error);
@@ -1371,7 +1348,7 @@ export class SessionManager implements IService {
   async commitConversationCheckpoint(
     messages: readonly Message[],
     transcript: readonly Message[],
-    checkpoint: ConversationCheckpointV1,
+    checkpoint: ConversationCheckpoint,
   ): Promise<boolean> {
     const name = this.currentSession;
     if (!name || this.isShuttingDown) return false;
@@ -1399,7 +1376,7 @@ export class SessionManager implements IService {
     projectContext?: Session['project_context'],
     additionalDirectories?: string[],
     transcript: readonly Message[] = [],
-    checkpoint?: ConversationCheckpointV1,
+    checkpoint?: ConversationCheckpoint,
     providerState?: ProviderCheckpointState,
   ): Promise<boolean> {
     return this.autoSave([], todos, projectContext, additionalDirectories,
@@ -1425,7 +1402,7 @@ export class SessionManager implements IService {
     projectContext?: Session['project_context'],
     additionalDirectories?: string[],
     transcript: readonly Message[] = messages,
-    checkpoint?: ConversationCheckpointV1,
+    checkpoint?: ConversationCheckpoint,
     providerState?: ProviderCheckpointState,
     readMessages?: () => readonly Message[],
   ): Promise<boolean> {

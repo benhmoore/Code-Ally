@@ -151,7 +151,7 @@ describe('SessionManager usage', () => {
     expect((await manager.getSessionData(name)).usage?.costUsd).toBe(2);
   });
 
-  it('loads sessions saved before usage tracking', async () => {
+  it('loads a session in which nothing was billed', async () => {
     const manager = await make();
     const name = await manager.createSession();
     expect((await manager.getSessionData(name)).usage).toBeUndefined();

@@ -3,7 +3,7 @@ import { isSensitiveConfigCommand, redactSensitiveConfigCommand } from '../confi
 import { redactSensitiveText } from '../../utils/redaction.js';
 import { logger, LogLevel } from '../../services/Logger.js';
 
-it.each(['api_key', 'search_api_key', 'reviewer_api_key', 'API_KEY', 'api-key'])(
+it.each(['api_key', 'search_api_key', 'API_KEY', 'api-key'])(
   'protects %s assignments with whitespace, quoted values and embedded equals', key => {
     const input = ` /CONFIG  SET ${key} = "UX-FAKE-CANARY=with=equals and spaces" `;
     expect(isSensitiveConfigCommand(input)).toBe(true);
@@ -22,7 +22,7 @@ it('redacts command values in both console output and buffered diagnostics', () 
   const level = logger.getLevel(); const output = vi.spyOn(console, 'log').mockImplementation(() => {});
   try {
     logger.setLevel(LogLevel.DEBUG);
-    logger.debug('Input:', '/config set reviewer_api_key=UX-FAKE-CANARY=tail');
+    logger.debug('Input:', '/config set search_api_key=UX-FAKE-CANARY=tail');
     logger.debug({ command: '/config set search_api_key=UX-FAKE-CANARY=tail' });
     expect(JSON.stringify(output.mock.calls)).not.toContain('UX-FAKE-CANARY');
     expect(JSON.stringify(logger.getAllLogs())).not.toContain('UX-FAKE-CANARY');

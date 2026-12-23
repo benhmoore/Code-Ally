@@ -11,7 +11,7 @@ describe('non-strict run authorization policy', () => {
     await expect(manager.checkPermission('write', {}, 'a.txt')).resolves.toBe(true);
   });
 
-  it('denies a disallowed tool even under auto-confirm', async () => {
+  it('denies a disallowed tool even in allow-all mode', async () => {
     const manager = new TrustManager('allow-all');
     manager.setRunAuthorizationPolicy({ disallowed_tools: ['mcp__github__*'] });
 
@@ -63,7 +63,7 @@ describe('non-strict run authorization policy', () => {
 });
 
 describe('strict run authorization policy', () => {
-  it('denies an unnamed tool even under auto-confirm', async () => {
+  it('denies an unnamed tool even in allow-all mode', async () => {
     const manager = new TrustManager('allow-all');
     manager.setRunAuthorizationPolicy({ allowed_tools: ['read'] }, { strict: true });
 

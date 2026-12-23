@@ -15,7 +15,7 @@ import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { ConversationManager } from './ConversationManager.js';
 import { logger } from '../services/Logger.js';
 import type { Message } from '../types/index.js';
-import type { ConversationCheckpointV1, ProviderCheckpointState } from './compaction/types.js';
+import type { ConversationCheckpoint, ProviderCheckpointState } from './compaction/types.js';
 
 /**
  * Coordinates automatic session saving with multiple data sources
@@ -152,7 +152,7 @@ export class SessionPersistence {
   /** Critical checkpoint commit; returns only after the session manifest is durable. */
   async commitCheckpoint(
     messages: readonly Message[],
-    checkpoint: ConversationCheckpointV1,
+    checkpoint: ConversationCheckpoint,
   ): Promise<boolean> {
     if (this.agentDepth > 0) return true;
     // Keep the handoff internally consistent while earlier saves are admitted.

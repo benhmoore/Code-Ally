@@ -2750,7 +2750,7 @@ export class Agent {
   loadConversationState(
     messages: Message[],
     transcript: Message[],
-    checkpoint: import('./compaction/types.js').ConversationCheckpointV1 | null,
+    checkpoint: import('./compaction/types.js').ConversationCheckpoint | null,
     providerState: import('./compaction/types.js').ProviderCheckpointState = checkpoint?.providerState ?? { kind: 'chat' },
     canonicalMessages: Message[] = [],
   ): void {

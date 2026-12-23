@@ -2,7 +2,7 @@
  * Core type definitions for Code Ally
  */
 
-import type { ConversationCheckpointV1, ProviderCheckpointState } from '../agent/compaction/types.js';
+import type { ConversationCheckpoint, ProviderCheckpointState } from '../agent/compaction/types.js';
 import type { HooksConfig } from '../hooks/types.js';
 import type { ModelProvider } from '../config/providers.js';
 import type { PermissionMode } from '../security/PermissionMode.js';
@@ -24,7 +24,7 @@ export interface Message {
   content: string;
   name?: string;
   tool_call_id?: string;
-  is_error?: boolean; // Marks tool result as an error (for internal use + future API compat)
+  is_error?: boolean; // Marks a tool result as an error
   tool_calls?: ToolCall[];
   thinking?: string; // Native reasoning/thinking content from model
   thinkingStartTime?: number; // When thinking started (for duration calculation)
@@ -731,11 +731,6 @@ export interface SessionMetadata {
 }
 
 export interface Session {
-  /**
-   * Persisted schema version (see src/utils/versionedStore.ts). Absent on files
-   * written before versioning existed; those are read as v0 and migrated.
-   */
-  schema_version?: number;
   id: string;
   name: string;
   title?: string;
@@ -743,14 +738,14 @@ export interface Session {
   updated_at: string;
   working_dir: string;
   messages: Message[];
-  /** Full display history. `messages` is the compactable active model window. */
+  /** Full display history, of a session that was loaded whole. `messages` is the compactable active model window. */
   transcript?: Message[];
   /** Immutable content-addressed chunks backing the older visible transcript. */
-  transcript_segments?: Array<{ hash: string; message_count: number }>;
+  transcript_segments: Array<{ hash: string; message_count: number }>;
   /** Bounded mutable suffix; older complete chunks live in transcript_segments. */
-  transcript_tail?: Message[];
+  transcript_tail: Message[];
   /** Latest committed context checkpoint, persisted independently of messages. */
-  conversation_checkpoint?: ConversationCheckpointV1;
+  conversation_checkpoint?: ConversationCheckpoint;
   /** Latest provider-native stateless cursor (for example Responses output items). */
   provider_state?: ProviderCheckpointState;
   todos?: Array<{

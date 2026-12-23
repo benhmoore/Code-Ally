@@ -466,7 +466,7 @@ describe('ReadTool', () => {
       // response fits the fallback cap (3276), but not the retained cap (2054).
       await fs.writeFile(bigFile, 'const value = compute(input, options); '.repeat(250));
 
-      // Without a published budget the legacy window fraction applies (20% of
+      // Without a published budget a fraction of the window applies (20% of
       // 16k = 3276 tokens), so this file is allowed.
       const permissive = await readTool.execute(
         { file_path: bigFile }, 'call-1', undefined, false, false, { agentId: 'agent-a' },

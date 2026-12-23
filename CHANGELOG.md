@@ -161,13 +161,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Esc stops the turn and keeps what was already written and what you queued.
   Ctrl+C clears the draft, then stops the turn, then exits on a second press.
 - Every tool call is one row that reads the same live and in a resumed session.
-- Commands renamed. The old names say what to use for one more version:
+- Commands renamed, and the old names are unknown now:
   `/task` is `/processes`, `/init` is `/config setup`, and `/add-dir`,
   `/remove-dir` and `/list-dirs` are `/dirs add`, `/dirs remove` and `/dirs`. `/model service` is `/model background`. One thing
   is always taken away with `remove`, and a list is emptied with `clear`.
   `/history` is gone; scroll the conversation instead.
-- `ally --configs` and `--sessions` are now a part of `--help`, and `--config-reset`
-  asks before it resets every setting (`--yes` answers it).
+- `ally --help` lists every option, which `--configs` and `--sessions` did in parts,
+  and `--config-reset` asks before it resets every setting (`--yes` answers it).
 - An unknown option or session, a missing model or a missing terminal is
   one line on stderr and exit code 2.
 - `--no-session` saves nothing, `--resume <id>` works with `--once`, and
@@ -268,6 +268,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directly in `~/.ally`: `config.json`, `instructions.md`, `mcp-config.json` and
   `mcp-credentials.json`. `/instructions` edits what applies to every project. The
   folder `~/.ally/profiles` is neither read nor changed, so Ally starts with setup.
+- Support for earlier versions. Settings and sessions that an earlier version saved are
+  not read. Ally leaves the files as they are and starts with setup. A settings or
+  session file that is not in today's format is named as unreadable.
+- `--auto-confirm` and `--no-auto-confirm`, and the setting `auto_confirm`. Use
+  `--permission-mode allow-all` or `manual`, and the setting `permission_mode`.
 - `/focus` and `/defocus`, which limited file access to one folder.
 - Plugins and `/marketplace`. Skills, hooks and MCP servers of your own work as
   before. To keep what a plugin gave you, copy its skills to `~/.ally/skills`, add its

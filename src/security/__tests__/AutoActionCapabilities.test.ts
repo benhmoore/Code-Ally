@@ -73,7 +73,7 @@ it('does not trust the name of a web reader or a model-supplied marker', async (
   expect(decision.kind).toBe('ask');
 });
 
-it('does not infer safe metadata from a legacy name or model arguments', async () => {
+it('does not infer safe metadata from a name or model arguments', async () => {
   for (const toolName of ['agent', 'ask-user-question', 'read-history', 'unknown']) {
     expect(
       (

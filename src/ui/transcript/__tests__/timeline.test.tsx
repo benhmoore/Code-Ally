@@ -69,7 +69,7 @@ describe('buildTimeline', () => {
   it('leaves out what is for the model or shown in another place', () => {
     expect(timeline({
       messages: [
-        user('<system-reminder>internal</system-reminder>', 1, { metadata: { backgroundTaskResult: true } }),
+        user('<system-reminder>internal</system-reminder>', 1, { metadata: { ephemeral: true } }),
         user('Look at the tests', 2, { metadata: { isInterjection: true, parentId: 'agent-1' } }),
         reply('', 3, { tool_calls: [{ id: 'a', type: 'function', function: { name: 'bash', arguments: {} } }] }),
       ],

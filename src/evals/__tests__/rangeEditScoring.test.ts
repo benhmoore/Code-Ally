@@ -12,11 +12,11 @@ import type { FunctionDefinition } from '../../types/index.js';
 
 const exact = { file_path: 'src/range.ts', old_text: '  return end - start;', new_text: '  return end - start + 1;' };
 const exactDefinition = new ExactTextEditTool(new ActivityStream()).getFunctionDefinition();
-const legacyDefinition: FunctionDefinition = {
+const unifiedDefinition: FunctionDefinition = {
   type: 'function',
   function: {
     name: 'apply-patch',
-    description: 'Historical captured schema',
+    description: 'Unified patches only',
     parameters: {
       type: 'object',
       properties: { file_path: { type: 'string' }, patch: { type: 'string' } },
@@ -24,7 +24,7 @@ const legacyDefinition: FunctionDefinition = {
     },
   },
 };
-const legacy = {
+const unified = {
   file_path: 'src/range.ts',
   patch:
     '@@ -1,3 +1,3 @@\n export function rangeSize(start: number, end: number) {\n-  return end - start;\n+  return end - start + 1;\n }\n',
@@ -32,8 +32,8 @@ const legacy = {
 
 it('uses the unified production schema and accepts the explicit exact candidate when its schema was sent', () => {
   expect(currentHarnessEditDefinition()).toEqual(new ApplyPatchTool(new ActivityStream()).getFunctionDefinition());
-  expect(scoreRangeFixtureEdit(legacy, currentHarnessEditDefinition())).toBe(true);
-  expect(scoreRangeFixtureEdit({ ...legacy, show_updated_context: true }, currentHarnessEditDefinition())).toBe(true);
+  expect(scoreRangeFixtureEdit(unified, currentHarnessEditDefinition())).toBe(true);
+  expect(scoreRangeFixtureEdit({ ...unified, show_updated_context: true }, currentHarnessEditDefinition())).toBe(true);
   expect(scoreRangeFixtureEdit(exact, exactDefinition)).toBe(true);
   expect(
     scoreRangeFixtureEdit(
@@ -42,14 +42,14 @@ it('uses the unified production schema and accepts the explicit exact candidate 
     )
   ).toBe(true);
 });
-it('accepts historical captured patches only under their declared schema', () => {
-  expect(scoreRangeFixtureEdit(legacy, legacyDefinition)).toBe(true);
-  expect(scoreRangeFixtureEdit(legacy, exactDefinition)).toBe(false);
-  expect(scoreRangeFixtureEdit(exact, legacyDefinition)).toBe(false);
-  expect(scoreRangeFixtureEdit(legacy, undefined)).toBe(false);
+it('accepts unified patches only under their declared schema', () => {
+  expect(scoreRangeFixtureEdit(unified, unifiedDefinition)).toBe(true);
+  expect(scoreRangeFixtureEdit(unified, exactDefinition)).toBe(false);
+  expect(scoreRangeFixtureEdit(exact, unifiedDefinition)).toBe(false);
+  expect(scoreRangeFixtureEdit(unified, undefined)).toBe(false);
 });
 it.each([
-  { ...exact, patch: legacy.patch },
+  { ...exact, patch: unified.patch },
   { ...exact, extra: true },
   { ...exact, old_text: '' },
   { ...exact, old_text: 'not in source' },
@@ -62,18 +62,18 @@ it.each([
   expect(scoreRangeFixtureEdit(args, exactDefinition)).toBe(false);
 });
 it.each([
-  { ...legacy, old_text: exact.old_text },
-  { ...legacy, unknown: true },
-  { ...legacy, patch: 'unparseable' },
-  { ...legacy, patch: '@@ -2 +2 @@\n-  return end - start;\n+  return end - start + 2;' },
+  { ...unified, old_text: exact.old_text },
+  { ...unified, unknown: true },
+  { ...unified, patch: 'unparseable' },
+  { ...unified, patch: '@@ -2 +2 @@\n-  return end - start;\n+  return end - start + 2;' },
   {
-    ...legacy,
+    ...unified,
     patch:
-      legacy.patch +
+      unified.patch +
       '@@ -1 +1 @@\n-export function rangeSize(start: number, end: number) {\n+export function unrelated(start: number, end: number) {\n',
   },
-])('rejects legacy edits that fail validation or alter the complete expected fixture: %j', args => {
-  expect(scoreRangeFixtureEdit(args, legacyDefinition)).toBe(false);
+])('rejects unified edits that fail validation or alter the complete expected fixture: %j', args => {
+  expect(scoreRangeFixtureEdit(args, unifiedDefinition)).toBe(false);
 });
 
 it.each([
