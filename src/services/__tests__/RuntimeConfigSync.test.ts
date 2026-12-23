@@ -5,6 +5,7 @@ import { ServiceRegistry } from '../ServiceRegistry.js';
 import { applyRuntimeConfigUpdates } from '../RuntimeConfigSync.js';
 import { ModelCapabilitiesIndex } from '../ModelCapabilitiesIndex.js';
 import type { Agent } from '../../agent/Agent.js';
+import type { ConfigurableModelClient } from '../../llm/ConfigurableModelClient.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import type { ConfigManager } from '../ConfigManager.js';
 import type { Config } from '../../types/index.js';
@@ -24,7 +25,7 @@ describe('applyRuntimeConfigUpdates', () => {
     };
     registry.registerInstance('config_manager', {
       getConfig: () => ({ ...config }),
-    } as unknown as ConfigManager);
+    } as Partial<ConfigManager> as ConfigManager);
   });
 
   afterEach(async () => {
@@ -41,9 +42,9 @@ describe('applyRuntimeConfigUpdates', () => {
         }
       }),
       getTokenManager: vi.fn(() => tokenManager),
-    };
+    } satisfies Partial<Agent>;
 
-    registry.registerInstance('agent', activeAgent as unknown as Agent);
+    registry.registerInstance('agent', activeAgent as Partial<Agent> as Agent);
 
     applyRuntimeConfigUpdates(registry, { context_size: 524288 });
 
@@ -58,13 +59,13 @@ describe('applyRuntimeConfigUpdates', () => {
       setSupportsImages: vi.fn(),
       setContextSize: vi.fn(),
       setEndpoint: vi.fn(),
-    };
+    } satisfies Partial<ConfigurableModelClient>;
     const serviceClient = {
       setModelName: vi.fn(),
       setSupportsImages: vi.fn(),
       setContextSize: vi.fn(),
       setEndpoint: vi.fn(),
-    };
+    } satisfies Partial<ConfigurableModelClient>;
 
     config = {
       ...config,
@@ -72,8 +73,8 @@ describe('applyRuntimeConfigUpdates', () => {
       endpoint: 'http://localhost:9999',
     };
 
-    registry.registerInstance('model_client', mainClient as unknown as ModelClient);
-    registry.registerInstance('service_model_client', serviceClient as unknown as ModelClient);
+    registry.registerInstance('model_client', mainClient as Partial<ModelClient> as ModelClient);
+    registry.registerInstance('service_model_client', serviceClient as Partial<ModelClient> as ModelClient);
     vi.spyOn(ModelCapabilitiesIndex.getInstance(), 'getCapabilities').mockReturnValue({
       supportsTools: true,
       supportsImages: false,

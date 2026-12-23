@@ -7,12 +7,12 @@ describe('live conversation bounds', () => {
     const bulk = '\u0000é😀'.repeat(500_000);
     const call = {
       id: 'large', toolName: 'write', status: 'success', startTime: 1,
-      arguments: { content: bulk }, result: { success: true, display_content: bulk, images: [{ data: bulk }] },
-    } as unknown as ToolCallState;
+      arguments: { content: bulk }, result: { success: true, error: '', display_content: bulk, images: [bulk] },
+    } satisfies ToolCallState;
     const bounded = boundToolCalls([call])[0]!;
     expect(Buffer.byteLength(JSON.stringify(bounded))).toBeLessThanOrEqual(64 * 1024);
     expect(call.arguments.content).toBe(bulk);
-    const messages = boundVisibleMessages([{ id: 'latest', role: 'assistant', content: 'done', thinking: bulk, metadata: { payload: bulk }, images: [{ data: bulk }] } as unknown as Message]);
+    const messages = boundVisibleMessages([{ id: 'latest', role: 'assistant', content: 'done', thinking: bulk, images: [bulk] }]);
     expect(messages).toHaveLength(1);
     expect(Buffer.byteLength(JSON.stringify(messages))).toBeLessThanOrEqual(4 * 1024 * 1024);
   });

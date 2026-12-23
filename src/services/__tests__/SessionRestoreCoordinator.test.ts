@@ -22,7 +22,7 @@ vi.mock('../Logger.js', () => ({
 }));
 
 function makeSessionInfo(name: string): SessionInfo {
-  return { name, messageCount: 2 } as unknown as SessionInfo;
+  return { session_id: name, display_name: name, last_modified_timestamp: 1, message_count: 2, working_dir: '/project' };
 }
 
 function makeSessionManager(overrides: Partial<RestorableSessionManager> = {}): RestorableSessionManager & {

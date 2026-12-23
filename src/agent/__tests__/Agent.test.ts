@@ -1201,12 +1201,10 @@ describe('Agent - Interruption Handling', () => {
       await agent1.sendMessage('test');
       await agent2.sendMessage('test message with more content to use different amount of tokens');
 
-
       // Verify they have separate token managers
       const tm1 = agent1.getTokenManager();
       const tm2 = agent2.getTokenManager();
       expect(tm1).not.toBe(tm2);
-
     });
 
     it('should maintain separate context when creating delegated agents', () => {

@@ -11,10 +11,10 @@ import { ToolCapability } from '../../tools/ToolCapability.js';
 
 const shellTool = {
   capabilitiesFor: () => [ToolCapability.ShellExec],
-  getFunctionDefinition: () => ({ function: { parameters: { type: 'object', properties: {} } } }),
+  getFunctionDefinition: () => ({ type: 'function', function: { name: 'bash', description: '', parameters: { type: 'object', properties: {} } } }),
   requiresConfirmation: () => true,
   getShellCommand: (args: Record<string, unknown>) => String(args.command),
-} as unknown as BaseTool;
+} as Partial<BaseTool> as BaseTool;
 
 describe('PermissionManager shell resources', () => {
   it('allows a read-only pipeline over a project-owned session artifact in Allow-all mode', async () => {

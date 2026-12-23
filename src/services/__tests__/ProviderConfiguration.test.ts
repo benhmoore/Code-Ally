@@ -179,7 +179,7 @@ describe('provider configuration across user entry points', () => {
   it('does not save or apply provider changes blocked by conversation state', async () => {
     registry.registerInstance('agent', {
       getModelIdentityChangeBlock: () => 'Provider-native state requires a new session',
-    } as unknown as Agent);
+    } as Partial<Agent> as Agent);
     const result = await run('/config set provider=rapid-mlx');
     expect(resultText(result)).toContain('new session');
     expect(manager.getValue('provider')).toBe('ollama');
