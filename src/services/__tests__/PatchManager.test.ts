@@ -328,7 +328,7 @@ describe('PatchManager', () => {
 
       expect(preview).toBeDefined();
       expect(preview![0].current_content).toBe(modified);
-      expect(preview![0].predicted_content).toBe('');
+      expect(preview![0]).toMatchObject({ predicted_content: '', exists: true, remains: false });
     });
   });
 

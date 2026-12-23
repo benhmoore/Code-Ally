@@ -237,6 +237,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`. A saved profile that has them still loads.
 
 ### Fixed
+- `/rewind` says which files it deletes before and after it does, and that the
+  changes it shows are those of undoing the files. `/undo` reports the same way.
 - A damaged file in the data folder is no longer taken for an empty one and
   written over. Saved prompts, scheduled tasks, settings, plugins, MCP servers
   and the search key are left as they are, and Ally names the file and what is

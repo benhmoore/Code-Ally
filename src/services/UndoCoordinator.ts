@@ -6,6 +6,7 @@
  * application runs.
  */
 
+import { existsSync } from 'node:fs';
 import type { Message } from '../types/index.js';
 import type {
   PatchMetadata,
@@ -68,13 +69,19 @@ export interface RewindOutcome {
   targetIndex: number;
   targetTimestamp?: number;
   targetMessageContent: string;
-  restoredFiles: string[];
+  undoneFiles: UndoneFile[];
   failedRestorations: string[];
 }
 
-/** What undoing does to one file, however many changes it takes. */
-export interface NetFileChange {
+/** What becomes of a file when its changes are undone. */
+export type UndoOutcome = 'restored' | 'recreated' | 'deleted';
+export interface UndoneFile {
   path: string;
+  outcome: UndoOutcome;
+}
+
+/** What undoing does to one file, however many changes it takes. */
+export interface NetFileChange extends UndoneFile {
   before: string;
   after: string;
 }
@@ -112,11 +119,18 @@ function identifyTargets(userMessages: ReadonlyArray<Message>): string[] {
 
 /** Previews come newest first, each one starting from the result of the one before it. */
 export function netFileChanges(previews: readonly UndoPreview[]): NetFileChange[] {
-  const files = new Map<string, NetFileChange>();
-  for (const { file_path: path, current_content, predicted_content } of previews) {
-    files.set(path, { path, before: files.get(path)?.before ?? current_content, after: predicted_content });
+  const files = new Map<string, UndoPreview>();
+  for (const preview of previews) {
+    const { current_content, exists } = files.get(preview.file_path) ?? preview;
+    files.set(preview.file_path, { ...preview, current_content, exists });
   }
-  return [...files.values()];
+  // A file that was made and deleted again was never missed.
+  return [...files.values()].filter(({ exists, remains }) => exists || remains).map(file => ({
+    path: file.file_path,
+    outcome: !file.remains ? 'deleted' : !file.exists ? 'recreated' : 'restored',
+    before: file.current_content,
+    after: file.predicted_content,
+  }));
 }
 
 export class UndoCoordinator {
@@ -133,10 +147,11 @@ export class UndoCoordinator {
     return this.patches.getRecentFileList(limit);
   }
 
-  async previewPatch(patchNumber: number): Promise<UndoPreview> {
+  async previewPatch(patchNumber: number): Promise<NetFileChange> {
     const preview = await this.patches.previewSinglePatch(patchNumber);
-    if (!preview) throw new Error('This change can no longer be undone, because the file has changed since');
-    return preview;
+    const [change] = preview ? netFileChanges([preview]) : [];
+    if (!change) throw new Error('This change can no longer be undone, because the file has changed since');
+    return change;
   }
 
   /** Rewrite the file as it was before the change. */
@@ -193,9 +208,9 @@ export class UndoCoordinator {
     if (!target) throw new Error(STALE_REWIND_TARGET_MESSAGE);
     const targetTimestamp = target.message.timestamp;
 
-    const { restoredFiles, failedRestorations } = restoreFiles && targetTimestamp !== undefined
+    const { undoneFiles, failedRestorations } = restoreFiles && targetTimestamp !== undefined
       ? await this.restoreFiles(targetTimestamp)
-      : { restoredFiles: [], failedRestorations: [] };
+      : { undoneFiles: [], failedRestorations: [] };
 
     // Filesystem work can yield. Resolve again immediately before truncation.
     // Agent.rewindToMessage counts every user-role turn, including model input.
@@ -210,23 +225,26 @@ export class UndoCoordinator {
       targetIndex,
       targetTimestamp,
       targetMessageContent: current.metadata?.submittedContent ?? original,
-      restoredFiles,
+      undoneFiles,
       failedRestorations,
     };
   }
 
-  private async restoreFiles(timestamp: number): Promise<Pick<RewindOutcome, 'restoredFiles' | 'failedRestorations'>> {
+  private async restoreFiles(timestamp: number): Promise<Pick<RewindOutcome, 'undoneFiles' | 'failedRestorations'>> {
     try {
-      if (!(await this.patches.getPatchesSinceTimestamp(timestamp)).length) return { restoredFiles: [], failedRestorations: [] };
+      if (!(await this.patches.getPatchesSinceTimestamp(timestamp)).length) return { undoneFiles: [], failedRestorations: [] };
+      const planned = await this.previewRewind(timestamp);
       const result = await this.patches.undoOperationsSinceTimestamp(timestamp);
-      const restoredFiles = [...new Set(result.reverted_files)];
-      this.deps.getAgent().noteUndoneFiles(restoredFiles);
+      const reverted = new Set(result.reverted_files);
+      this.deps.getAgent().noteUndoneFiles([...reverted]);
+      // When only a part of its changes could be undone, a file is still there.
+      const undoneFiles = planned.filter(({ path, outcome }) => reverted.has(path) && !(outcome === 'deleted' && existsSync(path))).map(({ path, outcome }) => ({ path, outcome }));
       const failedRestorations = result.success ? [] : result.failed_operations;
-      logger.info(`Rewind restored ${restoredFiles.length} files; ${failedRestorations.length} operations failed`);
-      return { restoredFiles, failedRestorations };
+      logger.info(`Rewind restored ${reverted.size} files; ${failedRestorations.length} operations failed`);
+      return { undoneFiles, failedRestorations };
     } catch (error) {
       logger.error('Error restoring file changes during rewind:', error);
-      return { restoredFiles: [], failedRestorations: [`Patch restoration error: ${describeError(error)}`] };
+      return { undoneFiles: [], failedRestorations: [`the files: ${describeError(error)}`] };
     }
   }
 

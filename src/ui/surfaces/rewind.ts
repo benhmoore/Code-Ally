@@ -44,7 +44,7 @@ const targetPage = (context: SurfaceContext, undo: UndoCoordinator, { id, messag
   page('file changes', async () => {
     // Without the files the conversation can still be rewound.
     const files = await undo.previewRewind(message.timestamp).catch(() => undefined);
-    const restorable = files?.length;
+    const deleted = files?.filter(({ outcome }) => outcome === 'deleted') ?? [];
     const rewind = (restoreFiles: boolean) => async (): Promise<Next> => {
       await performRewind(context, undo, id, restoreFiles);
       return { to: 'close' };
@@ -53,12 +53,16 @@ const targetPage = (context: SurfaceContext, undo: UndoCoordinator, { id, messag
       kind: 'report',
       title: `Rewind to "${message.content}"?`,
       text: 'A saved session keeps the current conversation as a branch you can resume. Shell commands and other effects outside tracked files stay.',
-      body: restorable ? { diffs: files } : { text: files ? 'No tracked file changes to restore.' : 'The file changes could not be read, so files stay as they are.' },
+      heading: files?.length ? 'What undoing the files changes' : undefined,
+      body: files?.length ? { diffs: files } : { text: files ? 'No tracked file changes to restore.' : 'The file changes could not be read, so files stay as they are.' },
       rows: [
         // Files stay as they are unless they are asked for.
-        { id: 'conversation', label: restorable ? 'Rewind and keep the files' : 'Rewind',
+        { id: 'conversation', label: files?.length ? 'Rewind and keep the files' : 'Rewind',
+          detail: files?.length ? 'The files stay as they are.' : undefined,
           run: { label: 'rewind', run: rewind(false) } },
-        ...(restorable ? [{ id: 'files', label: `Rewind and restore ${plural(restorable, 'file')}`, danger: true,
+        ...(files?.length ? [{ id: 'files', danger: true,
+          label: `Rewind and undo ${plural(files.length, 'file')}${deleted.length ? ` (${deleted.length} deleted)` : ''}`,
+          detail: deleted.length ? `Deletes ${deleted.map(({ path }) => displayPath(path)).join(', ')}.` : 'The files change as shown above.',
           run: { label: 'rewind', run: rewind(true) } }] : []),
         { id: 'cancel', label: 'Cancel', run: { label: 'cancel', run: async () => ({ to: 'back' }) } },
       ],
@@ -69,7 +73,7 @@ async function performRewind(context: SurfaceContext, undo: UndoCoordinator, id:
   const { actions, insert } = context;
   // A finished background command can have woken Ally since the page was opened.
   requireIdle(context, undo);
-  const { targetIndex, targetTimestamp, targetMessageContent, restoredFiles, failedRestorations } =
+  const { targetIndex, targetTimestamp, targetMessageContent, undoneFiles, failedRestorations } =
     await undo.performRewind(id, restoreFiles);
   actions.clearRewindNotices();
   undo.clearTodos();
@@ -81,8 +85,8 @@ async function performRewind(context: SurfaceContext, undo: UndoCoordinator, id:
     id: `rewind_${Date.now()}`,
     timestamp: targetTimestamp ? targetTimestamp + 1 : Date.now(),
     targetMessageIndex: targetIndex,
-    restoredFiles: restoredFiles.length > 0 ? restoredFiles : undefined,
-    failedRestorations: failedRestorations.length > 0 ? failedRestorations : undefined,
+    undoneFiles,
+    failedRestorations,
   }));
   insert(targetMessageContent);
 }

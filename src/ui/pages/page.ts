@@ -31,6 +31,8 @@ export interface ListPage extends PageBase {
 }
 export interface ReportPage extends PageBase {
   kind: 'report';
+  /** What the body is, where that is not what the first row does. */
+  heading?: string;
   body: ReportBody;
   /** Stay on screen while the body scrolls. */
   rows?: readonly Row[];

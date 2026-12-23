@@ -1,6 +1,7 @@
 /** Application preferences and navigation. Live conversation subscriptions belong to surfaces. */
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import type { Message, Config } from '@shared/index.js';
+import type { UndoneFile } from '@services/UndoCoordinator.js';
 import type { ConversationViewStore, ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 
 export type CompactionNotice = ConversationViewSnapshot['compactionNotices'][number];
@@ -10,8 +11,8 @@ export interface RewindNotice {
   id: string;
   timestamp: number;
   targetMessageIndex: number;
-  restoredFiles?: string[];
-  failedRestorations?: string[];
+  undoneFiles: readonly UndoneFile[];
+  failedRestorations: readonly string[];
 }
 
 export interface AppState {

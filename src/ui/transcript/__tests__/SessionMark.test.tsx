@@ -16,8 +16,9 @@ it.each([80, 44])('draws a line across %i columns where the history changed', wi
 
 it('tells what a rewind did to the files, wrapped behind one gutter', () => {
   const notice = { id: 'r', timestamp: 1, targetMessageIndex: 0,
-    restoredFiles: ['src/one.ts', 'src/two.ts', 'src/three.ts'], failedRestorations: ['src/four.ts: changed since'] };
+    undoneFiles: [...['src/one.ts', 'src/two.ts', 'src/three.ts'].map(path => ({ path, outcome: 'restored' as const })), { path: 'src/new.ts', outcome: 'deleted' as const }],
+    failedRestorations: ['src/four.ts: changed since'] };
   expect(drawn(<RewindMark notice={notice} width={40}/>, 40).slice(1)).toEqual([
-    '↳ Restored 3 files: src/one.ts,', '  src/two.ts, src/three.ts', '↳ ✕ Could not restore src/four.ts:', '    changed since',
+    '↳ Restored 3 files: src/one.ts,', '  src/two.ts, src/three.ts', '↳ Deleted 1 file: src/new.ts', '↳ ✕ Could not restore src/four.ts:', '    changed since',
   ]);
 });

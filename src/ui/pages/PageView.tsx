@@ -78,6 +78,7 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
       tone={state.failure === undefined ? undefined : 'danger'}
       meta={meta}
       head={<Preamble page={shown} width={width}/>}
+      heading={shown.kind === 'report' && shown.heading ? () => <Text bold wrap="truncate-end">{shown.heading}</Text> : undefined}
       choices={shown.kind === 'report' && rows.length > 0
         ? <SelectList {...list} paged={false} height={Math.min(rows.length + 2, Math.max(2, Math.floor(terminalRows / 3)))}/>
         : undefined}

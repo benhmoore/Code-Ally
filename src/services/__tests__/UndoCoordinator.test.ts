@@ -39,6 +39,8 @@ function makePreview(patchNumber: number, filePath: string): UndoPreview {
     timestamp: new Date(patchNumber).toISOString(),
     current_content: 'after',
     predicted_content: 'before',
+    exists: true,
+    remains: true,
   };
 }
 
@@ -117,7 +119,7 @@ describe('UndoCoordinator', () => {
       const patchManager = makePatchManager({ previewSinglePatch: vi.fn(async () => preview) });
       const coordinator = makeCoordinator(patchManager);
       await coordinator.recentChanges();
-      await expect(coordinator.previewPatch(7)).resolves.toEqual(preview);
+      await expect(coordinator.previewPatch(7)).resolves.toEqual({ path: 'src/a.ts', outcome: 'restored', before: 'after', after: 'before' });
       expect(patchManager.previewSinglePatch).toHaveBeenCalledWith(7);
       expect(patchManager.undoSinglePatch).not.toHaveBeenCalled();
       expect(patchManager.undoOperationsSinceTimestamp).not.toHaveBeenCalled();
@@ -162,14 +164,24 @@ describe('UndoCoordinator', () => {
 
     it('collapses sequential changes into what happens to the file', () => {
       expect(netFileChanges([change('a.ts', 'two', 'one'), change('a.ts', 'one', 'zero')]))
-        .toEqual([{ path: 'a.ts', before: 'two', after: 'zero' }]);
+        .toEqual([{ path: 'a.ts', outcome: 'restored', before: 'two', after: 'zero' }]);
     });
 
     it('keeps files apart, most recently changed first', () => {
       expect(netFileChanges([change('b.ts', '2', '1'), change('a.ts', '2', '1'), change('b.ts', '1', '0')])).toEqual([
-        { path: 'b.ts', before: '2', after: '0' },
-        { path: 'a.ts', before: '2', after: '1' },
+        { path: 'b.ts', outcome: 'restored', before: '2', after: '0' },
+        { path: 'a.ts', outcome: 'restored', before: '2', after: '1' },
       ]);
+    });
+
+    it('tells a file that comes or goes from one that is emptied, over all its changes', () => {
+      const step = (exists: boolean, remains: boolean) => ({ ...makePreview(1, 'a.ts'), exists, remains });
+      const outcome = (...steps: UndoPreview[]) => netFileChanges(steps).map(change => change.outcome);
+      expect(outcome(step(true, true), step(true, false))).toEqual(['deleted']);
+      expect(outcome(step(false, true), step(true, true))).toEqual(['recreated']);
+      expect(outcome({ ...step(true, true), predicted_content: '' })).toEqual(['restored']);
+      // Made and deleted since.
+      expect(outcome(step(false, true), step(true, false))).toEqual([]);
     });
 
     it('has nothing to show without previews', () => {
@@ -300,6 +312,7 @@ describe('UndoCoordinator', () => {
       ]);
       const patchManager = makePatchManager({
         getPatchesSinceTimestamp: changed(),
+        previewUndoSinceTimestamp: vi.fn(async () => [makePreview(1, 'src/a.ts')]),
         undoOperationsSinceTimestamp: vi.fn(async () => makeResult({ reverted_files: ['src/a.ts'] })),
       });
       const outcome = await rewind(patchManager, agent, 1);
@@ -307,17 +320,18 @@ describe('UndoCoordinator', () => {
       expect(patchManager.undoOperationsSinceTimestamp).toHaveBeenCalledWith(200);
       expect(agent.rewindToMessage).toHaveBeenCalledWith(1);
       expect(outcome).toEqual({
-        targetIndex: 1, targetTimestamp: 200, targetMessageContent: 'second', restoredFiles: ['src/a.ts'], failedRestorations: [],
+        targetIndex: 1, targetTimestamp: 200, targetMessageContent: 'second', undoneFiles: [{ path: 'src/a.ts', outcome: 'restored' }], failedRestorations: [],
       });
       expect(agent.getMessages().map(message => message.content)).toEqual(['first', 'ok']);
     });
 
-    it('reports each restored file once when several changes touched it', async () => {
+    it('reports each file once when several changes touched it', async () => {
       const patchManager = makePatchManager({
         getPatchesSinceTimestamp: changed(),
+        previewUndoSinceTimestamp: vi.fn(async () => [makePreview(2, 'src/a.ts'), { ...makePreview(1, 'src/a.ts'), remains: false }]),
         undoOperationsSinceTimestamp: vi.fn(async () => makeResult({ reverted_files: ['src/a.ts', 'src/a.ts'] })),
       });
-      expect((await rewind(patchManager, makeAgent([userMessage('first', 100)]), 0)).restoredFiles).toEqual(['src/a.ts']);
+      expect((await rewind(patchManager, makeAgent([userMessage('first', 100)]), 0)).undoneFiles).toEqual([{ path: 'src/a.ts', outcome: 'deleted' }]);
     });
 
     it('leaves the files alone unless they are asked for', async () => {
@@ -326,7 +340,7 @@ describe('UndoCoordinator', () => {
       const outcome = await rewind(patchManager, agent, 0, false);
       expect(patchManager.getPatchesSinceTimestamp).not.toHaveBeenCalled();
       expect(patchManager.undoOperationsSinceTimestamp).not.toHaveBeenCalled();
-      expect(outcome.restoredFiles).toEqual([]);
+      expect(outcome.undoneFiles).toEqual([]);
       expect(agent.rewindToMessage).toHaveBeenCalledWith(0);
     });
 
@@ -334,10 +348,11 @@ describe('UndoCoordinator', () => {
       const agent = makeAgent([userMessage('first', 100)]);
       const outcome = await rewind(makePatchManager({
         getPatchesSinceTimestamp: changed(),
+        previewUndoSinceTimestamp: vi.fn(async () => [makePreview(1, 'src/a.ts')]),
         undoOperationsSinceTimestamp: vi.fn(async () =>
           makeResult({ success: false, reverted_files: ['src/a.ts'], failed_operations: ['src/b.ts'] })),
       }), agent, 0);
-      expect(outcome).toMatchObject({ restoredFiles: ['src/a.ts'], failedRestorations: ['src/b.ts'] });
+      expect(outcome).toMatchObject({ undoneFiles: [{ path: 'src/a.ts', outcome: 'restored' }], failedRestorations: ['src/b.ts'] });
       expect(agent.rewindToMessage).toHaveBeenCalled();
     });
 
@@ -346,7 +361,7 @@ describe('UndoCoordinator', () => {
       const outcome = await rewind(makePatchManager({
         getPatchesSinceTimestamp: vi.fn(async () => { throw new Error('index gone'); }),
       }), agent, 0);
-      expect(outcome.failedRestorations).toEqual(['Patch restoration error: index gone']);
+      expect(outcome.failedRestorations).toEqual(['the files: index gone']);
       expect(agent.rewindToMessage).toHaveBeenCalledWith(0);
     });
 

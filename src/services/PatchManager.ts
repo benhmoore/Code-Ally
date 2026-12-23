@@ -11,7 +11,7 @@ import { logger } from './Logger.js';
 import { createUnifiedDiff, createPatchFileContent, extractDiffContent, calculateDiffStats, DiffStats } from '../utils/diffUtils.js';
 import { applyUnifiedDiff, simulatePatchApplication } from '../utils/patchApplier.js';
 import type { IService } from '../types/index.js';
-import { resolvePath } from '../utils/pathUtils.js';
+import { displayPath, resolvePath } from '../utils/pathUtils.js';
 import { getProjectSessionsDir } from '../config/paths.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { PatchValidator } from './PatchValidator.js';
@@ -40,8 +40,12 @@ export interface UndoPreview {
   file_path: string;
   patch_number: number;
   timestamp: string;
+  /** Empty when there is no file. */
   current_content: string;
   predicted_content: string;
+  /** Whether there is a file, now and once it is undone. */
+  exists: boolean;
+  remains: boolean;
 }
 
 /**
@@ -81,6 +85,10 @@ export interface PatchManagerConfig {
   /** Override the sessions storage directory (primarily for tests) */
   sessionsDir?: string;
 }
+
+/** Undoing a write that made a file takes the file away. Any other empty result is an empty file. */
+const undoesCreation = ({ operation_type }: PatchMetadata, content: string): boolean =>
+  operation_type === 'write' && content === '';
 
 /**
  * PatchManager service
@@ -313,16 +321,14 @@ export class PatchManager implements IService {
         return false;
       }
 
-      // Undo creation removes the new path; undo editing preserves an existing empty file.
-      if (result.content !== undefined && (result.content !== '' || patchEntry.operation_type !== 'write')) {
+      if (result.content !== undefined && !undoesCreation(patchEntry, result.content)) {
         // Ensure directory exists
         const dir = path.dirname(filePath);
         await fs.mkdir(dir, { recursive: true });
 
         await atomicWriteFile(filePath, result.content);
         logger.info(`Applied reverse patch to ${filePath}`);
-      } else if (result.content === '' && patchEntry.operation_type === 'write' && fileExists) {
-        // Only a creation operation may remove a path when its undo is empty
+      } else if (result.content !== undefined && fileExists) {
         await fs.unlink(filePath);
         logger.info(`Removed file ${filePath}`);
       }
@@ -431,12 +437,12 @@ export class PatchManager implements IService {
             revertedFiles.push(patchEntry.file_path);
             logger.info(`Reverted ${patchEntry.operation_type} on ${patchEntry.file_path}`);
           } else {
-            const msg = `Failed to revert ${patchEntry.operation_type} on ${patchEntry.file_path}`;
+            const msg = `${displayPath(patchEntry.file_path)}: it has changed since, or the record of the change is gone`;
             failedOperations.push(msg);
             logger.error(`${msg} (patch #${patchEntry.patch_number})`);
           }
         } catch (error) {
-          const msg = `Error reverting ${patchEntry.file_path}: ${error instanceof Error ? error.message : 'Unknown error'}`;
+          const msg = `${displayPath(patchEntry.file_path)}: ${error instanceof Error ? error.message : 'Unknown error'}`;
           failedOperations.push(msg);
           logger.error(`Exception while reverting ${patchEntry.file_path} (patch #${patchEntry.patch_number}):`, error);
         }
@@ -532,40 +538,43 @@ export class PatchManager implements IService {
     patchesInChronologicalOrder: ReadonlyArray<PatchMetadata>
   ): Promise<UndoPreview[] | null> {
     const previewData: UndoPreview[] = [];
-    const virtualContents = new Map<string, string>();
+    const virtualFiles = new Map<string, { content: string; exists: boolean }>();
 
     for (let i = patchesInChronologicalOrder.length - 1; i >= 0; i--) {
       const patchEntry = patchesInChronologicalOrder[i]!;
       const filePath = patchEntry.file_path;
 
       try {
-        let currentContent = virtualContents.get(filePath);
-        if (currentContent === undefined) {
-          const fileExists = await fs.access(filePath).then(() => true).catch(() => false);
-          currentContent = fileExists ? await fs.readFile(filePath, 'utf-8') : '';
-        }
-
-        const predictedContent = await this.simulateUndoResult(patchEntry, currentContent);
-        if (predictedContent === null) {
+        const preview = await this.previewPatch(patchEntry, virtualFiles.get(filePath));
+        if (!preview) {
           logger.warn(`Failed to generate preview for patch ${patchEntry.patch_number}`);
           continue;
         }
-
-        previewData.push({
-          operation_type: patchEntry.operation_type,
-          file_path: filePath,
-          patch_number: patchEntry.patch_number,
-          timestamp: patchEntry.timestamp,
-          current_content: currentContent,
-          predicted_content: predictedContent,
-        });
-        virtualContents.set(filePath, predictedContent);
+        previewData.push(preview);
+        virtualFiles.set(filePath, { content: preview.predicted_content, exists: preview.remains });
       } catch (error) {
         logger.error(`Failed to generate preview for patch ${patchEntry.patch_number}:`, error);
       }
     }
 
     return previewData.length > 0 ? previewData : null;
+  }
+
+  /** What undoing one patch does to its file, as it is on disk unless something else is given. */
+  private async previewPatch(patch: PatchMetadata, file?: { content: string; exists: boolean }): Promise<UndoPreview | null> {
+    const exists = file?.exists ?? await fs.access(patch.file_path).then(() => true, () => false);
+    const current = file?.content ?? (exists ? await fs.readFile(patch.file_path, 'utf-8') : '');
+    const predicted = await this.simulateUndoResult(patch, current);
+    return predicted === null ? null : {
+      operation_type: patch.operation_type,
+      file_path: patch.file_path,
+      patch_number: patch.patch_number,
+      timestamp: patch.timestamp,
+      current_content: current,
+      predicted_content: predicted,
+      exists,
+      remains: !undoesCreation(patch, predicted),
+    };
   }
 
   /**
@@ -742,27 +751,7 @@ export class PatchManager implements IService {
     }
 
     try {
-      const filePath = patchEntry.file_path;
-      const fileExists = await fs.access(filePath).then(() => true).catch(() => false);
-      let currentContent = '';
-
-      if (fileExists) {
-        currentContent = await fs.readFile(filePath, 'utf-8');
-      }
-
-      const predictedContent = await this.simulateUndoResult(patchEntry, currentContent);
-      if (predictedContent === null) {
-        return null;
-      }
-
-      return {
-        operation_type: patchEntry.operation_type,
-        file_path: patchEntry.file_path,
-        patch_number: patchEntry.patch_number,
-        timestamp: patchEntry.timestamp,
-        current_content: currentContent,
-        predicted_content: predictedContent,
-      };
+      return await this.previewPatch(patchEntry);
     } catch (error) {
       logger.error(`Failed to generate preview for patch ${patchNumber}:`, error);
       return null;

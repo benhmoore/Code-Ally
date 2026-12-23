@@ -128,7 +128,7 @@ const patch = (patch_number: number, file_path: string, timestamp = 1) => ({
   patch_number, file_path, timestamp: new Date(timestamp).toISOString(), operation_type: 'apply-patch', patch_file: 'patch',
 });
 const preview = (patch_number: number, file_path: string, current_content: string, predicted_content: string) => ({
-  ...patch(patch_number, file_path), current_content, predicted_content,
+  ...patch(patch_number, file_path), current_content, predicted_content, exists: current_content !== '', remains: predicted_content !== '',
 });
 
 describe('undo', () => {
@@ -153,7 +153,7 @@ describe('undo', () => {
     expect(patches.undoSinglePatch).not.toHaveBeenCalled();
     await at.choose('7', 'confirm');
     expect(patches.undoSinglePatch).toHaveBeenCalledWith(7);
-    expect(at.notices).toEqual(['Undid the change to src/a.ts']);
+    expect(at.notices).toEqual(['Restored 1 file: src/a.ts']);
     expect(await at.title()).toBe('Undo a file change');
   });
 
@@ -228,12 +228,13 @@ describe('rewind', () => {
     await at.choose('m1#0');
     expect(await at.page()).toMatchObject({
       title: 'Rewind to "First"?',
+      heading: 'What undoing the files changes',
       body: { diffs: [{ path: 'b.ts', before: 'three\n', after: 'one\n' }, { path: 'a.ts', before: 'new\n', after: '' }] },
     });
-    expect((await at.rows()).map(({ id, label }) => [id, label])).toEqual([
-      ['conversation', 'Rewind and keep the files'],
-      ['files', 'Rewind and restore 2 files'],
-      ['cancel', 'Cancel'],
+    expect((await at.rows()).map(({ id, label, detail }) => [id, label, detail])).toEqual([
+      ['conversation', 'Rewind and keep the files', 'The files stay as they are.'],
+      ['files', 'Rewind and undo 2 files (1 deleted)', 'Deletes a.ts.'],
+      ['cancel', 'Cancel', undefined],
     ]);
     await at.choose('conversation');
     expect(patches.undoOperationsSinceTimestamp).not.toHaveBeenCalled();
@@ -241,11 +242,11 @@ describe('rewind', () => {
     expect(at.close).toHaveBeenCalledOnce();
   });
 
-  it('restores the files when asked and reports them in the conversation', async () => {
+  it('undoes the files when asked and reports them in the conversation', async () => {
     const { at, patches, context } = setup();
     await at.choose('m1#0', 'files');
     expect(patches.undoOperationsSinceTimestamp).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(context.actions.addRewindNotice).toHaveBeenCalledWith(expect.objectContaining({ restoredFiles: ['b.ts', 'a.ts'] })));
+    await vi.waitFor(() => expect(context.actions.addRewindNotice).toHaveBeenCalledWith(expect.objectContaining({ undoneFiles: [{ path: 'b.ts', outcome: 'restored' }, { path: 'a.ts', outcome: 'deleted' }] })));
   });
 
   it('does not take unreadable file changes for none', async () => {
