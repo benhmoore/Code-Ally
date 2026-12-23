@@ -498,12 +498,7 @@ export class ResponseProcessor {
         context_data.parentId = context.parentCallId;
       }
 
-      // Store thinking content and duration if available from LLM response
-      if (response.thinking) {
-        context_data.thinking = response.thinking;
-        // thinkingDuration would be calculated if timing info is available
-        // For now, we don't have this data in the response object
-      }
+      if (response.thinking) context_data.thinking = response.thinking;
 
       // Only add to tool_context if we have data to store
       if (Object.keys(context_data).length > 0) {

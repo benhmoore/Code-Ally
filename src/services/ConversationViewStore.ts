@@ -291,10 +291,13 @@ export class ConversationViewStore {
       }
       case ActivityEventType.THOUGHT_COMPLETE: {
         const key = event.parentId || 'root';
-        const timing = { thinking: data.thinking, thinkingStartTime: this.thinkingClock.resolveStart(key), thinkingEndTime: event.timestamp };
-        if (data.thinking) {
-          if (own) this.addDisplayMessage({ id: event.id, role: 'assistant', content: '', timestamp: event.timestamp, ...timing });
-          else if (event.parentId) this.updateTool(event.parentId, timing);
+        const thinking: string | undefined = data.thinking;
+        if (thinking) {
+          if (own) this.addDisplayMessage({
+            id: event.id, role: 'assistant', content: '', timestamp: event.timestamp,
+            thinking, thinkingStartTime: this.thinkingClock.resolveStart(key), thinkingEndTime: event.timestamp,
+          });
+          else if (event.parentId) this.updateTool(event.parentId, { thinking });
         }
         this.thinkingClock.clear(key);
         break;

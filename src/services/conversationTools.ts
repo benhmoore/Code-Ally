@@ -47,7 +47,7 @@ function taskState(id: string, end: TaskEnd | undefined, known: BackgroundTask |
  * This function reconstructs those states from the message history.
  *
  * Tool context data is stored in two places:
- * - Assistant messages: parentId, thinking, thinkingDuration (in metadata.tool_context)
+ * - Assistant messages: parentId, thinking (in metadata.tool_context)
  * - Tool result messages: executionStartTime, agentModel, target (in metadata.tool_context)
  *
  * @param messages - Array of messages from the session
@@ -138,7 +138,7 @@ export function reconstructToolCallsFromMessages(
           : toolEndStatus(!result.isError && !errorType, errorType);
 
         // Merge tool_context from both assistant message and tool result message
-        // Assistant message contains: parentId, thinking, thinkingDuration
+        // Assistant message contains: parentId, thinking
         // Tool result message contains: executionStartTime, agentModel, target
         const assistantToolContext = msg.metadata?.tool_context?.[tc.id];
         const resultToolContext = result?.metadata?.tool_context?.[tc.id];
@@ -146,26 +146,9 @@ export function reconstructToolCallsFromMessages(
         // Extract context data from both sources
         const parentId = assistantToolContext?.parentId;
         const thinking = assistantToolContext?.thinking;
-        const thinkingDuration = assistantToolContext?.thinkingDuration;
         const executionStartTime = resultToolContext?.executionStartTime;
         const agentModel = resultToolContext?.agentModel;
         const target = resultToolContext?.target;
-
-        // Calculate thinking timing if we have thinking content
-        let thinkingStartTime: number | undefined;
-        let thinkingEndTime: number | undefined;
-        if (thinking) {
-          // If we have thinking duration, calculate timing based on message timestamp
-          if (thinkingDuration !== undefined) {
-            // Thinking ends when the message is created (baseTimestamp)
-            thinkingEndTime = baseTimestamp + index;
-            thinkingStartTime = thinkingEndTime - thinkingDuration;
-          } else {
-            // Fallback: estimate thinking occurred just before the message
-            thinkingEndTime = baseTimestamp + index;
-            // Without duration, we can't accurately set startTime
-          }
-        }
 
         const operationType = tc.function.name;
         const display = result?.metadata?.tool_result?.[tc.id];
@@ -214,8 +197,6 @@ export function reconstructToolCallsFromMessages(
           // Add reconstructed tool context fields
           ...(parentId !== undefined && { parentId }),
           ...(thinking !== undefined && { thinking }),
-          ...(thinkingStartTime !== undefined && { thinkingStartTime }),
-          ...(thinkingEndTime !== undefined && { thinkingEndTime }),
           ...(executionStartTime !== undefined && { executionStartTime }),
           ...(agentModel !== undefined && { agentModel }),
           ...(assistantToolContext?.userCommand && { userCommand: true as const }),

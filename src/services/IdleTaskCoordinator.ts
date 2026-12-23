@@ -224,7 +224,7 @@ export class IdleTaskCoordinator implements IService {
     let hasNoTitle = false;
     try {
       const session = await this.sessionManager.loadSession(currentSessionName);
-      hasNoTitle = !session?.metadata?.title && !session?.title;
+      hasNoTitle = !session?.metadata?.title;
     } catch (error) {
       logger.debug('[IDLE_COORD] Failed to load session for title check:', error);
       // On error, fall back to checking timestamp only
