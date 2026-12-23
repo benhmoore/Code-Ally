@@ -53,14 +53,6 @@ export const DEFAULT_INTEGRATION_SETTINGS: IntegrationSettings = {
 // ===========================
 
 /**
- * Validation result from testing a provider configuration
- */
-export interface SearchValidationResult {
-  valid: boolean;
-  error?: string;
-}
-
-/**
  * Provider metadata for UI display
  */
 export interface SearchProviderInfo {
@@ -106,9 +98,6 @@ export const SEARCH_PROVIDER_INFO: Record<SearchProviderType, SearchProviderInfo
  * Interface for search provider implementations
  */
 export interface ISearchProvider {
-  /** Provider type identifier */
-  readonly type: SearchProviderType;
-
   /**
    * Execute a search query
    * @param query - Search query string
@@ -118,13 +107,6 @@ export interface ISearchProvider {
    * @throws Error on network failure or API error
    */
   search(query: string, maxResults: number, apiKey: string): Promise<SearchResult[]>;
-
-  /**
-   * Validate API key by performing a test request
-   * @param apiKey - API key to validate
-   * @returns Validation result with success/failure
-   */
-  validateAPIKey(apiKey: string): Promise<SearchValidationResult>;
 }
 
 // ===========================
@@ -184,8 +166,6 @@ export interface BraveSearchResponse {
 export const SEARCH_TIMEOUTS = {
   /** Standard search request timeout (30 seconds) */
   SEARCH: 30000,
-  /** Quick validation timeout (10 seconds) */
-  VALIDATION: 10000,
 } as const;
 
 /**

@@ -2,7 +2,7 @@
  * SessionTitleGenerator - Auto-generates descriptive session titles
  *
  * Uses LLM to generate concise, descriptive titles for conversation sessions
- * based on the first user message. Operates in background to avoid blocking.
+ * based on the recent discussion. Operates in background to avoid blocking.
  */
 
 import { ModelClient } from '../llm/ModelClient.js';
@@ -13,16 +13,6 @@ import { logger } from './Logger.js';
 import { TEXT_LIMITS } from '../config/constants.js';
 import type { SessionManager } from './SessionManager.js';
 import { truncateAnsiToWidth } from '../utils/terminalText.js';
-
-/**
- * Configuration for SessionTitleGenerator
- */
-export interface SessionTitleGeneratorConfig {
-  /** Maximum tokens for title generation */
-  maxTokens?: number;
-  /** Temperature for title generation (lower = more deterministic) */
-  temperature?: number;
-}
 
 /**
  * SessionTitleGenerator auto-generates session titles using LLM
@@ -46,14 +36,11 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
   constructor(
     modelClient: ModelClient,
     sessionManager: SessionManager,
-    enableGeneration: boolean = true,
-    _config: SessionTitleGeneratorConfig = {}
+    enableGeneration: boolean = true
   ) {
     this.modelClient = modelClient;
     this.sessionManager = sessionManager;
     this.enableGeneration = enableGeneration;
-    // Note: maxTokens and temperature are available in _config but not used directly
-    // They could be passed to modelClient.send() if needed in the future
   }
 
   /**
@@ -95,10 +82,90 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
   }
 
   /**
-   * Generate a title for a session based on messages
+   * Title a session again from its recent conversation, replacing the title it has
    *
-   * @param messages - Conversation messages (typically first 1-2 messages)
-   * @returns Generated title
+   * @param sessionName - Name of the session
+   * @param messages - Full message array from the conversation
+   * @param onComplete - Called when the title is done, unless the work was cancelled
+   */
+  regenerateTitleBackground(
+    sessionName: string,
+    messages: Message[],
+    onComplete?: () => void
+  ): void {
+    if (this.closed) return;
+    // Prevent duplicate regenerations
+    if (this.pendingGenerations.has(sessionName)) {
+      logger.debug(`[TITLE_GEN] ⏭️  Skipping - already regenerating title for ${sessionName}`);
+      return;
+    }
+
+    logger.debug(`[TITLE_GEN] 🔄 Starting background title regeneration for session ${sessionName}`);
+    this.pendingGenerations.add(sessionName);
+    this.isGenerating = true;
+
+    // Run in background
+    const generation = this.generation;
+    const operation = this.generateAndSaveTitleAsync(sessionName, messages)
+      .catch(error => {
+        // Ignore abort/interrupt errors (expected when cancelled)
+        if (error.name === 'AbortError' || error.message?.includes('abort') || error.message?.includes('interrupt')) {
+          logger.debug(`[TITLE_GEN] ⚠️  Regeneration cancelled for ${sessionName}`);
+        } else {
+          logger.error(`[TITLE_GEN] ❌ Regeneration failed for ${sessionName}:`, error);
+        }
+      })
+      .finally(async () => {
+        this.pendingGenerations.delete(sessionName);
+        this.isGenerating = this.pendingGenerations.size > 0;
+        logger.debug(`[TITLE_GEN] ✅ Regeneration completed for ${sessionName}`);
+        if (onComplete && !this.closed && generation === this.generation) {
+          await onComplete();
+        }
+      });
+    this.background.add(operation);
+    void operation.then(() => this.background.delete(operation), error => {
+      this.background.delete(operation);
+      logger.warn('[TITLE_GEN] Background completion failed:', error);
+    });
+  }
+
+  /**
+   * Generate and save title asynchronously
+   */
+  private async generateAndSaveTitleAsync(
+    sessionName: string,
+    messages: Message[]
+  ): Promise<void> {
+    const generation = this.generation;
+    logger.debug(`[TITLE_GEN] 🔄 Regenerating title from ${messages.length} messages`);
+    const title = await this.generateTitle(messages);
+    if (this.closed || generation !== this.generation) return;
+    logger.debug(`[TITLE_GEN] 📝 Generated title: "${title}"`);
+
+    // Update session metadata using SessionManager's serialized write
+    try {
+      const success = await this.sessionManager.updateMetadata(sessionName, {
+        title,
+        lastTitleGeneratedAt: Date.now(),
+      });
+
+      if (success) {
+        logger.debug(`[TITLE_GEN] 💾 Saved title to session ${sessionName}`);
+      } else {
+        logger.error(`[TITLE_GEN] ❌ Failed to save title for ${sessionName}: updateMetadata returned false`);
+      }
+    } catch (error) {
+      logger.error(`[TITLE_GEN] ❌ Failed to save title for ${sessionName}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Generate a title from the recent conversation
+   *
+   * @param input - Full conversation messages
+   * @returns Generated title, or the last user message when the model gives none
    */
   async generateTitle(input: Message[]): Promise<string> {
     const messages = sessionDiscussion(input);
@@ -111,13 +178,7 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
       return 'New Session';
     }
 
-    // Find first user message
-    const firstUserMessage = messages.find(msg => msg.role === 'user');
-    if (!firstUserMessage) {
-      return 'New Session';
-    }
-
-    const titlePrompt = this.buildTitlePrompt(firstUserMessage.content);
+    const titlePrompt = this.buildTitlePrompt(messages.slice(-10));
 
     const abort = new AbortController();
     this.aborts.add(abort);
@@ -152,228 +213,9 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
   }
 
   /**
-   * Generate a title in the background (non-blocking)
-   *
-   * Useful for real-time session creation without blocking the user
-   *
-   * @param sessionName - Name of the session
-   * @param firstUserMessage - First user message content
+   * Build the prompt for title generation from recent messages
    */
-  generateTitleBackground(
-    sessionName: string,
-    firstUserMessage: string
-  ): void {
-    if (this.closed) return;
-    // Prevent duplicate generations
-    if (this.pendingGenerations.has(sessionName)) {
-      logger.debug(`[TITLE_GEN] ⏭️  Skipping - already generating title for ${sessionName}`);
-      return;
-    }
-
-    logger.debug(`[TITLE_GEN] 🚀 Starting background title generation for session ${sessionName}`);
-    this.pendingGenerations.add(sessionName);
-    this.isGenerating = true;
-
-    // Run in background
-    const operation = this.generateAndSaveTitleAsync(sessionName, firstUserMessage)
-      .catch(error => {
-        // Ignore abort/interrupt errors (expected when cancelled)
-        if (error.name === 'AbortError' || error.message?.includes('abort') || error.message?.includes('interrupt')) {
-          logger.debug(`[TITLE_GEN] ⚠️  Generation cancelled for ${sessionName}`);
-        } else {
-          logger.error(`[TITLE_GEN] ❌ Generation failed for ${sessionName}:`, error);
-        }
-      })
-      .finally(async () => {
-        this.pendingGenerations.delete(sessionName);
-        this.isGenerating = this.pendingGenerations.size > 0;
-        logger.debug(`[TITLE_GEN] ✅ Generation completed for ${sessionName}`);
-      });
-    this.background.add(operation);
-    void operation.then(() => this.background.delete(operation), error => {
-      this.background.delete(operation);
-      logger.warn('[TITLE_GEN] Background completion failed:', error);
-    });
-  }
-
-  /**
-   * Regenerate title for an existing session based on recent conversation
-   *
-   * Unlike generateTitleBackground, this method:
-   * - Uses the last 5-10 messages for context (not just first message)
-   * - ALWAYS regenerates (ignores existing title)
-   * - Calls onComplete callback when done
-   * - Notifies coordinator of completion
-   *
-   * @param sessionName - Name of the session
-   * @param messages - Full message array from the conversation
-   * @param onComplete - Callback to execute when regeneration completes (coordinator notification)
-   */
-  regenerateTitleBackground(
-    sessionName: string,
-    messages: Message[],
-    onComplete?: () => void
-  ): void {
-    // Prevent duplicate regenerations
-    if (this.pendingGenerations.has(sessionName)) {
-      logger.debug(`[TITLE_GEN] ⏭️  Skipping - already regenerating title for ${sessionName}`);
-      return;
-    }
-
-    logger.debug(`[TITLE_GEN] 🔄 Starting background title regeneration for session ${sessionName}`);
-    this.pendingGenerations.add(sessionName);
-    this.isGenerating = true;
-
-    // Run in background
-    const generation = this.generation;
-    const operation = this.generateAndSaveTitleAsync(sessionName, messages, true)
-      .catch(error => {
-        // Ignore abort/interrupt errors (expected when cancelled)
-        if (error.name === 'AbortError' || error.message?.includes('abort') || error.message?.includes('interrupt')) {
-          logger.debug(`[TITLE_GEN] ⚠️  Regeneration cancelled for ${sessionName}`);
-        } else {
-          logger.error(`[TITLE_GEN] ❌ Regeneration failed for ${sessionName}:`, error);
-        }
-      })
-      .finally(async () => {
-        this.pendingGenerations.delete(sessionName);
-        this.isGenerating = this.pendingGenerations.size > 0;
-        logger.debug(`[TITLE_GEN] ✅ Regeneration completed for ${sessionName}`);
-        if (onComplete && !this.closed && generation === this.generation) {
-          await onComplete();
-        }
-      });
-    this.background.add(operation);
-    void operation.then(() => this.background.delete(operation), error => {
-      this.background.delete(operation);
-      logger.warn('[TITLE_GEN] Background completion failed:', error);
-    });
-  }
-
-  /**
-   * Generate and save title asynchronously
-   */
-  private async generateAndSaveTitleAsync(
-    sessionName: string,
-    messagesOrFirstMessage: Message[] | string,
-    forceRegenerate: boolean = false
-  ): Promise<void> {
-    const generation = this.generation;
-    // Generate title based on whether this is initial generation or regeneration
-    let title: string;
-    if (forceRegenerate && Array.isArray(messagesOrFirstMessage)) {
-      logger.debug(`[TITLE_GEN] 🔄 Regenerating title from ${messagesOrFirstMessage.length} messages`);
-      title = await this.regenerateTitle(messagesOrFirstMessage);
-    } else {
-      title = await this.generateTitle(typeof messagesOrFirstMessage === 'string'
-        ? [{ role: 'user', content: messagesOrFirstMessage }]
-        : messagesOrFirstMessage);
-    }
-    if (this.closed || generation !== this.generation) return;
-    logger.debug(`[TITLE_GEN] 📝 Generated title: "${title}"`);
-
-    // Update session metadata using SessionManager's serialized write
-    try {
-      // Check if we should skip (only if not forcing regeneration)
-      if (!forceRegenerate) {
-        const session = await this.sessionManager.loadSession(sessionName);
-        if (session?.metadata?.title) {
-          logger.debug(`[TITLE_GEN] ⏭️  Session ${sessionName} already has title, skipping save`);
-          return;
-        }
-      }
-
-      // Use SessionManager's updateMetadata to ensure serialized writes
-      if (this.closed || generation !== this.generation) return;
-      const success = await this.sessionManager.updateMetadata(sessionName, {
-        title,
-        lastTitleGeneratedAt: Date.now(),
-      });
-
-      if (success) {
-        logger.debug(`[TITLE_GEN] 💾 Saved title to session ${sessionName}`);
-      } else {
-        logger.error(`[TITLE_GEN] ❌ Failed to save title for ${sessionName}: updateMetadata returned false`);
-      }
-    } catch (error) {
-      logger.error(`[TITLE_GEN] ❌ Failed to save title for ${sessionName}:`, error);
-      throw error;
-    }
-  }
-
-  /**
-   * Regenerate title based on recent conversation context
-   *
-   * @param messages - Full conversation messages
-   * @returns Regenerated title
-   */
-  private async regenerateTitle(input: Message[]): Promise<string> {
-    const messages = sessionDiscussion(input);
-    // If generation is disabled, use fallback immediately
-    if (!this.enableGeneration) {
-      return this.createFallbackTitle(messages);
-    }
-
-    if (messages.length === 0) {
-      return 'New Session';
-    }
-
-    const relevantMessages = messages.slice(-10);
-
-    if (relevantMessages.length === 0) {
-      return 'New Session';
-    }
-
-    const titlePrompt = this.buildRegenerationPrompt(relevantMessages);
-
-    const abort = new AbortController();
-    this.aborts.add(abort);
-    try {
-      const response = await this.modelClient.send(
-        [{ role: 'user', content: titlePrompt }],
-        {
-          stream: false,
-          suppressThinking: true, // Don't show thinking for background title generation
-          signal: abort.signal,
-        }
-      );
-
-      // Check if response was interrupted or had an error - don't process it
-      if (response.interrupted || response.error) {
-        logger.debug('[TITLE_GEN] ⚠️  Response was interrupted/error, skipping title regeneration');
-        throw new Error('Regeneration interrupted or failed');
-      }
-
-      const title = response.content.trim();
-
-      // Clean up title - remove quotes, limit length
-      const cleanTitle = truncateAnsiToWidth(title.replace(/^["']|["']$/g, '').trim(), TEXT_LIMITS.SESSION_TITLE_MAX);
-
-      return cleanTitle || 'New Session';
-    } catch (error) {
-      logger.debug('[TITLE_GEN] ❌ Failed to regenerate session title:', error);
-      return this.createFallbackTitle(messages);
-    } finally {
-      this.aborts.delete(abort);
-    }
-  }
-
-  /**
-   * Build the prompt for title generation (initial)
-   */
-  private buildTitlePrompt(firstMessage: string): string {
-    return `Generate a very concise, descriptive title (max 8 words) for a conversation that starts with:
-
-"${firstMessage.slice(0, TEXT_LIMITS.CONTENT_PREVIEW_MAX)}"
-
-Reply with ONLY the title, nothing else. No quotes, no punctuation at the end.`;
-  }
-
-  /**
-   * Build the prompt for title regeneration based on conversation context
-   */
-  private buildRegenerationPrompt(messages: Message[]): string {
-    // Build context summary from recent messages
+  private buildTitlePrompt(messages: Message[]): string {
     const context = messages
       .map(msg => {
         const preview = msg.content.slice(0, 150).replace(/\s+/g, ' ');

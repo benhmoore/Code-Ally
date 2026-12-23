@@ -765,10 +765,6 @@ class ToolCycleDetector {
   getHistorySize(): number {
     return this.toolCallHistory.length;
   }
-
-  getCycleThreshold(): number {
-    return this.cycleThreshold;
-  }
 }
 
 // ============================================================================
@@ -857,16 +853,8 @@ export class LoopDetector {
     return this.thinkingDetector?.isActive() ?? false;
   }
 
-  isResponseDetectorActive(): boolean {
-    return this.responseDetector?.isActive() ?? false;
-  }
-
   hasThinkingLoopDetected(): boolean {
     return this.thinkingDetector?.hasDetected() ?? false;
-  }
-
-  hasResponseLoopDetected(): boolean {
-    return this.responseDetector?.hasDetected() ?? false;
   }
 
   // Tool cycle detection methods
@@ -906,19 +894,10 @@ export class LoopDetector {
     return this.toolCycleDetector.getHistorySize();
   }
 
-  getCycleThreshold(): number {
-    return this.toolCycleDetector.getCycleThreshold();
-  }
-
   // Unified lifecycle methods
   reset(): void {
     this.resetTextDetectors();
     this.clearToolHistory();
     logger.debug('[LOOP_DETECTOR]', this.instanceId, 'Full reset');
-  }
-
-  stop(): void {
-    this.stopTextDetectors();
-    logger.debug('[LOOP_DETECTOR]', this.instanceId, 'Stopped');
   }
 }

@@ -122,16 +122,6 @@ export class SkillManager implements IService {
   }
 
   /**
-   * Update the working directory and reload skills
-   *
-   * @param workingDir - New working directory
-   */
-  async setWorkingDirectory(workingDir: string): Promise<void> {
-    this.workingDir = workingDir;
-    await this.loadAllSkills();
-  }
-
-  /**
    * Load all skills from all sources
    * Priority: project > user (same name = project wins)
    */
@@ -371,31 +361,10 @@ export class SkillManager implements IService {
   }
 
   /**
-   * Get the directory path for a skill's resources
-   *
-   * @param name - Skill name
-   * @returns Absolute path to skill directory or null if not found
-   */
-  getSkillDirectory(name: string): string | null {
-    const skill = this.skills.get(name);
-    return skill?.directory || null;
-  }
-
-  /**
    * Reload all skills (useful after working directory change)
    */
   async reload(): Promise<void> {
     await this.loadAllSkills();
-  }
-
-  /**
-   * Check if a skill exists
-   *
-   * @param name - Skill name
-   * @returns True if skill exists
-   */
-  hasSkill(name: string): boolean {
-    return this.skills.has(name);
   }
 
   /**

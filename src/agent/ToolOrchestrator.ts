@@ -192,15 +192,6 @@ export class ToolOrchestrator {
     logger.debug('[TOOL_ORCHESTRATOR] Updated parentCallId to:', this.parentCallId);
   }
 
-  /**
-   * Get the current parent call ID
-   *
-   * @returns Current parent call ID
-   */
-  getParentCallId(): string | undefined {
-    return this.parentCallId;
-  }
-
   /** Load tool schemas for the calling agent's next request. */
   private activateTools(names: readonly string[]): void {
     const scope = this.agent.getInstanceId?.();

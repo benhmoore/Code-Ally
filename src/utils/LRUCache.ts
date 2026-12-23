@@ -104,41 +104,4 @@ export class LRUCache<K, V> {
   get size(): number {
     return this.cache.size;
   }
-
-  /**
-   * Get the maximum capacity of the cache
-   *
-   * @returns The maximum number of items this cache can hold
-   */
-  get capacity(): number {
-    return this.maxSize;
-  }
-
-  /**
-   * Remove a specific key from the cache
-   *
-   * @param key - The key to remove
-   * @returns True if the key was removed, false if it didn't exist
-   */
-  delete(key: K): boolean {
-    return this.cache.delete(key);
-  }
-
-  /**
-   * Get all keys currently in the cache (in LRU order: oldest to newest)
-   *
-   * @returns An array of cache keys
-   */
-  keys(): K[] {
-    return Array.from(this.cache.keys());
-  }
-
-  /**
-   * Get all values currently in the cache (in LRU order: oldest to newest)
-   *
-   * @returns An array of cached values
-   */
-  values(): V[] {
-    return Array.from(this.cache.values());
-  }
 }

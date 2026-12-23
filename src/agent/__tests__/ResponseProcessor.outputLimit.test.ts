@@ -14,8 +14,6 @@ function makeProcessor() {
     addMessage: vi.fn((msg: Message) => { messages.push(msg); }),
     getLastMessage: vi.fn(() => messages[messages.length - 1]),
     getMessageCount: vi.fn(() => messages.length),
-    getMessagesCopy: vi.fn(() => [...messages]),
-    replaceActiveMessages: vi.fn(),
   };
   const messageValidator = {
     validate: vi.fn(() => ({ isValid: true, errors: [] })),
@@ -28,9 +26,6 @@ function makeProcessor() {
     getCause: vi.fn(() => null),
     markRequestAsInterrupted: vi.fn(),
   };
-  const requiredToolTracker = {
-    hasRequiredTools: vi.fn(() => false),
-  };
   const requirementValidator = {
     hasRequirements: vi.fn(() => false),
   };
@@ -41,7 +36,6 @@ function makeProcessor() {
     activityStream as any,
     interruptionManager as any,
     conversationManager as any,
-    requiredToolTracker as any,
     requirementValidator as any
   );
 

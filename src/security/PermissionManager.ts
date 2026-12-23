@@ -142,13 +142,4 @@ export class PermissionManager {
     }
     return false;
   }
-
-  /**
-   * Get the starting directory
-   *
-   * @returns Starting directory path
-   */
-  getStartDirectory(): string {
-    return this.startDirectory;
-  }
 }

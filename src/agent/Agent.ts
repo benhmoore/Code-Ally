@@ -58,7 +58,6 @@ import {
   type UserInterruptionCause,
 } from './InterruptionManager.js';
 import { ActivityMonitor } from './ActivityMonitor.js';
-import { RequiredToolTracker } from './RequiredToolTracker.js';
 import { RequirementValidator } from './RequirementTracker.js';
 import { MessageValidator } from './MessageValidator.js';
 import { ConversationManager } from './ConversationManager.js';
@@ -86,7 +85,6 @@ import {
   SentenceRepetitionPattern,
 } from './patterns/loopPatterns.js';
 import { Message, ActivityEventType, Config, type ConversationArrival, type ConversationMark, type FunctionDefinition, type MessageMetadata, type TaskEnd } from '../types/index.js';
-import { generateMessageId } from '../utils/id.js';
 import { logger } from '../services/Logger.js';
 import { describeError, formatError } from '../utils/errorUtils.js';
 import { redactSensitiveText } from '../utils/redaction.js';
@@ -192,9 +190,7 @@ export interface AgentConfig {
   config: Config;
   /** Parent agent instance (for activity monitor pause/resume) */
   parentAgent?: IParentAgent;
-  /** Required tool calls that must be executed before agent can exit */
-  requiredToolCalls?: string[];
-  /** Agent requirements specification (new requirements system) */
+  /** Agent requirements specification */
   requirements?: import('./RequirementTracker.js').AgentRequirements;
   /** Internal: Unique key for pool matching */
   _poolKey?: string;
@@ -265,9 +261,6 @@ export class Agent {
 
   // Unified loop detection - detects repetitive patterns and tool call cycles
   private loopDetector: LoopDetector;
-
-  // Required tool calls tracking - delegated to RequiredToolTracker
-  private requiredToolTracker: RequiredToolTracker;
 
   // Requirement validation - delegated to RequirementValidator
   private requirementValidator: RequirementValidator;
@@ -419,13 +412,6 @@ export class Agent {
     // Create checkpoint tracker
     this.checkpointTracker = new CheckpointTracker(this.instanceId);
 
-    // Create required tool tracker
-    this.requiredToolTracker = new RequiredToolTracker(this.instanceId);
-    if (config.requiredToolCalls && config.requiredToolCalls.length > 0) {
-      this.requiredToolTracker.setRequired(config.requiredToolCalls);
-      logger.debug(`[REQUIRED_TOOLS_DEBUG] Agent ${this.instanceId} configured with required tools:`, config.requiredToolCalls);
-    }
-
     // Create requirement validator
     this.requirementValidator = new RequirementValidator(this.instanceId);
     if (config.requirements) {
@@ -444,7 +430,6 @@ export class Agent {
       this.activityStream,
       this.interruptionManager,
       this.conversationManager,
-      this.requiredToolTracker,
       this.requirementValidator
     );
 
@@ -715,7 +700,6 @@ export class Agent {
     return this.toolOrchestrator;
   }
 
-
   /**
    * Get the interruption manager (used by ToolOrchestrator for permission denial handling)
    */
@@ -752,13 +736,6 @@ export class Agent {
    */
   getActivityStream(): ActivityStream {
     return this.activityStream;
-  }
-
-  /**
-   * Get the agent configuration (used by AgentTool for permission checks)
-   */
-  getAgentConfig(): AgentConfig {
-    return this.config;
   }
 
   /**
@@ -817,35 +794,10 @@ export class Agent {
     };
   }
 
-  /**
-   * Get the conversation history
-   */
-  public getConversationHistory(): Message[] {
-    return this.conversationManager.getMessagesCopy();
-  }
-
   /** Bounded exact authority for permission review; never copies the full transcript. */
   public getPermissionTask(): string | undefined {
     return permissionTask(this.conversationManager.getTranscript(), this.conversationManager.getCheckpoint()?.semanticState);
   }
-
-  /**
-   * Load messages into the conversation
-   * Clears existing messages first, then loads the provided messages
-   */
-  public async loadMessages(messages: Message[]): Promise<void> {
-    // Clear existing messages
-    this.conversationManager.clearMessages();
-
-    // Load provided messages
-    this.conversationManager.addMessages(messages);
-
-    // Recalculate token count after bulk load
-    this.tokenManager.updateTokenCount(this.conversationManager.getMessages());
-
-    logger.debug('[AGENT]', this.instanceId, 'Loaded', messages.length, 'messages');
-  }
-
 
   /**
    * Queue tool call IDs for cleanup at end of turn
@@ -1709,10 +1661,9 @@ export class Agent {
       requested: runtimeRegistry.get('tool_activation_registry')?.getRequested(this.instanceId),
       disallowed,
       // Completion requirements must remain directly callable, including
-      // legacy requirements and every alternative in a one-of requirement.
+      // every alternative in a one-of requirement.
       pinned: [
         ...(this.toolOrchestrator.hasPendingApprovals ? [CANCEL_APPROVAL] : []),
-        ...this.requiredToolTracker.getRequiredTools(),
         ...(this.config.requirements?.required_tools_all ?? []),
         ...(this.config.requirements?.required_tools_one_of ?? []),
         ...(runtimeRegistry.get('structured_output_sink') ? [STRUCTURED_OUTPUT_TOOL] : []),
@@ -1775,7 +1726,6 @@ export class Agent {
           return;
         }
         const name = call.function.name;
-        if (this.requiredToolTracker.hasRequiredTools()) this.requiredToolTracker.markCalled(name);
         if (this.requirementValidator.hasRequirements()) this.requirementValidator.recordToolCall(name, result.success);
         this.loopDetector.recordToolCalls([call], [result]);
         if (result.success) {
@@ -2593,7 +2543,6 @@ export class Agent {
     }
   }
 
-
   /**
    * Auto-save session to disk (messages and todos)
    * Delegates to SessionPersistence
@@ -2706,24 +2655,6 @@ export class Agent {
   /** What the user can read again: the messages and the marks between them. */
   getTranscript(): readonly Message[] {
     return this.conversationManager.getTranscript();
-  }
-
-  /**
-   * Set messages (used for compaction, rewind, and session loading)
-   * @param messages - New message array to replace current messages
-   */
-  setMessages(messages: Message[]): void {
-    // Ensure all messages have IDs
-    this.conversationManager.setMessages(messages.map(msg => ({
-      ...msg,
-      id: msg.id || generateMessageId(),
-    })));
-
-    // Note: We do NOT extract initialUserPrompt from restored messages
-    // It will be set by the next sendMessage() call with the current turn's prompt
-    // Checkpoint tracking is per-turn only, not based on historical messages
-
-    logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Messages set, count:', this.conversationManager.getMessageCount());
   }
 
   /** Clear the root conversation and durably remove its persisted transcript. */
@@ -3008,13 +2939,6 @@ export class Agent {
 
     // Keep hook-added context out of the editable input.
     return targetMessage.metadata?.submittedContent ?? targetMessage.content;
-  }
-
-  /**
-   * Check if a request is currently in progress
-   */
-  isRequestInProgress(): boolean {
-    return this.turnAdmissionActive;
   }
 
   /**

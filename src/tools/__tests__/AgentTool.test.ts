@@ -121,7 +121,6 @@ describe('AgentTool', () => {
     it('should have correct metadata', () => {
       expect(tool.name).toBe('agent');
       expect(tool.requiresConfirmation({})).toBe(false);
-      expect(tool.suppressExecutionAnimation).toBe(true);
     });
   });
 

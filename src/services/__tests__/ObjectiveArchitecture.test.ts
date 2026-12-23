@@ -13,7 +13,7 @@ const criterion = { id: 'behavior', description: 'Required behavior passes its t
 
 beforeEach(async () => {
   const registry = ServiceRegistry.getInstance() as any;
-  registry._services.clear(); registry._descriptors.clear();
+  registry._services.clear();
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'ally-architecture-'));
   await fs.writeFile(path.join(root, 'source.ts'), 'original');
   await fs.writeFile(path.join(root, 'test.ts'), 'test');

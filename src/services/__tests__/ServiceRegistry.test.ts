@@ -1,24 +1,19 @@
 /**
  * ServiceRegistry unit tests
  *
- * Tests dependency injection, lifecycle management, and scoped registries
+ * Tests registration, cleanup at shutdown, and scoped registries
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   ServiceRegistry,
-  ServiceDescriptor,
   ScopedServiceRegistryProxy,
 } from '../ServiceRegistry.js';
-import { ServiceLifecycle, IService } from '@shared/index.js';
+import type { IService } from '@shared/index.js';
 
 // Test service classes
 class SimpleService {
   value = 'simple';
-}
-
-class ServiceWithDependency {
-  constructor(public dependency: SimpleService) {}
 }
 
 class ServiceImplementingIService implements IService {
@@ -36,16 +31,6 @@ class ServiceImplementingIService implements IService {
 
 describe('ServiceRegistry', () => {
   let registry: ServiceRegistry;
-
-  it('initializes and cleans every transient instance', async () => {
-    registry.registerTransient('transient', ServiceImplementingIService);
-    const first = registry.get('transient') as ServiceImplementingIService;
-    const second = registry.get('transient') as ServiceImplementingIService;
-    await registry.ensureServiceInitialized('transient');
-    expect(first.initialized && second.initialized).toBe(true);
-    await registry.shutdown();
-    expect(first.cleaned && second.cleaned).toBe(true);
-  });
 
   it('drains cleanup-only owners exactly once across aliases', async () => {
     const resource = { cleanup: vi.fn().mockResolvedValue(undefined) };
@@ -76,7 +61,6 @@ describe('ServiceRegistry', () => {
     registry = ServiceRegistry.getInstance();
     // Clear any existing services
     registry['_services'].clear();
-    registry['_descriptors'].clear();
   });
 
   describe('singleton pattern', () => {
@@ -110,82 +94,10 @@ describe('ServiceRegistry', () => {
     });
   });
 
-  describe('registerSingleton', () => {
-    it('should register a singleton service', () => {
-      registry.registerSingleton('simple', SimpleService);
-
-      const instance1 = registry.get('simple');
-      const instance2 = registry.get('simple');
-
-      expect(instance1).toBeInstanceOf(SimpleService);
-      expect(instance1).toBe(instance2); // Same instance
-    });
-
-    it('should support custom factory', () => {
-      registry.registerSingleton(
-        'simple',
-        SimpleService,
-        () => {
-          const service = new SimpleService();
-          service.value = 'custom';
-          return service;
-        }
-      );
-
-      const instance = registry.get('simple');
-      expect(instance?.value).toBe('custom');
-    });
-
-    it('should resolve dependencies', () => {
-      registry.registerSingleton('simple', SimpleService);
-      registry.registerSingleton('dependent', ServiceWithDependency, undefined, {
-        dependency: 'simple',
-      });
-
-      const dependent = registry.get('dependent');
-      expect(dependent).toBeInstanceOf(ServiceWithDependency);
-      expect(dependent?.dependency).toBeInstanceOf(SimpleService);
-    });
-
-    it('should call initialize on IService implementations', async () => {
-      registry.registerSingleton('service', ServiceImplementingIService);
-
-      // Wait a bit for async initialize to complete
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      const service = registry.get('service');
-      expect(service?.initialized).toBe(true);
-    });
-  });
-
-  describe('registerTransient', () => {
-    it('should create new instance each time', () => {
-      registry.registerTransient('simple', SimpleService);
-
-      const instance1 = registry.get('simple');
-      const instance2 = registry.get('simple');
-
-      expect(instance1).toBeInstanceOf(SimpleService);
-      expect(instance2).toBeInstanceOf(SimpleService);
-      expect(instance1).not.toBe(instance2); // Different instances
-    });
-  });
-
   describe('get', () => {
     it('should return null for non-existent services', () => {
       const service = registry.get('nonexistent');
       expect(service).toBe(null);
-    });
-
-    it('should return direct instances first', () => {
-      const directInstance = new SimpleService();
-      directInstance.value = 'direct';
-
-      registry.registerInstance('simple', directInstance);
-      registry.registerSingleton('simple', SimpleService); // This should be ignored
-
-      const retrieved = registry.get('simple');
-      expect(retrieved?.value).toBe('direct');
     });
   });
 
@@ -209,43 +121,12 @@ describe('ServiceRegistry', () => {
       expect(registry.hasService('simple')).toBe(true);
     });
 
-    it('should return true for registered descriptors', () => {
-      registry.registerSingleton('simple', SimpleService);
-      expect(registry.hasService('simple')).toBe(true);
-    });
-
     it('should return false for non-existent services', () => {
       expect(registry.hasService('nonexistent')).toBe(false);
     });
   });
 
   describe('shutdown', () => {
-    it('waits for initialization before cleaning an owner, including direct aliases', async () => {
-      let finish!: () => void;
-      const service = new ServiceImplementingIService();
-      vi.spyOn(service, 'initialize').mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
-      const cleanup = vi.spyOn(service, 'cleanup');
-      registry.registerSingleton('initializing', ServiceImplementingIService, () => service);
-      registry.get('initializing');
-      registry.registerInstance('alias', service);
-      const pending = registry.shutdown();
-      await Promise.resolve();
-      expect(cleanup).not.toHaveBeenCalled();
-      finish();
-      await pending;
-      expect(cleanup).toHaveBeenCalledOnce();
-    });
-
-    it('cleans partial resources even if initialization failed and surfaces the failure', async () => {
-      const service = new ServiceImplementingIService();
-      vi.spyOn(service, 'initialize').mockRejectedValue(new Error('initialization failed'));
-      const cleanup = vi.spyOn(service, 'cleanup');
-      registry.registerSingleton('initializing', ServiceImplementingIService, () => service);
-      registry.get('initializing');
-      await expect(registry.shutdown()).rejects.toThrow('Service registry cleanup failed');
-      expect(cleanup).toHaveBeenCalledOnce();
-    });
-
     it('should call cleanup on IService implementations', async () => {
       const service = new ServiceImplementingIService();
       registry.registerInstance('service', service);
@@ -257,7 +138,7 @@ describe('ServiceRegistry', () => {
 
     it('should clear all services', async () => {
       registry.registerInstance('service1', new SimpleService());
-      registry.registerSingleton('service2', SimpleService);
+      registry.registerInstance('service2', new SimpleService());
 
       await registry.shutdown();
 
@@ -298,61 +179,16 @@ describe('ServiceRegistry', () => {
       vi.useFakeTimers();
       let finish!: () => void;
       registry.registerCleanup('slow', () => new Promise<void>(resolve => { finish = resolve; }));
-      registry.registerSingleton('uncreated', SimpleService);
       let settled = false;
       const pending = registry.shutdown().then(() => { settled = true; });
       try {
         await vi.advanceTimersByTimeAsync(6000);
         expect(settled).toBe(false);
         expect(() => registry.registerCleanup('late', async () => {})).toThrow('shutting down');
-        expect(() => registry.get('uncreated')).toThrow('during shutdown');
         finish();
         await pending;
         expect(vi.getTimerCount()).toBe(0);
       } finally { finish?.(); vi.useRealTimers(); }
-    });
-  });
-
-  describe('ServiceDescriptor', () => {
-    it('should create instance with no dependencies', () => {
-      const descriptor = new ServiceDescriptor(SimpleService);
-      const instance = descriptor.createInstance(registry);
-
-      expect(instance).toBeInstanceOf(SimpleService);
-    });
-
-    it('should cache singleton instances', () => {
-      const descriptor = new ServiceDescriptor(
-        SimpleService,
-        undefined,
-        ServiceLifecycle.SINGLETON
-      );
-
-      const instance1 = descriptor.createInstance(registry);
-      const instance2 = descriptor.createInstance(registry);
-
-      expect(instance1).toBe(instance2);
-    });
-
-    it('should not cache transient instances', () => {
-      const descriptor = new ServiceDescriptor(
-        SimpleService,
-        undefined,
-        ServiceLifecycle.TRANSIENT
-      );
-
-      const instance1 = descriptor.createInstance(registry);
-      const instance2 = descriptor.createInstance(registry);
-
-      expect(instance1).not.toBe(instance2);
-    });
-
-    it('should throw on missing dependency', () => {
-      registry.registerSingleton('dependent', ServiceWithDependency, undefined, {
-        dependency: 'nonexistent',
-      });
-
-      expect(() => registry.get('dependent')).toThrow();
     });
   });
 
@@ -363,7 +199,6 @@ describe('ServiceRegistry', () => {
     beforeEach(() => {
       baseRegistry = ServiceRegistry.getInstance();
       baseRegistry['_services'].clear();
-      baseRegistry['_descriptors'].clear();
       scopedRegistry = new ScopedServiceRegistryProxy(baseRegistry);
     });
 
@@ -391,50 +226,6 @@ describe('ServiceRegistry', () => {
 
       expect(scopedRegistry.get('simple')).toBe(scopedService);
       expect(baseRegistry.get('simple')).toBe(baseService);
-    });
-
-    it('should support getRequired', () => {
-      const service = new SimpleService();
-      scopedRegistry.registerInstance('simple', service);
-
-      expect(scopedRegistry.getRequired('simple')).toBe(service);
-    });
-
-    it('should throw on required service not found', () => {
-      expect(() => scopedRegistry.getRequired('nonexistent')).toThrow();
-    });
-
-    it('should check both local and base in hasService', () => {
-      baseRegistry.registerInstance('base', new SimpleService());
-      scopedRegistry.registerInstance('scoped', new SimpleService());
-
-      expect(scopedRegistry.hasService('base')).toBe(true);
-      expect(scopedRegistry.hasService('scoped')).toBe(true);
-      expect(scopedRegistry.hasService('nonexistent')).toBe(false);
-    });
-
-    it('should clear local overrides', () => {
-      const scopedService = new SimpleService();
-      scopedRegistry.registerInstance('scoped', scopedService);
-
-      expect(scopedRegistry.hasService('scoped')).toBe(true);
-
-      scopedRegistry.clear();
-
-      expect(scopedRegistry.hasService('scoped')).toBe(false);
-    });
-
-    it('should not affect base registry on clear', () => {
-      const baseService = new SimpleService();
-      const scopedService = new SimpleService();
-
-      baseRegistry.registerInstance('base', baseService);
-      scopedRegistry.registerInstance('scoped', scopedService);
-
-      scopedRegistry.clear();
-
-      expect(scopedRegistry.hasService('base')).toBe(true);
-      expect(scopedRegistry.hasService('scoped')).toBe(false);
     });
   });
 });

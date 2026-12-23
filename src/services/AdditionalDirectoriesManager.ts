@@ -72,36 +72,6 @@ export class AdditionalDirectoriesManager {
   }
 
   /**
-   * Check if a path is within any additional directory
-   *
-   * @param absolutePath - Absolute path to check
-   * @returns True if path is within any additional directory
-   */
-  isPathInAdditionalDirectory(absolutePath: string): boolean {
-    if (!absolutePath || !this.additionalDirectories.size) {
-      return false;
-    }
-
-    try {
-      const normalizedPath = resolve(absolutePath);
-
-      for (const dir of this.additionalDirectories) {
-        // Check if path is exactly the directory or within it
-        if (
-          normalizedPath === dir ||
-          normalizedPath.startsWith(dir + sep)
-        ) {
-          return true;
-        }
-      }
-
-      return false;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
    * Clear all additional directories
    */
   clear(): void {

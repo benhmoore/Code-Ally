@@ -229,23 +229,6 @@ export class ToolManager {
   }
 
   /**
-   * Get all tool usage guidance strings for catalog and diagnostic consumers.
-   * Live model requests receive the same text through each visible function
-   * definition, assembled by generateFunctionDefinition().
-   *
-   * @returns Array of guidance strings from tools that provide them
-   */
-  getToolUsageGuidance(): string[] {
-    const guidances: string[] = [];
-
-    for (const tool of this.tools.values()) {
-      if (tool.usageGuidance) guidances.push(tool.usageGuidance);
-    }
-
-    return guidances;
-  }
-
-  /**
    * Execute a tool with the given arguments
    *
    * @param toolName - Name of the tool to execute
@@ -408,13 +391,6 @@ export class ToolManager {
    */
   clearCurrentTurn(agentId?: string): void {
     this.getDuplicateDetector(agentId ? { agentId } : undefined).nextTurn();
-  }
-
-  /**
-   * Clear all tracked state
-   */
-  clearState(): void {
-    this.duplicateDetectors.clear();
   }
 
   private getDuplicateDetector(

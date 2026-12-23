@@ -5,9 +5,9 @@ describe('RunPolicyManager', () => {
   it('increments its epoch only when policy changes', () => {
     const manager = new RunPolicyManager();
     expect(manager.getEpoch()).toBe(0);
-    manager.setInteraction('human');
+    manager.setTerminalAutoAllow(false);
     expect(manager.getEpoch()).toBe(0);
-    manager.setInteraction('none');
+    manager.setTerminalAutoAllow(true);
     expect(manager.getEpoch()).toBe(1);
     expect(manager.isInteractionAvailable()).toBe(false);
   });
@@ -46,31 +46,6 @@ describe('RunPolicyManager', () => {
     });
     manager.setTerminalAutoAllow(false);
     expect(manager.getPolicy()).toEqual(DEFAULT_INTERACTIVE_RUN_POLICY);
-  });
-
-  it('preserves base-policy changes made while the overlay is active', () => {
-    const manager = new RunPolicyManager();
-    manager.setTerminalAutoAllow(true);
-    manager.updatePolicy({
-      interaction: 'human',
-      execution: 'headless',
-      completion: 'durable_objective',
-      authorizationPresetId: 'allow-all',
-    });
-
-    expect(manager.getPolicy()).toMatchObject({
-      interaction: 'none',
-      execution: 'headless',
-      completion: 'durable_objective',
-      authorizationPresetId: 'ui-auto',
-    });
-    manager.setTerminalAutoAllow(false);
-    expect(manager.getPolicy()).toEqual({
-      interaction: 'human',
-      execution: 'headless',
-      completion: 'durable_objective',
-      authorizationPresetId: 'allow-all',
-    });
   });
 
   it('keeps permission prompts available under terminal auto-allow but not for unattended runs', () => {

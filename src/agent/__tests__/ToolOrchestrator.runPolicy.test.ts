@@ -52,7 +52,6 @@ describe('disallowed tools in ToolOrchestrator', () => {
   beforeEach(() => {
     const registry = ServiceRegistry.getInstance() as any;
     registry._services.clear();
-    registry._descriptors.clear();
   });
   afterEach(() => vi.restoreAllMocks());
 

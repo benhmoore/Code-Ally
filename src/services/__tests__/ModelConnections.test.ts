@@ -58,7 +58,7 @@ it('imports the flat connection, encrypts both credentials and restores independ
   expect(service.endpoint).toBe('http://a');
   expect(service.modelName).toBe('shared');
   const file = join(dir, 'config.json');
-  for (const text of [await readFile(file, 'utf8'), manager.exportConfig(), JSON.stringify(emit.mock.calls)])
+  for (const text of [await readFile(file, 'utf8'), JSON.stringify(manager.getRedactedConfig()), JSON.stringify(emit.mock.calls)])
     expect(text).not.toMatch(/secret-[AB]/);
   const reloaded = new ConfigManager(file);
   await reloaded.initialize();

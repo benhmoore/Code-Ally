@@ -84,11 +84,6 @@ describe('SyntaxHighlighter', () => {
     expect(() => highlighter.highlight('const x = 5;')).not.toThrow();
   });
 
-  it('should check language support', () => {
-    expect(highlighter.isLanguageSupported('javascript')).toBe(true);
-    expect(highlighter.isLanguageSupported('unknown')).toBe(false);
-  });
-
   it('returns code as it is when colors are off', () => {
     const code = 'const x = 5;';
     SyntaxHighlighter.setColorEnabled(false);

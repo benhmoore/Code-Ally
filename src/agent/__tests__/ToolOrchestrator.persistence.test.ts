@@ -12,7 +12,6 @@ describe.each(['single', 'concurrent', 'sequential'])('%s tool execution persist
   beforeEach(() => {
     const registry = ServiceRegistry.getInstance() as any;
     registry._services.clear();
-    registry._descriptors.clear();
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -54,7 +53,6 @@ describe('execution-scoped run ownership', () => {
   it.each(['preview', 'execution'])('keeps replacement isolated while %s is pending', async boundary => {
     const registry = ServiceRegistry.getInstance() as any;
     registry._services.clear();
-    registry._descriptors.clear();
     const directory = await fs.mkdtemp(join(tmpdir(), 'ally-execution-owner-'));
     const supervisor = new RunSupervisor(directory);
     registry.registerInstance('run_supervisor', supervisor);

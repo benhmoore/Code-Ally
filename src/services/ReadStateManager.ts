@@ -200,55 +200,6 @@ export class ReadStateManager {
   }
 
   /**
-   * Invalidate read state after an edit that shifts line numbers
-   *
-   * Conservative approach:
-   * - Ranges entirely before edit line are kept
-   * - Ranges that include edit line are truncated
-   * - Ranges entirely at or after edit line are removed
-   *
-   * @param filePath - Absolute path to the file
-   * @param editLine - Line number where edit occurred (1-indexed)
-   * @param lineDelta - Number of lines added (positive) or removed (negative)
-   * @param scopeId - Read owner scope to invalidate
-   */
-  invalidateAfterEdit(filePath: string, editLine: number, lineDelta: number, scopeId?: string): void {
-    // If no line shift, nothing to invalidate
-    if (lineDelta === 0) {
-      return;
-    }
-
-    const stateKey = this.key(filePath, scopeId);
-    const fileState = this.fileStates.get(stateKey);
-    if (!fileState) {
-      return;
-    }
-
-    const newRanges: ReadRange[] = [];
-
-    for (const range of fileState.readRanges) {
-      if (range.end < editLine) {
-        // Range is entirely before edit line - keep it
-        newRanges.push(range);
-      } else if (range.start < editLine && range.end >= editLine) {
-        // Range includes edit line - truncate to before edit line
-        newRanges.push({
-          start: range.start,
-          end: editLine - 1,
-        });
-      }
-      // Ranges at or after edit line are removed (invalidated)
-    }
-
-    if (newRanges.length === 0) {
-      // All ranges were invalidated - remove file state
-      this.fileStates.delete(stateKey);
-    } else {
-      fileState.readRanges = newRanges;
-    }
-  }
-
-  /**
    * Clear read state for a file.
    *
    * If no scope is provided, all scoped states for that file are cleared. This is
@@ -319,13 +270,6 @@ export class ReadStateManager {
       const newLength = Math.max(0, edit.newEnd - edit.newStart + 1);
       return shift + newLength - oldLength;
     }, 0);
-  }
-
-  /**
-   * Clear all read state for all files
-   */
-  reset(): void {
-    this.fileStates.clear();
   }
 
   /**

@@ -147,16 +147,6 @@ export class TodoManager {
   }
 
   /**
-   * Get the index of the first incomplete task
-   *
-   * @returns Index or null if all completed
-   */
-  getNextTaskIndex(): number | null {
-    const index = this.todos.findIndex(todo => todo.status !== 'completed');
-    return index === -1 ? null : index;
-  }
-
-  /**
    * Get all incomplete todos
    *
    * @returns Array of incomplete todo items

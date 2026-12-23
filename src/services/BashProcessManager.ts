@@ -97,15 +97,6 @@ export class CircularBuffer {
   }
 
   /**
-   * Clear all lines from the buffer
-   */
-  clear(): void {
-    this.lines.length = 0;
-    this.head = 0;
-    this.bytes = 0;
-  }
-
-  /**
    * Get the current number of lines in the buffer
    */
   size(): number {
@@ -379,15 +370,6 @@ export class BashProcessManager {
     }
 
     return reminders;
-  }
-
-  /**
-   * Get the current number of tracked processes
-   *
-   * @returns Number of processes currently tracked
-   */
-  getCount(): number {
-    return this.processes.size;
   }
 
   /**

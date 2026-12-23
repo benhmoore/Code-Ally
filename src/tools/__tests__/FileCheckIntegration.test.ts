@@ -37,7 +37,6 @@ describe('Automatic File Checking After Modification', () => {
 
     // Clear any existing services
     registry['_services'].clear();
-    registry['_descriptors'].clear();
 
     // Register read state manager
     registry.registerInstance('read_state_manager', readStateManager);
@@ -52,7 +51,6 @@ describe('Automatic File Checking After Modification', () => {
 
     // Clear service registry
     registry['_services'].clear();
-    registry['_descriptors'].clear();
   });
 
   describe('WriteTool', () => {

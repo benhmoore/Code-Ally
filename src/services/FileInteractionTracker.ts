@@ -75,11 +75,4 @@ export class FileInteractionTracker {
   static isTrackedTool(toolName: string): boolean {
     return FILE_TOOLS.has(toolName);
   }
-
-  /**
-   * Reset tracking state (e.g., on session switch)
-   */
-  reset(): void {
-    this.recentFiles = [];
-  }
 }

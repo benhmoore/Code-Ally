@@ -117,8 +117,7 @@ describe('MemoryService', () => {
       await fs.rm(join(memoryDir, 'MEMORY.md'));
 
       const fresh = new MemoryService({ memoryDir });
-      const markdown = await fresh.getIndexMarkdown();
-      expect(markdown).toContain('[a](a.md) — desc a');
+      expect((await fresh.getPromptContext())?.text).toContain('desc a');
     });
 
     it('getPromptContext returns null when empty and a capped list otherwise', async () => {

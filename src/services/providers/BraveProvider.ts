@@ -8,8 +8,6 @@
 import {
   ISearchProvider,
   SearchResult,
-  SearchValidationResult,
-  SearchProviderType,
   BraveSearchResponse,
   SEARCH_TIMEOUTS,
   SEARCH_ENDPOINTS,
@@ -17,8 +15,6 @@ import {
 import { logger } from '../Logger.js';
 
 export class BraveProvider implements ISearchProvider {
-  readonly type: SearchProviderType = 'brave';
-
   /**
    * Maximum results per request (Brave API limit)
    */
@@ -70,56 +66,6 @@ export class BraveProvider implements ISearchProvider {
       }
 
       throw error;
-    }
-  }
-
-  /**
-   * Validate API key by performing a minimal test search
-   */
-  async validateAPIKey(apiKey: string): Promise<SearchValidationResult> {
-    logger.debug('[BraveProvider] Validating API key');
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), SEARCH_TIMEOUTS.VALIDATION);
-
-    try {
-      const url = new URL(SEARCH_ENDPOINTS.BRAVE);
-      url.searchParams.set('q', 'test');
-      url.searchParams.set('count', '1');
-
-      const response = await fetch(url.toString(), {
-        method: 'GET',
-        headers: {
-          'X-Subscription-Token': apiKey,
-        },
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (response.status === 401 || response.status === 403) {
-        return { valid: false, error: 'Invalid API key' };
-      }
-
-      if (response.status === 429) {
-        return { valid: false, error: 'Rate limit exceeded' };
-      }
-
-      if (!response.ok) {
-        return { valid: false, error: `API returned status ${response.status}` };
-      }
-
-      logger.debug('[BraveProvider] API key validated successfully');
-      return { valid: true };
-    } catch (error) {
-      clearTimeout(timeoutId);
-
-      if (error instanceof Error && error.name === 'AbortError') {
-        return { valid: false, error: 'Validation request timed out' };
-      }
-
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      return { valid: false, error: `Validation failed: ${message}` };
     }
   }
 

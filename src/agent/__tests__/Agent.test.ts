@@ -1261,7 +1261,7 @@ describe('Agent - Interruption Handling', () => {
       const continuation = vi
         .spyOn(agent as any, 'getLLMResponse')
         .mockImplementation(async () => {
-          continuationMessages = (agent as any).conversationManager.getMessagesCopy();
+          continuationMessages = [...(agent as any).conversationManager.getMessages()];
           return { content: 'I need a user decision to proceed.', tool_calls: [] };
         });
 

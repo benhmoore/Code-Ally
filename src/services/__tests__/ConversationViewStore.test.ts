@@ -251,7 +251,7 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     messages.push({ role: 'tool', tool_call_id: 'tool', content: 'finished' });
     store.refresh();
     expect(store.getSnapshot().activeToolCalls[0]?.expanded).toBe(true);
-    store.setToolCallsExpanded(false);
+    store.toggleToolCallExpanded('tool');
     expect(store.getSnapshot().activeToolCalls[0]?.expanded).toBe(false);
     store.toggleToolCallExpanded('missing');
     expect(store.getSnapshot().activeToolCalls).toHaveLength(1);

@@ -500,8 +500,6 @@ export interface ActivityEvent<T extends ActivityEventType = ActivityEventType> 
   type: T;
   timestamp: number;
   parentId?: string;
-  /** Monotonic order assigned by ActivityStream when the event is emitted. */
-  sequence?: number;
   data: ActivityEventData<T>;
 }
 
@@ -697,12 +695,6 @@ export interface Config {
 // ===========================
 // Service Types
 // ===========================
-
-export enum ServiceLifecycle {
-  SINGLETON = 'singleton',
-  TRANSIENT = 'transient',
-  SCOPED = 'scoped',
-}
 
 export interface IService {
   initialize(): Promise<void>;

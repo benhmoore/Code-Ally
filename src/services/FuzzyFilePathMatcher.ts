@@ -554,24 +554,4 @@ export class FuzzyFilePathMatcher {
 
     return false;
   }
-
-  /**
-   * Get the root directory being searched
-   *
-   * @returns Root directory path
-   */
-  getRootDir(): string {
-    return this.rootDir;
-  }
-
-  /**
-   * Clear all caches (gitignore patterns and file index)
-   *
-   * Useful if .gitignore file has been modified or files have changed
-   */
-  clearCache(): void {
-    this.gitignorePatterns.clear();
-    this.fileIndex.clear();
-    this.indexValid = false;
-  }
 }

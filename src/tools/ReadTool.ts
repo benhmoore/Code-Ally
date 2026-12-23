@@ -16,7 +16,7 @@ import { validateIsFile, isBlockedDevicePath } from '../utils/pathValidator.js';
 import { isBinaryContent, linesOf } from '../utils/fileUtils.js';
 import { isImageFile, loadImageForModel } from '../utils/imageUtils.js';
 import { formatError } from '../utils/errorUtils.js';
-import { TOOL_OUTPUT_ESTIMATES, TOOL_LIMITS } from '../config/toolDefaults.js';
+import { TOOL_LIMITS } from '../config/toolDefaults.js';
 import { TOKEN_MANAGEMENT, CONTEXT_SIZES, FORMATTING, BYTE_CONVERSIONS } from '../config/constants.js';
 import * as fs from 'fs/promises';
 import { createReadStream } from 'fs';
@@ -752,12 +752,5 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
    */
   getTruncationGuidance(): string {
     return 'Some requested content was omitted. Use grep to locate the needed text, then read a smaller range with offset and limit. Continue from the last visible line when you need the omitted continuation; use column_offset and column_limit for a single long line';
-  }
-
-  /**
-   * Get estimated output size for read operations
-   */
-  getEstimatedOutputSize(): number {
-    return TOOL_OUTPUT_ESTIMATES.READ;
   }
 }

@@ -175,36 +175,4 @@ export class ModelCapabilitiesIndex {
     // Persist to disk
     await this.save();
   }
-
-  /**
-   * Invalidate cached capabilities for a specific model
-   *
-   * @param modelName - Name of the model to invalidate
-   */
-  async invalidate(modelName: string): Promise<void> {
-    if (!this.data) {
-      return;
-    }
-
-    const keys = Object.keys(this.data.models).filter(key => key === modelName ||
-      key === JSON.stringify([this.data!.models[key]!.endpoint, modelName]));
-    if (keys.length) {
-      for (const key of keys) delete this.data.models[key];
-      logger.debug(`[ModelCapabilities] Invalidated cache for ${modelName}`);
-      await this.save();
-    }
-  }
-
-  /**
-   * Clear entire cache
-   */
-  async invalidateAll(): Promise<void> {
-    this.data = {
-      version: 1,
-      models: {},
-    };
-
-    logger.debug('[ModelCapabilities] Cleared all cached capabilities');
-    await this.save();
-  }
 }

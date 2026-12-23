@@ -10,7 +10,7 @@ import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition, ToolExecutionContext } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { resolvePath } from '../utils/pathUtils.js';
-import { FILE_EXCLUSIONS, TOOL_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
+import { FILE_EXCLUSIONS, TOOL_LIMITS } from '../config/toolDefaults.js';
 import { formatError } from '../utils/errorUtils.js';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -236,12 +236,5 @@ export class GlobTool extends BaseTool {
    */
   getTruncationGuidance(): string {
     return 'Use more specific glob patterns to narrow down the file list';
-  }
-
-  /**
-   * Get estimated output size for glob operations
-   */
-  getEstimatedOutputSize(): number {
-    return TOOL_OUTPUT_ESTIMATES.GLOB;
   }
 }

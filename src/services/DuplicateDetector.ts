@@ -134,22 +134,4 @@ export class DuplicateDetector {
       this.callHistory.delete(oldestKey);
     }
   }
-
-  /**
-   * Clear all tracked history
-   */
-  clear(): void {
-    this.callHistory.clear();
-    this.currentTurn = 0;
-  }
-
-  /**
-   * Get statistics for monitoring
-   */
-  getStats(): { trackedCalls: number; currentTurn: number } {
-    return {
-      trackedCalls: this.callHistory.size,
-      currentTurn: this.currentTurn,
-    };
-  }
 }

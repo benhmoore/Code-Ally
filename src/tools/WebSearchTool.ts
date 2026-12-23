@@ -12,7 +12,6 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { SerperProvider, BraveProvider } from '../services/providers/index.js';
 import { SearchResult, ISearchProvider } from '../types/integration.js';
-import { TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { logger } from '../services/Logger.js';
 import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
@@ -232,12 +231,5 @@ export class WebSearchTool extends BaseTool {
    */
   getTruncationGuidance(): string {
     return 'Use num_results parameter to limit the number of search results returned';
-  }
-
-  /**
-   * Get estimated output size
-   */
-  getEstimatedOutputSize(): number {
-    return TOOL_OUTPUT_ESTIMATES.DEFAULT;
   }
 }

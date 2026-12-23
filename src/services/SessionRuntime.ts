@@ -72,7 +72,6 @@ export class SessionRuntime {
 
   setContextUsage = (percentage: number): void => { if (!this.closed) this.deps.view.setContextUsage(percentage); };
   toggleToolCallExpanded = (id: string): void => { if (!this.closed) this.deps.view.toggleToolCallExpanded(id); };
-  setToolCallsExpanded = (expanded: boolean): void => { if (!this.closed) this.deps.view.setToolCallsExpanded(expanded); };
 
   /** A frontend may include preparation and result publication in the owned turn. */
   async submit<T = string>(text: string, options: {

@@ -24,8 +24,4 @@ export class ContextBudgetService {
   get(agentId: string): ContextBudgetSnapshot | null {
     return this.snapshots.get(agentId) ?? null;
   }
-
-  clear(agentId: string): void {
-    this.snapshots.delete(agentId);
-  }
 }

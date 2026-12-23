@@ -27,7 +27,7 @@ describe('auxiliary background ownership', () => {
     const cleanup = new AutoToolCleanupService(client, sessions);
     const owner = kind === 'title' ? title : cleanup;
     const start = () => {
-      if (kind === 'title') title.generateTitleBackground('session', 'request');
+      if (kind === 'title') title.regenerateTitleBackground('session', messages);
       else cleanup.cleanupBackground('session', messages);
     };
     start();

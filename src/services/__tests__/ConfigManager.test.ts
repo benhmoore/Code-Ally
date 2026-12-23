@@ -205,7 +205,7 @@ describe('ConfigManager', () => {
       expect(JSON.stringify(saved)).not.toContain('sk-test-secret-value');
       expect(configManager.getValue('api_key')).toBe('sk-test-secret-value');
       expect(configManager.getDisplayValue('api_key')).toBe('[REDACTED]');
-      expect(configManager.exportConfig()).not.toContain('sk-test-secret-value');
+      expect(JSON.stringify(configManager.getRedactedConfig())).not.toContain('sk-test-secret-value');
 
       const reloaded = new ConfigManager(configPath);
       await reloaded.initialize();
@@ -302,39 +302,6 @@ describe('ConfigManager', () => {
     it('should not report unchanged values', async () => {
       const changes = await configManager.reset();
       expect(Object.keys(changes).length).toBe(0);
-    });
-  });
-
-  describe('import/export', () => {
-    beforeEach(async () => {
-      configManager = new ConfigManager(configPath);
-      await configManager.initialize();
-    });
-
-    it('should export config as JSON', () => {
-      const exported = configManager.exportConfig();
-      const parsed = JSON.parse(exported);
-      expect(parsed).toEqual(DEFAULT_CONFIG);
-    });
-
-    it('should import valid config JSON', async () => {
-      const customConfig = {
-        temperature: 0.8,
-        model: 'imported-model',
-      };
-
-      await configManager.importConfig(JSON.stringify(customConfig));
-
-      expect(configManager.getValue('temperature')).toBe(0.8);
-      expect(configManager.getValue('model')).toBe('imported-model');
-    });
-
-    it('should reject invalid JSON', async () => {
-      await expect(configManager.importConfig('invalid json')).rejects.toThrow();
-    });
-
-    it('should reject non-object JSON', async () => {
-      await expect(configManager.importConfig('["array"]')).rejects.toThrow();
     });
   });
 

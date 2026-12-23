@@ -60,7 +60,7 @@ describe('BackgroundTaskRegistry', () => {
     await registry.shutdown();
   });
 
-  it.each(['cancel', 'deadline', 'check timeout'] as const)('does not accept a late predicate success after %s', async boundary => {
+  it.each(['deadline', 'check timeout'] as const)('does not accept a late predicate success after %s', async boundary => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const stream = fakeStream();
     const registry = new BackgroundTaskRegistry(fakeAgentManager(), fakeBashManager(), stream);
@@ -73,17 +73,15 @@ describe('BackgroundTaskRegistry', () => {
     const task = registry.createWatcher({ description: 'delayed success', intervalMs: 1000,
       timeoutMs: boundary === 'check timeout' ? 10000 : 100, watched: true, check });
     try {
-      if (boundary === 'cancel') registry.cancelWatcher(task.id);
-      else await vi.advanceTimersByTimeAsync(boundary === 'deadline' ? 100 : 1000);
+      await vi.advanceTimersByTimeAsync(boundary === 'deadline' ? 100 : 1000);
       expect(signal.aborted).toBe(true);
       finish(true);
       await vi.advanceTimersByTimeAsync(0);
-      expect(registry.get(task.id)?.status).toBe(boundary === 'cancel' ? 'cancelled' : boundary === 'deadline' ? 'error' : 'running');
+      expect(registry.get(task.id)?.status).toBe(boundary === 'deadline' ? 'error' : 'running');
       expect(registry.get(task.id)?.result).toBeNull();
       expect(check).toHaveBeenCalledTimes(1);
       expect(stream.emit).toHaveBeenCalledTimes(boundary === 'check timeout' ? 0 : 1);
     } finally {
-      registry.cancelWatcher(task.id);
       finish(true);
       await registry.shutdown();
       vi.useRealTimers();
@@ -93,16 +91,12 @@ describe('BackgroundTaskRegistry', () => {
     const registry = new BackgroundTaskRegistry(fakeAgentManager(), fakeBashManager(), fakeStream());
     const task = registry.createWatcher({ description: 'ready', intervalMs: 1, timeoutMs: 100, watched: true, check: async () => true });
     const results = await registry.waitFor([task.id], { timeoutMs: 100, pollMs: 1 });
-    const now = vi.spyOn(Date, 'now').mockReturnValue(results[0].endTime! + 1000);
     try {
       registry.clearWatched(task.id);
-      registry.pruneWatchers(10);
       expect(registry.get(task.id)?.resultPending).toBe(true);
       registry.acknowledgeResults(results);
       expect(registry.get(task.id)?.resultPending).toBe(false);
-      registry.pruneWatchers(10);
-      expect(registry.get(task.id)).toBeUndefined();
-    } finally { now.mockRestore(); await registry.shutdown(); }
+    } finally { await registry.shutdown(); }
   });
   it.each([-3600000, 3600000])('uses elapsed time for waits and watchers across a %i ms wall-clock adjustment', async adjustment => {
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });

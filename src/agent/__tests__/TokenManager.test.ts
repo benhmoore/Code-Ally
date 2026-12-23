@@ -64,15 +64,6 @@ describe('TokenManager', () => {
       // Should complete in reasonable time (< 100ms for 1000 lookups)
       expect(elapsed).toBeLessThan(100);
     });
-
-    it('isToolResultDuplicate should return true for existing content', () => {
-      tokenManager.trackToolResult('call-1', 'existing content');
-      expect(tokenManager.isToolResultDuplicate('existing content')).toBe(true);
-    });
-
-    it('isToolResultDuplicate should return false for new content', () => {
-      expect(tokenManager.isToolResultDuplicate('new content')).toBe(false);
-    });
   });
 
   describe('Message Token Caching', () => {
@@ -231,29 +222,8 @@ describe('TokenManager', () => {
     it('reconsiders prompt injections after starting a fresh conversation', () => {
       tokenManager.updateTokenCount([{ role: 'user', content: 'large context '.repeat(20000) }]);
       expect(tokenManager.allowPromptInjections(50)).toBe(false);
-      tokenManager.reset();
+      tokenManager.resetContextTracking([]);
       expect(tokenManager.allowPromptInjections(50)).toBe(true);
-    });
-
-    it('should clear all tracking state', () => {
-      const message: Message = {
-        id: 'msg-1',
-        role: 'user',
-        content: 'Test message',
-        timestamp: Date.now(),
-      };
-
-      tokenManager.addMessageTokens(message);
-      tokenManager.trackToolResult('call-1', 'some content');
-      tokenManager.trackFileContent('/path/to/file', 'file content');
-
-      expect(tokenManager.getCurrentTokenCount()).toBeGreaterThan(0);
-
-      tokenManager.reset();
-
-      expect(tokenManager.getCurrentTokenCount()).toBe(0);
-      expect(tokenManager.isToolResultDuplicate('some content')).toBe(false);
-      expect(tokenManager.hasSeenContent('/path/to/file')).toBe(false);
     });
   });
 
@@ -319,7 +289,6 @@ describe('TokenManager', () => {
       const estimated = tokenManager.estimateMessagesTokens([message]);
       tokenManager.calibrate(estimated, 1); // huge over-estimate
       expect(tokenManager.getCurrentTokenCount()).toBeGreaterThanOrEqual(0);
-      expect(tokenManager.getRemainingTokens()).toBeGreaterThanOrEqual(0);
     });
 
     it('estimates a request smaller than a negative gap as empty, not as a negative size', () => {
@@ -329,13 +298,6 @@ describe('TokenManager', () => {
       const estimated = tokenManager.estimateRequestTokens([message], 100);
       expect(estimated).toBe(0);
       expect(() => requestOutputLimit(32_768, estimated, 2_048)).not.toThrow();
-    });
-
-    it('is cleared by reset()', () => {
-      tokenManager.calibrate(1000, 1500);
-      expect(tokenManager.getCalibrationOverhead()).toBe(500);
-      tokenManager.reset();
-      expect(tokenManager.getCalibrationOverhead()).toBe(0);
     });
   });
 });

@@ -147,18 +147,4 @@ export class ReadCache {
       }
     }
   }
-
-  /**
-   * Clear the entire cache
-   */
-  clear(): void {
-    this.cache.clear();
-  }
-
-  /**
-   * Get current cache size (for testing/debugging)
-   */
-  get size(): number {
-    return this.cache.size;
-  }
 }

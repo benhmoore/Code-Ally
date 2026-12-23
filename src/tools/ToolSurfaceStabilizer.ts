@@ -93,11 +93,6 @@ export class ToolSurfaceStabilizer {
   private epoch: string | undefined;
   private sent = new Set<string>();
 
-  /** Names transmitted so far in the current epoch. */
-  getSentNames(): readonly string[] {
-    return [...this.sent];
-  }
-
   reset(): void {
     this.epoch = undefined;
     this.sent.clear();

@@ -9,9 +9,6 @@ import { ActivityEvent, ActivityEventType, ActivityCallback } from '../types/ind
 import { logger } from './Logger.js';
 
 interface ActivityStreamState {
-  sequence: number;
-  recentEvents: ActivityEvent[];
-  recentEventBytes: number;
   /** Shared by a root stream and all of its scoped descendants. */
   treeObservers: Set<ActivityCallback>;
 }
@@ -26,9 +23,6 @@ export class ActivityStream {
    * This threshold helps detect scenarios where listeners accumulate without cleanup
    */
   private readonly MAX_LISTENERS_PER_TYPE = 50;
-  private readonly MAX_RECENT_EVENTS = 500;
-  private readonly MAX_RECENT_EVENT_BYTES = 4 * 1024 * 1024;
-  private readonly MAX_RETAINED_EVENT_BYTES = 256 * 1024;
 
   constructor(
     parentId?: string,
@@ -36,7 +30,7 @@ export class ActivityStream {
   ) {
     this.listeners = new Map();
     this.parentId = parentId;
-    this.state = state ?? { sequence: 0, recentEvents: [], recentEventBytes: 0, treeObservers: new Set() };
+    this.state = state ?? { treeObservers: new Set() };
   }
 
   /**
@@ -57,38 +51,6 @@ export class ActivityStream {
     // If this is a scoped stream, ensure the event has the parent ID
     if (this.parentId && !event.parentId) {
       event.parentId = this.parentId;
-    }
-
-    if (event.sequence === undefined) {
-      event.sequence = ++this.state.sequence;
-    } else {
-      this.state.sequence = Math.max(this.state.sequence, event.sequence);
-    }
-    const serialized = JSON.stringify(event);
-    const eventBytes = Buffer.byteLength(serialized);
-    const retainedEvent = eventBytes <= this.MAX_RETAINED_EVENT_BYTES
-      ? event as unknown as ActivityEvent
-      : {
-          id: event.id,
-          type: event.type,
-          timestamp: event.timestamp,
-          sequence: event.sequence,
-          parentId: event.parentId,
-          data: { retentionOmitted: true, originalBytes: eventBytes },
-        } as ActivityEvent;
-    const retainedBytes = eventBytes <= this.MAX_RETAINED_EVENT_BYTES
-      ? eventBytes
-      : Buffer.byteLength(JSON.stringify(retainedEvent));
-    this.state.recentEvents.push(retainedEvent);
-    this.state.recentEventBytes += retainedBytes;
-    while (this.state.recentEvents.length > this.MAX_RECENT_EVENTS
-      || this.state.recentEventBytes > this.MAX_RECENT_EVENT_BYTES) {
-      const removed = this.state.recentEvents.shift();
-      if (!removed) break;
-      this.state.recentEventBytes = Math.max(
-        0,
-        this.state.recentEventBytes - Buffer.byteLength(JSON.stringify(removed))
-      );
     }
 
     // Single-pass iteration: collect both type-specific and wildcard listeners
@@ -203,15 +165,6 @@ export class ActivityStream {
     return new ActivityStream(parentId, this.state);
   }
 
-  /** Return a snapshot of the newest events, optionally filtered by type. */
-  getRecentEvents(limit = 100, eventType?: ActivityEventType): ActivityEvent[] {
-    const safeLimit = Math.max(0, Math.min(limit, this.MAX_RECENT_EVENTS));
-    const events = eventType
-      ? this.state.recentEvents.filter((event) => event.type === eventType)
-      : this.state.recentEvents;
-    return events.slice(-safeLimit);
-  }
-
   /**
    * Get the parent ID for this scoped stream
    */
@@ -254,24 +207,5 @@ export class ActivityStream {
       count += callbacks.size;
     });
     return count;
-  }
-
-  /**
-   * Get detailed listener statistics for monitoring and debugging
-   *
-   * Useful for:
-   * - Detecting memory leaks (high listener counts)
-   * - Monitoring event system health
-   * - Debugging event subscription issues
-   *
-   * @returns Array of event types with their listener counts, sorted by count (descending)
-   */
-  getListenerStats(): Array<{ eventType: string; count: number }> {
-    return Array.from(this.listeners.entries())
-      .map(([eventType, callbacks]) => ({
-        eventType: String(eventType),
-        count: callbacks.size,
-      }))
-      .sort((a, b) => b.count - a.count); // Sort by count descending
   }
 }

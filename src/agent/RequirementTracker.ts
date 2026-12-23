@@ -4,9 +4,6 @@
  * Monitors successful tool calls during agent execution and validates
  * that requirements are met before the agent exits. If requirements
  * are not met, injects reminder messages and continues the conversation.
- *
- * This is separate from RequiredToolTracker which handles the legacy
- * requiredToolCalls config (simple list of tools that must be called).
  */
 
 import { logger } from '../services/Logger.js';

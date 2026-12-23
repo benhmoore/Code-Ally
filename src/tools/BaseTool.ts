@@ -19,7 +19,6 @@ import { collectLocalPaths } from './schemaPaths.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
-import { TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { logger } from '../services/Logger.js';
 import { FormManager, FormCancelledError } from '../services/FormManager.js';
 import { createUnifiedDiff } from '../utils/diffUtils.js';
@@ -170,12 +169,6 @@ export abstract class BaseTool {
    * Useful for "notice" style tools that show a message rather than "Tool Name · params"
    */
   readonly hideToolName: boolean = false;
-
-  /**
-   * Whether to suppress the standard execution animation
-   * Set to true if tool manages its own display (e.g., AgentTool)
-   */
-  readonly suppressExecutionAnimation: boolean = false;
 
   /**
    * Whether this tool streams output during execution via emitOutputChunk()
@@ -683,23 +676,6 @@ export abstract class BaseTool {
   }
 
   /**
-   * Format an internal response (available to LLM but not displayed to user)
-   *
-   * Used by tools that handle their own user display (like agent tool).
-   *
-   * @param fields - Fields to include in the response
-   * @returns Formatted internal response
-   */
-  protected formatInternalResponse(fields: Record<string, any>): ToolResult {
-    return {
-      success: true,
-      error: '',
-      _internal_only: true,
-      ...fields,
-    };
-  }
-
-  /**
    * Get truncation guidance for this tool
    *
    * Provides tool-specific instructions to the LLM on how to narrow down
@@ -711,20 +687,6 @@ export abstract class BaseTool {
    */
   getTruncationGuidance(): string {
     return 'Consider narrowing the scope of your query or using filters';
-  }
-
-  /**
-   * Get estimated typical output size in tokens
-   *
-   * Provides an estimate of how many tokens this tool typically produces.
-   * Used for context planning and capacity estimation.
-   *
-   * Override this in subclasses to provide accurate estimates.
-   *
-   * @returns Estimated output size in tokens
-   */
-  getEstimatedOutputSize(): number {
-    return TOOL_OUTPUT_ESTIMATES.DEFAULT;
   }
 
   /**

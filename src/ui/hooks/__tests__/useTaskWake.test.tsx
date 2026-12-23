@@ -22,7 +22,6 @@ afterEach(() => {
   for (const instance of mounted.splice(0)) instance.unmount();
   const registry = ServiceRegistry.getInstance() as any;
   registry._services.clear();
-  registry._descriptors.clear();
 });
 
 function setup() {

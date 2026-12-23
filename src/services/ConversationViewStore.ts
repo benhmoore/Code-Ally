@@ -118,11 +118,6 @@ export class ConversationViewStore {
     this.updateTool(id, { expanded: !call.expanded });
   };
 
-  setToolCallsExpanded = (expanded: boolean): void => {
-    if (this.closed) return;
-    this.publish({ activeToolCalls: this.snapshot.activeToolCalls.map(call => ({ ...call, expanded })) });
-  };
-
   /** Replace views only when history changes; compaction retains the visible transcript. */
   refresh = (replace = false): void => {
     if (this.closed) return;

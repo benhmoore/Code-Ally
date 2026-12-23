@@ -130,17 +130,6 @@ export function createValidationErrorReminder(errors: string[]): Message {
 // ===========================================
 
 /**
- * Create required tools warning reminder
- */
-export function createRequiredToolsWarning(missingTools: string[]): Message {
-  const config = SYSTEM_REMINDERS.REQUIREMENTS.REQUIRED_TOOLS_WARNING;
-  return createSystemReminder(
-    resolveReminderText(config, missingTools),
-    config.persist
-  );
-}
-
-/**
  * Create requirements not met reminder
  */
 export function createRequirementsNotMetReminder(reminderMessage: string): Message {

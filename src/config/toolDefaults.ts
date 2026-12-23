@@ -66,31 +66,6 @@ export const TIMEOUT_LIMITS = {
 } as const;
 
 /**
- * Token count estimates for tool outputs
- *
- * These are used for context budgeting when results haven't been generated yet.
- */
-export const TOOL_OUTPUT_ESTIMATES = {
-  /** Default tool output estimate (400 tokens) */
-  DEFAULT: 400,
-
-  /** Read tool output estimate (800 tokens) */
-  READ: 800,
-
-  /** Grep tool output estimate (600 tokens) */
-  GREP: 600,
-
-  /** Bash tool output estimate (400 tokens) */
-  BASH: 400,
-
-  /** Glob tool output estimate (300 tokens) */
-  GLOB: 300,
-
-  /** Ls tool output estimate (300 tokens) */
-  LS: 300,
-} as const;
-
-/**
  * Context usage thresholds for progressive truncation
  *
  * Thresholds based on empirical testing:

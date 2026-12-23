@@ -35,7 +35,6 @@ describe('prepared editor through real orchestration and permission', () => {
   const registry = ServiceRegistry.getInstance();
   beforeEach(async () => {
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     directory = await mkdtemp(join(tmpdir(), 'orchestrated-edit-'));
     file = join(directory, 'target.txt');
     await writeFile(file, original);
@@ -86,7 +85,6 @@ describe('prepared editor through real orchestration and permission', () => {
     vi.restoreAllMocks();
     trust.cleanup();
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     await rm(directory, { recursive: true, force: true });
   });
   const call = (file_path: string): ToolCall => ({

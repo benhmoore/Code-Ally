@@ -13,7 +13,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { resolvePath } from '../utils/pathUtils.js';
 import { validateExists } from '../utils/pathValidator.js';
 import { formatError } from '../utils/errorUtils.js';
-import { TOOL_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
+import { TOOL_LIMITS } from '../config/toolDefaults.js';
 import { rgPath } from '@vscode/ripgrep';
 import { spawn } from 'child_process';
 import { CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
@@ -408,12 +408,5 @@ Content lines are prefixed "12:" for a match and "13-" for context.`;
    */
   getTruncationGuidance(): string {
     return 'Refine your search pattern or use the glob parameter to filter files';
-  }
-
-  /**
-   * Get estimated output size for grep operations
-   */
-  getEstimatedOutputSize(): number {
-    return TOOL_OUTPUT_ESTIMATES.GREP;
   }
 }

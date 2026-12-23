@@ -26,7 +26,6 @@ describe('exact edit candidate', () => {
     root = await mkdtemp(join(tmpdir(), 'ally-exact-edit-test-'));
     file = join(root, 'source.txt');
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     reads = new ReadStateManager();
     registry.registerInstance('read_state_manager', reads);
     stream = new ActivityStream();
@@ -36,7 +35,6 @@ describe('exact edit candidate', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     await rm(root, { recursive: true, force: true });
   });
   const args = (file_path: string, old_text = 'beta', new_text = 'BETA') => ({
@@ -331,7 +329,6 @@ describe('prepared exact editor lifecycle and publication', () => {
     directory = await mkdtemp(join(tmpdir(), 'prepared-edit-'));
     file = join(directory, 'file.txt');
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     reads = new ReadStateManager();
     registry.registerInstance('read_state_manager', reads);
     tool = new ExactTextEditTool(new ActivityStream());
@@ -340,7 +337,6 @@ describe('prepared exact editor lifecycle and publication', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     await rm(directory, { recursive: true, force: true });
   });
   it('prepares source once across preview, validation, and execution, then releases it', async () => {

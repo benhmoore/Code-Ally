@@ -318,22 +318,4 @@ describe('ToolManager', () => {
       expect(names).toContain('read'); // unrelated tools still visible
     });
   });
-
-  describe('clearState', () => {
-    it('should clear all tracked state', async () => {
-      // Execute some tool calls
-      await toolManager.executeTool('test-tool', { required_param: 'test1', description: 'Test 1' });
-      await toolManager.executeTool('test-tool', { required_param: 'test2', description: 'Test 2' });
-
-      // Clear state
-      toolManager.clearState();
-
-      // Should allow previously redundant calls
-      const result = await toolManager.executeTool('test-tool', {
-        required_param: 'test1',
-        description: 'Test 1',
-      });
-      expect(result.success).toBe(true);
-    });
-  });
 });

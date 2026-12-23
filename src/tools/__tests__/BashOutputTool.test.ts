@@ -9,7 +9,6 @@ describe('BashOutputTool result delivery', () => {
   beforeEach(() => {
     const registry = ServiceRegistry.getInstance() as any;
     registry._services.clear();
-    registry._descriptors.clear();
   });
 
   it.each(['running', 'stopping', 'exited'] as const)('coordinates retention and wake acknowledgment for %s shells', async status => {

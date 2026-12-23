@@ -43,7 +43,6 @@ export class TokenManager {
    */
   private overheadTokens: number = 0;
   private calibrated: boolean = false;
-  private seenFiles: Map<string, string> = new Map(); // path -> content hash
   private toolResultHashes: Map<string, string> = new Map(); // content hash -> tool_call_id (first occurrence)
   private messageTokenCache: Map<string, MessageTokenCacheEntry> = new Map(); // message id -> token count + content fingerprint
   private contextInjectionLatch?: boolean; // sticky per compaction epoch — see allowPromptInjections()
@@ -348,49 +347,6 @@ export class TokenManager {
   }
 
   /**
-   * Track file content and check if it's new or changed
-   * Uses MD5 hashing for content deduplication
-   *
-   * @param path File path
-   * @param content File content
-   * @returns true if content is new or changed, false if duplicate
-   */
-  trackFileContent(path: string, content: string): boolean {
-    // Calculate MD5 hash of content
-    const hash = this.hashContent(content);
-
-    // Check if we've seen this file before
-    const previousHash = this.seenFiles.get(path);
-
-    // Update stored hash
-    this.seenFiles.set(path, hash);
-    this.trimOldest(this.seenFiles, MAX_CONTEXT_DEDUPE_ENTRIES);
-
-    // Return true if content changed or is new
-    return previousHash !== hash;
-  }
-
-  /**
-   * Check if we've seen content for this file path
-   *
-   * @param path File path
-   * @returns true if file has been tracked
-   */
-  hasSeenContent(path: string): boolean {
-    return this.seenFiles.has(path);
-  }
-
-  /**
-   * Get the hash of previously seen content
-   *
-   * @param path File path
-   * @returns Content hash or undefined if not seen
-   */
-  getSeenContentHash(path: string): string | undefined {
-    return this.seenFiles.get(path);
-  }
-
-  /**
    * Track tool result content for deduplication
    *
    * @param toolCallId The tool call ID
@@ -417,36 +373,9 @@ export class TokenManager {
     return null;
   }
 
-  /**
-   * Check if a tool result is a duplicate of a previous result
-   *
-   * @param content The tool result content to check
-   * @returns true if this exact content has been seen before
-   */
-  isToolResultDuplicate(content: string): boolean {
-    const hash = this.hashContent(content);
-    // O(1) lookup: check if hash exists in map
-    return this.toolResultHashes.has(hash);
-  }
-
-  /**
-   * Reset all tracking state
-   * Clears token count and file content tracking
-   */
-  reset(): void {
-    this.currentTokenCount = 0;
-    this.overheadTokens = 0;
-    this.calibrated = false;
-    this.seenFiles.clear();
-    this.toolResultHashes.clear();
-    this.messageTokenCache.clear();
-    this.contextInjectionLatch = undefined;
-  }
-
   /** Reset state whose references are valid only inside the active model window. */
   resetContextTracking(messages: readonly Message[]): void {
     this.currentTokenCount = 0;
-    this.seenFiles.clear();
     this.toolResultHashes.clear();
     this.messageTokenCache.clear();
     this.contextInjectionLatch = undefined;
@@ -482,25 +411,6 @@ export class TokenManager {
     }
 
     this.contextSize = contextSize;
-  }
-
-  /**
-   * Calculate remaining tokens in context window
-   *
-   * @returns Remaining token count
-   */
-  getRemainingTokens(): number {
-    return Math.max(0, this.contextSize - this.effective(this.currentTokenCount));
-  }
-
-  /**
-   * Check if context usage is above a threshold
-   *
-   * @param thresholdPercent Threshold percentage (0-100)
-   * @returns true if usage exceeds threshold
-   */
-  isAboveThreshold(thresholdPercent: number): boolean {
-    return this.getContextUsagePercentage() >= thresholdPercent;
   }
 
   /**
@@ -553,29 +463,5 @@ export class TokenManager {
     }
 
     return content.slice(0, bestLength) + marker;
-  }
-
-  /**
-   * Get statistics about current token usage
-   * Useful for debugging and monitoring
-   *
-   * @returns Statistics object
-   */
-  getStats(): {
-    contextSize: number;
-    currentTokens: number;
-    remainingTokens: number;
-    usagePercentage: number;
-    trackedFiles: number;
-    cacheSize: number;
-  } {
-    return {
-      contextSize: this.contextSize,
-      currentTokens: this.getCurrentTokenCount(),
-      remainingTokens: this.getRemainingTokens(),
-      usagePercentage: this.getContextUsagePercentage(),
-      trackedFiles: this.seenFiles.size,
-      cacheSize: this.messageTokenCache.size,
-    };
   }
 }

@@ -18,7 +18,6 @@ import { LLMResponse } from '../llm/ModelClient.js';
 import { isOutputLimited } from '../llm/responseCompletion.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { MessageValidator } from './MessageValidator.js';
-import { RequiredToolTracker } from './RequiredToolTracker.js';
 import { RequirementValidator } from './RequirementTracker.js';
 import { InterruptionManager } from './InterruptionManager.js';
 import type { CycleInfo } from './LoopDetector.js';
@@ -132,7 +131,6 @@ export class ResponseProcessor {
     private activityStream: ActivityStream,
     private interruptionManager: InterruptionManager,
     private conversationManager: ConversationManager,
-    private requiredToolTracker: RequiredToolTracker,
     private requirementValidator: RequirementValidator
   ) {}
 
@@ -601,20 +599,6 @@ export class ResponseProcessor {
       );
     }
 
-    // Track required tool calls (legacy requiredToolCalls config)
-    if (this.requiredToolTracker.hasRequiredTools()) {
-      logger.debug(`[REQUIRED_TOOLS_DEBUG] Checking ${toolCalls.length} tool calls for required tools`);
-      toolCalls.forEach((tc, index) => {
-        if (isApprovalDelay(toolResults?.[index]?.error_type)) return;
-        logger.debug(`[REQUIRED_TOOLS_DEBUG] Tool executed: ${tc.function.name}`);
-        if (this.requiredToolTracker.markCalled(tc.function.name)) {
-          logger.debug(`[REQUIRED_TOOLS_DEBUG] ✓ Tracked required tool call: ${tc.function.name}`);
-          logger.debug(`[REQUIRED_TOOLS_DEBUG] Called so far:`, this.requiredToolTracker.getCalledTools());
-        }
-      });
-    }
-
-    // Track requirements (new requirements system)
     if (this.requirementValidator.hasRequirements()) {
       logger.debug('[REQUIREMENT_VALIDATOR]', context.instanceId, 'Recording tool call results for requirements');
       toolCalls.forEach((tc, index) => {
@@ -674,68 +658,10 @@ export class ResponseProcessor {
     const content = response.content || '';
 
     const decision = decideContinuation({
-      missingRequiredTools: this.requiredToolTracker.hasRequiredTools() && !this.requiredToolTracker.areAllCalled(),
       unmetRequirements: this.requirementValidator.hasRequirements() && !this.requirementValidator.checkRequirements().met,
     });
 
-    // Check if all required tool calls have been executed before allowing agent to exit
-    // IMPORTANT: This check must happen BEFORE any fallback/retry logic to ensure required tools are always enforced
-    if (this.requiredToolTracker.hasRequiredTools() && !this.interruptionManager.isInterrupted()) {
-      logger.debug(`[REQUIRED_TOOLS_DEBUG] Agent attempting to exit with text response`);
-      logger.debug(`[REQUIRED_TOOLS_DEBUG] Required tools:`, this.requiredToolTracker.getRequiredTools());
-      logger.debug(`[REQUIRED_TOOLS_DEBUG] Called tools:`, this.requiredToolTracker.getCalledTools());
-
-      const result = this.requiredToolTracker.checkAndWarn();
-      logger.debug(`[REQUIRED_TOOLS_DEBUG] Missing tools:`, result.missingTools);
-
-      if (result.shouldWarn && decision === 'required_tools') {
-        // Send reminder to call required tools
-        logger.debug(`[REQUIRED_TOOLS_DEBUG] ⚠ ISSUING WARNING ${result.warningCount} (subject to the owning turn continuation budget)`);
-        logger.debug(`[REQUIRED_TOOLS_DEBUG] Sending reminder to call: ${result.missingTools.join(', ')}`);
-
-        // Ensure context room before adding retry message
-        await context.ensureContextRoom();
-
-        const reminderMessage = this.requiredToolTracker.createWarningMessage(result.missingTools);
-        this.requiredToolTracker.setWarningMessageIndex(this.conversationManager.getMessageCount()); // Track index before push
-        this.conversationManager.addMessage(reminderMessage);
-
-        // Check for interruption before requesting required tools
-        const interruptMessage = this.checkForInterruption();
-        if (interruptMessage !== null) {
-          logger.debug('[AGENT_REQUIRED_TOOLS]', context.instanceId, 'Agent interrupted before required tools retry - stopping');
-          return interruptMessage;
-        }
-
-        // Get new response from LLM
-        logger.debug('[AGENT_REQUIRED_TOOLS]', context.instanceId, 'Requesting LLM to call required tools...');
-        const retryResponse = await context.getLLMResponse();
-
-        // Recursively process the response
-        return await this.processLLMResponse(retryResponse, context);
-      }
-
-      // All required tools have been called
-      if (this.requiredToolTracker.areAllCalled()) {
-        logger.debug(`[REQUIRED_TOOLS_DEBUG] ✓ SUCCESS - All required tools have been called`);
-        logger.debug('[AGENT_REQUIRED_TOOLS]', context.instanceId, 'All required tools have been called:', this.requiredToolTracker.getCalledTools());
-
-        // Remove the warning message from history if it exists
-        const warningIndex = this.requiredToolTracker.getWarningMessageIndex();
-        if (warningIndex >= 0 && warningIndex < this.conversationManager.getMessageCount()) {
-          const messages = this.conversationManager.getMessagesCopy();
-          const warningMessage = messages[warningIndex];
-          if (warningMessage && warningMessage.role === 'system' && warningMessage.content.includes('must call the following required tool')) {
-            logger.debug(`[REQUIRED_TOOLS_DEBUG] Removing satisfied warning from conversation history at index ${warningIndex}`);
-            messages.splice(warningIndex, 1);
-            this.conversationManager.replaceActiveMessages(messages);
-            this.requiredToolTracker.clearWarningMessageIndex();
-          }
-        }
-      }
-    }
-
-    // Check requirements (new requirements system)
+    // This check comes before any retry, so that requirements are always enforced.
     if (this.requirementValidator.hasRequirements() && !this.interruptionManager.isInterrupted()) {
       logger.debug('[REQUIREMENT_VALIDATOR]', context.instanceId, 'Checking requirements before agent exit');
       logger.debug('[REQUIREMENT_VALIDATOR]', context.instanceId, 'Successful tool calls:', this.requirementValidator.getSuccessfulToolCalls());

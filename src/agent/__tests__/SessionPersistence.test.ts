@@ -11,12 +11,10 @@ describe('SessionPersistence.replaceConversation', () => {
   beforeEach(() => {
     registry = ServiceRegistry.getInstance();
     (registry as any)._services.clear();
-    (registry as any)._descriptors.clear();
   });
 
   afterEach(() => {
     (registry as any)._services.clear();
-    (registry as any)._descriptors.clear();
   });
 
   const persistence = () => new SessionPersistence(new ConversationManager(), 'test-agent');

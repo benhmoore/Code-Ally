@@ -9,7 +9,7 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { IService } from '../types/index.js';
 import { logger } from './Logger.js';
-import { CACHE_TIMEOUTS, BUFFER_SIZES, PROJECT_DETECTION } from '../config/constants.js';
+import { BUFFER_SIZES, PROJECT_DETECTION } from '../config/constants.js';
 
 export interface ProjectContext {
   languages: string[];
@@ -40,7 +40,6 @@ const LANGUAGE_PATTERNS: Record<string, string[]> = {
 export class ProjectContextDetector implements IService {
   private cachedContext: ProjectContext | null = null;
   private workingDir: string;
-  private readonly staleThreshold = CACHE_TIMEOUTS.PROJECT_CONTEXT_STALE;
 
   constructor(workingDir: string = process.cwd()) {
     this.workingDir = workingDir;
@@ -66,17 +65,6 @@ export class ProjectContextDetector implements IService {
    */
   setCached(context: ProjectContext | null): void {
     this.cachedContext = context;
-  }
-
-  /**
-   * Check if cached context is stale
-   */
-  isStale(context?: ProjectContext): boolean {
-    const ctx = context || this.cachedContext;
-    if (!ctx) return true;
-
-    const age = Date.now() - new Date(ctx.detectedAt).getTime();
-    return age > this.staleThreshold;
   }
 
   /**

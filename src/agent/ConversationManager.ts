@@ -253,25 +253,10 @@ export class ConversationManager {
   /**
    * Get the current conversation history (readonly reference)
    *
-   * Returns a readonly reference to the message array for efficient read access.
-   * For mutation scenarios, use getMessagesCopy() instead.
-   *
    * @returns Readonly reference to message array
    */
   getMessages(): readonly Message[] {
     return this.messages;
-  }
-
-  /**
-   * Get a copy of the conversation history for mutation
-   *
-   * Use this when you need to modify the returned array.
-   * Most callers should use getMessages() for readonly access.
-   *
-   * @returns Copy of message array
-   */
-  getMessagesCopy(): Message[] {
-    return [...this.messages];
   }
 
   /** Bounded visible tail with its marks, independent from the compacted model window. */
@@ -402,26 +387,6 @@ export class ConversationManager {
   getSystemMessage(): Message | null {
     return this.messages[0]?.role === 'system' && !isPersistentMessage(this.messages[0])
       ? this.messages[0] : null;
-  }
-
-  /**
-   * Update the system message content
-   *
-   * @param content - New system message content
-   */
-  updateSystemMessage(content: string): void {
-    const systemMessage = this.getSystemMessage();
-    if (systemMessage) {
-      // Create new object to maintain immutability (preserves token cache validity)
-      this.messages[0] = {
-        ...systemMessage,
-        content
-      };
-      if (this.messages[0].id) {
-        this.canonicalActiveMessages.set(this.messages[0].id, this.messages[0]);
-      }
-      logger.debug('[CONVERSATION_MANAGER]', this.instanceId, 'System message updated');
-    }
   }
 
   /**
@@ -783,21 +748,6 @@ export class ConversationManager {
   }
 
   /**
-   * Get the last user message
-   *
-   * @returns Last user message or undefined if none found
-   */
-  getLastUserMessage(): Message | undefined {
-    // Iterate backwards without copying the array
-    for (let i = this.messages.length - 1; i >= 0; i--) {
-      if (this.messages[i]?.role === 'user' && !this.messages[i]?.metadata?.backgroundTaskResult) {
-        return this.messages[i];
-      }
-    }
-    return undefined;
-  }
-
-  /**
    * Get the index of the most recent user message (turn boundary)
    *
    * A "turn" is defined as everything from a user message until the next user message.
@@ -861,15 +811,6 @@ export class ConversationManager {
     }
 
     return { currentTurn, priorTurns };
-  }
-
-  /**
-   * Check if conversation has any user messages
-   *
-   * @returns True if at least one user message exists
-   */
-  hasUserMessages(): boolean {
-    return this.messages.some(m => m.role === 'user' && !m.metadata?.backgroundTaskResult);
   }
 
   /**

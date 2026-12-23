@@ -80,7 +80,6 @@ export class SessionsTool extends BaseTool {
   readonly description =
     'Analyze past conversation sessions. Searches and analyzes this project\'s session history. Use when you need to find previous discussions, review past work, or understand conversation history.';
   readonly capabilities = [ToolCapability.FsRead] as const;
-  readonly suppressExecutionAnimation = true; // Agent manages its own display
   readonly shouldCollapse = true; // Collapse after completion
   readonly persistAgent = true; // Keep agent alive in pool for follow-up questions
   // visibleInChat defaults to true from BaseTool

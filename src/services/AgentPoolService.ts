@@ -466,51 +466,6 @@ export class AgentPoolService implements IService {
   }
 
   /**
-   * Get current pool statistics
-   *
-   * Returns information about the current state of the pool for
-   * monitoring and debugging purposes.
-   *
-   * @returns Pool statistics object
-   */
-  getPoolStats(): {
-    totalAgents: number;
-    inUseAgents: number;
-    availableAgents: number;
-    maxPoolSize: number;
-    oldestAgentAge: number | null;
-    newestAgentAge: number | null;
-  } {
-    let inUse = 0;
-    let oldestTime: number | null = null;
-    let newestTime: number | null = null;
-    const now = Date.now();
-
-    for (const metadata of this.pool.values()) {
-      if (metadata.inUse) {
-        inUse++;
-      }
-
-      const age = now - metadata.createdAt;
-      if (oldestTime === null || age > oldestTime) {
-        oldestTime = age;
-      }
-      if (newestTime === null || age < newestTime) {
-        newestTime = age;
-      }
-    }
-
-    return {
-      totalAgents: this.pool.size,
-      inUseAgents: inUse,
-      availableAgents: this.pool.size - inUse,
-      maxPoolSize: this.config.maxPoolSize,
-      oldestAgentAge: oldestTime,
-      newestAgentAge: newestTime,
-    };
-  }
-
-  /**
    * Clear all agents from the pool
    *
    * Removes and cleans up all agents, including those in use.
@@ -546,12 +501,6 @@ export class AgentPoolService implements IService {
     return Array.from(this.pool.keys());
   }
 
-  /**
-   * Check if an agent exists in the pool
-   *
-   * @param agentId - ID of the agent to check
-   * @returns True if agent exists in pool
-   */
   /** An advertised address must never silently become a different conversation. */
   retainConversation(agentId: string): void {
     const metadata = this.pool.get(agentId);
@@ -569,10 +518,6 @@ export class AgentPoolService implements IService {
     metadata.lastAccessedAt = Date.now();
     metadata.useCount++;
     return { agent: metadata.agent, agentId, release: () => this.release(agentId) };
-  }
-
-  hasAgent(agentId: string): boolean {
-    return this.pool.has(agentId);
   }
 
   /**
@@ -600,30 +545,4 @@ export class AgentPoolService implements IService {
   getAgentMetadata(agentId: string): AgentMetadata | null {
     return this.pool.get(agentId) ?? null;
   }
-
-  /**
-   * Remove a specific agent from the pool
-   *
-   * This is a public interface for evicting a specific agent.
-   * The agent must not be in use.
-   *
-   * @param agentId - ID of the agent to remove
-   * @returns True if agent was removed, false if not found or in use
-   */
-  async removeAgent(agentId: string): Promise<boolean> {
-    const metadata = this.pool.get(agentId);
-    if (!metadata) {
-      return false;
-    }
-
-    if (metadata.inUse) {
-      logger.warn(`[AGENT_POOL] Cannot remove agent ${agentId} - currently in use`);
-      return false;
-    }
-
-    this.evictAgent(agentId);
-    logger.debug(`[AGENT_POOL] Manually removed agent ${agentId}`);
-    return true;
-  }
-
 }

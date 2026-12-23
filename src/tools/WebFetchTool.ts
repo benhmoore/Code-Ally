@@ -9,7 +9,6 @@ import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { truncateAnsiToWidth } from '../utils/terminalText.js';
@@ -452,12 +451,5 @@ export class WebFetchTool extends BaseTool {
    */
   getTruncationGuidance(): string {
     return 'Use max_length parameter to limit content size, or extract specific sections from the response';
-  }
-
-  /**
-   * Get estimated output size
-   */
-  getEstimatedOutputSize(): number {
-    return TOOL_OUTPUT_ESTIMATES.READ;
   }
 }

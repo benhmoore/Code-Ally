@@ -124,15 +124,6 @@ describe('SessionTitleGenerator', () => {
       expect(title).toBe('New Session');
     });
 
-    it('should return default title for no user messages', async () => {
-      const messages: Message[] = [
-        { role: 'assistant', content: 'Hello!' },
-      ];
-
-      const title = await generator.generateTitle(messages);
-      expect(title).toBe('New Session');
-    });
-
     it('should clean up quotes from generated title', async () => {
       mockClient.setMockResponse('"Testing Authentication"');
 
@@ -175,7 +166,7 @@ describe('SessionTitleGenerator', () => {
       expect(title).toBe('This is a test message that should be used as fallback');
     });
 
-    it('should use first user message for fallback title', async () => {
+    it('should use the last user message for fallback title', async () => {
       const errorClient = new MockModelClient();
       errorClient.send = async () => {
         throw new Error('API error');
@@ -210,7 +201,7 @@ describe('SessionTitleGenerator', () => {
     });
   });
 
-  describe('generateTitleBackground', () => {
+  describe('regenerateTitleBackground', () => {
     let tempDir: string;
 
     beforeEach(async () => {
@@ -247,11 +238,7 @@ describe('SessionTitleGenerator', () => {
       await fs.writeFile(sessionPath, JSON.stringify(sessionData, null, 2));
 
       // Generate title in background
-      generator.generateTitleBackground(
-        sessionName,
-        'Test message for background generation',
-        tempDir
-      );
+      generator.regenerateTitleBackground(sessionName, [{ role: 'user', content: 'Test message for background generation' }]);
 
       // Wait for background operation to complete
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -261,42 +248,6 @@ describe('SessionTitleGenerator', () => {
       const updatedSession = JSON.parse(content);
 
       expect(updatedSession.metadata.title).toBe('Background Title');
-    });
-
-    it('should not overwrite existing title', async () => {
-      mockClient.setMockResponse('New Title');
-
-      // Create session with existing title
-      const sessionName = 'existing-title-session';
-      const sessionPath = join(tempDir, `${sessionName}.json`);
-      const sessionData = {
-        id: sessionName,
-        name: sessionName,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        messages: [],
-        metadata: {
-          title: 'Existing Title',
-        },
-      };
-
-      await fs.writeFile(sessionPath, JSON.stringify(sessionData, null, 2));
-
-      // Try to generate title in background
-      generator.generateTitleBackground(
-        sessionName,
-        'Test message',
-        tempDir
-      );
-
-      // Wait for background operation
-      await new Promise(resolve => setTimeout(resolve, 100));
-
-      // Verify title was NOT changed
-      const content = await fs.readFile(sessionPath, 'utf-8');
-      const updatedSession = JSON.parse(content);
-
-      expect(updatedSession.metadata.title).toBe('Existing Title');
     });
 
     it('should prevent duplicate generations for same session', async () => {
@@ -328,9 +279,9 @@ describe('SessionTitleGenerator', () => {
       await fs.writeFile(sessionPath, JSON.stringify(sessionData, null, 2));
 
       // Call multiple times quickly
-      countingGenerator.generateTitleBackground(sessionName, 'Test', tempDir);
-      countingGenerator.generateTitleBackground(sessionName, 'Test', tempDir);
-      countingGenerator.generateTitleBackground(sessionName, 'Test', tempDir);
+      countingGenerator.regenerateTitleBackground(sessionName, [{ role: 'user', content: 'Test' }]);
+      countingGenerator.regenerateTitleBackground(sessionName, [{ role: 'user', content: 'Test' }]);
+      countingGenerator.regenerateTitleBackground(sessionName, [{ role: 'user', content: 'Test' }]);
 
       // Wait for operations
       await new Promise(resolve => setTimeout(resolve, 200));
@@ -343,11 +294,7 @@ describe('SessionTitleGenerator', () => {
 
     it('should handle missing session file gracefully', async () => {
       // Generate title for non-existent session
-      generator.generateTitleBackground(
-        'non-existent-session',
-        'Test message',
-        tempDir
-      );
+      generator.regenerateTitleBackground('non-existent-session', [{ role: 'user', content: 'Test message' }]);
 
       // Should not throw error, just fail silently
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -359,7 +306,7 @@ describe('SessionTitleGenerator', () => {
 
   describe('buildTitlePrompt', () => {
     it('should build proper prompt from message', () => {
-      const prompt = (generator as any).buildTitlePrompt('Test message content');
+      const prompt = (generator as any).buildTitlePrompt([{ role: 'user', content: 'Test message content' }]);
 
       expect(prompt).toContain('Test message content');
       expect(prompt).toContain('concise');
@@ -368,7 +315,7 @@ describe('SessionTitleGenerator', () => {
 
     it('should truncate long messages in prompt', () => {
       const longMessage = 'a'.repeat(300);
-      const prompt = (generator as any).buildTitlePrompt(longMessage);
+      const prompt = (generator as any).buildTitlePrompt([{ role: 'user', content: longMessage }]);
 
       expect(prompt.length).toBeLessThan(500);
     });
@@ -408,7 +355,7 @@ describe('SessionTitleGenerator', () => {
       );
 
       // Start background generation
-      slowGenerator.generateTitleBackground('test', 'Test', tempDir);
+      slowGenerator.regenerateTitleBackground('test', [{ role: 'user', content: 'Test' }]);
 
       // Cleanup should wait
       await slowGenerator.cleanup();
@@ -430,7 +377,7 @@ describe('SessionTitleGenerator', () => {
       };
       const save = vi.fn();
       const owner = new SessionTitleGenerator(client, { updateMetadata: save } as any);
-      owner.generateTitleBackground('session', 'Request');
+      owner.regenerateTitleBackground('session', [{ role: 'user', content: 'Request' }]);
       let finished = false;
       const closing = owner.cleanup().then(() => { finished = true; });
       await Promise.resolve();
@@ -439,27 +386,9 @@ describe('SessionTitleGenerator', () => {
       release();
       await closing;
       expect(save).not.toHaveBeenCalled();
-      owner.generateTitleBackground('session', 'Another request');
+      owner.regenerateTitleBackground('session', [{ role: 'user', content: 'Another request' }]);
       expect(finished).toBe(true);
     });
 
-  });
-
-  describe('configuration', () => {
-    it('should accept custom configuration', () => {
-      const customGenerator = new SessionTitleGenerator(mockClient, {
-        maxTokens: 100,
-        temperature: 0.5,
-      });
-
-      // Configuration is accepted but not exposed as properties
-      // This is fine - the config would be used in future enhancements
-      expect(customGenerator).toBeDefined();
-    });
-
-    it('should work with default configuration', () => {
-      // Default config is fine
-      expect(generator).toBeDefined();
-    });
   });
 });

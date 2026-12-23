@@ -3,8 +3,7 @@
  *
  * Fundamental Architecture:
  * - ONE interval for the entire application (no component-level timers)
- * - Provides both animation frames AND current timestamp
- * - Components pull time from this singleton instead of Date.now()
+ * - Provides the frame number of the current tick
  * - Prevents render thrashing by coordinating all updates to one tick
  *
  * Performance Benefits:
@@ -21,7 +20,6 @@ export class AnimationTicker {
   private static instance: AnimationTicker | null = null;
   private subscribers: Set<TickCallback> = new Set();
   private frame: number = 0;
-  private currentTime: number = Date.now();
   private interval: NodeJS.Timeout | null = null;
   private readonly frameRate: number = ANIMATION_TIMING.FRAME_RATE;
 
@@ -66,17 +64,8 @@ export class AnimationTicker {
     return this.frame;
   }
 
-  /**
-   * Get current time from global ticker
-   * USE THIS instead of Date.now() to prevent unnecessary re-renders
-   */
-  getCurrentTime(): number {
-    return this.currentTime;
-  }
-
   private start(): void {
     this.interval = setInterval(() => {
-      this.currentTime = Date.now();
       this.frame++;
       // Notify all subscribers in sync - ONE coordinated update
       this.subscribers.forEach(callback => callback());
@@ -88,15 +77,5 @@ export class AnimationTicker {
       clearInterval(this.interval);
       this.interval = null;
     }
-  }
-
-  /**
-   * Reset for testing
-   */
-  static reset(): void {
-    if (AnimationTicker.instance?.interval) {
-      AnimationTicker.instance.stop();
-    }
-    AnimationTicker.instance = null;
   }
 }

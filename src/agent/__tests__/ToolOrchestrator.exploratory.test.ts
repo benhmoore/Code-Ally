@@ -259,12 +259,10 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
       const budgetedTool = {
         name: 'read',
         description: 'Read',
-        getEstimatedOutputSize: () => 800,
       };
       const ordinaryTool = {
         name: 'grep',
         description: 'Grep',
-        getEstimatedOutputSize: () => 600,
       };
       const tm = new ToolManager([budgetedTool as any, ordinaryTool as any]);
       const agent = {

@@ -34,17 +34,6 @@ export class TokenCounter {
     }
     return this.getOrCreateTokenizer().encode(text.normalize('NFKC'), 'all').length;
   }
-
-  /**
-   * Release the native/WASM tokenizer allocation. The counter remains usable:
-   * a later count lazily creates a fresh instance. The process-wide singleton
-   * normally lives until process exit; this hook makes lifecycle ownership
-   * explicit for tests and embedders.
-   */
-  dispose(): void {
-    this.tokenizer?.free();
-    this.tokenizer = null;
-  }
 }
 
 /**

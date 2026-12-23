@@ -257,11 +257,6 @@ export class MemoryService implements IService {
     };
   }
 
-  /** The full MEMORY.md file content (with header), built from the files. */
-  async getIndexMarkdown(): Promise<string> {
-    return buildIndexMarkdown(await this.loadRecords());
-  }
-
   /**
    * A compact, capped index for the system prompt. Returns null when empty so
    * callers can omit the section entirely.

@@ -236,9 +236,6 @@ describe('ModelCapabilitiesIndex', () => {
       await index.setCapabilities('shared', 'http://b', { supportsTools: false, supportsImages: false });
       expect(index.getCapabilities('shared', 'http://a')?.supportsTools).toBe(true);
       expect(index.getCapabilities('shared', 'http://b')?.supportsTools).toBe(false);
-      await index.invalidate('shared');
-      expect(index.getCapabilities('shared', 'http://a')).toBeNull();
-      expect(index.getCapabilities('shared', 'http://b')).toBeNull();
     });
 
     it('should persist to disk after setting', async () => {
@@ -274,75 +271,6 @@ describe('ModelCapabilitiesIndex', () => {
       // Should work and be retrievable
       const capability = index.getCapabilities('model', 'http://localhost:11434');
       expect(capability!.supportsTools).toBe(true);
-    });
-  });
-
-  describe('Invalidation', () => {
-    it('should invalidate specific model', async () => {
-      const index = ModelCapabilitiesIndex.getInstance();
-      await index.load();
-
-      await index.setCapabilities('model1', 'http://localhost:11434', {
-        supportsTools: true,
-        supportsImages: false,
-      });
-      await index.setCapabilities('model2', 'http://localhost:11434', {
-        supportsTools: false,
-        supportsImages: true,
-      });
-
-      await index.invalidate('model1');
-
-      expect(index.getCapabilities('model1', 'http://localhost:11434')).toBeNull();
-      expect(index.getCapabilities('model2', 'http://localhost:11434')).toBeDefined();
-    });
-
-    it('should persist invalidation to disk', async () => {
-      const index = ModelCapabilitiesIndex.getInstance();
-      await index.load();
-
-      await index.setCapabilities('to-invalidate', 'http://localhost:11434', {
-        supportsTools: true,
-        supportsImages: true,
-      });
-
-      await index.invalidate('to-invalidate');
-
-      // Read file directly
-      const content = await fs.readFile(
-        join(testDir, 'model-capabilities.json'),
-        'utf-8'
-      );
-      const data = JSON.parse(content);
-
-      expect(data.models['to-invalidate']).toBeUndefined();
-    });
-
-    it('should handle invalidating non-existent model', async () => {
-      const index = ModelCapabilitiesIndex.getInstance();
-      await index.load();
-
-      // Should not throw
-      await index.invalidate('nonexistent-model');
-    });
-
-    it('should invalidate all models', async () => {
-      const index = ModelCapabilitiesIndex.getInstance();
-      await index.load();
-
-      await index.setCapabilities('model1', 'http://localhost:11434', {
-        supportsTools: true,
-        supportsImages: false,
-      });
-      await index.setCapabilities('model2', 'http://localhost:11434', {
-        supportsTools: false,
-        supportsImages: true,
-      });
-
-      await index.invalidateAll();
-
-      expect(index.getCapabilities('model1', 'http://localhost:11434')).toBeNull();
-      expect(index.getCapabilities('model2', 'http://localhost:11434')).toBeNull();
     });
   });
 

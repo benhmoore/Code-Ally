@@ -98,15 +98,6 @@ export const SYSTEM_REMINDERS = {
   // REQUIREMENTS (Ephemeral)
   // ===========================================
   REQUIREMENTS: {
-    /** Required tools not called - warn agent to call them */
-    // PERSIST: false - Ephemeral: One-time warning to call required tools
-    // Cleaned up after turn since agent should act on it immediately
-    REQUIRED_TOOLS_WARNING: {
-      text: (missingTools: string[]) =>
-        `You must call the following required tool(s) before completing your task: ${missingTools.join(', ')}\nPlease call ${missingTools.length === 1 ? 'this tool' : 'these tools'} now.`,
-      persist: false,
-    },
-
     /** Requirements not met - remind agent of requirements */
     // PERSIST: false - Ephemeral: One-time reminder about agent requirements
     // Cleaned up after turn since agent should meet requirements before exit

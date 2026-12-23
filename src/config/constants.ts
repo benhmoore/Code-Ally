@@ -118,9 +118,6 @@ export const POLLING_INTERVALS = {
 export const CACHE_TIMEOUTS = {
   /** Completion provider cache TTL (5 seconds) */
   COMPLETION_CACHE_TTL: 5000,
-
-  /** Project context staleness threshold (30 minutes) */
-  PROJECT_CONTEXT_STALE: 30 * 60 * 1000,
 } as const;
 
 // ===========================================
@@ -560,9 +557,6 @@ export const TEXT_LIMITS = {
 
   /** Message preview length (100 chars) */
   MESSAGE_PREVIEW_MAX: 100,
-
-  /** Content preview length (200 chars) */
-  CONTENT_PREVIEW_MAX: 200,
 
   /** Terminal width fallback (80 columns) */
   TERMINAL_WIDTH_FALLBACK: 80,

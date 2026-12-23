@@ -20,7 +20,6 @@ it.each(['allow', 'ask', 'deny'] as const)(
   async verdict => {
     const registry = ServiceRegistry.getInstance() as any;
     registry._services.clear();
-    registry._descriptors.clear();
     const stream = new ActivityStream();
     const trust = new TrustManager('auto', stream);
     trust.setPermissionPolicy({
@@ -146,7 +145,6 @@ it('releases real prepared editor source after permission denial without executi
   const { ReadStateManager } = await import('../../services/ReadStateManager.js');
   const registry = ServiceRegistry.getInstance() as any;
   registry._services.clear();
-  registry._descriptors.clear();
   const directory = await fs.mkdtemp(join(tmpdir(), 'editor-denial-'));
   const file = join(directory, 'file.txt');
   await fs.writeFile(file, 'old source\n');
@@ -205,7 +203,6 @@ it('releases real prepared editor source after permission denial without executi
   } finally {
     trust.cleanup();
     registry._services.clear();
-    registry._descriptors.clear();
     await fs.rm(directory, { recursive: true, force: true });
   }
 });

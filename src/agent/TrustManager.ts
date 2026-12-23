@@ -531,17 +531,6 @@ export class TrustManager {
   }
 
   /**
-   * Check if a bash command is sensitive and requires confirmation
-   *
-   * @param command - The bash command to check
-   * @returns True if command is sensitive
-   */
-  isSensitiveCommand(command: string): boolean {
-    const tier = this.getCommandSensitivityForBash(command);
-    return tier !== SensitivityTier.NORMAL;
-  }
-
-  /**
    * Get the sensitivity tier for a command
    *
    * @param toolName - Name of the tool

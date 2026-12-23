@@ -898,17 +898,6 @@ export class SessionManager implements IService {
   }
 
   /**
-   * Get messages from a session
-   *
-   * @param sessionName - Name of the session
-   * @returns Array of messages or empty array if not found
-   */
-  async getSessionMessages(sessionName: string): Promise<Message[]> {
-    const session = await this.loadSessionManifest(sessionName);
-    return session?.messages ?? [];
-  }
-
-  /**
    * Get all session data in a single read (optimized for session resume)
    *
    * This method loads the session file once and returns all commonly needed data,
@@ -1135,82 +1124,6 @@ export class SessionManager implements IService {
       });
     } catch (error) {
       logger.error(`Failed to update metadata for ${sessionName}:`, error);
-      return false;
-    }
-  }
-
-  /**
-   * Update session fields
-   *
-   * Allows updating arbitrary session fields while maintaining atomic writes.
-   * Use this for updating session properties like todos.
-   *
-   * @param sessionName - Name of the session to update
-   * @param updates - Partial session object with fields to update
-   * @returns True if update succeeded, false otherwise
-   */
-  async updateSession(
-    sessionName: string,
-    updates: Partial<Omit<Session, 'id' | 'name' | 'created_at'>>
-  ): Promise<boolean> {
-    try {
-      return await this.mutateSession(sessionName, updates, (session, snapshot) => {
-        Object.assign(session, snapshot);
-      });
-    } catch (error) {
-      logger.error(`Failed to update session ${sessionName}:`, error);
-      return false;
-    }
-  }
-
-  /**
-   * Get todos from a session
-   *
-   * @param sessionName - Name of the session (defaults to current session)
-   * @returns Array of todos or empty array if not found
-   */
-  async getTodos(sessionName?: string): Promise<TodoItem[]> {
-    const name = sessionName ?? this.currentSession;
-    if (!name) return [];
-
-    const session = await this.loadSessionManifest(name);
-    return session?.todos ?? [];
-  }
-
-  /**
-   * Get project context from a session
-   *
-   * @param sessionName - Name of the session (defaults to current session)
-   * @returns Project context or null if not found
-   */
-  async getProjectContext(sessionName?: string): Promise<Session['project_context'] | null> {
-    const name = sessionName ?? this.currentSession;
-    if (!name) return null;
-
-    const session = await this.loadSessionManifest(name);
-    return session?.project_context ?? null;
-  }
-
-  /**
-   * Save todos to a session
-   *
-   * @param todos - Array of todos to save
-   * @param sessionName - Name of the session (defaults to current session)
-   * @returns True if saved successfully
-   */
-  async setTodos(
-    todos: TodoItem[],
-    sessionName?: string
-  ): Promise<boolean> {
-    const name = sessionName ?? this.currentSession;
-    if (!name) return false;
-
-    try {
-      return await this.mutateSession(name, todos, (session, snapshot) => {
-        session.todos = snapshot;
-      });
-    } catch (error) {
-      logger.error(`Failed to save todos for ${name}:`, error);
       return false;
     }
   }

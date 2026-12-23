@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionManager } from '../SessionManager.js';
 import type { Message } from '../../types/index.js';
-import type { TodoItem } from '../TodoManager.js';
 import { emptySemanticCheckpoint, type ConversationCheckpoint } from '../../agent/compaction/types.js';
 import { ConversationManager } from '../../agent/ConversationManager.js';
 
@@ -49,7 +48,7 @@ describe('explicit session snapshot ownership', () => {
     expect(conversation.cleanupEphemeralMessages()).toBe(0);
   });
 
-  it.each(['metadata', 'todos', 'fields'] as const)('updates %s without reading or rewriting archived history', async mode => {
+  it('updates metadata without reading or rewriting archived history', async () => {
     const transcript: Message[] = Array.from({ length: 300 }, (_, index) => ({
       id: `history-${index}`, role: 'user', content: `message ${index}`,
     }));
@@ -57,13 +56,7 @@ describe('explicit session snapshot ownership', () => {
     expect(await manager.saveSession('owned', messages, transcript)).toBe(true);
     const readSegment = vi.spyOn(manager as any, 'readTranscriptSegment');
     const storeSegment = vi.spyOn(manager as any, 'storeTranscriptSegment');
-    const todos: TodoItem[] = [{ id: 'next', task: 'continue', status: 'pending' }];
-    const updated = mode === 'metadata'
-      ? await manager.updateMetadata('owned', { title: 'updated' })
-      : mode === 'todos'
-        ? await manager.setTodos(todos)
-        : await manager.updateSession('owned', { todos });
-    expect(updated).toBe(true);
+    expect(await manager.updateMetadata('owned', { title: 'updated' })).toBe(true);
     expect(readSegment).not.toHaveBeenCalled();
     expect(storeSegment).not.toHaveBeenCalled();
     // Both the existing manager and a new reader must expose complete history.
@@ -71,35 +64,8 @@ describe('explicit session snapshot ownership', () => {
       const restored = await reader.loadSession('owned');
       expect(restored?.transcript).toEqual(transcript);
       expect(restored?.messages).toEqual(messages);
-      if (mode === 'metadata') expect(restored?.metadata.title).toBe('updated');
-      else expect(restored?.todos).toEqual(todos);
+      expect(restored?.metadata.title).toBe('updated');
     }
-  });
-
-  it('reads session fields independently of archived conversation contents', async () => {
-    const transcript: Message[] = Array.from({ length: 130 }, (_, index) => ({
-      id: `history-${index}`, role: 'user', content: `message ${index}`,
-    }));
-    await manager.saveSession('owned', transcript.slice(-1), transcript);
-    const todos: TodoItem[] = [{ id: 'next', task: 'continue', status: 'pending' }];
-    const projectContext = {
-      languages: ['Python'], frameworks: [], hasGit: false,
-      scale: 'small' as const, detectedAt: new Date().toISOString(),
-    };
-    await manager.updateSession('owned', {
-      todos, project_context: projectContext,
-    });
-    const reader = new SessionManager({ sessionsDir: dir });
-    reader.setCurrentSession('owned');
-    const readSegment = vi.spyOn(reader as any, 'readTranscriptSegment');
-    const loadedTodos = await reader.getTodos();
-    expect(loadedTodos).toEqual(todos);
-    expect(await reader.getProjectContext()).toEqual(projectContext);
-    expect(readSegment).not.toHaveBeenCalled();
-    loadedTodos[0]!.task = 'caller mutation';
-    expect(await reader.getTodos()).toEqual(todos);
-    expect(await reader.getTodos('absent')).toEqual([]);
-    expect(await reader.getProjectContext('absent')).toBeNull();
   });
 
   it.each(['save', 'replace', 'checkpoint'] as const)('owns messages and related state at %s admission', async mode => {
@@ -132,17 +98,6 @@ describe('explicit session snapshot ownership', () => {
     expect(restored?.transcript).toEqual(expected.transcript);
     if (mode !== 'replace') expect(restored?.conversation_checkpoint).toEqual(expected.checkpoint);
     if (mode !== 'save') expect(restored?.provider_state).toEqual(expected.checkpoint.providerState);
-  });
-
-  it.each(['update', 'todos'] as const)('owns nested values at %s admission', async mode => {
-    const todos: TodoItem[] = [{ id: 'todo', task: 'submitted', status: 'pending' }];
-    const expected = structuredClone(todos);
-    const saving = mode === 'update'
-      ? manager.updateSession('owned', { todos })
-      : manager.setTodos(todos);
-    todos[0]!.task = 'later mutation';
-    expect(await saving).toBe(true);
-    expect((await new SessionManager({ sessionsDir: dir }).loadSession('owned'))?.todos).toEqual(expected);
   });
 
   it('captures metadata before a pending autosave is drained and preserves unrelated fields', async () => {

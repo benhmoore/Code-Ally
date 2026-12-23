@@ -401,26 +401,6 @@ describe('SessionManager', () => {
     });
   });
 
-  describe('getSessionMessages', () => {
-    it('should get messages from existing session', async () => {
-      const messages: Message[] = [
-        { role: 'user', content: 'Hello' },
-        { role: 'assistant', content: 'Hi!' },
-      ];
-
-      await sessionManager.createSession('msg-test');
-      await sessionManager.saveSession('msg-test', messages);
-
-      const retrieved = await sessionManager.getSessionMessages('msg-test');
-      expect(retrieved).toEqual(messages);
-    });
-
-    it('should return empty array for non-existent session', async () => {
-      const messages = await sessionManager.getSessionMessages('does-not-exist');
-      expect(messages).toEqual([]);
-    });
-  });
-
   describe('getSessionsInfo', () => {
     it('should get display info for all sessions', async () => {
       await sessionManager.createSession('info-test-1');
@@ -809,7 +789,7 @@ describe('SessionManager', () => {
     });
   });
 
-  it('serializes autosave, metadata, field, and todo updates without losing data', async () => {
+  it('serializes autosave and metadata updates without losing data', async () => {
     const sessionName = await sessionManager.createSession('concurrent-session');
     sessionManager.setCurrentSession(sessionName);
     const messages = [{ role: 'user' as const, content: 'latest message' }];
@@ -817,18 +797,16 @@ describe('SessionManager', () => {
     await sessionManager.autoSave(messages, undefined, undefined, ['/extra']);
     await Promise.all([
       sessionManager.updateMetadata(sessionName, { title: 'Concurrent title' }),
-      sessionManager.updateSession(sessionName, { working_dir: '/elsewhere' }),
-      sessionManager.setTodos([
-        { id: 'todo-1', content: 'Preserved todo', status: 'pending' as const },
-      ], sessionName),
+      sessionManager.updateMetadata(sessionName, { tags: ['kept'] }),
+      sessionManager.autoSave(messages, [{ id: 'todo-1', task: 'Preserved todo', status: 'pending' }]),
     ]);
     await sessionManager.forceSave();
 
     const saved = await sessionManager.loadSession(sessionName);
     expect(saved?.messages).toEqual(messages);
     expect(saved?.metadata?.title).toBe('Concurrent title');
-    expect(saved?.working_dir).toBe('/elsewhere');
-    expect(saved?.todos?.[0]?.content).toBe('Preserved todo');
+    expect(saved?.metadata?.tags).toEqual(['kept']);
+    expect(saved?.todos?.[0]?.task).toBe('Preserved todo');
     expect(saved?.additional_directories).toEqual(['/extra']);
   });
 

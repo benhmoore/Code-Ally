@@ -83,7 +83,7 @@ it('applies UI tool expansion to the authoritative projection and retains it acr
     instance = mount();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(runtime!.activeToolCalls[0]?.expanded).toBe(true);
-    store.setToolCallsExpanded(false);
+    store.toggleToolCallExpanded('tool');
     context!.actions.setContextUsage(27);
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(runtime!.activeToolCalls[0]?.expanded).toBe(false);

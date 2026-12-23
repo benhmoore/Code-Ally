@@ -3,7 +3,6 @@ export type TurnState =
   | 'preparing'
   | 'generating'
   | 'executing'
-  | 'recovering'
   | 'finalizing'
   | 'completed'
   | 'interrupted'
@@ -112,10 +111,6 @@ export class TurnController {
 
   recordToolCalls(count: number): void {
     this.toolCalls += Math.max(0, count);
-  }
-
-  recover(): void {
-    this.state = 'recovering';
   }
 
   /** Begin a fresh safety-budget epoch without ending the durable objective. */

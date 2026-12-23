@@ -11,7 +11,7 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { resolvePath } from '../utils/pathUtils.js';
 import { validateIsDirectory } from '../utils/pathValidator.js';
-import { TOOL_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
+import { TOOL_LIMITS } from '../config/toolDefaults.js';
 import { FORMATTING } from '../config/constants.js';
 import { formatError } from '../utils/errorUtils.js';
 import * as fs from 'fs/promises';
@@ -310,12 +310,5 @@ export class LsTool extends BaseTool {
    */
   getTruncationGuidance(): string {
     return 'Use a more specific path or add filters to the command';
-  }
-
-  /**
-   * Get estimated output size for ls operations
-   */
-  getEstimatedOutputSize(): number {
-    return TOOL_OUTPUT_ESTIMATES.LS;
   }
 }

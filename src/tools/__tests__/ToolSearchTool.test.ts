@@ -28,7 +28,6 @@ describe('ToolSearchTool', () => {
   beforeEach(() => {
     registry = ServiceRegistry.getInstance();
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     activations = new ToolActivationRegistry();
     registry.registerInstance('tool_activation_registry', activations);
     activations.setAvailable('agent-a', () => CATALOGUE);
@@ -40,7 +39,6 @@ describe('ToolSearchTool', () => {
 
   afterEach(() => {
     registry['_services'].clear();
-    registry['_descriptors'].clear();
   });
 
   it('loads an exact tool by name and marks it active', async () => {

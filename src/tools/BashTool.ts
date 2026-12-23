@@ -11,7 +11,7 @@ import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition, Config, ActivityEventType } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ChildProcess } from 'child_process';
-import { TIMEOUT_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
+import { TIMEOUT_LIMITS } from '../config/toolDefaults.js';
 import { formatError } from '../utils/errorUtils.js';
 import { CircularBuffer, commandFailure, processOutcome } from '../services/BashProcessManager.js';
 import { spawnBashCommand, waitForBashClose, waitForBashSpawn } from '../utils/bashProcess.js';
@@ -675,13 +675,6 @@ export class BashTool extends BaseTool {
    */
   getTruncationGuidance(): string {
     return 'Use grep, head, tail, sed, or awk to filter/narrow the output in your command';
-  }
-
-  /**
-   * Get estimated output size for bash commands
-   */
-  getEstimatedOutputSize(): number {
-    return TOOL_OUTPUT_ESTIMATES.BASH;
   }
 
   /**

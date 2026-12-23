@@ -476,7 +476,7 @@ describe('LoopDetector', () => {
     });
 
     afterEach(() => {
-      detector?.stop();
+      detector?.stopTextDetectors();
       vi.useRealTimers();
     });
 
@@ -920,7 +920,7 @@ describe('LoopDetector', () => {
         expect(detector.isThinkingDetectorActive()).toBe(true);
       });
 
-      it('should stop monitoring on stop()', () => {
+      it('should stop monitoring when the text detectors stop', () => {
         detector = new LoopDetector(
           {
             instanceId: 'test-stop',
@@ -942,7 +942,7 @@ describe('LoopDetector', () => {
           data: { chunk: 'text' },
         });
 
-        detector.stop();
+        detector.stopTextDetectors();
 
         // Advance timers - should not trigger callback
         vi.advanceTimersByTime(200);
@@ -1107,7 +1107,7 @@ describe('LoopDetector', () => {
       expect(detector.getToolHistorySize()).toBe(0);
       expect(detector.getThinkingAccumulatedLength()).toBe(0);
 
-      detector.stop();
+      detector.stopTextDetectors();
     });
 
     it('should work without activity stream for tool-only detection', () => {
@@ -1121,15 +1121,6 @@ describe('LoopDetector', () => {
 
       const cycles = detector.detectCycles([call]);
       expect(cycles.size).toBe(1);
-    });
-
-    it('should expose cycle threshold from config', () => {
-      const detector = new LoopDetector({
-        instanceId: 'test-threshold',
-        cycleThreshold: 5,
-      });
-
-      expect(detector.getCycleThreshold()).toBe(5);
     });
   });
 });

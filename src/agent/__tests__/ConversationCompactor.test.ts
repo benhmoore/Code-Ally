@@ -327,15 +327,6 @@ describe('ConversationCompactor', () => {
     }
   });
 
-  it('does not replace a leading durable system event when refreshing the system prompt', () => {
-    const event = { ...createSystemReminder('Keep this durable fact', true), id: 'event' };
-    const manager = new ConversationManager({ initialMessages: [event] });
-    expect(manager.getSystemMessage()).toBeNull();
-    manager.updateSystemMessage('New generated instructions');
-    expect(manager.getMessages()[0]?.content).toBe(event.content);
-    expect(manager.getTranscript()[0]?.id).toBe('event');
-  });
-
   it('persists system-event provenance through checkpoint reload and the next generation', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'ally-checkpoint-provenance-'));
     const sessions = new SessionManager({ sessionsDir: directory });

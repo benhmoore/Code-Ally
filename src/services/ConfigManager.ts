@@ -253,36 +253,6 @@ export class ConfigManager implements IService {
   }
 
   /**
-   * Export configuration as JSON string
-   */
-  exportConfig(): string {
-    return JSON.stringify(this.getRedactedConfig(), null, 2);
-  }
-
-  /**
-   * Import configuration from JSON string
-   *
-   * @param json - JSON string containing configuration
-   * @throws Error if JSON is invalid or validation fails
-   */
-  async importConfig(json: string): Promise<void> {
-    try {
-      const imported = JSON.parse(json);
-
-      if (typeof imported !== 'object' || imported === null) {
-        throw new Error('Invalid configuration format');
-      }
-
-      await this.setValues(imported);
-    } catch (error) {
-      if (error instanceof SyntaxError) {
-        throw new Error(`Invalid JSON: ${error.message}`, { cause: error });
-      }
-      throw error;
-    }
-  }
-
-  /**
    * Parse key-value input supporting multiple formats
    *
    * Supports three input formats:

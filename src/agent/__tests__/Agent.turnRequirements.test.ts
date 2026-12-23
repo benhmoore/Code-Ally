@@ -80,7 +80,7 @@ describe('root agent requirements across turns', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('keeps legacy and all/one-of requirement schemas exposed with normalized names', async () => {
+  it('keeps all and one-of requirement schemas exposed with normalized names', async () => {
     class RequirementTool extends BaseTool {
       readonly capabilities = [] as const;
       readonly description = 'Record a required action.';
@@ -92,7 +92,7 @@ describe('root agent requirements across turns', () => {
       protected async executeImpl(): Promise<ToolResult> { return { success: true }; }
     }
     const stream = new ActivityStream();
-    const names = ['legacy-tool', 'web-fetch', 'ls'];
+    const names = ['web-fetch', 'ls'];
     let exposed: string[] = [];
     const clientSend = vi.fn(async (_messages: Message[], options: SendOptions) => {
       exposed = options.functions?.map(definition => definition.function.name) ?? [];
@@ -105,7 +105,7 @@ describe('root agent requirements across turns', () => {
       { send: clientSend, close: vi.fn(), cancel: vi.fn(), setModelName: vi.fn() } as unknown as ModelClient,
       new ToolManager([...names.map(name => new RequirementTool(stream, name)), new ToolSearchTool(stream)]),
       stream,
-      { config, requiredToolCalls: ['legacy-tool'], requirements: { required_tools_all: ['WebFetch'], required_tools_one_of: ['LS'] } },
+      { config, requirements: { required_tools_all: ['WebFetch'], required_tools_one_of: ['LS'] } },
     );
     await requiredAgent.sendMessage('complete the required actions');
     expect(exposed).toEqual(expect.arrayContaining(names));

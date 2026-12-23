@@ -216,33 +216,6 @@ describe('TodoManager', () => {
     });
   });
 
-  describe('getNextTaskIndex', () => {
-    it('should return index of first incomplete task', () => {
-      const todos = [
-        todoManager.createTodoItem('Task 1', 'completed'),
-        todoManager.createTodoItem('Task 2', 'pending'),
-        todoManager.createTodoItem('Task 3', 'in_progress'),
-      ];
-      todoManager.setTodos(todos);
-
-      expect(todoManager.getNextTaskIndex()).toBe(1);
-    });
-
-    it('should return null when all completed', () => {
-      const todos = [
-        todoManager.createTodoItem('Task 1', 'completed'),
-        todoManager.createTodoItem('Task 2', 'completed'),
-      ];
-      todoManager.setTodos(todos);
-
-      expect(todoManager.getNextTaskIndex()).toBeNull();
-    });
-
-    it('should return null for empty list', () => {
-      expect(todoManager.getNextTaskIndex()).toBeNull();
-    });
-  });
-
   describe('getIncompleteTodos', () => {
     it('should return only incomplete todos', () => {
       const todos = [

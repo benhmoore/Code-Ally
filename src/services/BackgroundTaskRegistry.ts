@@ -397,26 +397,6 @@ export class BackgroundTaskRegistry {
     return this.get(id)!;
   }
 
-  /** Cancel a watcher (no-op for agents/shells — use their own cancel paths). */
-  cancelWatcher(id: string): boolean {
-    const w = this.watchers.get(id);
-    if (!w) return false;
-    w.cancel();
-    return true;
-  }
-
-  /** Drop settled watchers older than the retention window (housekeeping). */
-  pruneWatchers(retentionMs: number): void {
-    const now = Date.now();
-    for (const [id, w] of this.watchers.entries()) {
-      if (w.status !== 'running' && (!w.blocksCompletion || w.resultDelivered)
-        && w.endTime != null && now - w.endTime > retentionMs) {
-        this.watchers.delete(id);
-        this.watchedIds.delete(id);
-      }
-    }
-  }
-
   /** Cancel all owned watchers and await their poll/check cleanup. */
   async shutdown(): Promise<void> {
     const running = Array.from(this.watchers.values()).filter((w) => w.status === 'running');

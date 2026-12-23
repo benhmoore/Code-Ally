@@ -364,16 +364,6 @@ export class SyntaxHighlighter {
   }
 
   /**
-   * Check if a language is supported
-   *
-   * @param language - Language name to check
-   * @returns True if supported
-   */
-  isLanguageSupported(language: string): boolean {
-    return supportsLanguage(language);
-  }
-
-  /**
    * Set the default theme
    *
    * @param theme - Theme name

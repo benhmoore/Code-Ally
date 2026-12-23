@@ -18,12 +18,9 @@ export const DEFAULT_INTERACTIVE_RUN_POLICY: RunPolicy = Object.freeze({
 
 /**
  * Process-local authority for the current run policy.
- *
- * Automatic execution is intentionally separated from authorization: callers
- * may change the authorization preset without ever enabling human interaction.
  */
 export class RunPolicyManager {
-  private basePolicy: RunPolicy;
+  private readonly basePolicy: RunPolicy;
   private terminalAutoAllow = false;
   private epoch = 0;
 
@@ -54,16 +51,6 @@ export class RunPolicyManager {
    */
   isPermissionPromptAvailable(): boolean {
     return this.basePolicy.interaction === 'human';
-  }
-
-  updatePolicy(next: RunPolicy): void {
-    const before = this.getPolicy();
-    this.basePolicy = { ...next };
-    if (JSON.stringify(before) !== JSON.stringify(this.getPolicy())) this.epoch += 1;
-  }
-
-  setInteraction(interaction: InteractionMode): void {
-    this.updatePolicy({ ...this.basePolicy, interaction });
   }
 
   /**

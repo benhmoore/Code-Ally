@@ -26,7 +26,6 @@ describe('ReadTool', () => {
     readTool = new ReadTool(activityStream);
     registry = ServiceRegistry.getInstance();
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     registry.registerInstance('read_cache', new ReadCache());
     registry.registerInstance('read_state_manager', new ReadStateManager());
 
@@ -40,7 +39,6 @@ describe('ReadTool', () => {
     // Clean up temp directory
     await fs.rm(tempDir, { recursive: true, force: true });
     registry['_services'].clear();
-    registry['_descriptors'].clear();
   });
 
   describe('basic properties', () => {
@@ -312,7 +310,7 @@ describe('ReadTool', () => {
 
       // Keep the read cache but clear authorization state so the cache-hit path
       // must reconstruct the exact range it represents.
-      readStateManager.reset();
+      readStateManager.clearFile(tailFile);
       const cached = await readTool.execute({ file_path: tailFile, offset: -2, limit: 2 });
       expect(cached.content).toContain('File unchanged since last read');
       expect(cached).toMatchObject({ display_content: 'Unchanged since it was last read', total_lines: 0 });

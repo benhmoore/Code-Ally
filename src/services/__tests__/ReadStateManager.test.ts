@@ -282,127 +282,6 @@ describe('ReadStateManager', () => {
     });
   });
 
-  describe('invalidateAfterEdit', () => {
-    it('should keep ranges entirely before edit line', () => {
-      manager.trackRead(testFile, 1, 10);
-      manager.trackRead(testFile, 20, 30);
-
-      manager.invalidateAfterEdit(testFile, 50, 5);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([
-        { start: 1, end: 10 },
-        { start: 20, end: 30 },
-      ]);
-    });
-
-    it('should truncate range that includes edit line', () => {
-      manager.trackRead(testFile, 1, 50);
-
-      manager.invalidateAfterEdit(testFile, 30, 5);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([{ start: 1, end: 29 }]);
-    });
-
-    it('should remove ranges at or after edit line', () => {
-      manager.trackRead(testFile, 1, 10);
-      manager.trackRead(testFile, 30, 40);
-      manager.trackRead(testFile, 50, 60);
-
-      manager.invalidateAfterEdit(testFile, 30, 5);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([{ start: 1, end: 10 }]);
-    });
-
-    it('should remove file state if all ranges invalidated', () => {
-      manager.trackRead(testFile, 30, 40);
-      manager.trackRead(testFile, 50, 60);
-
-      manager.invalidateAfterEdit(testFile, 20, 5);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toBeNull();
-    });
-
-    it('should do nothing if lineDelta is 0', () => {
-      manager.trackRead(testFile, 1, 10);
-      manager.trackRead(testFile, 20, 30);
-
-      manager.invalidateAfterEdit(testFile, 15, 0);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([
-        { start: 1, end: 10 },
-        { start: 20, end: 30 },
-      ]);
-    });
-
-    it('should handle negative lineDelta (lines removed)', () => {
-      manager.trackRead(testFile, 1, 100);
-
-      manager.invalidateAfterEdit(testFile, 50, -10);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([{ start: 1, end: 49 }]);
-    });
-
-    it('should do nothing if file has no read state', () => {
-      manager.invalidateAfterEdit(testFile, 10, 5);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toBeNull();
-    });
-
-    it('should handle edit at line 1', () => {
-      manager.trackRead(testFile, 1, 100);
-
-      manager.invalidateAfterEdit(testFile, 1, 5);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toBeNull();
-    });
-
-    it('should keep range ending exactly before edit line', () => {
-      manager.trackRead(testFile, 1, 29);
-      manager.trackRead(testFile, 30, 40);
-
-      manager.invalidateAfterEdit(testFile, 30, 5);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([{ start: 1, end: 29 }]);
-    });
-
-    it('should handle multiple ranges with mixed invalidation', () => {
-      manager.trackRead(testFile, 1, 10);
-      manager.trackRead(testFile, 15, 25);
-      manager.trackRead(testFile, 30, 40);
-      manager.trackRead(testFile, 50, 60);
-
-      manager.invalidateAfterEdit(testFile, 20, 3);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([
-        { start: 1, end: 10 },
-        { start: 15, end: 19 },
-      ]);
-    });
-
-    it('should not affect other files', () => {
-      manager.trackRead(testFile, 1, 100);
-      manager.trackRead(otherFile, 1, 100);
-
-      manager.invalidateAfterEdit(testFile, 50, 5);
-
-      const state1 = manager.getReadState(testFile);
-      const state2 = manager.getReadState(otherFile);
-
-      expect(state1).toEqual([{ start: 1, end: 49 }]);
-      expect(state2).toEqual([{ start: 1, end: 100 }]);
-    });
-  });
-
   describe('clearFile', () => {
     it('should remove all read state for a file', () => {
       manager.trackRead(testFile, 1, 10);
@@ -454,30 +333,6 @@ describe('ReadStateManager', () => {
 
       const state = manager.getReadState(testFile);
       expect(state).toBeNull();
-    });
-  });
-
-  describe('reset', () => {
-    it('should clear all read state for all files', () => {
-      manager.trackRead(testFile, 1, 10);
-      manager.trackRead(otherFile, 20, 30);
-
-      manager.reset();
-
-      const state1 = manager.getReadState(testFile);
-      const state2 = manager.getReadState(otherFile);
-
-      expect(state1).toBeNull();
-      expect(state2).toBeNull();
-    });
-
-    it('should allow tracking new reads after reset', () => {
-      manager.trackRead(testFile, 1, 10);
-      manager.reset();
-      manager.trackRead(testFile, 20, 30);
-
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([{ start: 20, end: 30 }]);
     });
   });
 
@@ -570,26 +425,6 @@ describe('ReadStateManager', () => {
 
       const state = manager.getReadState(testFile);
       expect(state).toEqual([{ start: 1, end: 10 }]);
-    });
-
-    it('should handle complex invalidation scenario', () => {
-      // Track many ranges
-      manager.trackRead(testFile, 1, 10);
-      manager.trackRead(testFile, 20, 30);
-      manager.trackRead(testFile, 40, 50);
-      manager.trackRead(testFile, 60, 70);
-      manager.trackRead(testFile, 80, 90);
-
-      // Edit in middle
-      manager.invalidateAfterEdit(testFile, 45, 10);
-
-      // Should keep ranges before 45, truncate range including 45
-      const state = manager.getReadState(testFile);
-      expect(state).toEqual([
-        { start: 1, end: 10 },
-        { start: 20, end: 30 },
-        { start: 40, end: 44 },
-      ]);
     });
 
     it('should handle validation with many gaps', () => {

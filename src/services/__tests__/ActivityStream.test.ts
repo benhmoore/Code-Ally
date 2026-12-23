@@ -207,11 +207,7 @@ describe('ActivityStream', () => {
       const mockCallback = vi.fn();
       stream.subscribe(ActivityEventType.TOOL_CALL_START, mockCallback);
 
-      const stats = stream.getListenerStats();
-      expect(stats).toContainEqual({
-        eventType: ActivityEventType.TOOL_CALL_START,
-        count: 1,
-      });
+      expect(stream.getListenerCount()).toBe(1);
     });
 
     it('should return unsubscribe function', () => {
@@ -242,11 +238,7 @@ describe('ActivityStream', () => {
       const mockCallback = vi.fn();
       stream.subscribe('*', mockCallback);
 
-      const stats = stream.getListenerStats();
-      expect(stats).toContainEqual({
-        eventType: '*',
-        count: 1,
-      });
+      expect(stream.getListenerCount()).toBe(1);
     });
 
     it('should allow same callback to be subscribed multiple times', () => {
@@ -255,9 +247,7 @@ describe('ActivityStream', () => {
       stream.subscribe(ActivityEventType.TOOL_CALL_START, mockCallback);
 
       // Sets prevent duplicates, so count should be 1
-      const stats = stream.getListenerStats();
-      const toolCallStat = stats.find(s => s.eventType === ActivityEventType.TOOL_CALL_START);
-      expect(toolCallStat?.count).toBe(1);
+      expect(stream.getListenerCount()).toBe(1);
     });
   });
 
@@ -304,15 +294,15 @@ describe('ActivityStream', () => {
       expect(callback3).toHaveBeenCalledWith(event);
     });
 
-    it('should delete event type from map when last listener removed', () => {
+    it('should hold no listener when the last one is removed', () => {
       const mockCallback = vi.fn();
       const unsubscribe = stream.subscribe(ActivityEventType.TOOL_CALL_START, mockCallback);
 
-      expect(stream.getListenerStats()).toHaveLength(1);
+      expect(stream.getListenerCount()).toBe(1);
 
       unsubscribe();
 
-      expect(stream.getListenerStats()).toHaveLength(0);
+      expect(stream.getListenerCount()).toBe(0);
     });
 
     it('should be safe to call unsubscribe multiple times', () => {
@@ -335,12 +325,11 @@ describe('ActivityStream', () => {
       stream.subscribe(ActivityEventType.TOOL_CALL_END, cb2);
       stream.subscribe('*', cb3);
 
-      expect(stream.getListenerStats().length).toBeGreaterThan(0);
+      expect(stream.getListenerCount()).toBe(3);
 
       stream.cleanup();
 
-      const stats = stream.getListenerStats();
-      expect(stats).toHaveLength(0);
+      expect(stream.getListenerCount()).toBe(0);
     });
 
     it('should log correct count of removed listeners', async () => {
@@ -369,7 +358,7 @@ describe('ActivityStream', () => {
       expect(() => stream.cleanup()).not.toThrow();
       expect(() => stream.cleanup()).not.toThrow();
 
-      expect(stream.getListenerStats()).toHaveLength(0);
+      expect(stream.getListenerCount()).toBe(0);
     });
 
     it('should allow new subscriptions after cleanup', () => {
@@ -440,7 +429,7 @@ describe('ActivityStream', () => {
       expect(parentCallback).not.toHaveBeenCalled();
     });
 
-    it('shares monotonic ordering and replay history with scoped streams', () => {
+    it('marks what a scoped stream emits with its parent', () => {
       const scopedStream = stream.createScoped('parent-123');
       const first: ActivityEvent = {
         id: '1',
@@ -458,69 +447,8 @@ describe('ActivityStream', () => {
       stream.emit(first);
       scopedStream.emit(second);
 
-      expect(first.sequence).toBe(1);
-      expect(second.sequence).toBe(2);
+      expect(first.parentId).toBeUndefined();
       expect(second.parentId).toBe('parent-123');
-      expect(stream.getRecentEvents()).toEqual([first, second]);
-    });
-  });
-
-  describe('getListenerStats', () => {
-    it('should return accurate count per event type', () => {
-      stream.subscribe(ActivityEventType.TOOL_CALL_START, vi.fn());
-      stream.subscribe(ActivityEventType.TOOL_CALL_START, vi.fn());
-      stream.subscribe(ActivityEventType.TOOL_CALL_END, vi.fn());
-      stream.subscribe('*', vi.fn());
-
-      const stats = stream.getListenerStats();
-
-      expect(stats).toContainEqual({
-        eventType: ActivityEventType.TOOL_CALL_START,
-        count: 2,
-      });
-      expect(stats).toContainEqual({
-        eventType: ActivityEventType.TOOL_CALL_END,
-        count: 1,
-      });
-      expect(stats).toContainEqual({
-        eventType: '*',
-        count: 1,
-      });
-    });
-
-    it('should return empty array after cleanup', () => {
-      stream.subscribe(ActivityEventType.TOOL_CALL_START, vi.fn());
-      stream.subscribe(ActivityEventType.TOOL_CALL_END, vi.fn());
-
-      stream.cleanup();
-
-      const stats = stream.getListenerStats();
-      expect(stats).toEqual([]);
-    });
-
-    it('should sort by count descending', () => {
-      // Add 3 listeners to TOOL_CALL_START
-      stream.subscribe(ActivityEventType.TOOL_CALL_START, vi.fn());
-      stream.subscribe(ActivityEventType.TOOL_CALL_START, vi.fn());
-      stream.subscribe(ActivityEventType.TOOL_CALL_START, vi.fn());
-
-      // Add 1 listener to TOOL_CALL_END
-      stream.subscribe(ActivityEventType.TOOL_CALL_END, vi.fn());
-
-      // Add 2 listeners to AGENT_START
-      stream.subscribe(ActivityEventType.AGENT_START, vi.fn());
-      stream.subscribe(ActivityEventType.AGENT_START, vi.fn());
-
-      const stats = stream.getListenerStats();
-
-      expect(stats[0]?.count).toBe(3); // TOOL_CALL_START
-      expect(stats[1]?.count).toBe(2); // AGENT_START
-      expect(stats[2]?.count).toBe(1); // TOOL_CALL_END
-    });
-
-    it('should return empty array for new stream', () => {
-      const newStream = new ActivityStream();
-      expect(newStream.getListenerStats()).toEqual([]);
     });
   });
 

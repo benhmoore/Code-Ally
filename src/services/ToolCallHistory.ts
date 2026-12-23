@@ -68,11 +68,4 @@ export class ToolCallHistory {
   getAll(): ToolCallState[] {
     return [...this.history];
   }
-
-  /**
-   * Clear all history
-   */
-  clear(): void {
-    this.history = [];
-  }
 }

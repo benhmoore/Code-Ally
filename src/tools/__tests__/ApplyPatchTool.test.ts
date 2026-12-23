@@ -23,7 +23,6 @@ describe('ApplyPatchTool', () => {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ally-apply-patch-'));
     registry = ServiceRegistry.getInstance();
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     reads = new ReadStateManager();
     registry.registerInstance('read_state_manager', reads);
     tool = new ApplyPatchTool(new ActivityStream());
@@ -32,7 +31,6 @@ describe('ApplyPatchTool', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     registry['_services'].clear();
-    registry['_descriptors'].clear();
     await fs.rm(directory, { recursive: true, force: true });
   });
 

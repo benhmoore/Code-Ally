@@ -16,7 +16,7 @@ import { ConfigManager } from './ConfigManager.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import { ToolResultPersistence } from './ToolResultPersistence.js';
 import { ServiceRegistry } from './ServiceRegistry.js';
-import { CONTEXT_THRESHOLDS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
+import { CONTEXT_THRESHOLDS } from '../config/toolDefaults.js';
 import { BUFFER_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { renderToolResult } from '../utils/toolResultContent.js';
@@ -321,30 +321,6 @@ export class ToolResultManager {
   }
 
   /**
-   * Estimate how many tool calls can still be made
-   *
-   * @returns Estimated number of remaining tool calls
-   */
-  estimateRemainingToolCalls(): number {
-    // Calculate remaining context budget
-    const remainingTokens = this.getRemainingContextBudget();
-
-    // Get average tool result size
-    const avgToolSize = this.getAverageToolSize();
-
-    // Estimate remaining calls
-    if (remainingTokens <= 0 || avgToolSize <= 0) {
-      return 0;
-    }
-
-    const estimatedCalls = Math.max(
-      0,
-      Math.floor(remainingTokens / avgToolSize)
-    );
-    return Math.min(estimatedCalls, BUFFER_SIZES.MAX_ESTIMATED_TOOL_CALLS);
-  }
-
-  /**
    * Get truncation level based on context percentage
    *
    * @param contextPct Current context usage percentage
@@ -391,45 +367,6 @@ export class ToolResultManager {
   }
 
   /**
-   * Get average tool result size for estimation
-   *
-   * @returns Average tool result size in tokens
-   */
-  private getAverageToolSize(): number {
-    // If we have actual usage statistics, use those (most accurate)
-    if (this.toolUsageStats.size > 0) {
-      let totalTokens = 0;
-      let totalCalls = 0;
-
-      for (const stats of this.toolUsageStats.values()) {
-        totalTokens += stats.totalTokens;
-        totalCalls += stats.callCount;
-      }
-
-      if (totalCalls > 0) {
-        return Math.floor(totalTokens / totalCalls);
-      }
-    }
-
-    // If no stats but we have ToolManager, average tool estimates
-    if (this.toolManager) {
-      const tools = this.toolManager.getAllTools();
-      if (tools.length > 0) {
-        const totalEstimate = tools.reduce((sum, tool) => {
-          const estimate = typeof tool.getEstimatedOutputSize === 'function'
-            ? tool.getEstimatedOutputSize()
-            : TOOL_OUTPUT_ESTIMATES.DEFAULT;
-          return sum + estimate;
-        }, 0);
-        return Math.floor(totalEstimate / tools.length);
-      }
-    }
-
-    // Final fallback to default
-    return TOOL_OUTPUT_ESTIMATES.DEFAULT;
-  }
-
-  /**
    * Update tool usage statistics
    *
    * @param toolName Name of the tool
@@ -455,32 +392,5 @@ export class ToolResultManager {
       stats.callCount = resetValue;
       stats.totalTokens = avgSize * resetValue;
     }
-  }
-
-  /**
-   * Get current statistics
-   *
-   * @returns Statistics about tool usage and context
-   */
-  getStats(): {
-    toolCount: number;
-    totalCalls: number;
-    averageSize: number;
-    remainingCalls: number;
-    truncationLevel: TruncationLevel;
-  } {
-    const contextPct = this.tokenManager.getContextUsagePercentage();
-    let totalCalls = 0;
-    for (const stats of this.toolUsageStats.values()) {
-      totalCalls += stats.callCount;
-    }
-
-    return {
-      toolCount: this.toolUsageStats.size,
-      totalCalls,
-      averageSize: this.getAverageToolSize(),
-      remainingCalls: this.estimateRemainingToolCalls(),
-      truncationLevel: this.getTruncationLevel(contextPct),
-    };
   }
 }

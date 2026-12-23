@@ -7,12 +7,6 @@ import { LRUCache } from '@utils/LRUCache.js';
 
 describe('LRUCache', () => {
   describe('constructor', () => {
-    it('should create cache with specified capacity', () => {
-      const cache = new LRUCache<string, number>(100);
-      expect(cache.capacity).toBe(100);
-      expect(cache.size).toBe(0);
-    });
-
     it('should throw error for invalid max size', () => {
       expect(() => new LRUCache<string, number>(0)).toThrow('LRUCache maxSize must be a positive integer');
       expect(() => new LRUCache<string, number>(-1)).toThrow('LRUCache maxSize must be a positive integer');
@@ -140,25 +134,6 @@ describe('LRUCache', () => {
     });
   });
 
-  describe('delete', () => {
-    let cache: LRUCache<string, number>;
-
-    beforeEach(() => {
-      cache = new LRUCache<string, number>(3);
-    });
-
-    it('should remove key and return true', () => {
-      cache.set('key1', 1);
-      expect(cache.delete('key1')).toBe(true);
-      expect(cache.has('key1')).toBe(false);
-      expect(cache.size).toBe(0);
-    });
-
-    it('should return false for non-existent key', () => {
-      expect(cache.delete('nonexistent')).toBe(false);
-    });
-  });
-
   describe('clear', () => {
     it('should remove all items', () => {
       const cache = new LRUCache<string, number>(3);
@@ -172,42 +147,6 @@ describe('LRUCache', () => {
       expect(cache.get('key1')).toBeUndefined();
       expect(cache.get('key2')).toBeUndefined();
       expect(cache.get('key3')).toBeUndefined();
-    });
-  });
-
-  describe('keys and values', () => {
-    let cache: LRUCache<string, number>;
-
-    beforeEach(() => {
-      cache = new LRUCache<string, number>(5);
-    });
-
-    it('should return all keys in LRU order (oldest to newest)', () => {
-      cache.set('key1', 1);
-      cache.set('key2', 2);
-      cache.set('key3', 3);
-
-      expect(cache.keys()).toEqual(['key1', 'key2', 'key3']);
-    });
-
-    it('should return all values in LRU order', () => {
-      cache.set('key1', 1);
-      cache.set('key2', 2);
-      cache.set('key3', 3);
-
-      expect(cache.values()).toEqual([1, 2, 3]);
-    });
-
-    it('should reflect recency updates in keys/values order', () => {
-      cache.set('key1', 1);
-      cache.set('key2', 2);
-      cache.set('key3', 3);
-
-      // Access key1 to make it most recent
-      cache.get('key1');
-
-      expect(cache.keys()).toEqual(['key2', 'key3', 'key1']);
-      expect(cache.values()).toEqual([2, 3, 1]);
     });
   });
 
@@ -258,14 +197,13 @@ describe('LRUCache', () => {
       cache.set('b', 2);
       cache.get('a');
       cache.set('c', 3);
-      cache.delete('b');
       cache.set('d', 4);
       cache.get('c');
       cache.set('e', 5);
 
       expect(cache.size).toBe(3);
       expect(cache.has('a')).toBe(false); // Evicted
-      expect(cache.has('b')).toBe(false); // Deleted
+      expect(cache.has('b')).toBe(false); // Evicted
       expect(cache.has('c')).toBe(true);
       expect(cache.has('d')).toBe(true);
       expect(cache.has('e')).toBe(true);

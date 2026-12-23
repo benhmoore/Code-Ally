@@ -20,7 +20,6 @@ const registry = ServiceRegistry.getInstance();
 beforeEach(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ally-patch-files-'));
   registry['_services'].clear();
-  registry['_descriptors'].clear();
   reads = new ReadStateManager();
   registry.registerInstance('read_state_manager', reads);
   stream = new ActivityStream();
@@ -30,7 +29,6 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks();
   registry['_services'].clear();
-  registry['_descriptors'].clear();
   await fs.rm(directory, { recursive: true, force: true });
 });
 

@@ -31,7 +31,6 @@ describe('ResponseProcessor interruption handoff', () => {
       { emit } as any,
       { isInterrupted: () => false } as any,
       { addMessage, getMessageCount: () => addMessage.mock.calls.length } as any,
-      { hasRequiredTools: () => false } as any,
       { hasRequirements: () => false } as any,
     );
     const ctx = context({ getTerminalResponse: () => 'accepted summary' });
@@ -61,7 +60,6 @@ describe('ResponseProcessor interruption handoff', () => {
         markRequestAsInterrupted: vi.fn(),
       } as any,
       { addMessage } as any,
-      { hasRequiredTools: vi.fn(() => false) } as any,
       { hasRequirements: vi.fn(() => false) } as any,
     );
 
@@ -87,7 +85,6 @@ describe('ResponseProcessor interruption handoff', () => {
         markRequestAsInterrupted,
       } as any,
       { addMessage } as any,
-      { hasRequiredTools: vi.fn(() => false) } as any,
       { hasRequirements: vi.fn(() => false) } as any,
     );
 

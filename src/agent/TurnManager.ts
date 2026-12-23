@@ -13,7 +13,6 @@
  */
 
 import { logger } from '../services/Logger.js';
-import { formatElapsed } from '../utils/time.js';
 
 /**
  * Configuration for TurnManager
@@ -83,18 +82,6 @@ export class TurnManager {
   }
 
   /**
-   * Get elapsed turn duration in milliseconds
-   *
-   * @returns Elapsed time since turn start, or 0 if turn not started
-   */
-  getElapsedMs(): number {
-    if (!this.turnStartTime) {
-      return 0;
-    }
-    return Date.now() - this.turnStartTime;
-  }
-
-  /**
    * Get maximum duration in minutes
    *
    * @returns Maximum duration if set, undefined otherwise
@@ -123,16 +110,5 @@ export class TurnManager {
   clearTurn(): void {
     this.turnStartTime = undefined;
     logger.debug('[TURN_MANAGER]', this.instanceId, 'Turn cleared');
-  }
-
-  /**
-   * Get formatted duration string
-   *
-   * @returns Human-readable duration (e.g., "1h 2m 30s", "2m 30s", "5s")
-   */
-  getFormattedDuration(): string {
-    const elapsedMs = this.getElapsedMs();
-    const seconds = Math.floor(elapsedMs / 1000);
-    return formatElapsed(seconds);
   }
 }

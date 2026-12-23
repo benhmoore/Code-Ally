@@ -140,15 +140,6 @@ export class MessageValidator {
   }
 
   /**
-   * Get current attempt count
-   *
-   * @returns Current number of validation attempts
-   */
-  getAttemptCount(): number {
-    return this.attemptCount;
-  }
-
-  /**
    * Log validation attempt for debugging
    *
    * @param errors - Validation error messages

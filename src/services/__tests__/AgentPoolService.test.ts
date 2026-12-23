@@ -141,8 +141,7 @@ describe('AgentPoolService', () => {
       // Acquire 4th agent - should evict LRU
       const result4 = await pool.acquire(config);
 
-      const stats = pool.getPoolStats();
-      expect(stats.totalAgents).toBe(3); // Still at capacity
+      expect(pool.getAgentIds().length).toBe(3); // Still at capacity
 
       // Clean up
       result4.release();
@@ -313,7 +312,7 @@ describe('AgentPoolService', () => {
       const result = await pool.acquire(config);
 
       // Remove the agent
-      await pool.removeAgent(result.agentId);
+      await pool.clearPool();
 
       // Now release should handle gracefully
       expect(() => result.release()).not.toThrow();
@@ -345,7 +344,7 @@ describe('AgentPoolService', () => {
 
       // After acquiring 3 more (total 6 requests), pool should still be at max (3)
       // and at least one of the original agents should be evicted
-      expect(pool.getPoolStats().totalAgents).toBe(3);
+      expect(pool.getAgentIds().length).toBe(3);
 
       result4.release();
       result5.release();
@@ -373,12 +372,12 @@ describe('AgentPoolService', () => {
       const result4 = await pool.acquire(config);
 
       // Should reuse agent1, so pool stays at 3
-      expect(pool.getPoolStats().totalAgents).toBe(3);
+      expect(pool.getAgentIds().length).toBe(3);
       expect(result4.agentId).toBe(agent1Id);
 
       // agent2 and agent3 should still be in pool (in use)
-      expect(pool.hasAgent(agent2Id)).toBe(true);
-      expect(pool.hasAgent(agent3Id)).toBe(true);
+      expect(pool.getAgentIds()).toContain(agent2Id);
+      expect(pool.getAgentIds()).toContain(agent3Id);
 
       result2.release();
       result3.release();
@@ -400,7 +399,7 @@ describe('AgentPoolService', () => {
       // This is hard to test directly because the acquiring state is very short
       // The main protection is in findAndReserveAgent which atomically marks as acquiring
       // We've verified this through the concurrent acquire test above
-      expect(pool.getPoolStats().totalAgents).toBe(3);
+      expect(pool.getAgentIds().length).toBe(3);
     });
 
     it('should log warning if all agents are in use', async () => {
@@ -430,75 +429,6 @@ describe('AgentPoolService', () => {
     });
   });
 
-  describe('removeAgent', () => {
-    it('should call agent.cleanup()', async () => {
-      const { Agent } = await import('@agent/Agent.js');
-      const mockCleanup = vi.fn().mockResolvedValue(undefined);
-
-      // Override mock for this test
-      (Agent as any).mockImplementationOnce(class {
-        cleanup = mockCleanup;
-      });
-
-      const config: AgentConfig = { isDelegatedAgent: true };
-      const result = await pool.acquire(config);
-      const agentId = result.agentId;
-
-      result.release();
-      await pool.removeAgent(agentId);
-
-      expect(mockCleanup).toHaveBeenCalled();
-    });
-
-    it('should remove agent from pool', async () => {
-      const config: AgentConfig = { isDelegatedAgent: true };
-      const result = await pool.acquire(config);
-      const agentId = result.agentId;
-
-      result.release();
-      await pool.removeAgent(agentId);
-
-      expect(pool.hasAgent(agentId)).toBe(false);
-    });
-
-    it('should return false if agent not found', async () => {
-      const removed = await pool.removeAgent('non-existent-agent');
-      expect(removed).toBe(false);
-    });
-
-    it('should return false if agent is in use', async () => {
-      const config: AgentConfig = { isDelegatedAgent: true };
-      const result = await pool.acquire(config);
-      const agentId = result.agentId;
-
-      // Don't release - keep in use
-      const removed = await pool.removeAgent(agentId);
-
-      expect(removed).toBe(false);
-      expect(pool.hasAgent(agentId)).toBe(true);
-
-      result.release();
-    });
-
-    it('should log warning when trying to remove in-use agent', async () => {
-      const { logger } = await import('../Logger.js');
-      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
-
-      const config: AgentConfig = { isDelegatedAgent: true };
-      const result = await pool.acquire(config);
-      const agentId = result.agentId;
-
-      await pool.removeAgent(agentId);
-
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('Cannot remove agent')
-      );
-
-      warnSpy.mockRestore();
-      result.release();
-    });
-  });
-
   describe('cleanup', () => {
     it('preserves eviction cleanup failure and does not retry disposal or admit replacements', async () => {
       const failingPool = new AgentPoolService(mockModelClient, mockToolManager, mockActivityStream);
@@ -506,7 +436,7 @@ describe('AgentPoolService', () => {
       const cause = new Error('disposal failed');
       const disposal = vi.spyOn(lease.agent, 'cleanup').mockRejectedValue(cause);
       lease.release();
-      await failingPool.removeAgent(lease.agentId);
+      failingPool['evictAgent'](lease.agentId);
       await expect(failingPool.acquire({ isDelegatedAgent: true })).rejects.toThrow('Pooled agent cleanup failed');
       await expect(failingPool.cleanup()).rejects.toThrow('Pooled agent cleanup failed');
       await expect(failingPool.cleanup()).rejects.toThrow('Pooled agent cleanup failed');
@@ -518,8 +448,8 @@ describe('AgentPoolService', () => {
       let finish!: () => void;
       const disposal = vi.spyOn(lease.agent, 'cleanup').mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
       lease.release();
-      await pool.removeAgent(lease.agentId);
-      expect(pool.hasAgent(lease.agentId)).toBe(false);
+      pool['evictAgent'](lease.agentId);
+      expect(pool.getAgentIds()).not.toContain(lease.agentId);
       let settled = false;
       const closing = pool.cleanup().then(() => { settled = true; });
       await Promise.resolve();
@@ -539,7 +469,7 @@ describe('AgentPoolService', () => {
 
       await pool.cleanup();
 
-      expect(pool.getPoolStats().totalAgents).toBe(0);
+      expect(pool.getAgentIds().length).toBe(0);
     });
 
     it('should clear pool map', async () => {
@@ -550,56 +480,8 @@ describe('AgentPoolService', () => {
 
       await pool.cleanup();
 
-      expect(pool.hasAgent(result1.agentId)).toBe(false);
-      expect(pool.hasAgent(result2.agentId)).toBe(false);
-    });
-  });
-
-  describe('getPoolStats', () => {
-    it('should return accurate stats for empty pool', () => {
-      const stats = pool.getPoolStats();
-
-      expect(stats.totalAgents).toBe(0);
-      expect(stats.inUseAgents).toBe(0);
-      expect(stats.availableAgents).toBe(0);
-      expect(stats.maxPoolSize).toBe(3);
-      expect(stats.oldestAgentAge).toBeNull();
-      expect(stats.newestAgentAge).toBeNull();
-    });
-
-    it('should return accurate stats with agents', async () => {
-      const config: AgentConfig = { isDelegatedAgent: true };
-
-      const result1 = await pool.acquire(config);
-      const result2 = await pool.acquire(config);
-      result1.release();
-
-      const stats = pool.getPoolStats();
-
-      expect(stats.totalAgents).toBe(2);
-      expect(stats.inUseAgents).toBe(1); // result2 still in use
-      expect(stats.availableAgents).toBe(1); // result1 released
-      expect(stats.maxPoolSize).toBe(3);
-      expect(stats.oldestAgentAge).toBeGreaterThanOrEqual(0);
-      expect(stats.newestAgentAge).toBeGreaterThanOrEqual(0);
-
-      result2.release();
-    });
-
-    it('should calculate agent ages correctly', async () => {
-      const config: AgentConfig = { isDelegatedAgent: true };
-
-      const result = await pool.acquire(config);
-      // A timer may fire a millisecond before the clock has moved that far.
-      const later = Date.now() + 100;
-      const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
-      const stats = pool.getPoolStats();
-      clock.mockRestore();
-
-      expect(stats.oldestAgentAge).toBeGreaterThanOrEqual(100);
-      expect(stats.newestAgentAge).toBeGreaterThanOrEqual(100);
-
-      result.release();
+      expect(pool.getAgentIds()).not.toContain(result1.agentId);
+      expect(pool.getAgentIds()).not.toContain(result2.agentId);
     });
   });
 
@@ -612,7 +494,7 @@ describe('AgentPoolService', () => {
 
       await pool.clearPool();
 
-      expect(pool.getPoolStats().totalAgents).toBe(0);
+      expect(pool.getAgentIds().length).toBe(0);
     });
 
     it('does not reuse agent sequence identities after clearing', async () => {
@@ -638,7 +520,7 @@ describe('AgentPoolService', () => {
       // Don't release - keep in use
       await pool.clearPool();
 
-      expect(pool.getPoolStats().totalAgents).toBe(0);
+      expect(pool.getAgentIds().length).toBe(0);
     });
   });
 
@@ -661,32 +543,6 @@ describe('AgentPoolService', () => {
 
       result1.release();
       result2.release();
-    });
-  });
-
-  describe('hasAgent', () => {
-    it('should return false for non-existent agent', () => {
-      expect(pool.hasAgent('non-existent')).toBe(false);
-    });
-
-    it('should return true for existing agent', async () => {
-      const config: AgentConfig = { isDelegatedAgent: true };
-      const result = await pool.acquire(config);
-
-      expect(pool.hasAgent(result.agentId)).toBe(true);
-
-      result.release();
-    });
-
-    it('should return false after agent removed', async () => {
-      const config: AgentConfig = { isDelegatedAgent: true };
-      const result = await pool.acquire(config);
-      const agentId = result.agentId;
-
-      result.release();
-      await pool.removeAgent(agentId);
-
-      expect(pool.hasAgent(agentId)).toBe(false);
     });
   });
 
@@ -751,7 +607,7 @@ describe('AgentPoolService', () => {
       await Promise.all([releasePromise, acquirePromise]);
 
       // Should not crash or deadlock
-      expect(pool.getPoolStats().totalAgents).toBeGreaterThan(0);
+      expect(pool.getAgentIds().length).toBeGreaterThan(0);
     });
 
     it('should prevent race condition with acquiringAgents set', async () => {
@@ -813,42 +669,11 @@ describe('AgentPoolService', () => {
       }
 
       // Verify pool is stable and not leaking
-      const stats = pool.getPoolStats();
-      expect(stats.totalAgents).toBeLessThanOrEqual(5); // maxPoolSize
+      expect(pool.getAgentIds().length).toBeLessThanOrEqual(5); // maxPoolSize
     });
   });
 
   describe('configuration', () => {
-    it('should respect custom maxPoolSize', async () => {
-      const customPool = new AgentPoolService(
-        mockModelClient,
-        mockToolManager,
-        mockActivityStream,
-        undefined,
-        undefined,
-        { maxPoolSize: 2 }
-      );
-      await customPool.initialize();
-
-      expect(customPool.getPoolStats().maxPoolSize).toBe(2);
-
-      await customPool.cleanup();
-    });
-
-    it('should use default maxPoolSize when not specified', async () => {
-      const defaultPool = new AgentPoolService(
-        mockModelClient,
-        mockToolManager,
-        mockActivityStream
-      );
-      await defaultPool.initialize();
-
-      // Default is from AGENT_POOL.DEFAULT_MAX_SIZE (raised for concurrent background agents)
-      expect(defaultPool.getPoolStats().maxPoolSize).toBe(12);
-
-      await defaultPool.cleanup();
-    });
-
     it('should support verbose logging mode', async () => {
       const { logger } = await import('../Logger.js');
       const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});

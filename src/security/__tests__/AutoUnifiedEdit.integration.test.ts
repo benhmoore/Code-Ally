@@ -20,7 +20,6 @@ beforeEach(async () => {
   file = join(root, 'source.js');
   await writeFile(file, 'export const count = 1;\n');
   registry['_services'].clear();
-  registry['_descriptors'].clear();
   registry.registerInstance('read_state_manager', new ReadStateManager());
   mutateDuringReview = false;
   reviewed.length = 0;
@@ -30,7 +29,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await service.cleanup();
   registry['_services'].clear();
-  registry['_descriptors'].clear();
   await rm(root, { recursive: true, force: true });
 });
 const patch = '@@ -1,1 +1,1 @@\n-export const count = 1;\n+export const count = 2;\n';

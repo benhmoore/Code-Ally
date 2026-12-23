@@ -50,30 +50,4 @@ export class ToolResultPersistence {
       return null;
     }
   }
-
-  /**
-   * Read a previously persisted result
-   */
-  async readResult(toolCallId: string): Promise<string | null> {
-    const resultsDir = this.getResultsDir();
-    if (!resultsDir) return null;
-
-    try {
-      const safeId = toolCallId.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const filePath = path.join(resultsDir, `${safeId}.txt`);
-      return await fs.readFile(filePath, 'utf-8');
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * Get the path to a persisted result without reading it
-   */
-  getResultPath(toolCallId: string): string | null {
-    const resultsDir = this.getResultsDir();
-    if (!resultsDir) return null;
-    const safeId = toolCallId.replace(/[^a-zA-Z0-9_-]/g, '_');
-    return path.join(resultsDir, `${safeId}.txt`);
-  }
 }

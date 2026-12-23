@@ -30,7 +30,6 @@ describe('RunSupervisor', () => {
   beforeEach(async () => {
     const registry = ServiceRegistry.getInstance() as any;
     registry._services.clear();
-    registry._descriptors.clear();
     dir = join(tmpdir(), `ally-runs-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     await fs.mkdir(dir, { recursive: true });
   });

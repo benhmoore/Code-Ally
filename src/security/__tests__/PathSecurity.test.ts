@@ -30,7 +30,6 @@ describe('PathSecurity', () => {
     // Clean up any registered services
     if (registry.hasService('additional_dirs_manager')) {
       registry['_services'].delete('additional_dirs_manager');
-      registry['_descriptors'].delete('additional_dirs_manager');
     }
   });
 

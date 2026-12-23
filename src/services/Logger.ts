@@ -1,7 +1,7 @@
 /**
  * Logger - Conditional logging utility
  *
- * Provides debug/verbose/info logging that respects global configuration.
+ * Provides debug/info logging that respects global configuration.
  * Replaces unconditional console.log statements throughout the codebase.
  *
  * All log messages are stored in memory regardless of log level,
@@ -15,8 +15,7 @@ export enum LogLevel {
   ERROR = 0,
   WARN = 1,
   INFO = 2,
-  VERBOSE = 3,
-  DEBUG = 4,
+  DEBUG = 3,
 }
 
 export interface LogEntry {
@@ -54,7 +53,7 @@ class Logger {
       this.setLevel(LogLevel.DEBUG);
       console.log('[DEBUG] Debug logging enabled');
     } else if (options.verbose) {
-      this.setLevel(LogLevel.VERBOSE);
+      this.setLevel(LogLevel.INFO);
       console.log('[VERBOSE] Verbose logging enabled');
     } else {
       this.setLevel(LogLevel.ERROR);
@@ -144,17 +143,6 @@ class Logger {
   }
 
   /**
-   * Log verbose info (shown at VERBOSE level and above)
-   */
-  verbose(...args: any[]): void {
-    args = this.safeArgs(args);
-    this.storeLog(LogLevel.VERBOSE, args);
-    if (this.logLevel >= LogLevel.VERBOSE) {
-      console.log(...args);
-    }
-  }
-
-  /**
    * Log debug info (shown only at DEBUG level)
    */
   debug(...args: any[]): void {
@@ -177,13 +165,6 @@ class Logger {
    */
   isDebugEnabled(): boolean {
     return this.logLevel >= LogLevel.DEBUG;
-  }
-
-  /**
-   * Check if verbose logging is enabled
-   */
-  isVerboseEnabled(): boolean {
-    return this.logLevel >= LogLevel.VERBOSE;
   }
 
   /**

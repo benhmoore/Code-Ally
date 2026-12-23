@@ -17,7 +17,7 @@ const mounted: Array<{ unmount: () => void }> = [];
 afterEach(() => { mounted.splice(0).forEach(item => item.unmount()); vi.restoreAllMocks(); });
 function agent(name: string) {
   const source = frozenConversation({ ...EMPTY_CONVERSATION, messages: [{ id: name, role: 'user', content: name }] });
-  const controls = { ...source, setToolCallsExpanded: vi.fn(), toggleToolCallExpanded: vi.fn() };
+  const controls = { ...source, toggleToolCallExpanded: vi.fn() };
   return { isProcessing: () => true, getSession: () => controls, getTokenManager: () => ({ getCurrentTokenCount: () => 10 }) } as unknown as Agent;
 }
 
@@ -48,9 +48,9 @@ describe('fleet conversation ownership', () => {
     fleet.handleEnterAgent(1);
     await vi.waitFor(() => expect(fleet.isChildSelected).toBe(true));
     expect(fleet.conversationControls).toBe(child.getSession());
-    fleet.conversationControls!.setToolCallsExpanded(true);
-    expect(child.getSession().setToolCallsExpanded).toHaveBeenCalledWith(true);
-    expect(main.getSession().setToolCallsExpanded).not.toHaveBeenCalled();
+    fleet.conversationControls!.toggleToolCallExpanded('tool');
+    expect(child.getSession().toggleToolCallExpanded).toHaveBeenCalledWith('tool');
+    expect(main.getSession().toggleToolCallExpanded).not.toHaveBeenCalled();
     tasks = [{ id: 'task', subAgent: child, status: 'done', completedView: completed, completedTokens: 12 }] as BackgroundAgentTask[];
     stream.emit({ id: 'done', type: ActivityEventType.AGENT_BACKGROUND_COMPLETE, timestamp: Date.now() });
     await vi.waitFor(() => expect(fleet.completedChild).toBe(true));

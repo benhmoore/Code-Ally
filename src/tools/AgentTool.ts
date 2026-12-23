@@ -51,7 +51,6 @@ export class AgentTool extends BaseTool {
     'Delegate a distinct task when parallel work or context isolation saves effort. Set read_only for research or planning';
   /** Delegates; the child agent's own tool calls are gated individually. */
   readonly capabilities = [] as const;
-  readonly suppressExecutionAnimation = true; // Agent manages its own display
   readonly shouldCollapse = true; // Collapse after completion
   readonly usageGuidance = `**When to use agent:**
 Use read_only=true for analysis, web research and planning. Omit it for implementation. Plan mode always limits delegates to local inspection.
@@ -790,13 +789,6 @@ Continue independent work after launching an agent; use wait only when you need 
       taskId: outcome.taskId,
       agent_id: agentId ?? undefined,
     };
-  }
-
-  /**
-   * Get currently active delegations
-   */
-  getActiveDelegations(): Map<string, any> {
-    return new Map(this.activeDelegations);
   }
 
   /**
