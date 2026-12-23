@@ -10,19 +10,23 @@ import { promises as fs } from 'fs';
 import { join, dirname } from 'path';
 import { ALLY_HOME } from '../config/paths.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
+import { isObject } from '../utils/jsonFile.js';
 import { logger } from './Logger.js';
 
 export interface ModelCapability {
   supportsTools: boolean;
   supportsImages: boolean;
   testedAt: string; // ISO timestamp
-  endpoint: string; // The endpoint used when testing (to invalidate if endpoint changes)
+  endpoint: string; // The endpoint used when testing
 }
 
 export interface ModelCapabilitiesData {
   version: 1;
   models: Record<string, ModelCapability>;
 }
+
+/** A model of the same name can differ from one server to the next. */
+const keyOf = (modelName: string, endpoint: string): string => JSON.stringify([endpoint, modelName]);
 
 /**
  * ModelCapabilitiesIndex class
@@ -54,11 +58,11 @@ export class ModelCapabilitiesIndex {
   async load(): Promise<void> {
     try {
       const content = await fs.readFile(this.filePath, 'utf-8');
-      const loaded = JSON.parse(content);
+      const loaded: unknown = JSON.parse(content);
 
       // Validate structure
-      if (loaded && typeof loaded === 'object' && loaded.version === 1 && typeof loaded.models === 'object') {
-        this.data = loaded as ModelCapabilitiesData;
+      if (isObject(loaded) && loaded.version === 1 && isObject(loaded.models)) {
+        this.data = loaded as unknown as ModelCapabilitiesData;
         logger.debug(`[ModelCapabilities] Loaded ${Object.keys(this.data.models).length} model capabilities from cache`);
       } else {
         logger.warn('[ModelCapabilities] Invalid cache structure, creating fresh');
@@ -110,11 +114,11 @@ export class ModelCapabilitiesIndex {
 
   /**
    * Get cached capabilities for a model
-   * Returns null if not cached OR if endpoint doesn't match (endpoint change invalidates cache)
+   * Returns null if not cached for this endpoint
    *
    * @param modelName - Name of the model
    * @param endpoint - The endpoint being used
-   * @returns ModelCapability or null if not cached or endpoint mismatch
+   * @returns ModelCapability or null if not cached
    */
   getCapabilities(modelName: string, endpoint: string): ModelCapability | null {
     // Ensure data is loaded
@@ -123,16 +127,10 @@ export class ModelCapabilitiesIndex {
       return null;
     }
 
-    const cached = this.data.models[JSON.stringify([endpoint, modelName])] ?? this.data.models[modelName];
+    const cached = this.data.models[keyOf(modelName, endpoint)];
 
     if (!cached) {
       logger.debug(`[ModelCapabilities] No cache entry for model: ${modelName}`);
-      return null;
-    }
-
-    // Validate endpoint matches (endpoint change invalidates cache)
-    if (cached.endpoint !== endpoint) {
-      logger.debug(`[ModelCapabilities] Endpoint mismatch for ${modelName} (cached: ${cached.endpoint}, current: ${endpoint}), invalidating`);
       return null;
     }
 
@@ -168,7 +166,7 @@ export class ModelCapabilitiesIndex {
       endpoint,
     };
 
-    this.data.models[JSON.stringify([endpoint, modelName])] = fullCapability;
+    this.data.models[keyOf(modelName, endpoint)] = fullCapability;
 
     logger.debug(`[ModelCapabilities] Cached capabilities for ${modelName}: tools=${capabilities.supportsTools}, images=${capabilities.supportsImages}`);
 

@@ -78,7 +78,7 @@ describe('ModelCapabilitiesIndex', () => {
       const cacheData = {
         version: 1,
         models: {
-          'llama3.2': {
+          '["http://localhost:11434","llama3.2"]': {
             supportsTools: true,
             supportsImages: false,
             testedAt: '2024-01-15T10:00:00.000Z',
@@ -102,11 +102,14 @@ describe('ModelCapabilitiesIndex', () => {
       expect(capability!.supportsImages).toBe(false);
     });
 
-    it('should handle invalid cache structure', async () => {
-      // Write invalid structure
+    it.each([
+      { version: 2, invalid: true },
+      { version: 1, models: null },
+      null,
+    ])('should start afresh from the invalid structure %j', async contents => {
       await fs.writeFile(
         join(testDir, 'model-capabilities.json'),
-        JSON.stringify({ version: 2, invalid: true }),
+        JSON.stringify(contents),
         'utf-8'
       );
 
