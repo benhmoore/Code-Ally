@@ -151,12 +151,13 @@ export class GlobTool extends BaseTool {
       // Combine default and user-provided exclude patterns
       const allExcludePatterns = [...FILE_EXCLUSIONS.DEFAULT, ...excludePatterns];
 
-      // Construct absolute globs once; fast-glob evaluates them together and
-      // deduplicates files matched by more than one pattern.
-      const globPatterns = patterns.map(pattern => path.join(absolutePath, pattern));
+      // Below the search path, whatever it is itself called: a project in a
+      // folder named build is not one that the exclusions are about.
+      const globPatterns = patterns.map(pattern => path.join('/', pattern).slice(1));
 
       // Find matching files
       const matchedFiles = [...new Set(await fg(globPatterns, {
+        cwd: absolutePath,
         dot: false,
         onlyFiles: true,
         ignore: allExcludePatterns,
