@@ -7,7 +7,6 @@ import { validateRuntimeToolCall } from './toolCallValidation.js';
 export const SCHEMA_SCENARIOS = [
   'grep_options',
   'todo_shape',
-  'relative_schedule',
   'background_server',
   'memory_save',
   'write_new_file',
@@ -44,16 +43,6 @@ export function scoreSchemaReliability(scenario: typeof SCHEMA_SCENARIOS[number]
       && todos.filter(item => item?.status === 'in_progress').length === 1;
     functionalScore = Number(Boolean(call)) + Number(validItems) + Number(oneActive);
     functionalMax = 3;
-  } else if (scenario === 'relative_schedule') {
-    const call = callNamed(response, 'scheduled-tasks');
-    const args = call?.function.arguments ?? {};
-    functionalScore = Number(Boolean(call))
-      + Number(args.action === 'create')
-      + Number(args.schedule?.type === 'once')
-      + Number(args.schedule?.run_in_minutes === 30)
-      + Number(args.policy_preset === 'none')
-      + Number(typeof args.run_prompt === 'string' && args.run_prompt.includes('npm test'));
-    functionalMax = 6;
   } else if (scenario === 'background_server') {
     const call = callNamed(response, 'bash');
     const args = call?.function.arguments ?? {};

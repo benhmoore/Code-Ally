@@ -5,15 +5,12 @@ import { matchesAnyToolGlob } from './toolNameAliases.js';
 import type { FunctionDefinition } from '../types/index.js';
 import type { BackgroundTask } from '../services/BackgroundTaskRegistry.js';
 
-const SCHEDULE_INTENT = /\b(schedule(?:d|s|ing)?|recurr(?:ing|ence)?|cron|daily|weekly|monthly|every\s+(?:day|morning|evening|night|week|month)|remind\s+me)\b/i;
-const DELAYED_ACTION_INTENT = /\b(?:at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)|in\s+\d+\s+(?:minutes?|hours?|days?)|tomorrow\s+at)\b/i;
 const WATCH_INTENT = /\b(watch|monitor|notify\s+me|poll|wait\s+until|when\s+.+\s+(?:appears|changes|finishes|is\s+ready))\b/i;
 const SESSION_INTENT = /\b(?:session|conversation)\s+history\b|\b(?:past|previous|earlier|prior|last)\s+(?:session|conversation|discussion)\b|\bwhat\s+did\s+we\b/i;
 const TEMPORAL_INTENT = /\b(?:today|tomorrow|yesterday|now|current\s+(?:date|time)|this\s+(?:morning|evening|week|month)|latest)\b|\b(?:at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)|in\s+\d+\s+(?:minutes?|hours?|days?))\b/i;
 
 export function needsTemporalContext(userText: string | undefined): boolean {
-  const text = userText ?? '';
-  return SCHEDULE_INTENT.test(text) || DELAYED_ACTION_INTENT.test(text) || TEMPORAL_INTENT.test(text);
+  return TEMPORAL_INTENT.test(userText ?? '');
 }
 
 export interface RuntimeToolSelectionContext {
@@ -58,7 +55,6 @@ export function getRuntimeToolEligibilityExclusions(context: RuntimeToolSelectio
 export function getRuntimeToolExclusions(context: RuntimeToolSelectionContext, loaded: readonly string[] = []): string[] {
   const userText = context.latestUserText ?? '';
   const irrelevant: string[] = [];
-  if (!SCHEDULE_INTENT.test(userText) && !DELAYED_ACTION_INTENT.test(userText)) irrelevant.push('scheduled-tasks');
   if (!WATCH_INTENT.test(userText)) irrelevant.push('watch');
   if (!SESSION_INTENT.test(userText)) irrelevant.push('sessions');
   return [...getRuntimeToolEligibilityExclusions(context), ...irrelevant.filter(name => !loaded.includes(name))];

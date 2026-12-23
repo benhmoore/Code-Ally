@@ -18,7 +18,6 @@ import { getGitBranch } from '../utils/gitUtils.js';
 import { TEXT_LIMITS } from '../config/constants.js';
 import { getProfileInstructionsFile, resolveProjectInstructionFiles } from '../config/paths.js';
 import type { TokenManager } from '../agent/TokenManager.js';
-import { getDefaultTimeZone } from '../services/ScheduledTaskManager.js';
 import { getEmptyTodoGuidance } from '../utils/messageUtils.js';
 
 // --- Core Agent Identity and Directives ---
@@ -270,7 +269,7 @@ export async function getDynamicContextBlock(options: {
   const { includeTodos = false, includePlanMode = false } = options;
 
   const now = options.now ?? new Date();
-  const localTimeZone = options.timeZone ?? getDefaultTimeZone();
+  const localTimeZone = options.timeZone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const currentLocalTime = new Intl.DateTimeFormat('en-US', {
     timeZone: localTimeZone,
     weekday: 'long',
@@ -350,30 +349,21 @@ export async function getMainSystemPrompt(options: {
   tokenManager?: TokenManager;
   isOnceMode?: boolean;
   reasoningEffort?: string;
-  isScheduledRun?: boolean;
-  scheduledTaskId?: string;
   /** Already-read context, so a caller that tracks sections reads each source once. */
   contextSections?: readonly ContextSection[];
 } = {}): Promise<string> {
-  const { tokenManager, isOnceMode = false, reasoningEffort, isScheduledRun = false, scheduledTaskId } = options;
+  const { tokenManager, isOnceMode = false, reasoningEffort } = options;
   // Tool definitions are provided separately by the LLM client as function definitions
   const context = options.contextSections
     ? renderContextSections(options.contextSections)
     : await getContextInfo({ tokenManager, reasoningEffort });
 
-  // Scheduled runs are already single-response runs. Emit one unattended block
-  // instead of two overlapping copies of the same completion protocol.
-  const interactionInstructions = isScheduledRun
+  const interactionInstructions = isOnceMode
     ? `
-
-**Scheduled Task Run${scheduledTaskId ? ` — \`${scheduledTaskId}\`` : ''}:**
-Execute unattended. Do not ask follow-up questions. Use safe alternatives after recoverable failures. Prose does not finish the run: call \`complete-objective\` after the work and verification, or \`block-objective\` only when no safe automatic path remains. Saved as \`scheduled_<task-id>_<timestamp>\`.`
-    : isOnceMode
-      ? `
 
 **Single Response Run:**
 No user is available. Use safe alternatives after recoverable failures. Prose does not finish the run: call \`complete-objective\` after the work and verification, or \`block-objective\` only when no safe automatic path remains.`
-      : '\nAsk only for decisions that materially affect the outcome. If a destructive request leaves the target or selection criteria unclear, ask before searching or acting. Use ask-user-question when available as the sole first call, omitting options for unknown answers.';
+    : '\nAsk only for decisions that materially affect the outcome. If a destructive request leaves the target or selection criteria unclear, ask before searching or acting. Use ask-user-question when available as the sole first call, omitting options for unknown answers.';
 
   // Context contributed by SessionStart hooks. It is fixed for the session, so
   // it belongs in the cache-stable prompt rather than the per-round-trip block.

@@ -34,7 +34,6 @@ export type CompletionSource =
   | 'path'
   | 'plugin'
   | 'process'
-  | 'scheduled-task'
   | 'session'
   | 'setting'
   | 'setting-assignment'

@@ -13,7 +13,7 @@ const def = (name: string, size = 100): FunctionDefinition => ({
 }) as FunctionDefinition;
 
 const names = ['bash-output', 'kill-shell', 'wait', 'cancel-agent', 'cleanup-call', 'read-checkpoint', 'read-history',
-  'write-plan', 'exit-plan-mode', 'web-fetch', 'tree', 'scheduled-tasks', 'mcp_a', 'mcp_b', 'mcp_c'];
+  'write-plan', 'exit-plan-mode', 'web-fetch', 'tree', 'sessions', 'mcp_a', 'mcp_b', 'mcp_c'];
 const universe = [...CORE_TOOL_NAMES, ...names, TOOL_SEARCH_TOOL_NAME, 'cancel-approval'].map(n => def(n));
 const idle: RuntimeToolSelectionContext = { planModeActive: false };
 
@@ -110,10 +110,10 @@ describe('ToolSurfaceStabilizer', () => {
 
   it('intent-gated tools are not seeded early but stick once transmitted', () => {
     const s = new ToolSurfaceStabilizer();
-    expect(run(s).names).not.toContain('scheduled-tasks');
-    const asked = run(s, { context: { ...idle, latestUserText: 'schedule this daily' }, requested: ['scheduled-tasks'] });
-    expect(asked.names).toContain('scheduled-tasks');
-    expect(run(s, { context: { ...idle, latestUserText: 'hello' } }).names).toContain('scheduled-tasks');
+    expect(run(s).names).not.toContain('sessions');
+    const asked = run(s, { context: { ...idle, latestUserText: 'what did we say about it?' }, requested: ['sessions'] });
+    expect(asked.names).toContain('sessions');
+    expect(run(s, { context: { ...idle, latestUserText: 'hello' } }).names).toContain('sessions');
   });
 
   it('trust disallow and unregistered tools are removed immediately', () => {

@@ -65,7 +65,7 @@ describe('non-strict run authorization policy', () => {
 describe('strict run authorization policy', () => {
   it('denies an unnamed tool even under auto-confirm', async () => {
     const manager = new TrustManager('allow-all');
-    manager.setScheduledPermissionPolicy({ allowed_tools: ['read'] });
+    manager.setRunAuthorizationPolicy({ allowed_tools: ['read'] }, { strict: true });
 
     await expect(manager.checkPermission('write', {}, 'a.txt'))
       .rejects.toBeInstanceOf(PolicyDeniedError);
@@ -74,11 +74,12 @@ describe('strict run authorization policy', () => {
 
   it('denies an unnamed shell command even under auto-allow mode', async () => {
     const manager = new TrustManager('allow-all');
-    manager.setScheduledPermissionPolicy({
+    manager.setRunAuthorizationPolicy({
       allowed_bash_commands: [{ match: 'exact', value: 'git status' }],
-    });
+    }, { strict: true });
 
     await expect(manager.checkPermission('bash', { command: 'ls' }, { command: 'ls' }))
       .rejects.toBeInstanceOf(PolicyDeniedError);
+    await expect(manager.checkPermission('bash', { command: 'git status' }, { command: 'git status' })).resolves.toBe(true);
   });
 });

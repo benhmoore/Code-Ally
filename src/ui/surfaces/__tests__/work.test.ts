@@ -1,4 +1,4 @@
-/** The surfaces of work in progress: background commands, todos, memories, schedules and objectives. */
+/** The surfaces of work in progress: background commands, todos, memories and objectives. */
 import { describe, expect, it, vi } from 'vitest';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityEventType } from '@shared/index.js';
@@ -6,8 +6,6 @@ import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { memoryPage } from '../memory.js';
 import { objectivesPage } from '../objectives.js';
 import { processesPage } from '../processes.js';
-import { SchedulerInstaller } from '@services/SchedulerInstaller.js';
-import { schedulesPage } from '../schedules.js';
 import { todosPage } from '../todos.js';
 import { contextOf } from './context.js';
 
@@ -100,39 +98,6 @@ describe('memory', () => {
     body = record.body;
     await at.choose('confirm');
     expect(remove).toHaveBeenCalledWith('work');
-  });
-});
-
-describe('schedules', () => {
-  const status = vi.spyOn(SchedulerInstaller.prototype, 'status').mockResolvedValue({ platform: 'darwin', installed: false, detail: '' });
-  const task = {
-    id: 't1', title: 'Nightly check', enabled: true, schedule: { type: 'daily', time: '03:00', timezone: 'UTC' },
-    run_prompt: 'Inspect tests', next_run_at: '2026-01-01T03:00:00Z', last_status: 'never_run', policy_preset: 'read-only',
-  };
-
-  it('shows a task in full and asks before it runs or removes it', async () => {
-    const remove = vi.fn(async () => true);
-    const at = walk(schedulesPage(contextOf({ scheduled_task_manager: { listCurrentProject: async () => [task], delete: remove } })));
-    await at.choose('t1');
-    expect(await at.page()).toMatchObject({ title: 'Nightly check', meta: 'enabled', body: { text: 'Inspect tests' } });
-    expect(await at.page()).toMatchObject({ facts: expect.arrayContaining([{ label: 'Last run', value: 'never run' }]) });
-    await at.choose('run');
-    expect(await at.title()).toBe('Run "Nightly check" now?');
-    at.back();
-    await at.choose('remove', 'cancel');
-    expect(remove).not.toHaveBeenCalled();
-  });
-
-  it('keeps the scheduler reachable without any task, and reports a failed read', async () => {
-    const listCurrentProject = vi.fn().mockRejectedValueOnce(new Error('Storage offline')).mockResolvedValue([]);
-    const context = contextOf({ scheduled_task_manager: { listCurrentProject } });
-    expect(await walk(schedulesPage(context)).problem()).toBe('Storage offline');
-    const at = walk(schedulesPage(context));
-    expect(await at.page()).toMatchObject({ empty: 'No scheduled tasks in this project.', rows: [] });
-    expect((await at.row('uninstall')).unavailable).toBe('not installed');
-    status.mockResolvedValue({ platform: 'darwin', installed: true, detail: '' });
-    expect((await walk(schedulesPage(context)).row('uninstall')).unavailable).toBeUndefined();
-    expect(await at.ids()).toEqual(['status', 'install', 'uninstall']);
   });
 });
 

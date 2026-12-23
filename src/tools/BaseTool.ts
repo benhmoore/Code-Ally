@@ -77,7 +77,7 @@ export abstract class BaseTool {
    *
    * Tools that execute a model-supplied command line declare it here so the
    * permission layer classifies the command itself — sensitivity tiering, trust
-   * scoping, scheduled-run policy — instead of keying that policy on the tool's
+   * scoping, run policy — instead of keying that policy on the tool's
    * name. Fixed-argv spawns (ripgrep, formatters) are not shell commands and
    * must keep returning null.
    */

@@ -422,7 +422,6 @@ export enum ActivityEventType {
   PLAN_APPROVAL_RESPONSE = 'plan_approval_response',
   /** The agent no longer needs the approval. */
   PLAN_APPROVAL_DISMISSED = 'plan_approval_dismissed',
-  SCHEDULED_TASKS_UPDATED = 'scheduled_tasks_updated',
 }
 
 export interface ToolCallStartActivityData {

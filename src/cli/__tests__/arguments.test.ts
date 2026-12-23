@@ -4,7 +4,6 @@ import { VERSION } from '../../utils/version.js';
 import { parseArguments, type CLIOptions } from '../arguments.js';
 
 const parse = (...args: string[]) => parseArguments(['node', 'ally', ...args]);
-const options = (...args: string[]) => parse(...args)?.options;
 /** What `--help` and `--version` print. */
 function printed(...args: string[]): string {
   const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
@@ -15,7 +14,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 describe('options', () => {
   it('are absent unless they are given', () => {
-    expect(parse()).toEqual({ options: {}, scheduler: undefined });
+    expect(parse()).toEqual({});
   });
 
   it.each<[string[], CLIOptions]>([
@@ -46,31 +45,13 @@ describe('options', () => {
     [['--profile', 'work', '--profile-create', 'new', '--profile-from', 'work'], { profile: 'work', profileCreate: 'new', profileFrom: 'work' }],
     [['-v', '--debug'], { verbose: true, debug: true }],
   ])('%j', (args, expected) => {
-    expect(options(...args)).toEqual(expected);
+    expect(parse(...args)).toEqual(expected);
   });
 
   it('have the type of what they parse', () => {
     expectTypeOf<CLIOptions['contextSize']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<CLIOptions['resume']>().toEqualTypeOf<string | true | undefined>();
     expectTypeOf<CLIOptions['permissionMode']>().toEqualTypeOf<'manual' | 'auto' | 'allow-all' | undefined>();
-  });
-});
-
-describe('the scheduler', () => {
-  it.each([
-    [['status'], { action: 'status' }],
-    [['install'], { action: 'install' }],
-    [['uninstall'], { action: 'uninstall' }],
-    [['tick'], { action: 'tick' }],
-    [['list'], { action: 'list', all: false }],
-    [['list', '--all'], { action: 'list', all: true }],
-    [['run', 't-1'], { action: 'run', taskId: 't-1' }],
-  ])('%j', (args, scheduler) => {
-    expect(parse('--profile', 'work', 'scheduler', ...args)).toEqual({ options: { profile: 'work' }, scheduler });
-  });
-
-  it('is only a command where a command goes', () => {
-    expect(parse('--once', 'scheduler')).toEqual({ options: { once: 'scheduler' }, scheduler: undefined });
   });
 });
 
@@ -84,8 +65,7 @@ describe('what cannot be understood', () => {
     [['--output-format', 'xml'], /Choose one of: text, json, stream-json/],
     [['--model'], /argument missing/],
     [['fix', 'the', 'bug'], /^Unexpected: fix, the, bug\. See ally --help\.$/],
-    [['scheduler', 'instal'], /instal/],
-    [['scheduler', 'run'], /task-id/],
+    [['scheduler', 'tick'], /^Unexpected: scheduler, tick\. See ally --help\.$/],
     [['--configs'], /^--configs is now a part of --help$/],
     [['--permission-mode', 'auto', '--auto-confirm'], /contradict each other/],
   ])('%j is one line that says so', (args, message) => {
@@ -96,13 +76,10 @@ describe('what cannot be understood', () => {
   });
 });
 
-it('lists every option in the help of its group, and hides what only Ally uses', () => {
+it('lists every option in the help of its group', () => {
   const help = printed('--help');
   for (const heading of ['Sessions:', 'Model:', 'Permissions:', 'Scripts:', 'Settings:', 'Profiles:', 'Logging:']) expect(help).toContain(heading);
   expect(help).toContain('--context-size <tokens>');
-  expect(help).toContain('scheduler');
-  expect(help).not.toContain('--scheduled-task');
-  expect(printed('scheduler')).toContain('uninstall');
 });
 
 it('has one version', () => {

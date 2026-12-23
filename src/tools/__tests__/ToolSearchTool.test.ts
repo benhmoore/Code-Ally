@@ -79,7 +79,7 @@ describe('ToolSearchTool', () => {
   });
 
   it('loads capabilities omitted by relevance without loading forbidden or unavailable tools', async () => {
-    const definitions = ['read', 'tool-search', 'scheduled-tasks', 'read-history', 'forbidden']
+    const definitions = ['read', 'tool-search', 'sessions', 'read-history', 'forbidden']
       .map(name => definition(name, name));
     const select = () => selectRuntimeToolSurface({ definitions,
       context: { planModeActive: false, latestUserText: 'Run npm test after 30 minutes' },
@@ -88,9 +88,9 @@ describe('ToolSearchTool', () => {
     });
     const initial = select();
     activations.setAvailable('agent-a', () => select().eligible);
-    expect(initial.exposed.map(item => item.function.name)).not.toContain('scheduled-tasks');
-    expect((await tool.execute({ query: 'select:scheduled-tasks' }, 'call-1', undefined, false, false, { agentId: 'agent-a' })).success).toBe(true);
-    expect(select().exposed.map(item => item.function.name)).toContain('scheduled-tasks');
+    expect(initial.exposed.map(item => item.function.name)).not.toContain('sessions');
+    expect((await tool.execute({ query: 'select:sessions' }, 'call-1', undefined, false, false, { agentId: 'agent-a' })).success).toBe(true);
+    expect(select().exposed.map(item => item.function.name)).toContain('sessions');
     for (const unavailable of ['read-history', 'forbidden']) {
       const result = await tool.execute({ query: `select:${unavailable}` }, 'call-2', undefined, false, false, { agentId: 'agent-a' });
       expect(result.success).toBe(false);

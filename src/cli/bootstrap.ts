@@ -16,7 +16,7 @@ import { PluginLifecycle } from '../marketplace/PluginLifecycle.js';
 import { PluginManager } from '../marketplace/PluginManager.js';
 import { MCPServerManager } from '../mcp/MCPServerManager.js';
 import { PermissionManager } from '../security/PermissionManager.js';
-import { policyFromFlags, type RunAuthorizationPolicy } from '../security/RunAuthorizationPolicy.js';
+import { policyFromFlags } from '../security/RunAuthorizationPolicy.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { AdditionalDirectoriesManager } from '../services/AdditionalDirectoriesManager.js';
 import { AgentMessagingService } from '../services/AgentMessagingService.js';
@@ -43,7 +43,6 @@ import { ReadCache } from '../services/ReadCache.js';
 import { ReadStateManager } from '../services/ReadStateManager.js';
 import { RunPolicyManager } from '../services/RunPolicyManager.js';
 import { RunSupervisor } from '../services/RunSupervisor.js';
-import { presetPolicy, ScheduledTaskManager, type ScheduledTask } from '../services/ScheduledTaskManager.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { SessionContext } from '../services/SessionContext.js';
 import type { SessionManager } from '../services/SessionManager.js';
@@ -58,7 +57,6 @@ import { createBuiltInTools } from '../tools/createBuiltInTools.js';
 import { STRUCTURED_OUTPUT_TOOL, StructuredOutputTool } from '../tools/StructuredOutputTool.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import type { Config, ParameterSchema } from '../types/index.js';
-import { UserError } from '../utils/UserError.js';
 import type { CLIOptions } from './arguments.js';
 
 const MAX_TOOL_CALLS_KEPT = 100;
@@ -80,9 +78,6 @@ interface Foundation extends Launch {
   registry: ServiceRegistry;
   activityStream: ActivityStream;
   runPolicy: RunPolicyManager;
-  /** From `--allowed-tools` and `--disallowed-tools`. */
-  authorization?: RunAuthorizationPolicy;
-  scheduledTask?: ScheduledTask;
 }
 
 interface WithModels extends Foundation {
@@ -146,32 +141,20 @@ async function buildFoundation(launch: Launch): Promise<Foundation> {
   sessionManager.trackUsage(activityStream);
 
   // One authority for every surface. A run without a terminal can never ask.
-  const headless = isHeadlessRun(options) || options.scheduledTask !== undefined;
+  const headless = isHeadlessRun(options);
   const runPolicy = new RunPolicyManager({
     interaction: headless ? 'none' : 'human',
     execution: headless ? 'headless' : 'terminal',
     completion: headless || options.durableObjective ? 'durable_objective' : 'chat',
-    authorizationPresetId: options.scheduledTask !== undefined ? 'scheduled'
-      : config.permission_mode === 'allow-all' ? 'auto-confirm'
-        : headless ? 'deny-by-default' : 'interactive',
+    authorizationPresetId: config.permission_mode === 'allow-all' ? 'auto-confirm'
+      : headless ? 'deny-by-default' : 'interactive',
   });
   registry.registerInstance('run_policy_manager', runPolicy);
   const supervisor = new RunSupervisor();
   await supervisor.initialize();
   registry.registerInstance('run_supervisor', supervisor);
 
-  // Before the task is looked up: a mistyped id must not hide that the
-  // combination of options is refused.
-  const authorization = policyFromFlags(options);
-  const scheduledTasks = new ScheduledTaskManager(activityStream);
-  await scheduledTasks.initialize();
-  registry.registerInstance('scheduled_task_manager', scheduledTasks);
-  const scheduledTask = options.scheduledTask === undefined ? undefined
-    : await scheduledTasks.getTask(options.scheduledTask) ?? undefined;
-  if (options.scheduledTask !== undefined && !scheduledTask) {
-    throw new UserError(`No scheduled task "${options.scheduledTask}" in this project`);
-  }
-  return { ...launch, registry, activityStream, runPolicy, authorization, scheduledTask };
+  return { ...launch, registry, activityStream, runPolicy };
 }
 
 /** What the conversation keeps track of. */
@@ -281,7 +264,7 @@ async function buildTools(context: WithModels): Promise<WithTools> {
 }
 
 function buildPermissions(context: WithTools): WithPermissions {
-  const { registry, activityStream, config, runPolicy, authorization, scheduledTask } = context;
+  const { registry, activityStream, config, options, runPolicy } = context;
   const policy = new PermissionPolicyService();
   registry.registerInstance('permission_policy', policy);
   policy.configure(config);
@@ -290,13 +273,7 @@ function buildPermissions(context: WithTools): WithPermissions {
   const trustManager = new TrustManager(config.permission_mode, activityStream);
   trustManager.setPermissionPolicy(policy);
   trustManager.setRunPolicyManager(runPolicy);
-  if (scheduledTask) {
-    // Derived from the code on every run, so an edited store, or one written by
-    // an older version, cannot widen them.
-    trustManager.setScheduledPermissionPolicy(presetPolicy(scheduledTask.policy_preset));
-  } else if (authorization) {
-    trustManager.setRunAuthorizationPolicy(authorization);
-  }
+  trustManager.setRunAuthorizationPolicy(policyFromFlags(options));
   registry.registerInstance('trust_manager', trustManager);
   const permissionManager = new PermissionManager(trustManager);
   registry.registerInstance('permission_manager', permissionManager);
@@ -345,9 +322,7 @@ function buildAgent(
   const agentConfig: AgentConfig = {
     config,
     agentType: 'ally',
-    isScheduledRun: options.scheduledTask !== undefined,
     isOnceMode: isHeadlessRun(options),
-    scheduledTaskId: options.scheduledTask,
     // The turn cannot end before the answer has been recorded.
     ...(answerSchema && {
       requirements: {

@@ -16,7 +16,6 @@ describe('runtime tool profiles', () => {
     expect(profile.names).toContain('tool-search');
     expect(profile.names).not.toContain('ask-user-question');
     expect(profile.names).not.toContain('write-agent');
-    expect(profile.names).not.toContain('scheduled-tasks');
     expect(profile.names).not.toContain('bash-output');
     expect(profile.names).not.toContain('line-edit');
     expect(profile.names).not.toContain('edit');
@@ -43,9 +42,9 @@ describe('runtime tool profiles', () => {
   it('activates intent-specific schemas without changing the canonical catalog', () => {
     const definitions = createRuntimeCoreToolDefinitionsForContext({
       planModeActive: false,
-      latestUserText: 'Schedule the test suite daily at 9 AM',
-    }, undefined, ['scheduled-tasks']);
-    expect(definitions.map(item => item.function.name)).toContain('scheduled-tasks');
+      latestUserText: 'What did we decide in the last session?',
+    }, undefined, ['sessions']);
+    expect(definitions.map(item => item.function.name)).toContain('sessions');
     expect(definitions).toHaveLength(9);
   });
 });

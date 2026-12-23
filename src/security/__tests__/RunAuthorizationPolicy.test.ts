@@ -73,28 +73,6 @@ describe('evaluateRunAuthorization', () => {
       }
     });
 
-    it('denies on a regex pattern, ahead of an allow rule', () => {
-      const policy = {
-        allowed_bash_commands: [{ match: 'prefix' as const, value: 'git ' }],
-        denied_bash_patterns: ['\\bgit\\s+commit\\b'],
-      };
-      expect(evaluateRunAuthorization(policy, 'bash', 'git status').verdict).toBe('allow');
-      expect(evaluateRunAuthorization(policy, 'bash', 'git commit -m x')).toEqual({
-        verdict: 'deny',
-        reason: 'policy.denied_bash_patterns',
-      });
-    });
-
-    it('ignores a malformed deny pattern rather than throwing', () => {
-      const policy = { denied_bash_patterns: ['('] };
-      expect(evaluateRunAuthorization(policy, 'bash', 'git status').verdict).toBe('defer');
-    });
-
-    it('denies shell commands ahead of a blanket tool grant', () => {
-      const policy = { allowed_tools: ['bash'], denied_bash_patterns: ['\\brm\\b'] };
-      expect(evaluateRunAuthorization(policy, 'bash', 'rm file').verdict).toBe('deny');
-      expect(evaluateRunAuthorization(policy, 'bash', 'ls').verdict).toBe('allow');
-    });
   });
 });
 
@@ -113,16 +91,5 @@ describe('policyFromFlags', () => {
       allowed_tools: undefined,
       disallowed_tools: ['bash'],
     });
-  });
-
-  it('rejects a scheduled task combined with either list', () => {
-    expect(() => policyFromFlags({ scheduledTask: 'abc', allowedTools: ['read'] }))
-      .toThrow(/--scheduled-task cannot be combined/);
-    expect(() => policyFromFlags({ scheduledTask: 'abc', disallowedTools: ['bash'] }))
-      .toThrow(/--scheduled-task cannot be combined/);
-  });
-
-  it('leaves a scheduled task alone when no list is given', () => {
-    expect(policyFromFlags({ scheduledTask: 'abc' })).toBeUndefined();
   });
 });

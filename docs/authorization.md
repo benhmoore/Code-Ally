@@ -26,28 +26,22 @@ For each tool call, in order:
 1. `--disallowed-tools` match: denied. This always wins, including over an
    allow entry for the same tool, and it is checked for every call, including
    tools that never ask for confirmation.
-2. A denied shell pattern: denied.
-3. An allowed shell command rule: allowed.
-4. `--allowed-tools` match: allowed.
-5. Otherwise: the ordinary permission flow decides, exactly as if no flags
+2. An allowed shell command rule: allowed.
+3. `--allowed-tools` match: allowed.
+4. Otherwise: the ordinary permission flow decides, exactly as if no flags
    were given. Auto-confirm, auto-allow mode, session trust and the
    interactive prompt all still apply.
 
 An answer given at a prompt lasts as long as its option says: **Allow** covers
 one call, **Allow this target** the same file or command for the session, and
 **Allow this tool until the task ends** ordinary use of that tool in the
-workspace until Ally finishes responding. None of them overrides steps 1 and 2.
+workspace until Ally finishes responding. None of them overrides step 1.
 
-Step 5 has no prompt to fall back on in a headless run, so a tool that
+Step 4 has no prompt to fall back on in a headless run, so a tool that
 requires confirmation and is not named by `--allowed-tools` is refused with
 `Automatic run cannot request permission for <tool>`. Name every tool an
 unattended run needs; a partial allow list reads as a working config and fails
 at the first unnamed call.
-
-Step 5 is what separates these flags from a scheduled task. A scheduled task
-runs under a code-owned policy preset that denies anything it does not name,
-because an unattended run has nobody to ask. Combining `--scheduled-task` with
-either flag is rejected at startup, so that closed set stays closed.
 
 ## Tool names
 

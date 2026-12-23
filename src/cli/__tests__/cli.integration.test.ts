@@ -90,11 +90,10 @@ describe('ally', { timeout: 60_000 }, () => {
     expect(details).not.toContain('hunter2');
   });
 
-  it('sends the word scheduler to the model when it is a message', async () => {
-    const { code, stdout } = await ally(...provider(), '--once', 'scheduler', '--no-session');
+  it('answers a message without saving a session', async () => {
+    const { code, stdout } = await ally(...provider(), '--once', 'the only message', '--no-session');
     expect({ code, stdout }).toEqual({ code: 0, stdout: 'Fixture answer\n' });
-    expect(asked.at(-1)).toContain('scheduler');
-    // Which is what --no-session is for.
+    expect(asked.at(-1)).toContain('the only message');
     expect((await ally('--session-list')).stdout).toBe('No sessions in this project\n');
   });
 

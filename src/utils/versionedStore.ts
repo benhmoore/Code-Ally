@@ -1,8 +1,7 @@
 /**
  * versionedStore - schema versioning and forward migration for persisted user data.
  *
- * Every persisted store Ally owns (sessions, config, scheduled tasks, prompt
- * library) carries an integer `schema_version` key. Reads run through
+ * Every persisted store Ally owns (sessions, config) carries an integer `schema_version` key. Reads run through
  * {@link migrateRecord}, writes run through {@link stampVersion}.
  *
  * Two rules matter more than anything else here:

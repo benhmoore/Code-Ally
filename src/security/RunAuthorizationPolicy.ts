@@ -4,18 +4,17 @@
  *
  * One policy shape serves two callers with different defaults:
  *
- * - Scheduled task presets install it strictly: anything the policy does not
- *   name is denied, because an unattended run has nobody to ask.
  * - `--allowed-tools` / `--disallowed-tools` install it non-strictly: named
  *   tools are pre-approved, denied tools are refused, and everything else
  *   falls through to the ordinary trust machinery.
+ * - Evaluations install it strictly: anything the policy does not name is
+ *   denied, so a model under test keeps to the tools it was given.
  *
  * The evaluator itself is pure and knows nothing about that difference. It
  * reports `allow`, `deny`, or `defer`, and the caller decides what `defer`
  * means for the run it is authorizing.
  */
 
-import { UserError } from '../utils/UserError.js';
 import { matchesAnyToolGlob } from '../tools/toolNameAliases.js';
 
 export type CommandRule = {
@@ -34,14 +33,11 @@ export interface RunAuthorizationPolicy {
   /** Tool name globs this run can never call. Checked first, always wins. */
   disallowed_tools?: string[];
   allowed_bash_commands?: CommandRule[];
-  /** Regex denials are fail-closed (a broken/broad pattern only denies more). */
-  denied_bash_patterns?: string[];
 }
 
 /** Why the evaluator reached its verdict. Stable, used as error reason codes. */
 export type RunAuthorizationReason =
   | 'policy.disallowed_tools'
-  | 'policy.denied_bash_patterns'
   | 'policy.allowed_bash_commands'
   | 'policy.allowed_tools';
 
@@ -54,8 +50,7 @@ export interface RunAuthorizationDecision {
  * Decide what a policy says about one tool call.
  *
  * Order matters and is deliberate: denials are evaluated before any grant, so
- * a policy can never be widened by adding an allow entry, and shell denials
- * outrank a blanket tool grant.
+ * a policy can never be widened by adding an allow entry.
  *
  * @param policy - The installed policy.
  * @param toolName - Tool name in any accepted spelling.
@@ -68,10 +63,6 @@ export function evaluateRunAuthorization(
 ): RunAuthorizationDecision {
   if (matchesAnyToolGlob(toolName, policy.disallowed_tools ?? [])) {
     return { verdict: 'deny', reason: 'policy.disallowed_tools' };
-  }
-
-  if (command && matchesAnyPattern(command, policy.denied_bash_patterns ?? [])) {
-    return { verdict: 'deny', reason: 'policy.denied_bash_patterns' };
   }
 
   if (command && matchesCommandRules(command, policy.allowed_bash_commands ?? [])) {
@@ -90,7 +81,6 @@ export function evaluateRunAuthorization(
 
 /** The command-line surface that builds a non-strict policy. */
 export interface RunAuthorizationFlags {
-  scheduledTask?: string;
   allowedTools?: string[];
   disallowedTools?: string[];
 }
@@ -98,21 +88,9 @@ export interface RunAuthorizationFlags {
 /**
  * Build the run policy from the command-line flags, or undefined when none
  * were given.
- *
- * A scheduled run derives its grants from a code-owned preset on every run, so
- * an edited store can never widen them. Accepting a caller-supplied list
- * alongside it would break that closed-set guarantee, so the combination is
- * rejected rather than merged.
- *
- * @throws Error when a scheduled task is combined with either list.
  */
 export function policyFromFlags(flags: RunAuthorizationFlags): RunAuthorizationPolicy | undefined {
   const hasLists = Boolean(flags.allowedTools?.length || flags.disallowedTools?.length);
-  if (flags.scheduledTask && hasLists) {
-    throw new UserError(
-      '--scheduled-task cannot be combined with --allowed-tools or --disallowed-tools: a scheduled run is authorized by its policy preset alone'
-    );
-  }
   if (!hasLists) return undefined;
   return {
     allowed_tools: flags.allowedTools,
@@ -158,20 +136,6 @@ function matchesCommandRules(command: string, rules: readonly CommandRule[]): bo
         return command.startsWith(rule.value);
       default:
         return false;
-    }
-  });
-}
-
-/**
- * Deny-list matcher. Regex is safe in this direction: a broad or malformed
- * pattern can only deny more, never grant.
- */
-function matchesAnyPattern(command: string, patterns: readonly string[]): boolean {
-  return patterns.some((pattern) => {
-    try {
-      return new RegExp(pattern).test(command);
-    } catch {
-      return false;
     }
   });
 }

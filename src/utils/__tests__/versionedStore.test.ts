@@ -12,7 +12,6 @@ import {
 import {
   SESSION_SCHEMA,
   CONFIG_SCHEMA,
-  SCHEDULED_TASK_SCHEMA,
 } from '../../config/schemas.js';
 
 const v1Schema: StoreSchema = defineStoreSchema({
@@ -154,7 +153,6 @@ describe('versionedStore', () => {
       for (const schema of [
         SESSION_SCHEMA,
         CONFIG_SCHEMA,
-        SCHEDULED_TASK_SCHEMA,
       ]) {
         expect(schema.migrations.length).toBe(schema.current);
         expect(schema.current).toBeGreaterThanOrEqual(1);
@@ -182,16 +180,6 @@ describe('versionedStore', () => {
         read_max_tokens: 3000, tool_call_max_retries: 2, tool_call_repair_attempts: true, tool_call_retry_enabled: true,
         tool_call_verbose_errors: false,
       }, CONFIG_SCHEMA)).toEqual({ [SCHEMA_VERSION_KEY]: 7, model: 'kept' });
-    });
-
-    it('scheduled-task v0 -> v1 replaces the legacy `version` field with schema_version', () => {
-      const legacy = { version: 1, tasks: [{ id: 'one' }, { id: 'two' }] };
-
-      const migrated = migrateRecord<Record<string, unknown>>(legacy, SCHEDULED_TASK_SCHEMA);
-
-      expect(migrated.version).toBeUndefined();
-      expect(migrated[SCHEMA_VERSION_KEY]).toBe(1);
-      expect(migrated.tasks).toHaveLength(2);
     });
   });
 });

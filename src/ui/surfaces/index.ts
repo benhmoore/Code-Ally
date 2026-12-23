@@ -14,7 +14,6 @@ import { objectivesPage } from './objectives.js';
 import { processesPage } from './processes.js';
 import { projectPage } from './project.js';
 import { rewindPage } from './rewind.js';
-import { schedulesPage } from './schedules.js';
 import { sessionsPage } from './sessions.js';
 import { setupPage } from './setup.js';
 import { skillsPage } from './skills.js';
@@ -33,7 +32,6 @@ export function surfacePages(request: OpenRequest, context: SurfaceContext): rea
     case 'memory': return [memoryPage(context)];
     case 'todos': return [todosPage(context)];
     case 'processes': return [processesPage(context)];
-    case 'schedules': return [schedulesPage(context)];
     case 'objectives': return [objectivesPage(context)];
     case 'rewind': return [rewindPage(context)];
     case 'undo': return [undoPage(context)];

@@ -15,13 +15,11 @@ const RENAMED: Readonly<Record<string, string>> = {
   'model main': 'model primary',
   'model service': 'model background',
   'project clear': 'project remove',
-  'schedule delete': 'schedule remove',
-  'schedule delete-all': 'schedule clear',
-  'schedule remove-all': 'schedule clear',
 };
 const REMOVED: Readonly<Record<string, string>> = {
   history: 'Scroll the conversation to read it.',
   prompt: 'The prompts you saved are still in the data folder.',
+  schedule: 'Use the scheduler of your system with ally --once.',
 };
 
 /** Where a command or an action of one went. Of a command that is still there, only the action can have. */

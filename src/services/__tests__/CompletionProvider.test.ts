@@ -73,9 +73,9 @@ describe('CompletionProvider', () => {
     });
 
     it('inserts the id of what is found by its name', async () => {
-      const services = { scheduled_task_manager: { listCurrentProject: async () => [{ id: 't-1', title: 'Nightly check', enabled: true }] } };
-      expect(await complete('/schedule run night', services)).toEqual([expect.objectContaining({
-        value: 'Nightly check', insertText: 't-1', replaceStart: 14, replaceEnd: 19,
+      const services = { run_supervisor: { listResumableRuns: async () => [{ runId: 'r-1', objective: 'Ship the parser', status: 'blocked' }] } };
+      expect(await complete('/run resume parser', services)).toEqual([expect.objectContaining({
+        value: 'Ship the parser', insertText: 'r-1', replaceStart: 12, replaceEnd: 18,
       })]);
     });
 

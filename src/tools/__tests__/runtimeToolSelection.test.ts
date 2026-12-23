@@ -24,18 +24,16 @@ describe('runtime tool selection', () => {
       'kill-shell',
       'cancel-agent',
       'wait',
-      'scheduled-tasks',
       'watch',
       'sessions',
     ]);
   });
 
-  it('activates scheduler and watcher schemas from explicit user intent', () => {
+  it('activates the watcher schema from explicit user intent', () => {
     const exclusions = getRuntimeToolExclusions({
       planModeActive: false,
-      latestUserText: 'Schedule this daily and notify me when the report is ready',
+      latestUserText: 'Notify me when the report is ready',
     });
-    expect(exclusions).not.toContain('scheduled-tasks');
     expect(exclusions).not.toContain('watch');
   });
 
@@ -49,13 +47,9 @@ describe('runtime tool selection', () => {
 
   it('adds volatile clock context only for time-sensitive requests', () => {
     expect(needsTemporalContext('Fix the parser')).toBe(false);
-    expect(needsTemporalContext('Schedule this daily')).toBe(true);
     expect(needsTemporalContext('Find the latest release')).toBe(true);
     expect(needsTemporalContext('Run this in 30 minutes')).toBe(true);
-    expect(getRuntimeToolExclusions({
-      planModeActive: false,
-      latestUserText: 'Run the build at 3:30 PM',
-    })).not.toContain('scheduled-tasks');
+    expect(needsTemporalContext('Run the build at 3:30 PM')).toBe(true);
   });
 
   it('activates only controls supported by current background state', () => {

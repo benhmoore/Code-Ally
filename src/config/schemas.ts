@@ -75,23 +75,3 @@ export const CONFIG_SCHEMA: StoreSchema = defineStoreSchema({
     (data: StoreRecord): StoreRecord => Object.fromEntries(Object.entries(data).filter(([key]) => !UNREAD_SETTINGS.has(key))),
   ],
 });
-
-/**
- * ~/.ally/projects/<key>/scheduled_tasks.json and the global task index.
- *
- * These two files already persisted a bespoke `version: 1` field. Rather than
- * carry two version fields, the v0 -> v1 migration drops the legacy `version`
- * key; `schema_version` is the only version field from here on. Existing files
- * (which have `version: 1` and no `schema_version`) read as v0 and convert
- * cleanly, with their task list preserved.
- */
-export const SCHEDULED_TASK_SCHEMA: StoreSchema = defineStoreSchema({
-  kind: 'scheduled task store',
-  current: 1,
-  migrations: [
-    (data: StoreRecord): StoreRecord => {
-      const { version: _legacyVersion, ...rest } = data as StoreRecord & { version?: unknown };
-      return rest;
-    },
-  ],
-});

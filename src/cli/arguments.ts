@@ -19,10 +19,9 @@ interface OptionSpec<T> {
   short?: string;
   /** What `--no-<option>` does, which gives the option the value false. */
   negated?: string;
-  hidden?: boolean;
 }
 
-type Extras = Pick<OptionSpec<unknown>, 'short' | 'negated' | 'hidden'>;
+type Extras = Pick<OptionSpec<unknown>, 'short' | 'negated'>;
 
 const flag = (description: string, extras: Extras = {}): OptionSpec<boolean> => ({ description, ...extras });
 
@@ -82,7 +81,6 @@ const SCRIPT_OPTIONS = {
   jsonSchema: value('<schema>', 'What the final answer has to look like: JSON Schema, or @file'),
   sessionId: value('<id>', 'Save the run under this id'),
   readyFile: value('<path>', 'Write this file once a message can be typed'),
-  scheduledTask: { ...value('<id>', 'Run with the permissions of a scheduled task'), hidden: true },
 };
 
 const SETTING_OPTIONS = {
@@ -123,16 +121,6 @@ type Specs = typeof SESSION_OPTIONS & typeof MODEL_OPTIONS & typeof PERMISSION_O
 
 export type CLIOptions = { [K in keyof Specs]?: Specs[K] extends OptionSpec<infer T> ? T : never };
 
-export type SchedulerRequest =
-  | { action: 'install' | 'uninstall' | 'status' | 'tick' }
-  | { action: 'list'; all: boolean }
-  | { action: 'run'; taskId: string };
-
-export interface Invocation {
-  options: CLIOptions;
-  scheduler?: SchedulerRequest;
-}
-
 const AFTER_HELP = `
 Examples:
   ally                                      Start a conversation
@@ -153,23 +141,10 @@ function addOptions(program: Command): void {
       const long = name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
       const option = new Option([spec.short && `${spec.short},`, `--${long}`, spec.argument].filter(Boolean).join(' '), spec.description);
       if (spec.parse) option.argParser(spec.parse);
-      program.addOption(option.helpGroup(heading).hideHelp(spec.hidden ?? false));
+      program.addOption(option.helpGroup(heading));
       if (spec.negated) program.addOption(new Option(`--no-${long}`, spec.negated).helpGroup(heading));
     }
   }
-}
-
-function addScheduler(program: Command, request: (scheduler: SchedulerRequest) => void): void {
-  const scheduler = program.command('scheduler').description('Scheduled tasks, and the system job that starts them');
-  scheduler.action(() => scheduler.help());
-  scheduler.command('status').description('Show whether the job is installed').action(() => request({ action: 'status' }));
-  scheduler.command('install').description('Install the job').action(() => request({ action: 'install' }));
-  scheduler.command('uninstall').description('Uninstall the job').action(() => request({ action: 'uninstall' }));
-  scheduler.command('list').description('List the tasks of this project').option('--all', 'Those of every project')
-    .action(({ all = false }: { all?: boolean }) => request({ action: 'list', all }));
-  scheduler.command('run').description('Run a task now').argument('<task-id>')
-    .action((taskId: string) => request({ action: 'run', taskId }));
-  scheduler.command('tick').description('Run the tasks that are due, as the job does').action(() => request({ action: 'tick' }));
 }
 
 /** The message of commander in one line, and without the prefix that every other message lacks. */
@@ -182,8 +157,7 @@ function usageError({ code, message }: CommanderError): UserError {
 }
 
 /** Undefined when the answer was printed already, as for `--help` and `--version`. */
-export function parseArguments(argv: readonly string[]): Invocation | undefined {
-  let scheduler: SchedulerRequest | undefined;
+export function parseArguments(argv: readonly string[]): CLIOptions | undefined {
   const program = new Command('ally')
     .description('Pair programming with a model of your choice, in the terminal')
     .version(VERSION, '-V, --version', 'Show the version')
@@ -193,7 +167,6 @@ export function parseArguments(argv: readonly string[]): Invocation | undefined 
     .configureOutput({ writeErr: () => {} })
     .action(() => {});
   addOptions(program);
-  addScheduler(program, request => { scheduler = request; });
 
   try {
     program.parse(argv);
@@ -207,5 +180,5 @@ export function parseArguments(argv: readonly string[]): Invocation | undefined 
     && options.permissionMode !== (options.autoConfirm ? 'allow-all' : 'manual')) {
     throw new UserError('--permission-mode and --auto-confirm contradict each other. Use --permission-mode alone.');
   }
-  return { options, scheduler };
+  return options;
 }

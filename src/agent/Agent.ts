@@ -220,12 +220,7 @@ export interface AgentConfig {
   _resourceOwnership?: { modelClient: 'owned' | 'borrowed'; activityStream: 'owned' | 'borrowed' };
   /** Internal: this agent runs on a model chosen for its task and ignores primary-model changes. */
   _pinnedModel?: boolean;
-  /** Internal: this root agent is executing an unattended scheduled task. */
-  isScheduledRun?: boolean;
-  /** Internal: this root agent is executing a single noninteractive request. */
   isOnceMode?: boolean;
-  /** Internal: scheduled task id for unattended scheduled task runs. */
-  scheduledTaskId?: string;
 }
 
 /**
@@ -1929,10 +1924,8 @@ export class Agent {
       })
       : getMainSystemPrompt({
         tokenManager: this.tokenManager,
-        isOnceMode: this.config.isOnceMode ?? this.config.isScheduledRun ?? false,
+        isOnceMode: this.config.isOnceMode,
         reasoningEffort,
-        isScheduledRun: this.config.isScheduledRun ?? false,
-        scheduledTaskId: this.config.scheduledTaskId,
         contextSections,
       });
 
@@ -1989,7 +1982,7 @@ export class Agent {
     const baseDynamicContext = await getDynamicContextBlock({
       includeTodos: !this.config.isDelegatedAgent,
       includePlanMode: !this.config.isDelegatedAgent,
-      includeTime: Boolean(this.config.isScheduledRun) || needsTemporalContext(latestUserText),
+      includeTime: needsTemporalContext(latestUserText),
     });
 
     // The catalogue of withheld tools is durable, not volatile: its content is

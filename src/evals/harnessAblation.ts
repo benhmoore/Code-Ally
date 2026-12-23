@@ -141,7 +141,6 @@ const DISTRACTORS: FunctionDefinition[] = [
   tool('ask-user-question', 'Ask the user for a required decision.', { question: { type: 'string' } }, ['question']),
   tool('sessions', 'Manage saved conversation sessions.', { action: { type: 'string' } }, ['action']),
   tool('cleanup-call', 'Remove obsolete tool results from context.', { tool_call_ids: { type: 'array', items: { type: 'string' } } }, ['tool_call_ids']),
-  tool('scheduled-tasks', 'Manage scheduled tasks.', { action: { type: 'string' } }, ['action']),
 ];
 
 const FULL_TOOLS = [READ, GREP, BASH, APPLY_PATCH, BATCH, ...DISTRACTORS];
@@ -651,7 +650,6 @@ async function schemaReliabilityCase(
   const prompts = {
     grep_options: 'Search TypeScript files for TODO case-insensitively. Return matching lines with two lines of context.',
     todo_shape: 'Create a four-item todo list for: inspect parser, fix parser, test parser, document parser. Mark only inspection in progress.',
-    relative_schedule: 'Schedule `npm test` to run 30 minutes from now under the no-permissions preset. Use a concise title.',
     background_server: 'Start `npm run dev` as a long-lived background server. It must not block task completion.',
     memory_save: 'Remember this preference across sessions: use pnpm instead of npm because this project uses pnpm workspaces.',
     write_new_file: 'Create a new file src/banner.ts exporting the string "Code Ally" as BANNER.',
@@ -659,8 +657,7 @@ async function schemaReliabilityCase(
   } as const;
   // Argument-shape probes start after discovery for optional capabilities.
   // Default profiles still measure the same compact surface as the live agent.
-  const requested = scenario === 'relative_schedule' ? ['scheduled-tasks']
-    : scenario === 'memory_save' ? ['memory'] : [];
+  const requested = scenario === 'memory_save' ? ['memory'] : [];
   const functions = capturedRuntimeTools ?? (requested.length > 0
     ? createRuntimeCoreToolDefinitionsForContext({
       planModeActive: false,

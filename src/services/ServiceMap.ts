@@ -56,7 +56,6 @@ import type { ToolActivationRegistry } from './ToolActivationRegistry.js';
 import type { ReadStateManager } from './ReadStateManager.js';
 import type { RunPolicyManager } from './RunPolicyManager.js';
 import type { RunSupervisor } from './RunSupervisor.js';
-import type { ScheduledTaskManager } from './ScheduledTaskManager.js';
 import type { SessionManager } from './SessionManager.js';
 import type { SessionTitleGenerator } from './SessionTitleGenerator.js';
 import type { SkillManager } from './SkillManager.js';
@@ -114,7 +113,6 @@ export interface ServiceMap {
   // --- Task & plan state ---
   todo_manager: TodoManager;
   plan_mode_manager: PlanModeManager;
-  scheduled_task_manager: ScheduledTaskManager;
   bash_process_manager: BashProcessManager;
   terminal_sessions: TerminalSessions;
 

@@ -83,7 +83,7 @@ describe('RunPolicyManager', () => {
       interaction: 'none',
       execution: 'headless',
       completion: 'durable_objective',
-      authorizationPresetId: 'scheduled',
+      authorizationPresetId: 'deny-by-default',
     });
     unattended.setTerminalAutoAllow(true);
     expect(unattended.isPermissionPromptAvailable()).toBe(false);

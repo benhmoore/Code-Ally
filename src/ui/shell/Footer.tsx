@@ -13,7 +13,6 @@ import { useBackgroundProcesses } from '../hooks/useBackgroundProcesses.js';
 import type { ConversationSource } from '../hooks/useConversationSelector.js';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
-import { useScheduledTaskCount } from '../hooks/useScheduledTaskCount.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { hint, hintText, KeyHints, type Hint } from '../keys/KeyHints.js';
 import { useKeyGuard } from '../keys/KeyRouter.js';
@@ -96,7 +95,6 @@ function Metrics({ source, model, child, diagnostics: { isDebugMode, debugStats,
 Pick<FooterProps, 'source' | 'model' | 'child' | 'diagnostics'> & { wide: boolean }) {
   const theme = useTheme();
   const processes = useBackgroundProcesses();
-  const scheduled = useScheduledTaskCount();
   const usage = ServiceRegistry.getInstance().get('session_manager')?.usage;
   const profile = getActiveProfile();
   const { heapMB, tokensUsed, tokensTotal } = debugStats;
@@ -113,7 +111,6 @@ Pick<FooterProps, 'source' | 'model' | 'child' | 'diagnostics'> & { wide: boolea
         <ConversationMetrics source={source} kind="context"/>
         {wide && usage && <SessionCostMetric usage={usage}/>}
         {profile !== 'default' && <>{SEPARATOR}<Text {...theme.accent}>{profile}</Text></>}
-        {scheduled > 0 && `${SEPARATOR}${plural(scheduled, 'task')} scheduled`}
       </Text>
     </Box>
   );

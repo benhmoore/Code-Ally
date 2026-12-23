@@ -135,8 +135,8 @@ during a run; that invalidates latency comparisons and causes the isolation
 check to stop the evaluator between model blocks.
 
 Interactive requests also context-gate schemas that cannot help on the current
-turn. Plan completion tools appear only in plan mode; scheduler, watcher,
-line-number editing, agent management, and session-history tools require matching
+turn. Plan completion tools appear only in plan mode; watcher, line-number
+editing, agent management, and session-history tools require matching
 user intent; background output/cancel/wait controls require matching task state;
 `send-message` requires an available parent or peer; and `cleanup-call` requires removable
 tool results. Ordinary coding turns omit volatile clock text. Execution policy

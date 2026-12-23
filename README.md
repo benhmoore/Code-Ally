@@ -220,7 +220,6 @@ Type to filter a long list: in `/config` that finds single settings, and in
 | `/todo` | See and change the todo list |
 | `/todo add <task>`, `/todo complete <number>` | Add a todo, or complete one by its number in the list |
 | `/processes` | See and stop background commands |
-| `/schedule` | See and manage scheduled tasks |
 
 ### Extensions
 

@@ -9,12 +9,11 @@ import { ProfileManager } from '../services/ProfileManager.js';
 import { SessionManager } from '../services/SessionManager.js';
 import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
 import { UserError } from '../utils/UserError.js';
-import { parseArguments, type CLIOptions, type Invocation } from './arguments.js';
+import { parseArguments, type CLIOptions } from './arguments.js';
 import { resolveColorSupport } from './colorSupport.js';
 import { fail, installErrorHandlers, installSignalHandlers } from './exit.js';
 import { runConfigMaintenance } from './maintenance/config.js';
 import { runProfileMaintenance } from './maintenance/profile.js';
-import { runScheduler } from './maintenance/scheduler.js';
 import { runSessionMaintenance } from './maintenance/session.js';
 import { confirm, guardOutput, hasTerminal } from './terminal.js';
 import { needsSetup } from './validation.js';
@@ -23,14 +22,14 @@ export async function main(argv: readonly string[]): Promise<void> {
   guardOutput();
   installErrorHandlers();
   try {
-    const invocation = parseArguments(argv);
-    if (invocation) await run(invocation);
+    const options = parseArguments(argv);
+    if (options) await run(options);
   } catch (error) {
     await fail(error);
   }
 }
 
-async function run({ options, scheduler }: Invocation): Promise<void> {
+async function run(options: CLIOptions): Promise<void> {
   logger.configure(options);
   const { color, level } = resolveColorSupport(process.env, chalk.level, process.stdout.isTTY === true);
   chalk.level = level;
@@ -43,8 +42,6 @@ async function run({ options, scheduler }: Invocation): Promise<void> {
   if (await runProfileMaintenance(options, profiles, color)) return;
   // The paths of every service depend on it.
   const accent = await activateProfile(profiles, options.profile);
-
-  if (scheduler) return runScheduler(scheduler);
 
   const configManager = new ConfigManager();
   await configManager.initialize();
@@ -107,7 +104,7 @@ async function sessionToResume(options: CLIOptions, sessions: SessionManager): P
 }
 
 function overridesFrom(options: CLIOptions): Parameters<ConfigManager['applyRuntimeOverrides']>[0] {
-  const { autoConfirm, scheduledTask } = options;
+  const { autoConfirm } = options;
   const permissionMode = options.permissionMode ?? (autoConfirm === undefined ? undefined : autoConfirm ? 'allow-all' : 'manual');
   return Object.fromEntries(Object.entries({
     model: options.model,
@@ -117,7 +114,6 @@ function overridesFrom(options: CLIOptions): Parameters<ConfigManager['applyRunt
     context_size: options.contextSize,
     max_tokens: options.maxTokens,
     reasoning_effort: options.reasoningEffort,
-    // A scheduled run has the permissions stored with its task, whatever the profile allows.
-    permission_mode: scheduledTask ? 'manual' : permissionMode,
+    permission_mode: permissionMode,
   }).filter(([, value]) => value !== undefined));
 }

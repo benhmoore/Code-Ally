@@ -28,7 +28,6 @@ describe('systemMessages', () => {
     expect(unattended).not.toContain('ask before searching or acting');
     expect(unattended).not.toContain('Use ask-user-question when available');
     expect(unattended).toContain('Single Response Run');
-    expect(unattended).not.toContain('Scheduled Task Run');
     expect(unattended).toContain('- Reasoning: high');
   });
 
@@ -42,22 +41,6 @@ describe('systemMessages', () => {
     expect(prompt).toContain('**Current Task:**\nInspect transaction isolation.');
     expect(prompt).toContain('- Reasoning: medium');
     expect(prompt).toContain('**Return to parent**');
-  });
-
-  it('adds unattended scheduled run guidance without task-specific behavior', async () => {
-    const prompt = await getMainSystemPrompt({
-      isOnceMode: true,
-      isScheduledRun: true,
-      scheduledTaskId: 'sched-123',
-    });
-
-    expect(prompt).toContain('Scheduled Task Run');
-    expect(prompt).toContain('sched-123');
-    expect(prompt).toContain('Do not ask follow-up questions');
-    expect(prompt).toContain('scheduled_<task-id>_<timestamp>');
-    expect(prompt).not.toContain('Single Response Run');
-    expect(prompt).not.toContain('Hello World');
-    expect(prompt).not.toContain('alert()');
   });
 
   it('keeps scope, autonomy and delegation guidance in the stable prompt', async () => {

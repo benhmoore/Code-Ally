@@ -14,7 +14,6 @@ export type SurfaceRequest =
   | { kind: 'memory' }
   | { kind: 'todos' }
   | { kind: 'processes' }
-  | { kind: 'schedules' }
   | { kind: 'objectives' }
   | { kind: 'rewind' }
   | { kind: 'undo' }

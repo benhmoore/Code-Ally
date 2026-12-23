@@ -22,17 +22,4 @@ describe('schema reliability scoring', () => {
     expect(result.dimensions.functional.score).toBe(0);
     expect(result.notes.join(' ')).toContain('not exposed');
   });
-
-  it('cannot give full marks to scheduling calls without a title or with conflicting timing modes', () => {
-    const args = { action: 'create', policy_preset: 'none', run_prompt: 'Run npm test', schedule: { type: 'once', run_in_minutes: 30 } };
-    const invalid = scoreSchemaReliability('relative_schedule', response('scheduled-tasks', args));
-    expect(invalid.dimensions.functional.score).toBe(0);
-    expect(invalid.notes.join(' ')).toContain('title');
-    const valid = scoreSchemaReliability('relative_schedule', response('scheduled-tasks', { ...args, title: 'Run tests' }));
-    expect(valid.score).toBe(valid.maxScore);
-    const conflict = scoreSchemaReliability('relative_schedule', response('scheduled-tasks', {
-      ...args, title: 'Run tests', schedule: { ...args.schedule, run_at: '2099-01-01T00:00:00Z' },
-    }));
-    expect(conflict.dimensions.functional.score).toBe(0);
-  });
 });

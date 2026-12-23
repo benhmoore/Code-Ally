@@ -98,8 +98,6 @@ const COMPLETERS: Record<CompletionSource, Completer> = {
   process: (typed, { registry }) => containing(typed, (registry.get('bash_process_manager')?.listProcesses() ?? [])
     .filter(({ status }) => status === 'running')
     .map(({ id, command, startTime }) => ({ value: command.replace(/\s+/g, ' '), insertText: id, description: `running ${formatDuration(Date.now() - startTime)}` }))),
-  'scheduled-task': async (typed, { registry }) => containing(typed, (await registry.get('scheduled_task_manager')?.listCurrentProject() ?? [])
-    .map(({ id, title, enabled }) => ({ value: title, insertText: id, description: enabled ? 'enabled' : 'disabled' }))),
   session: async (typed, { registry }) => containing(typed, (await registry.get('session_manager')?.getSessionsInfoByDirectory() ?? [])
     .filter(({ unreadable }) => !unreadable)
     .sort((a, b) => b.last_modified_timestamp - a.last_modified_timestamp)

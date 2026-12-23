@@ -29,7 +29,6 @@ import { ReadTool } from './ReadTool.js';
 import { ReadCheckpointTool } from './ReadCheckpointTool.js';
 import { ReadHistoryTool } from './ReadHistoryTool.js';
 import { ReconcileEffectTool } from './ReconcileEffectTool.js';
-import { ScheduledTasksTool } from './ScheduledTasksTool.js';
 import { SessionsTool } from './SessionsTool.js';
 import { SkillTool } from './SkillTool.js';
 import { StageChangesTool } from './StageChangesTool.js';
@@ -93,7 +92,6 @@ export function createBuiltInTools(
     new WebSearchTool(activityStream),
     new SkillTool(activityStream),
     new MemoryTool(activityStream),
-    new ScheduledTasksTool(activityStream),
     new EnterPlanModeTool(activityStream),
     new ExitPlanModeTool(activityStream),
     new WritePlanTool(activityStream),

@@ -132,9 +132,9 @@ describe('reading', () => {
   it.each([['r', 'r'], ['Enter', KEY.enter]])('says why it failed and reads again on %s', async (_, key) => {
     const load = vi.fn<PageSource['load']>()
       .mockRejectedValueOnce(new Error('Storage offline'))
-      .mockResolvedValue(list('Schedules', [], { empty: 'Nothing here.' }));
-    const { press, see } = show({ subject: 'scheduled tasks', load });
-    await see('Cannot load scheduled tasks');
+      .mockResolvedValue(list('Memory', [], { empty: 'Nothing here.' }));
+    const { press, see } = show({ subject: 'memories', load });
+    await see('Cannot load memories');
     expect(press.frame()).toContain('Storage offline');
     expect(hints(press.frame())).toBe('enter retry · esc close');
     await press(key);

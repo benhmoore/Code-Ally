@@ -241,8 +241,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its `cause`.
 - `ToolValidator` validates nested objects, array items, enums and
   `additionalProperties`, and names the failing JSON path.
-- Scheduled task presets now run through the shared run authorization
-  evaluator. Their deny-by-default behavior is unchanged.
 - The test runner no longer collects agent worktree checkouts.
 
 - The row of an agent or a background command shows how the work itself is doing:
@@ -273,6 +271,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formulas between single dollar signs are drawn like the others. Prices are left alone.
 
 ### Removed
+- Scheduled tasks: `/schedule`, `ally scheduler` and the `scheduled-tasks` tool.
+  Let the scheduler of your system run `ally --once` instead. Saved tasks stay
+  where they are but no longer run. If you installed the scheduler, its job now
+  fails every minute, so remove it: `~/Library/LaunchAgents/com.code-ally.scheduler.plist`
+  with `launchctl bootout` on macOS, `code-ally-scheduler.timer` with
+  `systemctl --user disable --now` or the line marked `code-ally-scheduler` in your
+  crontab on Linux, and the task `CodeAllyScheduler` on Windows.
 - The prompt library with `/prompt`. The prompts you saved stay where they are, in
   `~/.ally/profiles/<profile>/prompts/library.json`.
 - Idle messages, which were written in the background and never shown, with their
@@ -288,8 +293,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It names the files that can no longer be undone, and what was undone is not
   offered again when another file could not be.
 - A damaged file in the data folder is no longer taken for an empty one and
-  written over. Scheduled tasks, settings, plugins, MCP servers
-  and the search key are left as they are, and Ally names the file and what is
+  written over. Settings, plugins, MCP servers and the search key are left as they are, and Ally names the file and what is
   wrong with it. A damaged prompt history or undo list is kept under another name.
   One damaged session no longer keeps `/resume` from listing the others.
 - The mouse wheel scrolls an open list or text, and a click goes to a text field.
@@ -299,8 +303,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   asks to add it.
 - Choosing another search provider asks before it deletes the saved search key,
   and `ally --config-set` says when a change of server deleted a key.
-- Installing the scheduler keeps a crontab that could not be read, instead of
-  replacing it.
 - Parallel calls to an MCP server that uses OAuth could spend a refresh token
   twice when one of them was late, which made some servers ask for a new sign-in.
 - The review of a new MCP server shows its whole command, and JSON copied from
@@ -316,7 +318,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - API keys in errors from a server are left out of sessions, run journals and reports
   of agents.
 - `glob` finds files in a project that is itself inside a folder such as `build` or `dist`.
-- `ally --once scheduler` answers the message instead of starting the scheduler.
 - A marketplace added from a relative folder is found again after Ally is started
   in another one.
 - `grep` context lines between two matches were attributed to the first one,

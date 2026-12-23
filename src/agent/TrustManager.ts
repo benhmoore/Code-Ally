@@ -6,7 +6,6 @@ import { ActivityEventType, ActivityEvent, type PermissionPhase } from '../types
 import { API_TIMEOUTS, PERMISSION_MESSAGES } from '../config/constants.js';
 import { PermissionDeniedError, PermissionInterruptedError, PermissionPendingError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { logger } from '../services/Logger.js';
-import type { ScheduledTaskPermissionPolicy } from '../services/ScheduledTaskManager.js';
 import type { RunPolicyManager } from '../services/RunPolicyManager.js';
 import { evaluateRunAuthorization, type RunAuthorizationPolicy } from '../security/RunAuthorizationPolicy.js';
 
@@ -160,9 +159,8 @@ export class TrustManager {
   private authorizationPolicy?: RunAuthorizationPolicy;
 
   /**
-   * Strict policies deny anything they do not name, which is what an
-   * unattended scheduled run needs. Non-strict policies let an unnamed tool
-   * fall through to the ordinary trust and interaction checks.
+   * Strict policies deny anything they do not name. Non-strict policies let an
+   * unnamed tool fall through to the ordinary trust and interaction checks.
    */
   private authorizationStrict = false;
 
@@ -376,11 +374,6 @@ export class TrustManager {
     this.authorizationStrict = options?.strict ?? false;
   }
 
-  /** Install a scheduled task preset, which is always deny-by-default. */
-  setScheduledPermissionPolicy(policy?: ScheduledTaskPermissionPolicy): void {
-    this.setRunAuthorizationPolicy(policy, { strict: true });
-  }
-
   /** Tool name globs this run can never call, for schema-level exclusion. */
   getDisallowedToolPatterns(): readonly string[] {
     return this.authorizationPolicy?.disallowed_tools ?? [];
@@ -413,11 +406,6 @@ export class TrustManager {
       case 'policy.disallowed_tools':
         throw new PolicyDeniedError(`${subject} denied tool: ${toolName}`, decision.reason, [
           'Use a tool that the run policy does not deny',
-        ]);
-      case 'policy.denied_bash_patterns':
-        throw new PolicyDeniedError(`${subject} denied shell command: ${command}`, decision.reason, [
-          'Use a non-shell tool',
-          'Choose a command the run policy allows',
         ]);
       case 'policy.allowed_bash_commands':
         throw new PolicyDeniedError(`${subject} is not allowed to run shell command: ${command}`, decision.reason, [

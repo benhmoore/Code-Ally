@@ -270,7 +270,7 @@ describe('AgentTool', () => {
       expect(config.allowedTools).toContain('read');
       for (const name of ['agent', 'sessions']) expect(manager!.getTool(name)).toBeFalsy();
       for (const name of ['web-search', 'web-fetch']) expect(!!manager!.getTool(name)).toBe(!plan);
-      for (const name of ['write', 'apply-patch', 'bash', 'memory', 'scheduled-tasks']) {
+      for (const name of ['write', 'apply-patch', 'bash', 'memory']) {
         expect(!!manager!.getTool(name)).toBe(!plan && !read_only);
       }
       if (plan || read_only) {

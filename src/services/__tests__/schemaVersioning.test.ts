@@ -13,7 +13,6 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { SessionManager } from '../SessionManager.js';
-import { ScheduledTaskManager } from '../ScheduledTaskManager.js';
 import { ConfigManager } from '../ConfigManager.js';
 import { SchemaTooNewError, SCHEMA_VERSION_KEY } from '../../utils/versionedStore.js';
 import { CONFIG_SCHEMA, SESSION_SCHEMA } from '../../config/schemas.js';
@@ -116,117 +115,6 @@ describe('SessionManager schema versioning', () => {
       { session_id: 'future', unreadable: expect.stringContaining('newer version') },
     ]);
     expect(await snapshot(join(dir, 'future.json'))).toBe(futureRaw);
-  });
-});
-
-describe('ScheduledTaskManager schema versioning', () => {
-  const task = {
-    id: 'sched-legacy',
-    title: 'Nightly build',
-    enabled: true,
-    project_dir: '/tmp/project',
-    profile: 'default',
-    schedule: { type: 'daily', time: '05:00', timezone: 'UTC', grace_minutes: 10 },
-    run_prompt: 'build it',
-    policy_preset: 'none',
-    next_run_at: '2030-01-01T05:00:00.000Z',
-    last_status: 'never_run',
-    created_at: '2026-01-01T00:00:00.000Z',
-    updated_at: '2026-01-01T00:00:00.000Z',
-    history: [],
-  };
-
-  function makeManager() {
-    return new ScheduledTaskManager(undefined, {
-      storeFile: join(dir, 'scheduled_tasks.json'),
-      indexFile: join(dir, 'scheduled_tasks_index.json'),
-      lockFile: join(dir, 'scheduler.lock'),
-    });
-  }
-
-  it('REGRESSION: a store whose version no longer matches is preserved, not emptied', async () => {
-    // Before schema versioning, any version mismatch made loadStore() return an
-    // empty store and the next saveStore() wipe the user's tasks. The legacy
-    // `version: 1` field is now migrated to schema_version with tasks intact.
-    const manager = makeManager();
-    await manager.initialize();
-    const storeFile = join(dir, 'scheduled_tasks.json');
-    await fs.writeFile(
-      storeFile,
-      JSON.stringify({ version: 1, tasks: [task, { ...task, id: 'sched-legacy-2' }] }, null, 2)
-    );
-
-    const tasks = await manager.listCurrentProject({ projectDir: '/tmp/project', allProfiles: true });
-    expect(tasks).toHaveLength(2);
-    expect(tasks.map(t => t.id)).toContain('sched-legacy');
-
-    // A write after the read keeps both tasks and converts the version field.
-    await manager.update('sched-legacy', { title: 'Renamed' }, '/tmp/project');
-
-    const persisted = JSON.parse(await snapshot(storeFile));
-    expect(persisted.tasks).toHaveLength(2);
-    expect(persisted[SCHEMA_VERSION_KEY]).toBe(1);
-    expect(persisted.version).toBeUndefined();
-    expect(await makeManager().listCurrentProject({ projectDir: '/tmp/project', allProfiles: true }))
-      .toHaveLength(2);
-  });
-
-  it('loads a fully unversioned store as v0 without data loss', async () => {
-    const manager = makeManager();
-    await manager.initialize();
-    await fs.writeFile(join(dir, 'scheduled_tasks.json'), JSON.stringify({ tasks: [task] }, null, 2));
-
-    const loaded = await manager.getTask('sched-legacy', '/tmp/project');
-
-    expect(loaded).not.toBeNull();
-    expect(loaded!.title).toBe('Nightly build');
-    expect(loaded!.run_prompt).toBe('build it');
-  });
-
-  it('refuses a too-new store and leaves the file byte-identical', async () => {
-    const manager = makeManager();
-    await manager.initialize();
-    const storeFile = join(dir, 'scheduled_tasks.json');
-    const raw = JSON.stringify({ [SCHEMA_VERSION_KEY]: 42, tasks: [task] }, null, 2);
-    await fs.writeFile(storeFile, raw);
-
-    await expect(
-      manager.listCurrentProject({ projectDir: '/tmp/project', allProfiles: true })
-    ).rejects.toBeInstanceOf(SchemaTooNewError);
-    expect(await snapshot(storeFile)).toBe(raw);
-
-    // A failed create must not overwrite the store either.
-    await expect(
-      manager.create({
-        title: 'New',
-        run_prompt: 'go',
-        schedule: { type: 'daily', time: '06:00', timezone: 'UTC' },
-        project_dir: '/tmp/project',
-      })
-    ).rejects.toBeInstanceOf(SchemaTooNewError);
-    expect(await snapshot(storeFile)).toBe(raw);
-  });
-
-  it('round-trips a created task with the version stamped', async () => {
-    const manager = makeManager();
-    await manager.initialize();
-    const created = await manager.create({
-      title: 'Round trip',
-      run_prompt: 'go',
-      schedule: { type: 'daily', time: '06:00', timezone: 'UTC' },
-      project_dir: '/tmp/project',
-    });
-
-    const persisted = JSON.parse(await snapshot(join(dir, 'scheduled_tasks.json')));
-    expect(persisted[SCHEMA_VERSION_KEY]).toBe(1);
-    expect(persisted.tasks).toHaveLength(1);
-
-    const reloaded = await makeManager().getTask(created.id, '/tmp/project');
-    expect(reloaded).toEqual(created);
-
-    const index = JSON.parse(await snapshot(join(dir, 'scheduled_tasks_index.json')));
-    expect(index[SCHEMA_VERSION_KEY]).toBe(1);
-    expect(index.tasks).toHaveLength(1);
   });
 });
 

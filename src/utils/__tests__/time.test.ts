@@ -113,12 +113,8 @@ describe('time', () => {
     });
   });
 
-  it('writes a date out, on the clock of a time zone if one is given', () => {
-    expect(formatDateTime('2026-12-24T09:05:00Z', 'UTC')).toBe('Dec 24, 2026, 09:05 UTC');
-  });
-
-  it('says so when nobody knows the time zone', () => {
-    expect(formatDateTime('2026-12-24T09:05:00Z', 'Mars/Olympus')).toBe('unknown date');
+  it('writes a date out', () => {
+    expect(formatDateTime(new Date(2026, 11, 24, 9, 5))).toBe('Dec 24, 2026, 09:05');
   });
 
   it.each([formatDateTime, formatRelativeTime])('says so when there is no date', format => {

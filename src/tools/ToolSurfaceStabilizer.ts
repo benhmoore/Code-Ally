@@ -44,7 +44,7 @@ import { TOOL_SEARCH_TOOL_NAME, type ToolExposureResult } from './ToolExposurePo
  * (todo tools, main-agent-only tools), run-policy exclusions (durable
  * objective tools, interactive tools and plan-mode entry in automatic runs),
  * the agent's allowedTools restriction, and trust-manager disallow patterns.
- * Prompt-intent heuristics (scheduled-tasks, watch, sessions) are not state;
+ * Prompt-intent heuristics (watch, sessions) are not state;
  * they only decide catalogue vs transmitted for NEW additions and are sticky
  * once transmitted.
  */

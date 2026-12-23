@@ -26,6 +26,7 @@ describe('running a command', () => {
     ['/add-dir ../x', '/add-dir was renamed to /dirs add'],
     ['/memory forget idea', '/memory forget was renamed to /memory remove'],
     ['/prompt list', '/prompt was removed. The prompts you saved are still in the data folder.'],
+    ['/schedule run t1', '/schedule was removed. Use the scheduler of your system with ally --once.'],
     ['/history', '/history was removed. Scroll the conversation to read it.'],
   ])('says where %s went', async (input, message) => {
     expect(await commandSession().run(input)).toEqual({ kind: 'error', message });
@@ -100,7 +101,6 @@ describe('a command of a plugin', () => {
 
 describe('what is hard to reverse', () => {
   const change = vi.fn();
-  const task = { id: 't1', title: 'Nightly check', schedule: { type: 'daily', time: '03:00', timezone: 'UTC' }, run_prompt: 'Inspect tests' };
   const todos = [{ id: '1', task: 'Write', status: 'completed' }];
   const clearConversation = vi.fn();
   const { run } = commandSession({
@@ -110,7 +110,6 @@ describe('what is hard to reverse', () => {
     },
     todo_manager: { getTodos: () => todos, getCompletedTodos: () => todos, clearTodos: change },
     memory_service: { recall: async ({ name }: { name: string }) => name === 'idea' ? [{ name }] : [], delete: change },
-    scheduled_task_manager: { listCurrentProject: async () => [task], delete: change, deleteAllCurrentProject: change },
     mcp_server_manager: { getServerConfig: (name: string) => name === 'demo' ? {} : undefined, removeServerConfig: change },
     bash_process_manager: { getProcess: (id: string) => id === 'p1' ? { status: 'running', command: 'sleep 100' } : undefined, killProcess: change },
     run_supervisor: { listResumableRuns: async () => [{ runId: 'r1', objective: 'Ship it' }], resumeRun: change },
@@ -124,11 +123,6 @@ describe('what is hard to reverse', () => {
     ['/todo clear all', 'Clear all todos?', 'Clear'],
     ['/todo clear', 'Clear completed todos?', 'Clear'],
     ['/memory REMOVE idea', 'Remove memory "idea"?', 'Remove'],
-    ['/schedule run t1', 'Run "Nightly check" now?', 'Run'],
-    ['/schedule remove t1', 'Remove "Nightly check"?', 'Remove'],
-    ['/schedule clear', 'Remove 1 scheduled task?', 'Remove'],
-    ['/schedule install', 'Install the scheduler?', 'Install'],
-    ['/schedule uninstall', 'Uninstall the scheduler?', 'Uninstall'],
     ['/mcp remove demo', 'Remove server "demo"?', 'Remove'],
     ['/processes stop p1', 'Stop this command?', 'Stop'],
     ['/run resume r1', 'Resume this objective?', 'Resume'],
@@ -143,7 +137,7 @@ describe('what is hard to reverse', () => {
   });
 
   it.each([
-    '/config reset nosuch', '/memory remove nosuch', '/schedule remove nosuch', '/schedule run nosuch', '/mcp remove nosuch',
+    '/config reset nosuch', '/memory remove nosuch', '/mcp remove nosuch',
     '/processes stop nosuch', '/run resume nosuch', '/marketplace install nosuch', '/marketplace remove nosuch',
   ])('%s asks nothing about what is not there', async input => {
     expect(await run(input)).toMatchObject({ kind: 'error', message: expect.stringContaining('"nosuch"') });
