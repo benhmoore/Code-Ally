@@ -173,9 +173,17 @@ describe('versionedStore', () => {
 
     it('drops the setting for generated idle messages and their saved queue', () => {
       expect(migrateRecord({ [SCHEMA_VERSION_KEY]: 5, model: 'kept', enable_idle_messages: true }, CONFIG_SCHEMA))
-        .toEqual({ [SCHEMA_VERSION_KEY]: 6, model: 'kept' });
+        .toEqual({ [SCHEMA_VERSION_KEY]: CONFIG_SCHEMA.current, model: 'kept' });
       expect(migrateRecord({ [SCHEMA_VERSION_KEY]: 3, id: 'kept', idle_messages: ['Thinking'] }, SESSION_SCHEMA))
         .toEqual({ [SCHEMA_VERSION_KEY]: 4, id: 'kept' });
+    });
+
+    it('config v6 -> v7 drops the settings that nothing read', () => {
+      expect(migrateRecord({
+        [SCHEMA_VERSION_KEY]: 6, model: 'kept', dir_tree_enable: true, dir_tree_max_depth: 3, dir_tree_max_files: 20,
+        read_max_tokens: 3000, tool_call_max_retries: 2, tool_call_repair_attempts: true, tool_call_retry_enabled: true,
+        tool_call_verbose_errors: false,
+      }, CONFIG_SCHEMA)).toEqual({ [SCHEMA_VERSION_KEY]: 7, model: 'kept' });
     });
 
     it('scheduled-task v0 -> v1 replaces the legacy `version` field with schema_version', () => {

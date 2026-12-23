@@ -226,6 +226,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - Idle messages, which were written in the background and never shown, with their
   two settings.
+- Eight settings that did nothing: `dir_tree_enable`, `dir_tree_max_depth`,
+  `dir_tree_max_files`, `read_max_tokens`, `tool_call_max_retries`,
+  `tool_call_repair_attempts`, `tool_call_retry_enabled` and
+  `tool_call_verbose_errors`. A saved profile that has them still loads.
 
 ### Fixed
 - `ally --once scheduler` answers the message instead of starting the scheduler.

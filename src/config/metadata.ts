@@ -53,14 +53,10 @@ export const CONFIG_NUMBER_RULES: Partial<Record<keyof Config, ConfigNumberRule>
   bash_timeout: { minimum: 1, integer: true },
   tool_call_activity_timeout: { minimum: 0, integer: true },
   prompt_cache_keepalive_minutes: { minimum: 0, maximum: 1440 },
-  tool_call_max_retries: { minimum: 0, integer: true },
-  dir_tree_max_depth: { minimum: 0, integer: true },
-  dir_tree_max_files: { minimum: 1, integer: true },
   diff_display_max_file_size: { minimum: 1, integer: true },
   diff_display_context_lines: { minimum: 0, integer: true },
   tool_result_max_context_percent: { minimum: 0, maximum: 1 },
   tool_result_min_tokens: { minimum: 0, integer: true },
-  read_max_tokens: { minimum: 1, integer: true },
 };
 
 export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
@@ -105,13 +101,6 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'show_image_previews',
     'mouse_support',
   ],
-  'Tool call retry': [
-    'tool_call_retry_enabled',
-    'tool_call_max_retries',
-    'tool_call_repair_attempts',
-    'tool_call_verbose_errors',
-  ],
-  'Directory tree': ['dir_tree_enable', 'dir_tree_max_depth', 'dir_tree_max_files'],
   'Diff display': [
     'diff_display_enabled',
     'diff_display_max_file_size',
@@ -123,7 +112,6 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'diff_display_color_modified',
   ],
   'Tool result truncation': ['tool_result_max_context_percent', 'tool_result_min_tokens'],
-  'Read tool': ['read_max_tokens'],
   Setup: ['setup_completed'],
   'Search integration': ['search_provider', 'search_api_key'],
 };
@@ -175,18 +163,11 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   mouse_support: 'Mouse: always (default, wheel scrolls and drag copies), dialogs, or off (left to the terminal)',
 
   // Tool Call Retry
-  tool_call_retry_enabled: 'Enable automatic tool-call retry',
-  tool_call_max_retries: 'Maximum tool-call retries',
-  tool_call_repair_attempts: 'Ask model to repair invalid tool calls',
-  tool_call_verbose_errors: 'Show verbose tool-call errors',
 
   // File System Settings
   temp_directory: 'Temporary file directory',
 
   // Directory Tree
-  dir_tree_enable: 'Enable directory tree generation',
-  dir_tree_max_depth: 'Directory tree max depth',
-  dir_tree_max_files: 'Directory tree max files',
 
   // Diff Display
   diff_display_enabled: 'Show file diffs',
@@ -201,7 +182,6 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // Tool Result Truncation
   tool_result_max_context_percent: 'Max context % per tool result',
   tool_result_min_tokens: 'Minimum tokens per result',
-  read_max_tokens: 'Maximum tokens for read operations',
   setup_completed: 'Whether setup wizard has completed',
 };
 

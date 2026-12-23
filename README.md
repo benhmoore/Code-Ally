@@ -518,9 +518,6 @@ to the original connection. Changing a destination clears its fallback approvals
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `tool_call_retry_enabled` | `true` | Retry failed tool calls |
-| `tool_call_max_retries` | `2` | Max retry attempts |
-| `read_max_tokens` | `3000` | Max tokens per read |
 | `diff_display_enabled` | `true` | Show file change previews |
 | `diff_display_context_lines` | `3` | Context lines in diffs |
 

@@ -74,24 +74,9 @@ export const DEFAULT_CONFIG: Config = {
   mouse_support: 'always', // always: wheel scrolls and drag copies | dialogs: only while one is open | off: left to the terminal
 
   // ==========================================
-  // TOOL CALL RETRY SETTINGS
-  // ==========================================
-  tool_call_retry_enabled: true, // Enable tool call retry on failure
-  tool_call_max_retries: 2, // Maximum retry attempts
-  tool_call_repair_attempts: true, // Attempt to repair malformed tool calls
-  tool_call_verbose_errors: false, // Show verbose error messages
-
-  // ==========================================
   // FILESYSTEM SETTINGS
   // ==========================================
   temp_directory: '/tmp', // Directory for temporary files
-
-  // ==========================================
-  // DIRECTORY TREE SETTINGS
-  // ==========================================
-  dir_tree_max_depth: 3, // Maximum depth for directory tree
-  dir_tree_max_files: 20, // Maximum files to show in tree
-  dir_tree_enable: false, // Enable directory tree generation
 
   // ==========================================
   // DIFF DISPLAY SETTINGS
@@ -110,11 +95,6 @@ export const DEFAULT_CONFIG: Config = {
   // ==========================================
   tool_result_max_context_percent: 0.2, // Maximum percentage of remaining context per tool result (20%)
   tool_result_min_tokens: 200, // Minimum tokens allowed even when context is very full
-
-  // ==========================================
-  // READ TOOL SETTINGS
-  // ==========================================
-  read_max_tokens: 3000, // Maximum tokens for a single read operation
 
   // ==========================================
   // SETUP TRACKING
@@ -186,18 +166,11 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   enable_session_title_generation: 'boolean',
 
   // Tool Call Retry
-  tool_call_retry_enabled: 'boolean',
-  tool_call_max_retries: 'number',
-  tool_call_repair_attempts: 'boolean',
-  tool_call_verbose_errors: 'boolean',
 
   // Filesystem Settings
   temp_directory: 'string',
 
   // Directory Tree
-  dir_tree_max_depth: 'number',
-  dir_tree_max_files: 'number',
-  dir_tree_enable: 'boolean',
 
   // Diff Display
   diff_display_enabled: 'boolean',
@@ -214,7 +187,6 @@ export const CONFIG_TYPES: Record<keyof Config, string> = {
   tool_result_min_tokens: 'number',
 
   // Read Tool
-  read_max_tokens: 'number',
 
   // Setup
   setup_completed: 'boolean',

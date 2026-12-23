@@ -615,19 +615,8 @@ export interface Config {
   show_image_previews: boolean; // Preview images in the prompt and conversation in terminals that can draw them
   mouse_support: MouseSupport; // When the terminal reports mouse clicks to the app
 
-  // Tool Call Retry Settings
-  tool_call_retry_enabled: boolean;
-  tool_call_max_retries: number;
-  tool_call_repair_attempts: boolean;
-  tool_call_verbose_errors: boolean;
-
   // Filesystem Settings
   temp_directory: string;
-
-  // Directory Tree Settings
-  dir_tree_max_depth: number;
-  dir_tree_max_files: number;
-  dir_tree_enable: boolean;
 
   // Diff Display
   diff_display_enabled: boolean;
@@ -642,9 +631,6 @@ export interface Config {
   // Tool Result Truncation (Context-Aware)
   tool_result_max_context_percent: number;
   tool_result_min_tokens: number;
-
-  // Read Tool Settings
-  read_max_tokens: number;
 
   // Setup
   setup_completed: boolean;

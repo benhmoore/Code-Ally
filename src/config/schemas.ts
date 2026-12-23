@@ -23,6 +23,13 @@ const identity = (data: StoreRecord): StoreRecord => data;
 /** Generated idle messages are gone, with the setting for them and their saved queue. */
 const withoutIdleMessages = ({ enable_idle_messages: _setting, idle_messages: _queue, ...rest }: StoreRecord): StoreRecord => rest;
 
+/** Settings that no longer did anything. */
+const UNREAD_SETTINGS = new Set([
+  'dir_tree_enable', 'dir_tree_max_depth', 'dir_tree_max_files',
+  'read_max_tokens',
+  'tool_call_max_retries', 'tool_call_repair_attempts', 'tool_call_retry_enabled', 'tool_call_verbose_errors',
+]);
+
 /** ~/.ally/projects/<key>/sessions/<name>.json */
 export const SESSION_SCHEMA: StoreSchema = defineStoreSchema({
   kind: 'session',
@@ -49,7 +56,7 @@ export const SESSION_SCHEMA: StoreSchema = defineStoreSchema({
 /** ~/.ally/profiles/<profile>/config.json */
 export const CONFIG_SCHEMA: StoreSchema = defineStoreSchema({
   kind: 'config',
-  current: 6,
+  current: 7,
   migrations: [
     identity,
     (data: StoreRecord): StoreRecord => {
@@ -65,6 +72,7 @@ export const CONFIG_SCHEMA: StoreSchema = defineStoreSchema({
       return theme === 'dark' || theme === 'light' ? data : rest;
     },
     withoutIdleMessages,
+    (data: StoreRecord): StoreRecord => Object.fromEntries(Object.entries(data).filter(([key]) => !UNREAD_SETTINGS.has(key))),
   ],
 });
 

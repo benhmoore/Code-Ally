@@ -9,9 +9,9 @@ describe('setting numeric validation', () => {
     ['max_tokens', -1],
     ['top_p', 1.1],
     ['min_p', -0.1],
-    ['tool_call_max_retries', 0.5],
+    ['diff_display_context_lines', 0.5],
     ['bash_timeout', 0],
-    ['read_max_tokens', Infinity],
+    ['diff_display_max_file_size', Infinity],
   ])('rejects invalid %s=%s', (key, value) => {
     expect(validateConfigValue(key, value).valid).toBe(false);
   });
