@@ -19,6 +19,8 @@ export interface ConversationViewSnapshot {
   /** Recorded message ID to the key its text was streamed under, so a reader's place survives completion. */
   streamedKeys?: ReadonlyMap<string, string>;
   isThinking: boolean;
+  /** Set while output is owed: from the start of a turn or a request to the end of the request. */
+  request?: { answered: boolean; quietSince: number };
   isCompacting: boolean;
   contextUsage: number;
   generationRate?: number;
@@ -148,7 +150,7 @@ export class ConversationViewStore {
     const messages = [...transcript, ...this.displayMessages.filter(message => !ids.has(message.id))]
       .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
     this.publish({ messages: boundVisibleMessages(messages), activeToolCalls: boundToolCalls([...calls.values()]),
-      ...(replace ? { progress: undefined, fallback: undefined, generationRate: undefined, streamingContent: undefined, streamedKeys: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
+      ...(replace ? { progress: undefined, fallback: undefined, generationRate: undefined, request: undefined, streamingContent: undefined, streamedKeys: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
   };
 
   private appendMessage(message: Message): void {
@@ -218,6 +220,11 @@ export class ConversationViewStore {
       call.id === id ? { ...call, ...update } : call)) }, streamed);
   }
 
+  /** Nothing has come yet, and it has been quiet for as long as it already was. */
+  private unanswered({ timestamp }: ActivityEvent): ConversationViewSnapshot['request'] {
+    return { answered: false, quietSince: this.snapshot.request?.quietSince ?? timestamp };
+  }
+
   private onEvent(event: ActivityEvent): void {
     const data = event.data;
     const own = !event.parentId || event.parentId === this.stream.getParentId();
@@ -244,14 +251,18 @@ export class ConversationViewStore {
         this.displayMessages = [];
         this.messageIds.clear();
         this.generationRate.clear();
-        this.publish({ progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, streamedKeys: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined });
+        this.publish({ progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, streamedKeys: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined, request: undefined });
         break;
       case ActivityEventType.THOUGHT_CHUNK: {
         const key = event.parentId || 'root';
         if (data.thinking === true) this.thinkingClock.markRequestSent(key, event.timestamp);
         else if (data.chunk) {
           this.thinkingClock.markReasoningToken(key, event.timestamp);
-          if (own) this.publish({ progress: undefined, generationRate: this.generationRate.add(data.chunk, event.timestamp) }, true);
+          if (own) this.publish({
+            progress: undefined,
+            generationRate: this.generationRate.add(data.chunk, event.timestamp),
+            request: { answered: true, quietSince: event.timestamp },
+          }, true);
         }
         break;
       }
@@ -268,19 +279,20 @@ export class ConversationViewStore {
       case ActivityEventType.MODEL_REQUEST_START:
         if (own) {
           this.generationRate.start();
-          this.publish({ progress: undefined, isThinking: true });
+          this.publish({ progress: undefined, isThinking: true, request: this.unanswered(event) });
         }
         break;
       case ActivityEventType.MODEL_REQUEST_END:
         if (own) {
           this.generationRate.stop();
-          if (this.snapshot.progress) this.publish({ progress: undefined });
+          this.publish({ progress: undefined, request: undefined });
         }
         break;
       case ActivityEventType.ASSISTANT_CHUNK:
         if (own && data.chunk) this.publish({
           progress: undefined,
           generationRate: this.generationRate.add(data.chunk, event.timestamp),
+          request: { answered: true, quietSince: event.timestamp },
           ...(this.snapshot.streamingContent === undefined && { streamingKey: `reply-${++this.streamCount}` }),
           streamingContent: ((this.snapshot.streamingContent ?? '') + data.chunk).slice(-4 * 1024 * 1024),
           isThinking: true,
@@ -291,7 +303,7 @@ export class ConversationViewStore {
         if (own) {
           this.generationRate.clear();
           this.generationRate.start();
-          this.publish({ streamingContent: undefined, generationRate: undefined });
+          this.publish({ streamingContent: undefined, generationRate: undefined, request: this.unanswered(event) });
         }
         break;
       case ActivityEventType.ASSISTANT_MESSAGE_DISCARDED:
@@ -302,14 +314,15 @@ export class ConversationViewStore {
         break;
       case ActivityEventType.AGENT_START:
         if (ownLifecycle) {
-          this.publish({ isThinking: true, streamingContent: undefined, progress: undefined });
+          // Preparing the request is part of the wait for its answer.
+          this.publish({ isThinking: true, streamingContent: undefined, progress: undefined, request: this.unanswered(event) });
         }
         if (data.model) this.updateTool(event.id, { agentModel: data.model });
         break;
       case ActivityEventType.AGENT_END:
         if (ownLifecycle) {
           this.generationRate.stop();
-          this.publish({ fallback: undefined, progress: undefined, isThinking: false, isCompacting: false, streamingContent: undefined,
+          this.publish({ fallback: undefined, progress: undefined, request: undefined, isThinking: false, isCompacting: false, streamingContent: undefined,
             activeToolCalls: this.snapshot.activeToolCalls.map(call =>
               // The user's own command goes on without the turn.
               isFinishedToolStatus(call.status) || call.userCommand ? call : call.status === 'awaiting_user' ? {

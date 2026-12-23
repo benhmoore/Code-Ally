@@ -779,13 +779,6 @@ export class ConversationManager {
    *
    * @param filePath - Absolute path to the file to check
    * @returns True if the file has been successfully read at least once, false otherwise
-   *
-   * @example
-   * ```ts
-   * if (conversationManager.hasSuccessfulReadFor('/path/to/file.ts')) {
-   *   // File is already in context, no need to read again
-   * }
-   * ```
    */
   hasSuccessfulReadFor(filePath: string): boolean {
     // Find all assistant messages with tool_calls

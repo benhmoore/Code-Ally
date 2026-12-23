@@ -39,6 +39,7 @@ export type Block =
 /** Blocks by content, so that remounting a conversation parses nothing again. */
 const parsed = new LRUCache<string, Block[]>(200);
 
+/** @testonly */
 export const clearMarkdownCache = (): void => parsed.clear();
 
 /** Exported for tests of the parser alone. */

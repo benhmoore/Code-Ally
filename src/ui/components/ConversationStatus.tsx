@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { Box, Text } from 'ink';
 import { visibleLength } from '@utils/terminalText.js';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
@@ -13,16 +13,18 @@ import { joined } from '@utils/format.js';
 
 const selectStatus = (view: ConversationSnapshot) => {
   const { isThinking: isProcessing, ...activity } = selectActivity(view);
-  return { ...activity, isProcessing, activity: view.progress?.message, activeToolCalls: view.activeToolCalls };
+  return { ...activity, isProcessing, isUnanswered: view.request?.answered === false, activity: view.progress?.message, activeToolCalls: view.activeToolCalls };
 };
-type Props = Omit<React.ComponentProps<typeof StatusIndicator>, keyof ReturnType<typeof selectStatus>> & {
+type Props = Omit<React.ComponentProps<typeof StatusIndicator>, keyof ReturnType<typeof selectStatus> | 'getQuietSince'> & {
   source: ConversationSource;
   /** Stable session identity; changing it resets presentation-only timing. */
   ownerId?: string;
 };
 export const ConversationStatus = React.memo(function ConversationStatus({ source, ownerId, ...props }: Props) {
   const status = useConversationSelector(source, selectStatus, shallowEqual);
-  return <StatusIndicator key={ownerId} {...props} {...status}/>;
+  // Read when it is drawn, because it changes with every piece of a reply.
+  const getQuietSince = useCallback(() => source.getSnapshot().request?.quietSince, [source]);
+  return <StatusIndicator key={ownerId} {...props} {...status} getQuietSince={getQuietSince}/>;
 });
 
 const selectFallback = (view: ConversationViewSnapshot) => view.fallback;

@@ -8,7 +8,7 @@ import { deriveWidths, TerminalContext } from '../../contexts/TerminalContext.js
 import type { ToolCallState } from '@shared/index.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { ActivityStream } from '@services/ActivityStream.js';
-import { ServiceRegistry } from '@services/ServiceRegistry.js';
+import { ConversationViewStore } from '@services/ConversationViewStore.js';
 import { ActivityEventType } from '@shared/index.js';
 import { SPINNERS } from '../../theme/glyphs.js';
 
@@ -83,6 +83,12 @@ const expectBlinking = (frame: string): void => {
  * from one that is streaming, and the row has to say so: prefill on a large
  * prompt can run for minutes behind an identical spinner, which reads as a hang.
  */
+const conversationOn = (stream: ActivityStream) => {
+  const store = new ConversationViewStore(stream, () => [], () => []);
+  stream.emit({ id: 'turn', type: ActivityEventType.AGENT_START, timestamp: Date.now(), data: {} });
+  return store;
+};
+
 describe('StatusIndicator request phase', () => {
   let activityStream: ActivityStream;
   let stdout: FakeStdout;
@@ -90,9 +96,8 @@ describe('StatusIndicator request phase', () => {
 
   beforeEach(async () => {
     activityStream = new ActivityStream();
-    ServiceRegistry.getInstance().registerInstance('activity_stream', activityStream);
     stdout = new FakeStdout();
-    instance = render(<StatusIndicator isProcessing={true} />, {
+    instance = render(<ConversationStatus source={conversationOn(activityStream)} activityStream={activityStream}/>, {
       stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true,
       exitOnCtrlC: false,
@@ -106,16 +111,19 @@ describe('StatusIndicator request phase', () => {
     instance.unmount();
   });
 
-  // Ink renders the state change on its own schedule; one macrotask is not
-  // always enough for the frame to be written.
+  // The conversation gathers what is streamed for 50 ms before it says so.
   const lastFrame = async (): Promise<string> => {
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise(resolve => setTimeout(resolve, 90));
     return stripAnsi(stdout.frames.at(-1) ?? '');
   };
 
   const emit = (type: ActivityEventType, data: Record<string, unknown>): void => {
     activityStream.emit({ id: `evt-${type}`, type, timestamp: Date.now(), data } as never);
   };
+
+  test('blinks from the start of the turn, before there is a request', async () => {
+    expectBlinking(await lastFrame());
+  });
 
   test('blinks while the request is out with no output yet', async () => {
     emit(ActivityEventType.MODEL_REQUEST_START, {});
@@ -234,11 +242,11 @@ describe('status owner identity', () => {
   test('resets elapsed and request phase when navigating between active owners', async () => {
     vi.useFakeTimers();
     const stdout = new FakeStdout();
-    const source = frozenConversation({ ...EMPTY_CONVERSATION, isThinking: true });
     const first = new ActivityStream('first');
     const second = new ActivityStream('second');
+    const sources = new Map([first, second].map(stream => [stream, conversationOn(stream)]));
     const view = (ownerId: string, activityStream: ActivityStream) => (
-      <ConversationStatus ownerId={ownerId} source={source} activityStream={activityStream} hideTodos/>
+      <ConversationStatus ownerId={ownerId} source={sources.get(activityStream)!} activityStream={activityStream} hideTodos/>
     );
     const instance = render(view('first', first), { stdout: stdout as unknown as NodeJS.WriteStream,
       debug: true, patchConsole: false, exitOnCtrlC: false });

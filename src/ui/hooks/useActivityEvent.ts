@@ -16,18 +16,7 @@ import { useActivityStream } from './useActivityStream.js';
  * Automatically handles subscription cleanup on unmount or when dependencies change.
  *
  * @param eventType - The type of event to listen for
- * @param callback - Function to call when event is emitted
- *
- * @example
- * ```tsx
- * // Listen for tool call start events
- * useActivityEvent(ActivityEventType.TOOL_CALL_START, (event) => {
- *   console.log('Tool started:', event.data.toolName);
- *   setToolStatus('executing');
- * });
- *
- * Callback updates do not resubscribe; a ref always invokes the latest callback.
- * ```
+ * @param callback - Function to call when event is emitted. A new one does not subscribe again.
  */
 export const useActivityEvent = <T extends ActivityEventType>(
   eventType: T,

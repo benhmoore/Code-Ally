@@ -33,16 +33,6 @@ export interface ServiceInitializationResult {
  * @param actions - App context actions
  * @param showSetupWizard - Force show setup wizard (from --init flag)
  * @returns Service instances and setup wizard state
- *
- * @example
- * ```tsx
- * const { commandHistory, completionProvider, commandHandler, shouldShowSetupWizard } =
- *   useServiceInitialization(actions, props.showSetupWizard);
- *
- * if (shouldShowSetupWizard) {
- *   setSetupWizardOpen(true);
- * }
- * ```
  */
 export const useServiceInitialization = (
   actions: AppActions,

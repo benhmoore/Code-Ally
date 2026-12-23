@@ -38,16 +38,6 @@ const FNV_OFFSET = 2166136261;
  *
  * @param content - The string content to hash
  * @returns A hexadecimal hash string (8 characters)
- *
- * @example
- * ```typescript
- * const hash1 = contentHash('Hello, world!');
- * const hash2 = contentHash('Hello, world!');
- * console.log(hash1 === hash2); // true - deterministic
- *
- * const hash3 = contentHash('Hello, world?');
- * console.log(hash1 === hash3); // false - different content
- * ```
  */
 export function contentHash(content: string): string {
   // Handle edge case: empty string

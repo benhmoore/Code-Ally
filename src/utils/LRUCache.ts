@@ -7,15 +7,6 @@
  *
  * @template K - The type of cache keys
  * @template V - The type of cached values
- *
- * @example
- * ```typescript
- * const cache = new LRUCache<string, ParsedNode[]>(200);
- * cache.set('key1', value1);
- * const value = cache.get('key1'); // Returns value1
- * cache.has('key1'); // Returns true
- * cache.clear(); // Removes all entries
- * ```
  */
 export class LRUCache<K, V> {
   /** Internal storage using Map (preserves insertion order) */

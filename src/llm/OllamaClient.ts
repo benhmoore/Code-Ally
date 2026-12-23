@@ -160,17 +160,6 @@ export class OllamaClient extends ModelClient {
    * Initialize the Ollama client
    *
    * @param config - Client configuration
-   *
-   * @example
-   * ```typescript
-   * const client = new OllamaClient({
-   *   endpoint: 'http://localhost:11434',
-   *   modelName: 'qwen2.5-coder:32b',
-   *   temperature: 0.3,
-   *   contextSize: 16384,
-   *   maxTokens: 5000
-   * });
-   * ```
    */
   constructor(config: ModelClientConfig) {
     super();

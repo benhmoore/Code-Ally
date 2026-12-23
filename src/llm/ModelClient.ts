@@ -3,12 +3,6 @@
  *
  * Defines the contract that all LLM backend implementations must follow.
  * Supports both streaming and non-streaming modes, function calling, and cancellation.
- *
- * @example
- * ```typescript
- * const client = new OllamaClient({ endpoint: 'http://localhost:11434' });
- * const response = await client.send(messages, { functions, stream: true });
- * ```
  */
 
 import { Message, FunctionDefinition } from '../types/index.js';
@@ -237,14 +231,6 @@ export abstract class ModelClient {
    * @param messages - Conversation history
    * @param options - Send options (functions, streaming, retries)
    * @returns Promise resolving to the LLM's response
-   *
-   * @example
-   * ```typescript
-   * const response = await client.send(
-   *   [{ role: 'user', content: 'Hello!' }],
-   *   { stream: false }
-   * );
-   * ```
    */
   abstract send(messages: readonly Message[], options: SendOptions): Promise<LLMResponse>;
 

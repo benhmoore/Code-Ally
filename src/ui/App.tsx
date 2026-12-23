@@ -6,13 +6,14 @@
  * application structure.
  */
 
-import React, { useEffect, useRef, useMemo, useState } from 'react';
-import { Box, useApp } from 'ink';
+import React, { useMemo, useState } from 'react';
+import { Box } from 'ink';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityProvider, useActivityStreamContext } from './contexts/ActivityContext.js';
 import { AppProvider, useAppContext } from './contexts/AppContext.js';
 import { TerminalProvider } from './contexts/TerminalContext.js';
 import type { Config } from '../types/index.js';
+import type { SurfaceRequest } from '../types/surface.js';
 import { BottomAlignedLayout } from './components/BottomAlignedLayout.js';
 import { useProviderDiagnostics } from './hooks/useProviderDiagnostics.js';
 import { useTerminalRows } from './hooks/useTerminalRows.js';
@@ -26,15 +27,13 @@ import { KeyRouter, useKeys } from './keys/KeyRouter.js';
 import { useInterruptKey } from './hooks/useInterruptKey.js';
 import { interruptTurn } from './utils/interruptTurn.js';
 import { Composer } from './prompt/Composer.js';
-import { edit, EMPTY_EDITOR, type EditorState } from './prompt/editor.js';
 import { QueuedMessages } from './prompt/QueuedMessages.js';
-import { createSubmitter } from './prompt/submit.js';
+import { usePrompt } from './prompt/usePrompt.js';
 import { AgentFleetView, agentFleetLabel } from './components/AgentFleetView.js';
 import { ConversationPane } from './components/ConversationPane.js';
 import { ConversationStatus, IdleStatus } from './components/ConversationStatus.js';
 import { Agent } from '../agent/Agent.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
-import { childRoute, primaryRoute } from '../services/ConversationRoute.js';
 import { useServiceInitialization } from './hooks/useServiceInitialization.js';
 import { resumeSavedSession, useSessionResume } from './hooks/useSessionResume.js';
 import { useActivitySubscriptions } from './hooks/useActivitySubscriptions.js';
@@ -42,11 +41,10 @@ import { useConversationKeys } from './hooks/useConversationKeys.js';
 import { useFleetNavigation } from './hooks/useFleetNavigation.js';
 import { useAgentDiagnostics } from './hooks/useAgentDiagnostics.js';
 import { useSelectionCopy } from './hooks/useSelectionCopy.js';
+import { useOpening } from './hooks/useOpening.js';
 import { useTaskWake } from './hooks/useTaskWake.js';
 import { useAgentRouting, type AgentRouting } from './hooks/useAgentRouting.js';
 import { useConversationSelector, selectThinking, selectActivity, shallowEqual } from './hooks/useConversationSelector.js';
-import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
-import { clearMarkdownCache } from './transcript/markdown/blocks.js';
 import { AmbientHints, hint } from './keys/KeyHints.js';
 import { Footer } from './shell/Footer.js';
 import { NoticeLine } from './shell/NoticeLine.js';
@@ -106,6 +104,9 @@ export interface AppProps {
   validateProviderOnStartup?: boolean;
 }
 
+const SETUP: SurfaceRequest = { kind: 'setup' };
+const SESSIONS: SurfaceRequest = { kind: 'sessions' };
+
 /**
  * Inner app component that uses contexts
  *
@@ -143,17 +144,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     showSetupWizard
   );
 
-  // Each conversation has a draft of its own, with its own undo.
-  const [drafts, setDrafts] = useState<Record<string, EditorState>>({});
-  const draft = drafts[state.activeAgentId] ?? EMPTY_EDITOR;
-  const changeDraft = React.useCallback((id: string, change: (current: EditorState) => EditorState) =>
-    setDrafts(current => ({ ...current, [id]: change(current[id] ?? EMPTY_EDITOR) })), []);
-  // Sets apart what was put in the prompt until it is edited.
-  const [insertedText, setInsertedText] = useState<string>();
-  const insert = React.useCallback((text: string) => {
-    changeDraft('main', current => edit(current, { type: 'replace', text }));
-    setInsertedText(text);
-  }, [changeDraft]);
   const foregroundStream = foregroundAgentId === 'main' ? activityStream : foregroundAgent.getActivityStream();
   const { notice, notify } = useNotices(useMemo(() => [activityStream, foregroundStream], [activityStream, foregroundStream]));
   const fleet = useFleetNavigation({
@@ -165,17 +155,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const pendingInput = React.useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const permission = usePermissionMode(state.config, actions, notify);
 
-  // Periodic cache maintenance — clear syntax highlighting and markdown parse caches
-  // every 5 minutes to prevent unbounded memory growth in long sessions
-  useEffect(() => {
-    const CACHE_RESET_INTERVAL_MS = 5 * 60 * 1000;
-    const interval = setInterval(() => {
-      clearMarkdownCache();
-      SyntaxHighlighter.getInstance().clearCache();
-    }, CACHE_RESET_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, []);
-
   // Handle session resumption on mount
   const { sessionLoaded } = useSessionResume(
     resumeSession === 'interactive' ? null : resumeSession,
@@ -185,55 +164,40 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   useActivitySubscriptions(state.config, actions, primaryAgent);
 
-  const agents = ServiceRegistry.getInstance().get('background_agent_manager');
-  const mainRoute = useMemo(() => primaryRoute(primaryAgent, activityStream), [primaryAgent, activityStream]);
-  // Captured per submission, so navigation cannot redirect one that is under way.
-  const route = useMemo(() => foregroundAgentId === 'main' ? mainRoute : childRoute(foregroundAgent, foregroundAgentId, agents),
-    [mainRoute, foregroundAgent, foregroundAgentId, agents]);
-
   // The answer is for the agent that asked, whichever conversation is in view.
-  const dialogs = useDialogController((instruction, agentId) => {
-    const task = agents?.listTasks().find(({ subAgent }) => subAgent.getInstanceId() === agentId);
-    if (task) void submitter.instruct(instruction, childRoute(task.subAgent, task.id, agents));
-    else if (!agentId || agentId === primaryAgent.getInstanceId()) void submitter.instruct(instruction, mainRoute);
-    else notify('Instruction not sent: the agent that asked has finished', { failed: true });
-  });
+  const dialogs = useDialogController((instruction, agentId) => prompt.instruct(instruction, agentId));
   const { open: openSurface } = dialogs;
   const resume = React.useCallback((id: string) => resumeSavedSession(id, primaryAgent, actions), [primaryAgent, actions]);
   const report = React.useCallback((content: string) =>
     actions.addMessage({ role: 'assistant', content, metadata: { isCommandResponse: true } }), [actions]);
-  const { exit } = useApp();
-  const terminal = useMemo(() => ({ open: openSurface, insert, resume, exit: () => exit() }), [openSurface, insert, resume, exit]);
-
-  const submitter = useMemo(() => createSubmitter({
-    registry: ServiceRegistry.getInstance(), commands: commandHandler, history: commandHistory ?? undefined, terminal, notify,
-  }), [commandHandler, commandHistory, terminal, notify]);
+  const prompt = usePrompt({
+    conversationId: state.activeAgentId, primaryAgent, foregroundAgent, foregroundAgentId, activityStream,
+    commands: commandHandler, history: commandHistory, open: openSurface, resume, notify,
+  });
   const dialogOpen = dialogs.requests.length > 0 || dialogs.surface !== undefined;
 
   // Auto-wake the idle main agent when a watched task completes.
   const primaryThinking = useConversationSelector(primaryAgent.getSession(), selectThinking);
-  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: text => void submitter.wake(text, mainRoute) });
+  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, submit: prompt.wake });
 
   const displayed = useConversationSelector(conversationSource, selectActivity, shallowEqual);
 
-  const promptEmpty = draft.text === '';
   // An agent in view stops alone, unless a request is in front, which can be from any of them.
   const interrupt = () => interruptTurn(foregroundAgent, isChildSelected && !dialogs.requests.length ? undefined : activityStream);
   const isRunning = () => !completedChild && foregroundAgent.getSession().isRunning();
   useConversationKeys({
-    isRunning, interrupt, promptEmpty,
+    isRunning, interrupt, promptEmpty: prompt.isEmpty,
     finished: completedChild,
     leave: isChildSelected ? returnToMain : undefined,
     rewind: () => openSurface({ kind: 'rewind' }),
     background: fleet.handleBackgroundCommand,
     recall: () => {
-      const last = promptEmpty ? queue.getSnapshot().at(-1) : undefined;
+      const last = prompt.isEmpty ? queue.getSnapshot().at(-1) : undefined;
       const text = last && queue.remove(last.id)?.text;
       if (!text) return;
       fleet.handleExitFleet();
       // Nobody is left to send it to here, and the main prompt can hold a draft.
-      const target = completedChild ? 'main' : state.activeAgentId;
-      changeDraft(target, current => edit(current, { type: 'replace', text: [current.text, text].filter(Boolean).join('\n') }));
+      prompt.append(completedChild ? 'main' : state.activeAgentId, text);
       if (completedChild) returnToMain();
     },
   });
@@ -241,38 +205,27 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const exitArmed = useInterruptKey({
     request: dialogs.requests.length > 0,
     surface: dialogs.surface !== undefined,
-    draft: !promptEmpty,
+    draft: !prompt.isEmpty,
     settling: displayed.isCancelling,
     isRunning,
     interrupt,
-    // Undo brings it back.
-    clearDraft: () => changeDraft(state.activeAgentId, current => edit(current, { type: 'replace', text: '' })),
+    clearDraft: prompt.clear,
   });
 
-  const openingSurface = shouldShowSetupWizard ? 'setup' : resumeSession === 'interactive' ? 'sessions' : undefined;
-  const openingSurfaceShown = useRef(false);
-  const readySignalled = useRef(false);
-  const servicesReady = sessionLoaded && commandHandler !== null && completionProvider !== null;
-  // Whoever waits for it types a prompt next, which has to wait for what the
-  // session opens with. Before the effect that opens that, so it is not taken
-  // for closed while it is still to be drawn.
-  useEffect(() => {
-    if (readySignalled.current || !servicesReady || (openingSurface && (!openingSurfaceShown.current || dialogs.surface))) return;
-    readySignalled.current = true;
-    onInteractiveReady?.();
-  }, [servicesReady, openingSurface, dialogs.surface, onInteractiveReady]);
-  useEffect(() => {
-    if (!openingSurface) return;
-    openSurface({ kind: openingSurface });
-    openingSurfaceShown.current = true;
-  }, [openingSurface, openSurface]);
+  useOpening({
+    surface: shouldShowSetupWizard ? SETUP : resumeSession === 'interactive' ? SESSIONS : undefined,
+    isCovered: dialogs.surface !== undefined,
+    isLoaded: sessionLoaded && commandHandler !== null && completionProvider !== null,
+    open: openSurface,
+    onReady: onInteractiveReady,
+  });
 
   const surfaceContext: SurfaceContext = {
     registry: ServiceRegistry.getInstance(),
     agent: primaryAgent,
     actions,
     child: isChildSelected,
-    insert,
+    insert: prompt.insert,
     resume,
   };
 
@@ -358,17 +311,17 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           <IdleStatus outcome={selectedTask?.status === 'running' ? undefined : selectedTask?.status} noModel={!displayedModel}
             agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined}/>
         )}
-        <QueuedMessages inputs={pendingInput} promptEmpty={promptEmpty}/>
+        <QueuedMessages inputs={pendingInput} promptEmpty={prompt.isEmpty}/>
         {completedChild && <Box paddingLeft={1}><AmbientHints hints={[hint('composer', 'interrupt', 'back to main')]}/></Box>}
         <Composer
           key={state.activeAgentId}
-          draft={draft}
+          draft={prompt.draft}
           onDraftChange={next => {
             // Whoever writes has left the list of agents.
             fleet.handleExitFleet();
-            changeDraft(state.activeAgentId, () => next);
+            prompt.write(next);
           }}
-          onSubmit={(intent, prompt) => submitter.submit(intent, prompt, route) !== undefined}
+          onSubmit={prompt.submit}
           onEmptySubmit={() => foregroundAgent.getSession().resumePending()}
           onOpenFleet={fleet.handleEnterFleet}
           history={commandHistory ?? undefined}
@@ -378,14 +331,14 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           finished={completedChild}
           focused={!fleet.fleetFocused}
           permissionMode={permission.effectiveMode}
-          inserted={!promptEmpty && draft.text === insertedText}
+          inserted={prompt.isInserted}
         />
         {/* Reachable with ↓ from an empty prompt */}
         <AgentFleetView
           agents={backgroundAgents}
           selectedIndex={fleet.fleetSelectedIndex}
           focused={fleet.fleetFocused}
-          manageable={promptEmpty}
+          manageable={prompt.isEmpty}
           activeAgentId={state.activeAgentId}
           onOptionPress={fleet.handleEnterAgent}
           maxVisible={Math.max(1, Math.min(4, Math.floor(terminalRows / 8)))}
@@ -447,15 +400,6 @@ function ConfiguredTheme(props: Omit<React.ComponentProps<typeof ThemeProvider>,
  *
  * Sets up all context providers and renders the main application.
  * This is the entry point for the Ink application.
- *
- * @example
- * ```tsx
- * import { render } from 'ink';
- * import { App } from './ui/App.js';
- *
- * const config = await configManager.getConfig();
- * const { unmount } = render(<App config={config} />);
- * ```
  */
 export const App: React.FC<AppProps> = ({ config, activityStream, agent, accent, color, ...props }) => {
   const [stream] = useState(() => activityStream ?? new ActivityStream());

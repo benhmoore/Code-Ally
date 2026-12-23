@@ -156,16 +156,6 @@ export class ActivityStream {
    * @param eventType - The event type to listen for, or '*' for all events
    * @param callback - The callback to invoke when the event is emitted
    * @returns Unsubscribe function - MUST be called to prevent memory leaks
-   *
-   * @example
-   * ```typescript
-   * const unsubscribe = stream.subscribe(ActivityEventType.TOOL_CALL_START, (event) => {
-   *   console.log('Tool started:', event);
-   * });
-   *
-   * // Later, when done listening:
-   * unsubscribe();
-   * ```
    */
   subscribe<T extends ActivityEventType>(
     eventType: T,

@@ -26,14 +26,6 @@ export interface ActivityProviderProps {
  * Provider component for ActivityStream
  *
  * Wraps the component tree and provides access to the ActivityStream instance.
- *
- * @example
- * ```tsx
- * const stream = new ActivityStream();
- * <ActivityProvider activityStream={stream}>
- *   <App />
- * </ActivityProvider>
- * ```
  */
 export const ActivityProvider: React.FC<ActivityProviderProps> = ({
   activityStream,
@@ -51,18 +43,6 @@ export const ActivityProvider: React.FC<ActivityProviderProps> = ({
  *
  * @throws Error if used outside ActivityProvider
  * @returns The ActivityStream instance
- *
- * @example
- * ```tsx
- * const activityStream = useActivityStreamContext();
- * useEffect(() => {
- *   const unsubscribe = activityStream.subscribe(
- *     ActivityEventType.TOOL_CALL_START,
- *     (event) => console.log('Tool started:', event)
- *   );
- *   return unsubscribe;
- * }, [activityStream]);
- * ```
  */
 export const useActivityStreamContext = (): ActivityStream => {
   const stream = useContext(ActivityContext);

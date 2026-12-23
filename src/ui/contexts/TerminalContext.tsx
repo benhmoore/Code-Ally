@@ -68,13 +68,6 @@ export interface TerminalProviderProps {
  *
  * Manages terminal width and listens for resize events.
  * Width is measured once at initialization and updated on resize.
- *
- * @example
- * ```tsx
- * <TerminalProvider>
- *   <App />
- * </TerminalProvider>
- * ```
  */
 export const TerminalProvider: React.FC<TerminalProviderProps> = ({ children }) => {
   const { stdout, write } = useStdout();

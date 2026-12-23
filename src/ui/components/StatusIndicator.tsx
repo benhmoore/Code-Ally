@@ -20,6 +20,10 @@ import { SEPARATOR } from '@utils/format.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
+  /** A request is out, or about to be, and nothing has come back. */
+  isUnanswered?: boolean;
+  /** Since when the model has sent nothing, while it owes something. */
+  getQuietSince?: () => number | undefined;
   activity?: string;
   isCompacting?: boolean;
   isCancelling?: boolean;
@@ -74,6 +78,8 @@ function foregroundWorkLabel(toolCalls: ToolCallState[], parentId?: string): str
  */
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   isProcessing,
+  isUnanswered = false,
+  getQuietSince,
   activity,
   isCompacting = false,
   isCancelling = false,
@@ -89,36 +95,21 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   const escOwner = useKeyOwner('esc');
   const enterOwner = useKeyOwner('enter');
   const ownParentId = selectedActivityStream?.getParentId();
-  const working = isProcessing || isCompacting || isCancelling;
-  const active = working || isRunningCommand;
+  const active = isProcessing || isCompacting || isCancelling || isRunningCommand;
   const width = useContentWidth();
   const [todos, setTodos] = useState<TodoItem[]>([]);
-  const [awaitingModel, setAwaitingModel] = useState(false);
   const [startedAt, setStartedAt] = useState(Date.now());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const toolCallsRef = useRef(activeToolCalls);
-  const lastOutputAtRef = useRef(Date.now());
-  // "Waiting on the model", which starts at the turn, not at the request: prompt
-  // assembly sits between the two, and treating that gap as ordinary work
-  // flashed a full-strength row for a beat before the wait state took over.
-  const waitingForOutputRef = useRef(false);
-  const workingRef = useRef(false);
 
   toolCallsRef.current = activeToolCalls;
 
-  /**
-   * Milliseconds since the model last produced anything, or null when freshness
-   * says nothing useful — between requests, and while tools are running, where
-   * minutes of silence are entirely normal.
-   */
-  const getSilenceMs = React.useCallback(
-    () =>
-      waitingForOutputRef.current &&
-      !toolCallsRef.current.some(call => isOwnCall(call, ownParentId) && call.status === 'executing')
-        ? Date.now() - lastOutputAtRef.current
-        : null,
-    [ownParentId]
-  );
+  /** Tools may take minutes without a word, so then the silence says nothing. */
+  const getSilenceMs = React.useCallback(() => {
+    const quietSince = getQuietSince?.();
+    return quietSince === undefined || toolCallsRef.current.some(call => isOwnCall(call, ownParentId) && call.status === 'executing')
+      ? null : Date.now() - quietSince;
+  }, [getQuietSince, ownParentId]);
 
   useEffect(() => {
     if (!active) return;
@@ -150,72 +141,6 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
       return undefined;
     }
   }, [hideTodos, selectedActivityStream]);
-
-  // Distinguish "request is out, backend has sent nothing back" from "tokens are
-  // arriving". Prefill on a large prompt can run for minutes with an identical
-  // spinner otherwise, which reads as a hang. Events without a parentId are the
-  // main agent's; a delegated agent's request must not change this row, which is
-  // already describing the delegation.
-  useEffect(() => {
-    try {
-      const activityStream = selectedActivityStream ?? ServiceRegistry.getInstance().get('activity_stream');
-      if (!activityStream) return undefined;
-      const accepts = (event: { parentId?: string }) =>
-        !event.parentId || event.parentId === activityStream.getParentId();
-
-      const unsubscribes = [
-        activityStream.subscribe(ActivityEventType.MODEL_REQUEST_START, event => {
-          if (!accepts(event)) return;
-          setAwaitingModel(true);
-          waitingForOutputRef.current = true;
-        }),
-        activityStream.subscribe(ActivityEventType.MODEL_REQUEST_END, event => {
-          if (!accepts(event)) return;
-          setAwaitingModel(false);
-          waitingForOutputRef.current = false;
-        }),
-        activityStream.subscribe(ActivityEventType.MODEL_STREAM_RESET, event => {
-          if (!accepts(event)) return;
-          setAwaitingModel(true);
-          waitingForOutputRef.current = true;
-        }),
-        ...[ActivityEventType.ASSISTANT_CHUNK, ActivityEventType.THOUGHT_CHUNK].map(eventType =>
-          activityStream.subscribe(eventType, event => {
-            // Synthetic status events carry no chunk; only real output counts.
-            const chunk = (event.data as { chunk?: unknown } | undefined)?.chunk;
-            if (accepts(event) && typeof chunk === 'string' && chunk.length > 0) {
-              setAwaitingModel(false);
-              // Refs, not state: this fires per chunk, and the label reads it on
-              // the shared animation tick instead of re-rendering the whole row.
-              lastOutputAtRef.current = Date.now();
-            }
-          })
-        ),
-      ];
-
-      return () => unsubscribes.forEach(unsubscribe => unsubscribe?.());
-    } catch {
-      return undefined;
-    }
-  }, [selectedActivityStream]);
-
-  // A turn opens in the waiting state - nothing has been received yet - and a
-  // turn that ends between a request's start and its end (interrupt, error) must
-  // not leave the row blinking or fading.
-  //
-  // Adjusted during render rather than in an effect on purpose: an effect runs
-  // after the frame it belongs to has already been written, so the first frame
-  // of every turn was painted in the live state before the wait state replaced
-  // it - the full-white flash. React re-renders before committing instead.
-  if (workingRef.current !== working) {
-    workingRef.current = working;
-    waitingForOutputRef.current = working;
-    if (working) {
-      // Silence is measured from here, so a long prefill fades the label too.
-      lastOutputAtRef.current = Date.now();
-    }
-    setAwaitingModel(working);
-  }
 
   // Terminal-tab progress is external to the Ink frame. Polling here does not
   // cause React renders and only emits when the long-running state changes.
@@ -252,7 +177,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
 
   // A hollow circle flashing on and off while the request is out with nothing
   // back; the arc means output is actually arriving.
-  const showBlink = awaitingModel && !activity && !reviewing && !workLabel && !isCancelling && !isCompacting;
+  const showBlink = isUnanswered && !activity && !reviewing && !workLabel && !isCancelling && !isCompacting;
   const time = formatElapsed(elapsedSeconds);
   const showInterrupt = escOwner === 'composer' && !isCancelling && width >= 32;
   const suffix = [

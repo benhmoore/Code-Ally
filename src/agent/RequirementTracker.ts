@@ -25,32 +25,6 @@ import { normalizeToolName } from '../tools/toolNameAliases.js';
  * 2. minimum_tool_calls (minimum number of successful tool calls)
  * 3. required_tools_one_of (at least one from the list must be called)
  * 4. required_tools_all (all tools in the list must be called)
- *
- * @example Basic tool requirement
- * ```typescript
- * {
- *   required_tools_one_of: ["Read", "Grep"],
- *   max_retries: 2
- * }
- * ```
- *
- * @example Enforce minimum tool usage
- * ```typescript
- * {
- *   require_tool_use: true,
- *   minimum_tool_calls: 3,
- *   reminder_message: "Please use at least 3 tools to thoroughly analyze the codebase."
- * }
- * ```
- *
- * @example Require specific tool combination
- * ```typescript
- * {
- *   required_tools_all: ["Read", "Edit", "Bash"],
- *   max_retries: 1,
- *   reminder_message: "You must read the file, edit it, and run tests before finishing."
- * }
- * ```
  */
 export interface AgentRequirements {
   /**
@@ -58,12 +32,6 @@ export interface AgentRequirements {
    *
    * Use this when the agent must use one tool from a set of alternatives.
    * Only successful tool calls (success=true) count toward this requirement.
-   *
-   * @example
-   * ```typescript
-   * required_tools_one_of: ["Read", "Glob", "Grep"]
-   * // Agent must use at least one file exploration tool
-   * ```
    */
   required_tools_one_of?: string[];
 
@@ -73,12 +41,6 @@ export interface AgentRequirements {
    * Use this when the agent must use a specific set of tools.
    * Only successful tool calls (success=true) count toward this requirement.
    * The order of tool calls does not matter.
-   *
-   * @example
-   * ```typescript
-   * required_tools_all: ["Read", "Edit", "Bash"]
-   * // Agent must read a file, edit it, and run a command
-   * ```
    */
   required_tools_all?: string[];
 
@@ -88,12 +50,6 @@ export interface AgentRequirements {
    * Use this to ensure the agent performs sufficient exploration or work.
    * Only successful tool calls (success=true) are counted.
    * Duplicate calls to the same tool are counted only once.
-   *
-   * @example
-   * ```typescript
-   * minimum_tool_calls: 5
-   * // Agent must successfully use at least 5 different tools
-   * ```
    */
   minimum_tool_calls?: number;
 
@@ -104,12 +60,6 @@ export interface AgentRequirements {
    * Set to true to require at least one successful tool call.
    *
    * @default undefined (no requirement)
-   *
-   * @example
-   * ```typescript
-   * require_tool_use: true
-   * // Agent cannot finish without calling at least one tool
-   * ```
    */
   require_tool_use?: boolean;
 
@@ -121,11 +71,6 @@ export interface AgentRequirements {
    * If not provided, a message is auto-generated based on which requirement failed.
    *
    * The message should clearly explain what the agent needs to do to meet requirements.
-   *
-   * @example
-   * ```typescript
-   * reminder_message: "You must read the configuration file and search for the API key before completing this task."
-   * ```
    */
   reminder_message?: string;
 }
