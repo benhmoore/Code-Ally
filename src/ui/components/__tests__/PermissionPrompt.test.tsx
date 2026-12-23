@@ -270,7 +270,7 @@ describe('command explanation', () => {
       ...base,
       requestId: 'storage',
       command: 'df -h /; sudo -n du -xsh /Users/*',
-      arguments: { working_dir: '/project', timeout: 120, output_mode: 'full' },
+      arguments: { working_dir: '/project', timeout: 120 },
     };
     const f = mount(request, { send } as ModelClient, 100, 24);
 
@@ -292,9 +292,9 @@ describe('command explanation', () => {
     });
     await vi.waitFor(() => expect(f.frame()).toMatch(/Likely effect\n\s*Check disk space/));
     const frame = f.frame();
-    expect(frame).toContain('In: /project  ·  Wait: 120s  ·  Output: full');
+    expect(frame).toContain('In: /project  ·  Wait: 120s');
     expect(frame).toMatch(/Review required for this command\s*\n\s*\n\s*Command/);
-    expect(frame).toMatch(/Output: full\s*\n\s*\n\s*Likely effect/);
+    expect(frame).toMatch(/Wait: 120s\s*\n\s*\n\s*Likely effect/);
     expect(frame.indexOf(request.command)).toBeLessThan(frame.indexOf('Likely effect'));
     expect(frame.indexOf('Likely effect')).toBeLessThan(frame.indexOf('Allow'));
     expect(frame).not.toContain('May make changes');

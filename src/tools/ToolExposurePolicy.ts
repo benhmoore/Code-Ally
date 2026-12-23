@@ -162,6 +162,8 @@ export function selectExposedTools(input: ToolExposureInput): ToolExposureResult
   return { exposed, deferred, exposedTokens: used };
 }
 
+const catalogueEntry = (tool: DeferredToolInfo): string => `- ${tool.name}: ${tool.summary}`;
+
 /**
  * Compact advertisement of the deferred surface. The model needs to know these
  * tools exist and how to obtain them; without this it cannot know what it is
@@ -171,7 +173,7 @@ export function renderDeferredToolCatalogue(deferred: readonly DeferredToolInfo[
   if (deferred.length === 0) return '';
   const listed = deferred.slice(0, MAX_CATALOGUE_ENTRIES);
   const omitted = deferred.length - listed.length;
-  const lines = listed.map(tool => `- ${tool.name}: ${tool.summary}`);
+  const lines = listed.map(catalogueEntry);
   if (omitted > 0) lines.push(`- ...and ${omitted} more (search by keyword to find them)`);
   return [
     'These tools exist but their full definitions are not loaded, to keep the context window free for your work.',
@@ -181,11 +183,26 @@ export function renderDeferredToolCatalogue(deferred: readonly DeferredToolInfo[
   ].join('\n');
 }
 
-/** Append only when the current catalogue has not already been published. */
-export function deferredToolCatalogueMessage(messages: readonly Message[], catalogue: string): Message | undefined {
-  if (!catalogue || messages.some(message => message.metadata?.deferredToolCatalogue
-    && message.content.includes(catalogue))) return undefined;
-  const reminder = createSystemReminder(catalogue, true);
+/**
+ * What to append so the conversation advertises every deferred tool once. The
+ * first message is the full catalogue; later ones name only tools it lacked. An
+ * entry for a tool that has since been loaded is harmless and stays.
+ */
+export function deferredToolCatalogueMessage(
+  messages: readonly Message[],
+  deferred: readonly DeferredToolInfo[],
+): Message | undefined {
+  const published = messages.filter(message => message.metadata?.deferredToolCatalogue);
+  const added = published.length === 0 ? [] : deferred
+    .slice(0, MAX_CATALOGUE_ENTRIES)
+    .filter(tool => !published.some(message => message.content.includes(`\n- ${tool.name}: `)));
+  const text = published.length === 0
+    ? renderDeferredToolCatalogue(deferred)
+    : added.length > 0
+      ? [`Also available on demand through ${TOOL_SEARCH_TOOL_NAME}:`, ...added.map(catalogueEntry)].join('\n')
+      : '';
+  if (!text) return undefined;
+  const reminder = createSystemReminder(text, true);
   reminder.metadata = { ...reminder.metadata, deferredToolCatalogue: true };
   return reminder;
 }

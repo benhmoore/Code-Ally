@@ -280,6 +280,16 @@ export class TokenManager {
     return this.overheadTokens;
   }
 
+  /**
+   * Estimated size of a whole request: messages, tool schemas and any other
+   * fixed cost, corrected by calibration. The correction can be negative, so a
+   * request smaller than the learned gap is clamped rather than reported as a
+   * negative size.
+   */
+  estimateRequestTokens(messages: readonly Message[], fixedTokens = 0): number {
+    return this.effective(this.estimateMessagesTokens(messages) + fixedTokens);
+  }
+
   hasReplayedReasoning(messages: readonly Message[]): boolean {
     return messages.some(message => !!this.replayedReasoningText(message));
   }

@@ -191,8 +191,9 @@ describe('BashTool', () => {
     });
 
     it('defaults to plain output and provides rg even without a system copy', async () => {
-      const result = await bashTool.execute({ command: 'echo "$NO_COLOR:$FORCE_COLOR" && rg --version' });
-      expect(result.content).toContain('1:0');
+      const result = await bashTool.execute({ command: 'echo "$NO_COLOR:${FORCE_COLOR-unset}" && rg --version' });
+      // Setting FORCE_COLOR to anything, 0 included, turns colour on in Python's rich.
+      expect(result.content).toContain('1:unset');
       expect(result.content).toContain('ripgrep');
     });
 

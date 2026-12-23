@@ -18,6 +18,11 @@ export class KillShellTool extends BaseTool {
   readonly capabilities = [ToolCapability.ProcessControl] as const;
   readonly hideOutput = false;
 
+  override controlsOwnWork(args: Record<string, any>, agentId: string): boolean {
+    const owner = ServiceRegistry.getInstance().get('bash_process_manager')?.getProcess(args.shell_id)?.ownerId;
+    return owner === agentId;
+  }
+
   constructor(activityStream: ActivityStream) {
     super(activityStream);
   }

@@ -97,6 +97,23 @@ export abstract class BaseTool {
     return this.capabilities;
   }
 
+  /**
+   * Tools the model needs to act on the handle this result returned, such as
+   * reading or stopping a background process. Their schemas are loaded with the
+   * result, so using what was just created does not cost a discovery round trip.
+   */
+  companionTools(_result: ToolResult): readonly string[] {
+    return [];
+  }
+
+  /**
+   * Whether this invocation only stops work that the calling agent started.
+   * Decided from the owning service's records, never from the arguments alone.
+   */
+  controlsOwnWork(_args: Record<string, any>, _agentId: string): boolean {
+    return false;
+  }
+
   /** Recovery contract used by the durable run journal. */
   effectFor(args: Record<string, any>): 'read_only' | 'idempotent' | 'non_idempotent' | 'reconcilable' {
     const capabilities = this.capabilitiesFor(args);

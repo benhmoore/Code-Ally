@@ -73,7 +73,7 @@ describe('shell lifecycle', () => {
     const events: unknown[] = [];
     stream.subscribe('background_process_exit' as any, event => events.push(event));
     const controller = new AbortController();
-    const waiting = new BashTool(stream)['executeCommand']('long command', process.cwd(), 1000, 'full', controller.signal);
+    const waiting = new BashTool(stream)['executeCommand']('long command', process.cwd(), 1000, controller.signal);
     child.stdout!.emit('data', Buffer.from('before detach\n'));
     child.emit('spawn');
     await Promise.resolve();
@@ -107,7 +107,7 @@ describe('shell lifecycle', () => {
     vi.spyOn(bashProcess, 'spawnBashCommand').mockReturnValue(child);
     const manager = new BashProcessManager();
     vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(name => name === 'bash_process_manager' ? manager as never : null);
-    const waiting = new BashTool(new ActivityStream())['executeCommand']('echo example', process.cwd(), Infinity, 'full', undefined, undefined, true);
+    const waiting = new BashTool(new ActivityStream())['executeCommand']('echo example', process.cwd(), Infinity, undefined, undefined, true);
     expect(manager.listProcesses()).toEqual([]);
     child.emit('spawn');
     expect((await waiting).success).toBe(true);
@@ -127,7 +127,7 @@ describe('shell lifecycle', () => {
     const manager = new BashProcessManager();
     vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(name => name === 'bash_process_manager' ? manager as never : null);
     let settled = false;
-    const waiting = new BashTool(new ActivityStream())['executeCommand']('echo example', process.cwd(), Infinity, 'full', undefined, undefined, true)
+    const waiting = new BashTool(new ActivityStream())['executeCommand']('echo example', process.cwd(), Infinity, undefined, undefined, true)
       .then(result => { settled = true; return result; });
     child.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }));
     await Promise.resolve();
@@ -142,7 +142,7 @@ describe('shell lifecycle', () => {
   it('handles a real background launch with a nonexistent working directory', async () => {
     const manager = new BashProcessManager();
     vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(name => name === 'bash_process_manager' ? manager as never : null);
-    const result = await new BashTool(new ActivityStream())['executeCommand']('printf ok', path.join(tmpdir(), `ally-missing-${randomUUID()}`), Infinity, 'full', undefined, undefined, true);
+    const result = await new BashTool(new ActivityStream())['executeCommand']('printf ok', path.join(tmpdir(), `ally-missing-${randomUUID()}`), Infinity, undefined, undefined, true);
     expect(result.success).toBe(false);
     expect(result.error_type).toBe('system_error');
     expect(manager.listProcesses()).toEqual([]);
@@ -157,7 +157,7 @@ describe('shell lifecycle', () => {
     vi.spyOn(ServiceRegistry.getInstance(), 'get').mockImplementation(name => name === 'bash_process_manager' ? manager as never : null);
     const tool = new BashTool(new ActivityStream());
     let settled = false;
-    const waiting = tool['executeCommand']('echo example', process.cwd(), Infinity, 'full', undefined, undefined, true)
+    const waiting = tool['executeCommand']('echo example', process.cwd(), Infinity, undefined, undefined, true)
       .then(result => { settled = true; return result; });
     child.emit('spawn');
     await vi.advanceTimersByTimeAsync(3000);
@@ -178,7 +178,7 @@ describe('shell lifecycle', () => {
     const controller = new AbortController();
     const tool = new BashTool(new ActivityStream());
     let settled = false;
-    const waiting = tool['executeCommand']('echo example', process.cwd(), Infinity, 'full', controller.signal)
+    const waiting = tool['executeCommand']('echo example', process.cwd(), Infinity, controller.signal)
       .then(result => { settled = true; return result; });
     controller.abort();
     await vi.advanceTimersByTimeAsync(3000);

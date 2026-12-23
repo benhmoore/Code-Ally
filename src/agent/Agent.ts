@@ -35,7 +35,7 @@ import {
 import { ToolManager } from '../tools/ToolManager.js';
 import { ConversationOperationQueue } from './ConversationOperationQueue.js';
 import { requestOutputLimit, toolSchemaBudget } from './context/ContextBudget.js';
-import { deferredToolCatalogueMessage, renderDeferredToolCatalogue } from '../tools/ToolExposurePolicy.js';
+import { deferredToolCatalogueMessage, type DeferredToolInfo } from '../tools/ToolExposurePolicy.js';
 import { DURABLE_OBJECTIVE_TOOLS, selectRuntimeToolSurface, needsTemporalContext } from '../tools/runtimeToolSelection.js';
 import { ToolSurfaceStabilizer, earlySurfaceTools } from '../tools/ToolSurfaceStabilizer.js';
 import { resolvePromptStabilityMode } from '../config/promptStability.js';
@@ -294,7 +294,7 @@ export class Agent {
   private nativeCompactionPending = false;
   private lastRequestFunctions: FunctionDefinition[] = [];
   /** Advertisement of tools whose schemas were withheld from the last request. */
-  private deferredToolCatalogue = '';
+  private deferredTools: readonly DeferredToolInfo[] = [];
   private readonly toolSurfaceStabilizer = new ToolSurfaceStabilizer();
   private readonly systemPromptLatch = new SystemPromptLatch();
   private readonly repositoryTracker = new RepositoryTracker();
@@ -1776,7 +1776,7 @@ export class Agent {
     ServiceRegistry.getInstance().get('tool_activation_registry')
       ?.setAvailable(this.instanceId, () => this.selectRequestTools().eligible);
     const functions = exposure.exposed;
-    this.deferredToolCatalogue = renderDeferredToolCatalogue(exposure.deferred);
+    this.deferredTools = exposure.deferred;
     this.lastRequestFunctions = [...functions];
 
     // Generate or regenerate system prompt with current context (todos, etc.) before each LLM call
@@ -1953,9 +1953,8 @@ export class Agent {
         attachDeferredResults(this.conversationManager.getMessages(), providerState)
       );
       let sentMessages = requestMessages();
-      const estimatedRequestTokens = this.tokenManager.estimateMessagesTokens(sentMessages)
-        + this.tokenManager.estimateTokens(JSON.stringify(functions))
-        + this.tokenManager.getCalibrationOverhead();
+      const schemaTokens = this.tokenManager.estimateTokens(JSON.stringify(functions));
+      const estimatedRequestTokens = this.tokenManager.estimateRequestTokens(sentMessages, schemaTokens);
       let dynamicMaxTokens = requestOutputLimit(
         this.tokenManager.getContextSize(), estimatedRequestTokens, this.appConfig.max_tokens,
       );
@@ -1975,9 +1974,7 @@ export class Agent {
         sentMessages = requestMessages();
         dynamicMaxTokens = requestOutputLimit(
           this.tokenManager.getContextSize(),
-          this.tokenManager.estimateMessagesTokens(sentMessages)
-            + this.tokenManager.estimateTokens(JSON.stringify(functions))
-            + this.tokenManager.getCalibrationOverhead(),
+          this.tokenManager.estimateRequestTokens(sentMessages, schemaTokens),
           this.appConfig.max_tokens,
         );
       }
@@ -2152,26 +2149,7 @@ export class Agent {
       const cause = this.interruptionManager.getCause();
       if (cause?.kind === 'user_interjection') {
         // Preserve partial response if we have content
-        if (response.content || response.tool_calls) {
-          this.conversationManager.addMessage({
-            role: 'assistant',
-            content: response.content || '',
-            tool_calls: response.tool_calls?.map(tc => ({
-              id: tc.id,
-              type: 'function' as const,
-              function: {
-                name: tc.function.name,
-                arguments: tc.function.arguments,
-              },
-            })),
-            thinking: response.thinking,
-            timestamp: Date.now(),
-            metadata: {
-              partial: true,
-              agentName: this.agentName,
-            },
-          });
-        }
+        this.recordPartialResponse(response, response.tool_calls);
 
         this.prepareInterjectionContinuation();
 
@@ -2206,6 +2184,9 @@ export class Agent {
 
         // Regular cancel - mark as interrupted for next request
         logger.debug('[AGENT]', this.instanceId, 'Returning USER_FACING_INTERRUPTION (regular cancel after timeout)');
+        // What the user already read stays in the conversation. Its tool calls
+        // never ran and nothing will answer them, so they are left out.
+        this.recordPartialResponse(response);
         this.interruptionManager.markRequestAsInterrupted();
 
         this.emitAgentEnd(true, cause?.kind);
@@ -2789,15 +2770,15 @@ export class Agent {
    * re-prefill per edit. Append-only requests cache near-perfectly, so the
    * catalogue is appended durably and never stripped.
    *
-   * When the catalogue changes (a deferred tool was loaded), a fresh copy is
-   * appended and any older copy is left in place — removing it would be
-   * another mid-sequence edit. A stale entry is harmless: loading an
-   * already-loaded tool is a no-op. Compaction folds old copies into the
+   * When tools become deferred later, only those are appended. Entries for
+   * tools since loaded are left in place: removing one would be another
+   * mid-sequence edit, and loading an already-loaded tool is a no-op.
+   * Compaction folds old copies into the
    * checkpoint; the scan below then re-emits on the next turn, which costs
    * nothing extra since compaction turns re-prefill the window anyway.
    */
   private ensureDeferredToolCatalogueMessage(): void {
-    const reminder = deferredToolCatalogueMessage(this.conversationManager.getMessages(), this.deferredToolCatalogue);
+    const reminder = deferredToolCatalogueMessage(this.conversationManager.getMessages(), this.deferredTools);
     if (reminder) this.conversationManager.addMessage(reminder);
   }
 
@@ -3035,6 +3016,23 @@ export class Agent {
     } finally {
       if (watchdogWasActive) this.resumeActivityMonitoring(completed);
     }
+  }
+
+  /** Keep what an interrupted response had already said. */
+  private recordPartialResponse(response: LLMResponse, toolCalls?: LLMResponse['tool_calls']): void {
+    if (!response.content?.trim() && !toolCalls?.length) return;
+    this.conversationManager.addMessage({
+      role: 'assistant',
+      content: response.content || '',
+      tool_calls: toolCalls?.map(tc => ({
+        id: tc.id,
+        type: 'function' as const,
+        function: { name: tc.function.name, arguments: tc.function.arguments },
+      })),
+      thinking: response.thinking,
+      timestamp: Date.now(),
+      metadata: { partial: true, agentName: this.agentName },
+    });
   }
 
   /**

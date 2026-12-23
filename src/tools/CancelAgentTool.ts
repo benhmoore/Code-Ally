@@ -21,6 +21,11 @@ export class CancelAgentTool extends BaseTool {
   readonly capabilities = [ToolCapability.ProcessControl] as const;
   readonly hideOutput = false;
 
+  override controlsOwnWork(args: Record<string, any>, agentId: string): boolean {
+    const owner = ServiceRegistry.getInstance().get('background_agent_manager')?.findTask(args.agent_id)?.ownerId;
+    return owner === agentId;
+  }
+
   constructor(activityStream: ActivityStream) {
     super(activityStream);
   }
@@ -66,12 +71,12 @@ export class CancelAgentTool extends BaseTool {
       );
     }
 
-    const task = manager.getTask(agentId);
+    const task = manager.findTask(agentId);
     if (!task) {
       return this.formatErrorResponse(
         `Background agent ${agentId} not found`,
         'user_error',
-        'Check agent ids in system reminders. It may have already finished.'
+        `Running agents: ${manager.listTasks().filter(item => item.status === 'running').map(item => item.id).join(', ') || 'none'}. It may have already finished.`
       );
     }
 
@@ -84,7 +89,7 @@ export class CancelAgentTool extends BaseTool {
     }
 
     const elapsed = formatDuration(Date.now() - task.startTime);
-    manager.cancelTask(agentId);
+    manager.cancelTask(task.id);
 
     // The model keeps the agent id (to correlate with its earlier delegation);
     // the user sees the agent type instead of the internal id.

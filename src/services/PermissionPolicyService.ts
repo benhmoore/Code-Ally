@@ -193,7 +193,7 @@ export class PermissionPolicyService {
             ? answer.effect === 'may_change_state'
               ? 'The reviewer flagged possible changes to files or system state.'
               : 'The reviewer could not confirm this command is authorized by the task.'
-            : answer.summary;
+            : 'The reviewer could not confirm this edit is authorized by the task. Proposed: ' + answer.summary;
       return finish(
         shadow ? 'ask' : answer.decision,
         shadow ? `Shadow recommendation: ${answer.decision}. ${reason}` : reason,

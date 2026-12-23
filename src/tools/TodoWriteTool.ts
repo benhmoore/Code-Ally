@@ -209,43 +209,18 @@ export class TodoWriteTool extends BaseTool {
     // Auto-save to session
     await autoSaveTodos(todoItems);
 
-    // Build response message
-    const pendingCount = todoItems.filter(t => t.status === 'pending').length;
-    const inProgressCount = todoItems.filter(t => t.status === 'in_progress').length;
-    const completedCount = todoItems.filter(t => t.status === 'completed').length;
-    const totalCount = todoItems.length;
-    const incompleteCount = pendingCount + inProgressCount;
-
-    let message = `Set ${totalCount} todo(s): ${pendingCount} pending, ${inProgressCount} in progress, ${completedCount} completed.`;
-
-    if (incompleteCount === 0 && totalCount > 0) {
-      message +=
-        '\n\n✓ All todos completed! Next steps:\n  1. Add more todos if there\'s more work, OR\n  2. End your turn and respond to the user';
-    } else if (incompleteCount > 0) {
-      if (inProgressCount) {
-        const active = todoItems.filter(todo => todo.status === 'in_progress');
-        message += `\n\n→ Currently working on: ${active.map(todo => JSON.stringify(todo.task)).join(', ')}`;
-      } else {
-        const nextTodo = todoManager.getNextPendingTodo();
-        if (nextTodo) {
-          message += `\n\n→ Next task: "${nextTodo.task}"`;
-        }
-      }
-    }
-
-    // Include current todos summary
-    const todoSummary = todoManager.generateActiveContext();
-    if (todoSummary) {
-      message += `\n\n${todoSummary}`;
-    }
-
+    // The list itself is already in the model's per-turn context, so the
+    // result only confirms the change and points at what comes next.
+    const count = (status: TodoStatus) => todoItems.filter(todo => todo.status === status).length;
+    const incomplete = todoItems.length - count('completed');
+    const next = todoManager.getNextPendingTodo();
     return this.formatSuccessResponse({
-      content: message,
-      total_count: totalCount,
-      pending_count: pendingCount,
-      in_progress_count: inProgressCount,
-      completed_count: completedCount,
-      incomplete_count: incompleteCount,
+      content: [
+        `Todos updated: ${count('in_progress')} in progress, ${count('pending')} pending, ${count('completed')} completed.`,
+        incomplete === 0
+          ? 'All are complete. Add more if work remains; otherwise give the user your final answer.'
+          : count('in_progress') === 0 && next ? `Next: ${next.task}` : '',
+      ].filter(Boolean).join(' '),
     });
   }
 

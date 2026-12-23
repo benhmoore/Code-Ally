@@ -90,6 +90,12 @@ function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+const COMPLETION_EVENTS: ReadonlySet<ActivityEventType> = new Set([
+  ActivityEventType.AGENT_BACKGROUND_COMPLETE,
+  ActivityEventType.BACKGROUND_PROCESS_EXIT,
+  ActivityEventType.BACKGROUND_TASK_COMPLETE,
+]);
+
 function shellStatus(process: ProcessInfo): BackgroundTaskStatus {
   if (process.status !== 'exited') return 'running';
   if (process.exitSignal || process.terminationSignal) return 'cancelled';
@@ -231,25 +237,63 @@ export class BackgroundTaskRegistry {
   }
 
   /**
+   * Wait for tasks and take delivery of whatever settled. Each result reaches
+   * its owner once: while the wait is on, its agents do not report on their
+   * own, and anything still running afterwards reports as usual.
+   *
+   * 'all' means the caller's own work. A delegated agent is itself a task here
+   * and must not wait for its own completion or collect a sibling's report.
+   */
+  async join(
+    target: string[] | 'all',
+    opts: { timeoutMs: number; pollMs?: number; signal?: AbortSignal; ownerId?: string },
+  ): Promise<BackgroundTask[]> {
+    const ids = target === 'all'
+      ? this.list()
+        .filter(task => task.ownerId === undefined || opts.ownerId === undefined || task.ownerId === opts.ownerId)
+        .filter(task => task.status === 'running' || task.resultPending)
+        .map(task => task.id)
+      : [...new Set(target.map(id => this.agentManager.findTask(id)?.id ?? id))];
+    const release = this.agentManager.claimDelivery(ids);
+    try {
+      const tasks = await this.waitFor(ids, opts);
+      this.acknowledgeResults(tasks);
+      return tasks;
+    } finally {
+      release();
+    }
+  }
+
+  /** Resolve on the next completion anywhere in the session, or after `ms`. */
+  private async nextCompletion(ms: number, signal?: AbortSignal): Promise<void> {
+    const completed = new AbortController();
+    const stop = this.activityStream.observeTree(event => {
+      if (COMPLETION_EVENTS.has(event.type)) completed.abort();
+    });
+    try {
+      await abortableDelay(ms, signal ? AbortSignal.any([signal, completed.signal]) : completed.signal);
+    } finally {
+      stop();
+    }
+  }
+
+  /**
    * Block until the target tasks settle (status !== 'running'), the timeout
-   * elapses, or the abort signal fires. Uniform across kinds via status polling.
+   * elapses, or the abort signal fires. Uniform across kinds: completion events
+   * prompt a status check, and a slow poll covers changes that emit none.
    *
    * @returns the final BackgroundTask views for the targets
    */
   async waitFor(
-    target: string[] | 'all',
+    ids: readonly string[],
     opts: { timeoutMs: number; pollMs?: number; signal?: AbortSignal },
   ): Promise<BackgroundTask[]> {
-    // Completion events wake the UI immediately; this low-frequency fallback
+    // Completion events end the wait immediately; this low-frequency fallback
     // covers adapters whose state changes without an event while avoiding
     // hundreds of thousands of polls during multi-day waits.
     const pollMs = opts.pollMs ?? 5000;
     // Duration budgets use a monotonic clock; wall time is only for timestamps.
     const deadline = performance.now() + opts.timeoutMs;
-
-    const ids = [...new Set(target === 'all'
-      ? this.list().filter(t => t.status === 'running' || t.resultPending).map(t => t.id)
-      : target)];
     while (true) {
       const tasks: BackgroundTask[] = [];
       const missing: string[] = [];
@@ -264,7 +308,7 @@ export class BackgroundTaskRegistry {
       if (tasks.every(task => task.status !== 'running') || performance.now() >= deadline || opts.signal?.aborted) {
         return tasks.map(task => this.withOutput(task));
       }
-      await abortableDelay(Math.min(pollMs, Math.max(1, deadline - performance.now())), opts.signal);
+      await this.nextCompletion(Math.min(pollMs, Math.max(1, deadline - performance.now())), opts.signal);
     }
   }
 

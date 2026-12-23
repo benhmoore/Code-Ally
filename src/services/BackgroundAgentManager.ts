@@ -44,6 +44,8 @@ export interface BackgroundAgentTask {
   deliveryPending?: boolean;
   /** Agent instance that owns completion delivery. */
   ownerId?: string;
+  /** Persistent address of the agent doing this run; it outlives the run. */
+  agentAddress?: string;
   contextGeneration?: number;
   /** Current lifecycle status */
   status: BackgroundAgentStatus;
@@ -85,6 +87,8 @@ export interface BackgroundAgentTask {
 export class BackgroundAgentManager {
   private readonly tasks: Map<string, BackgroundAgentTask> = new Map();
   private readonly maxConcurrent: number;
+  /** Runs a caller is waiting on directly, and when that wait lets go of them. */
+  private readonly claims = new Map<string, { holders: number; released: Promise<void>; release: () => void }>();
   private shutdownPromise?: Promise<void>;
 
   constructor(maxConcurrent: number = BACKGROUND_AGENT.MAX_CONCURRENT) {
@@ -173,6 +177,51 @@ export class BackgroundAgentManager {
     return this.tasks.get(id);
   }
 
+  /**
+   * Find a run by its own id or by the address of the agent doing it. An agent
+   * has one address and may have had several runs; the current one is meant.
+   */
+  findTask(reference: string): BackgroundAgentTask | undefined {
+    const direct = this.tasks.get(reference);
+    if (direct) return direct;
+    const runs = this.listTasks().filter(task => task.agentAddress === reference);
+    return runs.find(task => task.status === 'running') ?? runs.at(-1);
+  }
+
+  /**
+   * Hold back automatic delivery of these runs while a caller waits for them.
+   * The holder takes the results itself or, on release, leaves whatever it did
+   * not take to be delivered in the usual way.
+   */
+  claimDelivery(ids: readonly string[]): () => void {
+    for (const id of ids) {
+      const existing = this.claims.get(id);
+      if (existing) {
+        existing.holders++;
+        continue;
+      }
+      let release!: () => void;
+      const released = new Promise<void>(resolve => { release = resolve; });
+      this.claims.set(id, { holders: 1, released, release });
+    }
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      for (const id of ids) {
+        const claim = this.claims.get(id);
+        if (!claim || --claim.holders > 0) continue;
+        this.claims.delete(id);
+        claim.release();
+      }
+    };
+  }
+
+  /** Settles when no caller is waiting on this run; undefined when none is. */
+  deliveryReleased(id: string): Promise<void> | undefined {
+    return this.claims.get(id)?.released;
+  }
+
   listTasks(): BackgroundAgentTask[] {
     return Array.from(this.tasks.values());
   }
@@ -240,7 +289,7 @@ export class BackgroundAgentManager {
   drainCompletedResults(ownerId?: string): BackgroundAgentTask[] {
     const drained: BackgroundAgentTask[] = [];
     for (const task of this.tasks.values()) {
-      if (!task.deliveryPending && !task.consumed && task.status !== 'running' && (ownerId === undefined || task.ownerId === ownerId)) {
+      if (!this.claims.has(task.id) && !task.deliveryPending && !task.consumed && task.status !== 'running' && (ownerId === undefined || task.ownerId === ownerId)) {
         task.consumed = true;
         drained.push(task);
       }

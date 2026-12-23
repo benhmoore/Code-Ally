@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { requestOutputLimit } from '../context/ContextBudget.js';
 import { TokenManager } from '../TokenManager.js';
 import { Message } from '../../types/index.js';
 
@@ -319,6 +320,15 @@ describe('TokenManager', () => {
       tokenManager.calibrate(estimated, 1); // huge over-estimate
       expect(tokenManager.getCurrentTokenCount()).toBeGreaterThanOrEqual(0);
       expect(tokenManager.getRemainingTokens()).toBeGreaterThanOrEqual(0);
+    });
+
+    it('estimates a request smaller than a negative gap as empty, not as a negative size', () => {
+      tokenManager.calibrate(20_000, 5_000);
+      tokenManager.resetContextTracking([message]);
+      expect(tokenManager.getCalibrationOverhead()).toBe(-15_000);
+      const estimated = tokenManager.estimateRequestTokens([message], 100);
+      expect(estimated).toBe(0);
+      expect(() => requestOutputLimit(32_768, estimated, 2_048)).not.toThrow();
     });
 
     it('is cleared by reset()', () => {

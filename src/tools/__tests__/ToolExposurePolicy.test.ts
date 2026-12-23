@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CORE_TOOL_NAMES,
   TOOL_SEARCH_TOOL_NAME,
+  deferredToolCatalogueMessage,
   renderDeferredToolCatalogue,
   selectExposedTools,
 } from '@tools/ToolExposurePolicy.js';
@@ -152,6 +153,28 @@ describe('selectExposedTools', () => {
     });
 
     expect(result.deferred).toEqual([]);
+  });
+});
+
+describe('deferredToolCatalogueMessage', () => {
+  const memory = { name: 'memory', summary: 'Save a fact' };
+  const watch = { name: 'watch', summary: 'Watch a condition' };
+  const tree = { name: 'tree', summary: 'Show a tree' };
+
+  it('advertises each tool once, however the deferred set changes', () => {
+    const first = deferredToolCatalogueMessage([], [memory, watch])!;
+    expect(first.content).toContain('- memory: Save a fact');
+    expect(deferredToolCatalogueMessage([first], [memory])).toBeUndefined();
+    expect(deferredToolCatalogueMessage([first], [watch, memory])).toBeUndefined();
+
+    const second = deferredToolCatalogueMessage([first], [memory, watch, tree])!;
+    expect(second.content).toContain('- tree: Show a tree');
+    expect(second.content).not.toContain('- memory:');
+    expect(deferredToolCatalogueMessage([first, second], [memory, watch, tree])).toBeUndefined();
+  });
+
+  it('publishes in full again once the earlier copy has been compacted away', () => {
+    expect(deferredToolCatalogueMessage([{ role: 'user', content: 'checkpoint' }], [memory])!.content).toContain('select:memory');
   });
 });
 

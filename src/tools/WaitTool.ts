@@ -104,7 +104,8 @@ Returns results inline once they finish (or partial state on timeout).`;
     let results: BackgroundTask[];
     const signal = executionContext?.turnInterruptionSignal ?? this.currentAbortSignal;
     try {
-      results = await taskRegistry.waitFor(target, {
+      results = await taskRegistry.join(target, {
+        ownerId: executionContext?.agentId,
         timeoutMs: timeoutSeconds * 1000,
         // An interjection should release this passive join, not terminate the
         // background task. Other tools continue to observe only their hard-cancel
@@ -113,10 +114,10 @@ Returns results inline once they finish (or partial state on timeout).`;
       });
     } catch (error) {
       if (!(error instanceof MissingBackgroundTasksError)) throw error;
+      const known = taskRegistry.list().map(task => `${task.id} [${task.status}]`);
       return this.formatErrorResponse(error.message, 'user_error',
-        'Completion has not been established for every requested task. Inspect the task IDs and existing work before deciding whether to restart anything.');
+        `Completion has not been established for every requested task. Known tasks: ${known.join(', ') || 'none'}. Do not restart work without checking what it already did.`);
     }
-    taskRegistry.acknowledgeResults(results);
 
     const interruptedBy = [signal, this.currentAbortSignal].find(candidate => candidate?.aborted);
     // Name what released the join (a new user message, a cancel, a watchdog) so

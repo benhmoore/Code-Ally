@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TrustManager, PermissionChoice, permissionSignature } from '../TrustManager.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { ActivityEventType } from '../../types/index.js';
-import { PermissionDeniedError, PermissionPendingError } from '../../security/PathSecurity.js';
+import { PermissionDeniedError, PermissionInterruptedError, PermissionPendingError, permissionErrorType } from '../../security/PathSecurity.js';
 import { API_TIMEOUTS } from '../../config/constants.js';
 
 const ARGS = { command: 'echo hi' };
@@ -44,6 +44,19 @@ describe('TrustManager soft permission timeout', () => {
     expect(error).not.toBeInstanceOf(PermissionDeniedError);
     expect(dismissed).toEqual([]);
     expect(phases).toEqual(['reconsidering']);
+  });
+
+  it('reports an interrupted request as interrupted, and a refusal as denied', async () => {
+    const turn = new AbortController();
+    const abandoned = tm.checkPermission('bash', ARGS, PATH, { requiresConfirmation: true, workspaceRoot: '/', signal: turn.signal }).catch(e => e);
+    turn.abort();
+    const interrupted = await abandoned;
+    expect(interrupted).toBeInstanceOf(PermissionInterruptedError);
+    expect(permissionErrorType(interrupted)).toBe('interrupted');
+
+    const refused = ask().catch(e => e);
+    answer(requests.at(-1)!, PermissionChoice.DENY);
+    expect(permissionErrorType(await refused)).toBe('permission_denied');
   });
 
   it('tells the model why the prompt was raised', async () => {

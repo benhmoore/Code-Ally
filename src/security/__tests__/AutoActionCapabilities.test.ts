@@ -51,6 +51,18 @@ it.each([C.Network, C.RemoteEffect, C.ShellExec, C.ProcessControl, C.FsWrite])(
   }
 );
 
+it.each([
+  { capabilities: [C.ProcessControl], ownWork: true, kind: 'allow' },
+  { capabilities: [C.ProcessControl], ownWork: false, kind: 'ask' },
+  { capabilities: [C.ProcessControl, C.ShellExec], ownWork: true, kind: 'ask' },
+])('decides process control by who owns the work: $capabilities own=$ownWork', async ({ capabilities, ownWork, kind }) => {
+  const decision = await classifyAutoAction({
+    toolName: 'kill-shell', args: { shell_id: 'shell-1', ownWork: true }, workspaceRoot: root,
+    toolMetadata: { capabilities, localPaths: [], ownWork },
+  });
+  expect(decision.kind).toBe(kind);
+});
+
 it('does not trust the name of a web reader or a model-supplied marker', async () => {
   const decision = await classifyAutoAction({
     toolName: 'web-search',

@@ -414,6 +414,24 @@ describe('Agent - Interruption Handling', () => {
       expect(agent.isProcessing()).toBe(false);
     });
 
+    it('keeps the part of a reply the user had read when they stop it, without its unrun calls', async () => {
+      mockModelClient.send = vi.fn(async (_messages: Message[], options: any): Promise<LLMResponse> => {
+        await new Promise<void>(resolve => options.signal.addEventListener('abort', () => resolve(), { once: true }));
+        return {
+          content: 'The cause is the cache', interrupted: true,
+          tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'read', arguments: {} } }],
+        };
+      });
+      const result = agent.sendMessage('Why?');
+      await vi.waitFor(() => expect(mockModelClient.send).toHaveBeenCalledOnce());
+      agent.interrupt({ kind: 'user_cancel' });
+      await result;
+
+      const reply = agent.getMessages().find(message => message.role === 'assistant');
+      expect(reply).toMatchObject({ content: 'The cause is the cache', metadata: { partial: true } });
+      expect(reply?.tool_calls).toBeUndefined();
+    });
+
     it('pauses the generation watchdog while a tool batch is running', async () => {
       let finishTools!: (results: any[]) => void;
       const toolGate = new Promise<any[]>(resolve => { finishTools = resolve; });

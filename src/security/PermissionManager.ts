@@ -71,6 +71,7 @@ export class PermissionManager {
         capabilities: [...tool.capabilitiesFor(args)],
         ...(tool instanceof WebSearchTool || tool instanceof WebFetchTool ? { webReader: tool.name } : {}),
         localPaths: collectLocalPaths(args, tool.getFunctionDefinition().function.parameters),
+        ...(context?.agentId && tool.controlsOwnWork(args, context.agentId) ? { ownWork: true } : {}),
       },
     });
   }

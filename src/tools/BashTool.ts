@@ -123,6 +123,10 @@ export class BashTool extends BaseTool {
 - For a server or watcher, set run_in_background=true and leave shell background operators such as & out of the command; the tool owns the process lifecycle.
 - If apply-patch fails, re-read the exact target and retry with a smaller bounded edit. Never delete and recreate a file to bypass patch validation.`;
   readonly capabilities = [ToolCapability.ShellExec] as const;
+  override companionTools(result: ToolResult): readonly string[] {
+    return result.shell_id ? ['bash-output', 'kill-shell'] : [];
+  }
+
   getShellCommand(args: Record<string, any>): string | null {
     return typeof args.command === 'string' ? args.command : null;
   }
@@ -241,11 +245,6 @@ export class BashTool extends BaseTool {
               type: 'integer',
               description: `Foreground wait in seconds (default ${defaultTimeoutSeconds}, max ${TIMEOUT_LIMITS.MAX / 1000}, -1 disables). On expiry the same command continues supervised in the background.`,
             },
-            output_mode: {
-              type: 'string',
-              enum: ['full', 'last_line', 'exit_code_only'],
-              description: 'Returned output (default: full).',
-            },
             working_dir: {
               type: 'string',
               format: 'local-path',
@@ -275,17 +274,7 @@ export class BashTool extends BaseTool {
     const runInBackground = args.run_in_background === true;
     const blocksCompletion = runInBackground && args.blocks_completion === true;
     const timeout = runInBackground ? Infinity : this.validateTimeout(args.timeout);
-    const outputMode = (args.output_mode as string) || 'full';
     const workingDir = (args.working_dir as string) || process.cwd();
-
-    // Validate output_mode parameter
-    if (!['full', 'last_line', 'exit_code_only'].includes(outputMode)) {
-      return this.formatErrorResponse(
-        `Invalid output_mode: ${outputMode}`,
-        'validation_error',
-        'Valid values are: "full", "last_line", "exit_code_only"'
-      );
-    }
 
     if (!command) {
       return this.formatErrorResponse(
@@ -312,11 +301,11 @@ export class BashTool extends BaseTool {
 
     // Branch on execution mode
     if (runInBackground) {
-      return this.executeCommand(command, workingDir, Infinity, outputMode, this.currentAbortSignal, readPlan, true, blocksCompletion);
+      return this.executeCommand(command, workingDir, Infinity, this.currentAbortSignal, readPlan, true, blocksCompletion);
     } else {
       // Existing foreground execution
       try {
-        const result = await this.executeCommand(command, workingDir, timeout, outputMode, this.currentAbortSignal, readPlan);
+        const result = await this.executeCommand(command, workingDir, timeout, this.currentAbortSignal, readPlan);
         return result;
       } catch (error) {
         return this.formatErrorResponse(
@@ -338,8 +327,8 @@ export class BashTool extends BaseTool {
     return {
       ...safeShellEnvironment(),
       CI: '1',
+      // Not FORCE_COLOR=0: Python's rich, and so pip, reads any value as "on".
       NO_COLOR: '1',
-      FORCE_COLOR: '0',
       GIT_TERMINAL_PROMPT: '0',
       GCM_INTERACTIVE: 'Never',
       SSH_ASKPASS_REQUIRE: 'never',
@@ -404,7 +393,6 @@ export class BashTool extends BaseTool {
     command: string,
     workingDir: string,
     timeout: number,
-    outputMode: string = 'full',
     abortSignal?: AbortSignal,
     readPlan?: ReadCommandPlan,
     initiallyBackground = false,
@@ -627,20 +615,11 @@ export class BashTool extends BaseTool {
             )
           );
         } else {
-          // Success - format output based on mode
-          let content = stdout;
-          if (outputMode === 'last_line') {
-            const lines = stdout.trim().split('\n');
-            content = lines[lines.length - 1] || '';
-          } else if (outputMode === 'exit_code_only') {
-            content = `Exit code: ${returnCode ?? 0}`;
-          }
-
           // Include both stdout and stderr
           // (stderr may contain warnings even on success)
           resolve(
             this.formatSuccessResponse({
-              content, // Human-readable output for LLM (formatted based on mode)
+              content: stdout,
               stderr: stderr, // Warnings/info that appeared on stderr
               return_code: returnCode ?? 0,
               ...(intermediateNonzero && {

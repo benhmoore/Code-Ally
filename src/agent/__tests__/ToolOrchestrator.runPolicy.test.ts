@@ -15,7 +15,7 @@ function buildOrchestrator(executeTool: ReturnType<typeof vi.fn>) {
   const manager = {
     getTool: () => ({
       runPreview: vi.fn(),
-      requiresConfirmation: () => false,
+      requiresConfirmation: () => false, companionTools: () => [],
       effectFor: () => undefined,
       effectOutcomeFor: () => 'succeeded',
     }),

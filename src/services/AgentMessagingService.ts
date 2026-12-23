@@ -116,6 +116,11 @@ export class AgentMessagingService {
   /** Completion is business evidence, not an acknowledgement that asks for another reply. */
   publishCompletion(task: BackgroundAgentTask, owner: Agent): void {
     if (task.consumed || task.deliveryPending || this.closed) return;
+    const released = this.manager.deliveryReleased(task.id);
+    if (released) {
+      void released.then(() => this.publishCompletion(task, owner));
+      return;
+    }
     task.deliveryPending = true;
     const sender = this.addressOf(task.subAgent);
     const source = { messageId: `result:${task.id}`, sender };

@@ -23,7 +23,7 @@ describe.each(['single', 'concurrent', 'sequential'])('%s tool execution persist
     ServiceRegistry.getInstance().registerInstance('run_supervisor', { acquireExecution: () => journal } as any);
     const observed = { success: true, content: 'external effect verified', error: '' };
     const manager = {
-      getTool: () => ({ runPreview: vi.fn(), requiresConfirmation: () => false, effectFor: () => 'non_idempotent', effectOutcomeFor: () => 'succeeded' }),
+      getTool: () => ({ runPreview: vi.fn(), requiresConfirmation: () => false, companionTools: () => [], effectFor: () => 'non_idempotent', effectOutcomeFor: () => 'succeeded' }),
       executeTool: vi.fn().mockResolvedValue(observed),
     };
     const stream = new ActivityStream();
@@ -65,7 +65,7 @@ describe('execution-scoped run ownership', () => {
     const ready = new Promise<void>(resolve => { arrived = resolve; });
     const pause = async () => { arrived(); await pending; };
     const manager = {
-      getTool: () => ({ runPreview: boundary === 'preview' ? pause : async () => {}, requiresConfirmation: () => false,
+      getTool: () => ({ runPreview: boundary === 'preview' ? pause : async () => {}, requiresConfirmation: () => false, companionTools: () => [],
         effectFor: () => 'non_idempotent', effectOutcomeFor: () => 'succeeded' }),
       executeTool: vi.fn(async () => { if (boundary === 'execution') await pause(); return { success: true, content: 'observed' }; }),
     };

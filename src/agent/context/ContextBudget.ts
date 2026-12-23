@@ -158,10 +158,10 @@ export class ContextBudgetPlanner {
     const systemTokens = firstMessage?.role === 'system' && !isPersistentMessage(firstMessage)
       ? this.tokenManager.estimateMessageTokens(firstMessage)
       : 0;
-    const fixedOverhead = schemaTokens
+    const fixedOverhead = Math.max(0, schemaTokens
       + dynamicTokens
       + systemTokens
-      + this.tokenManager.getCalibrationOverhead();
+      + this.tokenManager.getCalibrationOverhead());
 
     const usableBudget = Math.max(0, triggerBudget - fixedOverhead);
     // Derive both halves from the clamped domain so they always sum to it,
@@ -177,10 +177,7 @@ export class ContextBudgetPlanner {
       Math.min(triggerBudget - 1, fixedOverhead + domainBudget),
     );
 
-    const estimatedInput = Math.max(0, this.tokenManager.estimateMessagesTokens(input.messages)
-      + schemaTokens
-      + dynamicTokens
-      + this.tokenManager.getCalibrationOverhead());
+    const estimatedInput = this.tokenManager.estimateRequestTokens(input.messages, schemaTokens + dynamicTokens);
     const effectiveInput = input.exactInput ?? estimatedInput;
 
     return {

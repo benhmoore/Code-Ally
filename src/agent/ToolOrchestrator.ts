@@ -27,6 +27,7 @@ import {
   DirectoryTraversalError,
   PolicyDeniedError,
   isPermissionDeniedError,
+  permissionErrorType,
   isPolicyDeniedError,
   isPermissionPendingError,
 } from '../security/PathSecurity.js';
@@ -207,6 +208,17 @@ export class ToolOrchestrator {
    */
   getToolManager(): ToolManager {
     return this.toolManager;
+  }
+
+  /** Load tool schemas for the calling agent's next request. */
+  private activateTools(names: readonly string[]): void {
+    const scope = this.agent.getInstanceId?.();
+    if (!scope || names.length === 0) return;
+    try {
+      ServiceRegistry.getInstance().get('tool_activation_registry')?.touch(scope, names);
+    } catch {
+      // Activation is an optimisation; never fail a tool call over it.
+    }
   }
 
   /**
@@ -494,7 +506,7 @@ export class ToolOrchestrator {
                 // This is the tool that was denied
                 resultData = createStructuredError(
                   deniedError.message || 'Permission denied',
-                  'permission_denied',
+                  permissionErrorType(deniedError),
                   toolCall.function.name,
                   toolCall.function.arguments
                 );
@@ -545,7 +557,7 @@ export class ToolOrchestrator {
             }
 
             // Emit group end event
-            const groupError = createStructuredError('Permission denied', 'permission_denied', 'concurrent_batch', {
+            const groupError = createStructuredError(deniedError.message || 'Permission denied', permissionErrorType(deniedError), 'concurrent_batch', {
               groupExecution: true,
               toolCount: toolCalls.length,
               tools: toolCalls.map(tc => tc.function.name),
@@ -720,14 +732,7 @@ export class ToolOrchestrator {
     // A tool whose schema was withheld still executes — deferral only governs
     // what is transmitted. Record the use so its schema rides along next turn,
     // which is what a model repeatedly driving one integration needs.
-    const activationScope = this.agent.getInstanceId?.();
-    if (tool && activationScope) {
-      try {
-        ServiceRegistry.getInstance().get('tool_activation_registry')?.touch(activationScope, [toolName]);
-      } catch {
-        // Activation is an optimisation; never fail a tool call over it.
-      }
-    }
+    if (tool) this.activateTools([toolName]);
 
     // Validate tool is allowed for this agent (prevents execution if restricted)
     const allowedTools = this.config.allowedTools;
@@ -1127,6 +1132,7 @@ export class ToolOrchestrator {
         const rootAgent = ServiceRegistry.getInstance().get('agent');
         await this.permissionManager.checkPermission(toolName, args, tool, {
           task: rootAgent?.getPermissionTask?.(),
+          agentId: this.agent.getInstanceId?.(),
           reviewModel: rootAgent?.getModelClient?.(),
           signal: AbortSignal.any([gate.signal, ...[this.agent.getToolAbortSignal(), executionContext.turnInterruptionSignal]
             .filter((signal): signal is AbortSignal => !!signal)]),
@@ -1210,6 +1216,7 @@ export class ToolOrchestrator {
         executionContext
       );
       toolResultObserved = true;
+      if (tool) this.activateTools(tool.companionTools(result));
 
       // PostToolUse hooks cannot undo the call. Whatever they say, block
       // included, reaches the model as a note appended to the result.
@@ -1313,7 +1320,7 @@ export class ToolOrchestrator {
         // Emit TOOL_CALL_END event for this failed tool call
         const permissionError = createStructuredError(
           error.message || 'Permission denied',
-          'permission_denied',
+          permissionErrorType(error),
           toolName,
           args
         );

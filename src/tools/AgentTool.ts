@@ -65,6 +65,10 @@ Continue independent work after launching an agent; use wait only when you need 
 
   private activeDelegations: Map<string, any> = new Map();
 
+  override companionTools(result: ToolResult): readonly string[] {
+    return result.success ? ['wait', 'cancel-agent'] : [];
+  }
+
   constructor(activityStream: ActivityStream) {
     super(activityStream);
 

@@ -12,6 +12,10 @@ import { logger } from '../services/Logger.js';
 /** Shorter lines, such as a lone brace, are too guessable to identify a region. */
 const MIN_DISTINCTIVE_LENGTH = 8;
 
+/** Current-file lines quoted in a failed hunk, enough to correct it without another read. */
+const MAX_EXCERPT_LINES = 40;
+const MAX_EXCERPT_LINE_LENGTH = 200;
+
 /**
  * Result of a patch application attempt
  */
@@ -261,11 +265,12 @@ function applyModelPatchExact(
         : null;
 
     if (actualStart === null) {
+      const locations = `${candidates.length > 6 ? 'including ' : ''}lines ${candidates.slice(0, 6).map(start => start + 1).join(', ')}`;
       const reason = candidates.length === 0
         ? 'its original lines were not found'
         : isBare
-          ? `its original lines match ${candidates.length} locations and a bare @@ header has no line number to disambiguate them; add unchanged context lines or a numeric @@ -N,M +N,M @@ header`
-          : `its original lines match ${candidates.length} locations and the @@ line number does not disambiguate them`;
+          ? `its original lines match ${candidates.length} locations (${locations}) and a bare @@ header has no line number to disambiguate them; add unchanged context lines or a numeric @@ -N,M +N,M @@ header`
+          : `its original lines match ${candidates.length} locations (${locations}) and the @@ line number does not disambiguate them`;
       // Hunk line numbers authored from memory are often stale. When the full
       // context misses, surface exact, unique lines that still exist so the
       // caller can read the right region instead of trusting the stale header
@@ -305,8 +310,22 @@ function applyModelPatchExact(
           }
         }
       }
+      // The anchors say where the hunk belongs, so quote the file there. The
+      // most widely supported position wins; a skipped or invented line shifts
+      // the anchors after it but not those before.
+      const support = (start: number) => uniqueAnchors.filter(anchor => anchor.start === start).length;
+      const position = starts.length > 0
+        ? Math.max(0, starts.reduce((best, start) => support(start) > support(best) ? start : best))
+        : candidates.length === 0 && !isBare && declaredStart < sourceLines.length ? declaredStart : null;
+      const from = Math.max(0, (position ?? 0) - 2);
+      const excerpt = position === null ? [] : sourceLines
+        .slice(from, Math.min(from + MAX_EXCERPT_LINES, position + oldLines.length + 3))
+        .map((line, offset) => `${from + offset + 1}\t${line.length > MAX_EXCERPT_LINE_LENGTH ? `${line.slice(0, MAX_EXCERPT_LINE_LENGTH)}…` : line}`);
+      const remedy = excerpt.length > 0
+        ? `Correct this hunk against the current file and resubmit. Current lines ${from + 1}-${from + excerpt.length}:\n${excerpt.join('\n')}`
+        : 'Re-read that narrow region and correct this hunk before resubmitting the patch.';
       return createPatchError(
-        `Cannot apply hunk ${index + 1}: ${reason}.${anchorHint}${mismatchHint} Re-read that narrow region and correct this hunk before resubmitting the patch.`,
+        `Cannot apply hunk ${index + 1}: ${reason}.${anchorHint}${mismatchHint} ${remedy}`,
         'applyModelPatch'
       );
     }
