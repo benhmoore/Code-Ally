@@ -10,6 +10,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { ConfigManager } from '../ConfigManager.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
+import type { Config } from '../../types/index.js';
+
+const DEFAULT_KEYS = Object.keys(DEFAULT_CONFIG) as Array<keyof Config>;
 
 describe('ConfigManager', () => {
   let tempDir: string;
@@ -95,28 +98,17 @@ describe('ConfigManager', () => {
       expect(await fs.readFile(configPath, 'utf8')).toBe(saved);
     });
 
-    it('keeps a key that this installation cannot decrypt until there is another', async () => {
-      const elsewhere = await fs.mkdtemp(join(tmpdir(), 'ally-config-'));
+    it.each(DEFAULT_KEYS)('reads back an emptied %s', async key => {
+      configManager = new ConfigManager(configPath);
+      await configManager.initialize();
       try {
-        const other = new ConfigManager(join(elsewhere, 'config.json'));
-        await other.initialize();
-        await other.setValue('api_key', 'secret');
-        const { api_key: locked } = JSON.parse(await fs.readFile(join(elsewhere, 'config.json'), 'utf8'));
-        await fs.writeFile(configPath, JSON.stringify({ api_key: locked }));
-
-        configManager = new ConfigManager(configPath);
-        await configManager.initialize();
-        expect(configManager.getValue('api_key')).toBeNull();
-        await configManager.setValue('model', 'other');
-        expect(JSON.parse(await fs.readFile(configPath, 'utf8')).api_key).toBe(locked);
-
-        await configManager.setValue('api_key', 'new');
-        const reread = new ConfigManager(configPath);
-        await reread.initialize();
-        expect(reread.getValue('api_key')).toBe('new');
-      } finally {
-        await fs.rm(elsewhere, { recursive: true, force: true });
+        await configManager.setValue(key, null as never);
+      } catch {
+        return; // It cannot be empty.
       }
+      const reread = new ConfigManager(configPath);
+      await expect(reread.initialize()).resolves.toBeUndefined();
+      expect(reread.getValue(key) ?? null).toEqual(configManager.getValue(key) ?? null);
     });
   });
 
@@ -338,6 +330,51 @@ describe('ConfigManager', () => {
       await configManager.initialize();
       expect(typeof configManager.cleanup).toBe('function');
       await expect(configManager.cleanup()).resolves.toBeUndefined();
+    });
+  });
+
+  describe('a key that this installation cannot decrypt', () => {
+    const saved = async () => JSON.parse(await fs.readFile(configPath, 'utf8'));
+    let locked: string;
+    beforeEach(async () => {
+      const elsewhere = join(tempDir, 'elsewhere', 'config.json');
+      const other = new ConfigManager(elsewhere);
+      await other.initialize();
+      await other.setValue('api_key', 'secret');
+      ({ api_key: locked } = JSON.parse(await fs.readFile(elsewhere, 'utf8')));
+      await fs.writeFile(configPath, JSON.stringify({ api_key: locked }));
+      configManager = new ConfigManager(configPath);
+      await configManager.initialize();
+    });
+
+    it('is missing, and stays saved while other settings change', async () => {
+      expect(configManager.getValue('api_key')).toBeNull();
+      await configManager.setValue('model', 'other');
+      expect((await saved()).api_key).toBe(locked);
+    });
+
+    it('is replaced by another', async () => {
+      await configManager.setValue('api_key', 'new');
+      const reread = new ConfigManager(configPath);
+      await reread.initialize();
+      expect(reread.getValue('api_key')).toBe('new');
+    });
+
+    it.each([
+      ['it is reset', () => configManager.resetField('api_key')],
+      ['everything is reset', () => configManager.reset()],
+      ['the server it was for is left', () => configManager.setValue('endpoint', 'http://127.0.0.1:9')],
+    ])('is gone once %s', async (_when, change) => {
+      await change();
+      expect(await saved()).not.toHaveProperty('api_key');
+    });
+
+    it('survives a change that could not be saved', async () => {
+      await fs.writeFile(configPath, 'damaged');
+      await expect(configManager.resetField('api_key')).rejects.toThrow('cannot be read');
+      await fs.writeFile(configPath, JSON.stringify({ api_key: locked }));
+      await configManager.setValue('model', 'other');
+      expect((await saved()).api_key).toBe(locked);
     });
   });
 

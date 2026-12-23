@@ -52,7 +52,7 @@ export class ConfigManager implements IService {
   private recognize(stored: Record<string, unknown>): { known: Partial<Config>; kept: Record<string, unknown> } {
     const known: Partial<Config> = {};
     const { plain, locked } = this.decryptSecrets(stored);
-    // A secret that this installation cannot decrypt stays saved until there is another.
+    // A secret that this installation cannot decrypt stays saved until its setting is changed.
     const kept: Record<string, unknown> = { ...locked };
     for (const [key, value] of Object.entries(plain)) {
       if (!this.hasKey(key)) {
@@ -168,10 +168,13 @@ export class ConfigManager implements IService {
     const updates = this.resolveUpdates(values);
     const previous = { ...this._config };
     const previousOverrides = { ...this._runtimeOverrides };
+    const previousKept = { ...this.kept };
     // Apply all validated values, including dependent provider defaults.
     for (const [key, value] of Object.entries(updates) as [keyof Config, unknown][]) {
       (this._config as any)[key] = value;
       delete this._runtimeOverrides[key];
+      // A secret that could not be decrypted ends with the setting it was for.
+      delete this.kept[key];
     }
 
     // Save to disk
@@ -180,6 +183,7 @@ export class ConfigManager implements IService {
     } catch (error) {
       this._config = previous;
       this._runtimeOverrides = previousOverrides;
+      this.kept = previousKept;
       throw error;
     }
   }
