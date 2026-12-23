@@ -973,7 +973,7 @@ export class SessionManager implements IService {
         try {
           const session = await this.loadSessionManifest(name);
           const recent = session ? await this.getTranscriptPage(name, undefined, 20, 64 * 1024) : null;
-          return session ? { session, recent } : null;
+          return session ? { name, session, recent } : null;
         } catch (error) {
           logger.warn(`[SESSION] Could not read ${name}:`, error);
           return { name, unreadable: formatError(error) };
@@ -991,7 +991,7 @@ export class SessionManager implements IService {
         infos.push({ session_id: name, display_name: name, last_modified_timestamp: 0, message_count: 0, working_dir: '', timestamp: 0, unreadable });
         continue;
       }
-      const { session, recent } = entry;
+      const { name, session, recent } = entry;
 
       // Session lists describe what the user sees, not the compacted wire window.
       const messages = recent?.messages ?? session.transcript_tail ?? session.messages ?? [];
@@ -1016,7 +1016,8 @@ export class SessionManager implements IService {
       const updatedAt = new Date(session.updated_at);
 
       infos.push({
-        session_id: session.id,
+        // A copied or renamed file is a session of its own, which is loaded by the name of the file.
+        session_id: name,
         display_name: displayName,
         last_modified_timestamp: updatedAt.getTime(),
         message_count: recent?.totalMessages ?? messages.length,

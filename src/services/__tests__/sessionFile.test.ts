@@ -42,6 +42,12 @@ describe('a session file', () => {
     });
   });
 
+  it('is known by the name of its file, also when that is a copy', async () => {
+    await write(session);
+    await fs.copyFile(path(), join(dir, 'copy.json'));
+    expect((await sessions.getSessionsInfo()).map(info => info.session_id).sort()).toEqual(['copy', 'kept']);
+  });
+
   it('holds the state that the next start goes on from', async () => {
     await sessions.createSession('new');
     await sessions.saveSession('new', said);
