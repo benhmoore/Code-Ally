@@ -2,7 +2,8 @@
 import type { PermissionMode } from '../security/PermissionMode.js';
 import { ConfigManager } from './ConfigManager.js';
 import { API_TIMEOUTS, CONTEXT_SIZES } from '../config/constants.js';
-import { listProviderModels, type ProviderModel, type CapabilityState } from '../llm/ProviderAdapter.js';
+import type { ProviderModel, CapabilityState } from '../llm/ProviderAdapter.js';
+import { connectionProblem } from '../utils/errorUtils.js';
 import { getModelProvider, type ModelProvider } from '../config/providers.js';
 
 export interface SetupConfig {
@@ -11,20 +12,11 @@ export interface SetupConfig {
   api_key: string | null;
   model: string;
   context_size: number;
-  permission_mode?: PermissionMode;
+  permission_mode: PermissionMode;
 }
 
 export class SetupWizard {
   constructor(private readonly configManager: ConfigManager) {}
-
-  discoverModels(
-    endpoint: string,
-    provider = this.configManager.getConfig().provider,
-    apiKey = this.configManager.getConfig().api_key,
-    signal?: AbortSignal
-  ) {
-    return listProviderModels({ provider, endpoint, api_key: apiKey }, API_TIMEOUTS.OLLAMA_ENDPOINT_VALIDATION, signal);
-  }
 
   /** Read advertised tool support without loading a local model or generating tokens. */
   async inspectModel(
@@ -36,7 +28,7 @@ export class SetupWizard {
     if (getModelProvider(config.provider).transport !== 'ollama') {
       return {
         tools: 'unknown',
-        note: 'This server does not advertise tool support. Choose a model that supports function calling.',
+        note: 'The server does not say whether this model supports tools. Ally needs one that does.',
       };
     }
     try {
@@ -55,13 +47,13 @@ export class SetupWizard {
       if (Array.isArray(capabilities)) return { tools: capabilities.includes('tools') ? 'supported' : 'unsupported' };
       return {
         tools: 'unknown',
-        note: 'Tool support was not advertised. Choose a model that supports function calling.',
+        note: 'The server does not say whether this model supports tools. Ally needs one that does.',
       };
     } catch (error) {
       if (signal.aborted) throw error;
       return {
         tools: 'unknown',
-        note: `Could not verify tool support: ${error instanceof Error ? error.message : String(error)}. You can retry or continue.`,
+        note: `Ally could not find out whether this model supports tools: ${connectionProblem(error)}.`,
       };
     }
   }

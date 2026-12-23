@@ -11,9 +11,9 @@ import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { PermissionPrompt } from '../components/PermissionPrompt.js';
 import { PlanApprovalPrompt } from '../components/PlanApprovalPrompt.js';
-import { ToolFormWizard } from '../components/ToolFormWizard.js';
 import { KeyScope, useKeys } from '../keys/KeyRouter.js';
 import type { DialogController } from './DialogController.js';
+import { FormRequest } from './FormRequest.js';
 import type { AgentRequest } from './requestInbox.js';
 import { useArmed } from './useArmed.js';
 
@@ -82,8 +82,6 @@ function RequestView({ item, dialogs, front, armed, modelClient, ...permission }
     case 'plan':
       return <PlanApprovalPrompt {...shared} request={item.request} onAnswer={answer => dialogs.answer(item, answer)}/>;
     case 'form':
-      return <ToolFormWizard {...shared} request={item.request}
-        onComplete={data => dialogs.answer(item, { data })}
-        onCancel={() => dialogs.answer(item, { cancelled: true })}/>;
+      return <FormRequest {...shared} request={item.request} onAnswer={answer => dialogs.answer(item, answer)}/>;
   }
 }

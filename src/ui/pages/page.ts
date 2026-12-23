@@ -66,16 +66,55 @@ export interface ReportPage extends PageBase {
 }
 export interface FormPage extends PageBase {
   kind: 'form';
-  field: TextField;
-  submit: Verb<string>;
+  fields: readonly Field[];
+  /** `stack` shows every field at once, `steps` one after another. */
+  layout: 'stack' | 'steps';
+  submit: Verb<Values>;
 }
 export type Page = ListPage | ReportPage | FormPage;
 
-export interface TextField {
+interface FieldBase {
+  id: string;
+  /** What to enter, or the whole question. Not repeated when it is the title. */
+  label: string;
+  /** A short name for the step, when the label is a question. */
+  step?: string;
+  /** To read first. Shown in full, above the label. */
+  text?: string;
+  /** Below the value. An error takes its place until it is fixed. */
+  hint?: string;
+  optional?: boolean;
+}
+export interface TextField extends FieldBase {
+  kind: 'text';
+  /** The value as it is stored, not as it is shown elsewhere. */
   initial?: string;
   placeholder?: string;
+  multiline?: boolean;
   secret?: boolean;
+  /** Why a value cannot be used. Not asked about an empty one. */
+  validate?(text: string): string | undefined;
 }
+export interface ChoiceField extends FieldBase {
+  kind: 'choice';
+  options: readonly Option[];
+  many?: boolean;
+  /** Take an answer that is not among the options. */
+  custom?: boolean;
+  /** Chosen until something else is. */
+  initial?: readonly string[];
+}
+export type Field = TextField | ChoiceField;
+
+export interface Option {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+/** What was entered, by field id. A custom answer is beside the chosen ids, never one of them. */
+export type Value = { text: string } | { chosen: readonly string[]; custom?: string };
+export type Values = Readonly<Record<string, Value>>;
 
 export interface PageSource {
   /** What is read, such as `saved sessions`, for while it loads and when it cannot be. */
@@ -86,6 +125,8 @@ export interface PageSource {
   subscribe?(changed: () => void): () => void;
   /** A surface inside another one starts here: `root` returns to this page, and `close` leaves it. */
   readonly root?: boolean;
+  /** Asked before Esc closes a surface that started here, if there is something to know. */
+  leaving?(): Question | undefined;
 }
 
 export interface Row {

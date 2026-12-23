@@ -4,6 +4,7 @@ import { visibleLength } from '@utils/terminalText.js';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { AmbientHints, hint } from '../keys/KeyHints.js';
 import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 import { StatusIndicator } from './StatusIndicator.js';
 import { useConversationSelector, selectActivity, shallowEqual, type ConversationSnapshot, type ConversationSource } from '../hooks/useConversationSelector.js';
@@ -28,12 +29,20 @@ const IDLE_HINTS = [hint('transcript', 'pageUp', 'history'), hint('composer', 'f
 /** Between the state and the hints. */
 const GAP = 2;
 
-export function IdleStatus({ agentName, completed }: { agentName?: string; completed?: boolean }) {
+interface IdleStatusProps {
+  agentName?: string;
+  completed?: boolean;
+  /** Nothing can answer yet, which comes before anything else there is to say. */
+  noModel?: boolean;
+}
+
+export function IdleStatus({ agentName, completed, noModel }: IdleStatusProps) {
+  const theme = useTheme();
   const width = useInnerWidth() - 1;
-  const state = `${completed ? `${GLYPHS.done} Completed` : `${GLYPHS.waiting} Ready`}${agentName ? ` · ${agentName}` : ''}`;
+  const state = noModel ? 'No model yet · /config setup' : `${completed ? `${GLYPHS.done} Completed` : `${GLYPHS.waiting} Ready`}${agentName ? ` · ${agentName}` : ''}`;
   return (
     <Box paddingX={1} columnGap={GAP} justifyContent="space-between">
-      <Text dimColor wrap="truncate-end">{state}</Text>
+      <Text {...(noModel ? theme.warning : theme.muted)} wrap="truncate-end">{state}</Text>
       <AmbientHints hints={IDLE_HINTS} width={width - visibleLength(state) - GAP}/>
     </Box>
   );

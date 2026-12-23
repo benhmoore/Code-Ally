@@ -11,7 +11,7 @@ import type { Action, Scope } from '../keys/keymap.js';
 
 export const ARMING_PAUSE_MS = 500;
 
-const DELIBERATE: ReadonlySet<Action<'request'> | undefined> = new Set(['up', 'down', 'left', 'right', 'next', 'previous']);
+const DELIBERATE: ReadonlySet<Action<'request'> | undefined> = new Set(['up', 'down', 'next', 'previous']);
 
 export function useArmed(requestId: string | undefined, behind: Extract<Scope, 'surface' | 'composer'>): boolean {
   const [front, setFront] = useState({ requestId, armed: false });

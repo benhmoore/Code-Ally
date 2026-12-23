@@ -39,6 +39,7 @@ describe('everyday settings and model commands', () => {
       getModelIdentityChangeBlock: () => null,
     } as never);
     stream.subscribe(ActivityEventType.CONFIG_UPDATED, notified);
+    vi.mocked(listProviderModels).mockResolvedValue({ supported: true, models: [{ name: 'coding-model' }, { name: 'saved-model' }] });
     vi.mocked(probeModelCapabilities).mockResolvedValue({ tools: 'supported', images: 'supported', fromCache: true });
   });
   afterEach(async () => {

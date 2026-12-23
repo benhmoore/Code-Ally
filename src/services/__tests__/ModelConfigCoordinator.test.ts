@@ -17,12 +17,12 @@ function makeCapabilities(overrides: Partial<ModelCapabilities> = {}): ModelCapa
 
 function makeConfigManager(
   overrides: Partial<ModelConfigManager> = {}
-): ModelConfigManager & { setValue: ReturnType<typeof vi.fn> } {
+): ModelConfigManager & { setValues: ReturnType<typeof vi.fn> } {
   return {
     getConfig: () => ({ endpoint: 'http://host:1234' }) as ReturnType<ModelConfigManager['getConfig']>,
-    setValue: vi.fn(async () => {}),
+    setValues: vi.fn(async () => {}),
     ...overrides,
-  } as ModelConfigManager & { setValue: ReturnType<typeof vi.fn> };
+  } as ModelConfigManager & { setValues: ReturnType<typeof vi.fn> };
 }
 
 function makeCoordinator(
@@ -59,7 +59,7 @@ describe('ModelConfigCoordinator', () => {
       await coordinator.switchModel('new', 'ally');
       finishOld(makeCapabilities());
       expect((await old).status).toBe('superseded');
-      expect(config.setValue).toHaveBeenCalledExactlyOnceWith('model', 'new');
+      expect(config.setValues).toHaveBeenCalledExactlyOnceWith({ model: 'new' });
       expect(applyRuntimeConfig).toHaveBeenCalledExactlyOnceWith({ model: 'new' });
     });
 
@@ -67,7 +67,7 @@ describe('ModelConfigCoordinator', () => {
       let finishOld!: () => void;
       let persisted = '';
       const config = makeConfigManager({
-        setValue: vi.fn(async (_key, model) => {
+        setValues: vi.fn(async ({ model }: { model?: string }) => {
           if (model === 'old')
             await new Promise<void>(resolve => {
               finishOld = resolve;
@@ -81,7 +81,7 @@ describe('ModelConfigCoordinator', () => {
       await vi.waitFor(() => expect(finishOld).toBeDefined());
       const newer = second.coordinator.switchModel('new', 'ally');
       await new Promise<void>(resolve => setImmediate(resolve));
-      expect(config.setValue).toHaveBeenCalledTimes(1);
+      expect(config.setValues).toHaveBeenCalledTimes(1);
       finishOld();
       await Promise.all([old, newer]);
       expect(persisted).toBe('new');
@@ -98,7 +98,7 @@ describe('ModelConfigCoordinator', () => {
         },
       });
       const outcome = await coordinator.switchModel('saved-model', 'ally');
-      expect(manager.setValue).toHaveBeenCalledExactlyOnceWith('model', 'saved-model');
+      expect(manager.setValues).toHaveBeenCalledExactlyOnceWith({ model: 'saved-model' });
       expect(outcome.status).toBe('error');
       expect(outcome.configUpdate).toEqual({ model: 'saved-model' });
       expect(outcome.messages.join(' ')).toContain('Model saved, but could not be applied');
@@ -112,7 +112,7 @@ describe('ModelConfigCoordinator', () => {
       const outcome = await coordinator.switchModel('llama3', 'ally');
 
       expect(probe).toHaveBeenCalledWith('http://host:1234', 'llama3');
-      expect(configManager.setValue).toHaveBeenCalledWith('model', 'llama3');
+      expect(configManager.setValues).toHaveBeenCalledWith({ model: 'llama3' });
       expect(applyRuntimeConfig).toHaveBeenCalledWith({ model: 'llama3' });
       expect(outcome).toEqual({
         status: 'switched',
@@ -137,7 +137,7 @@ describe('ModelConfigCoordinator', () => {
 
       const outcome = await coordinator.switchModel('small', 'service');
 
-      expect(configManager.setValue).toHaveBeenCalledWith('service_model', 'small');
+      expect(configManager.setValues).toHaveBeenCalledWith({ service_model: 'small' });
       expect(applyRuntimeConfig).toHaveBeenCalledWith({ service_model: 'small' });
       expect(outcome.messages).toEqual([
         'Background model changed to: small\nSaved to profile and applied to subsequent requests.',
@@ -147,7 +147,7 @@ describe('ModelConfigCoordinator', () => {
     it('persists before syncing the live services', async () => {
       const order: string[] = [];
       const configManager = makeConfigManager({
-        setValue: vi.fn(async () => {
+        setValues: vi.fn(async () => {
           order.push('persist');
         }),
       });
@@ -201,7 +201,7 @@ describe('ModelConfigCoordinator', () => {
       expect(outcome.messages).toEqual([
         "Model 'toyllm' does not support tools. Choose another model with /model, or use /model service toyllm for background work.",
       ]);
-      expect(configManager.setValue).not.toHaveBeenCalled();
+      expect(configManager.setValues).not.toHaveBeenCalled();
       expect(applyRuntimeConfig).not.toHaveBeenCalled();
     });
 
@@ -214,7 +214,7 @@ describe('ModelConfigCoordinator', () => {
       const outcome = await coordinator.switchModel('toyllm', 'service');
 
       expect(outcome.status).toBe('switched');
-      expect(configManager.setValue).toHaveBeenCalledWith('service_model', 'toyllm');
+      expect(configManager.setValues).toHaveBeenCalledWith({ service_model: 'toyllm' });
     });
 
     // A missing ConfigManager is silent - the picker just closes. It gets its
@@ -246,7 +246,7 @@ describe('ModelConfigCoordinator', () => {
 
     it('reports a failed write without syncing the live services', async () => {
       const configManager = makeConfigManager({
-        setValue: vi.fn(async () => {
+        setValues: vi.fn(async () => {
           throw new Error('config is read-only');
         }),
       });

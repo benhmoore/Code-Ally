@@ -1,6 +1,8 @@
 import {
   requireConnection,
   selection,
+  settings,
+  withModelEffort,
   type Target,
   type Slot,
   type ConnectionConfig,
@@ -31,8 +33,7 @@ export type ModelSlot = Slot;
 export interface ModelConfigManager {
   getConfig(): Readonly<ConnectionConfig & Pick<Config, 'service_model'>>;
   hasConnectionOverrides?(): boolean;
-  setValues?(updates: Partial<Config>): Promise<void>;
-  setValue(key: 'model' | 'service_model', value: string): Promise<void>;
+  setValues(updates: Partial<Config>): Promise<void>;
 }
 
 /** Result of probing a model before adopting it */
@@ -81,6 +82,15 @@ export interface ModelSwitchOutcome {
   configUpdate?: Partial<Config>;
 }
 
+export interface ModelSwitchOptions {
+  /** Stops the checks. Once the choice is being saved, it is also adopted. */
+  signal?: AbortSignal;
+  /** A saved connection to run on. The configured endpoint otherwise. */
+  choice?: { target: Target; backups: Target[] };
+  /** To remember for the model: a level, or "default". */
+  effort?: string;
+}
+
 // Commits share the config owner's lifetime, including across foreground routes.
 const modelSelectionVersions = new WeakMap<ModelConfigManager, Map<ModelSlot, number>>();
 const modelCommitQueues = new WeakMap<ModelConfigManager, Promise<void>>();
@@ -111,8 +121,7 @@ export class ModelConfigCoordinator {
   async switchModel(
     modelName: string,
     slot: ModelSlot,
-    ownsRequest: () => boolean = () => true,
-    choice?: { target: Target; backups: Target[]; effort?: string }
+    { signal, choice, effort }: ModelSwitchOptions = {}
   ): Promise<ModelSwitchOutcome> {
     const configManager = this.deps.getConfigManager();
     if (!configManager) return { status: 'unavailable', messages: ['Configuration unavailable. Run /config setup.'] };
@@ -123,7 +132,7 @@ export class ModelConfigCoordinator {
     }
     const version = (versions.get(slot) ?? 0) + 1;
     versions.set(slot, version);
-    const isCurrent = () => versions.get(slot) === version && ownsRequest();
+    const isCurrent = () => versions.get(slot) === version && !signal?.aborted;
     const superseded: ModelSwitchOutcome = { status: 'superseded', messages: [] };
 
     let phase: 'probe' | 'save' | 'apply' = 'probe';
@@ -132,18 +141,18 @@ export class ModelConfigCoordinator {
       const current = configManager.getConfig();
       if (choice && configManager.hasConnectionOverrides?.())
         throw new Error('Restart without connection overrides to select saved endpoints.');
-      const proposed = choice && selection(current, slot, choice.target, choice.backups, choice.effort);
+      const proposed = choice && selection(current, slot, choice.target, choice.backups, effort);
       if (slot === 'ally') {
         const block = this.deps.validatePrimaryModelSwitch?.(modelName, proposed);
         if (block) return { status: 'error', messages: [block] };
       }
       const selected = choice ? requireConnection(current, choice.target.connection) : current;
-      const probe = (!choice && this.deps.testModelCapabilities) || (await loadDefaultProbe(selected));
+      const probe = (!choice && this.deps.testModelCapabilities) || (await loadDefaultProbe(selected, signal));
       const capabilities = await probe(selected.endpoint || DEFAULT_ENDPOINT, modelName);
       for (const backup of choice?.backups ?? []) {
         if (!isCurrent()) return superseded;
         const entry = requireConnection(current, backup.connection);
-        const backupProbe = await loadDefaultProbe(entry);
+        const backupProbe = await loadDefaultProbe(entry, signal);
         const check = await backupProbe(entry.endpoint, backup.model);
         if (slot === 'ally' && !check.supportsTools)
           throw new Error(backup.model + ' on ' + entry.name + ' does not support tools.');
@@ -186,10 +195,12 @@ export class ModelConfigCoordinator {
             if (a.provider !== b.provider || a.endpoint !== b.endpoint || a.api_key !== b.api_key)
               throw new Error('Connection changed during validation. Select again.');
           }
-          updates = selection(latest, slot, choice.target, choice.backups, choice.effort);
-          if (!configManager.setValues) throw new Error('Connection settings unavailable.');
-          await configManager.setValues(updates);
-        } else await configManager.setValue(configKey, modelName);
+          updates = selection(latest, slot, choice.target, choice.backups, effort);
+        } else if (effort) {
+          const latest = configManager.getConfig();
+          updates.model_efforts = withModelEffort(latest, { connection: settings(latest).primary, model: modelName }, effort);
+        }
+        await configManager.setValues(updates);
         savedUpdate = updates;
         phase = 'apply';
         this.deps.applyRuntimeConfig(updates);
@@ -200,7 +211,7 @@ export class ModelConfigCoordinator {
 
       const typeName = slot === 'service' ? 'Background model' : 'Primary model';
       const capInfo = capabilities.fromCache ? ' (cached)' : '';
-      const effortNote = choice?.effort ? ' · effort ' + (choice.effort === 'default' ? 'model default' : choice.effort) : '';
+      const effortNote = effort ? ' · effort ' + (effort === 'default' ? 'model default' : effort) : '';
       const imageNote = capabilities.supportsImages ? '' : ' (no image support)';
       const verificationNote =
         capabilities.toolsVerified === false
@@ -216,6 +227,7 @@ export class ModelConfigCoordinator {
         ],
       };
     } catch (error) {
+      if (phase === 'probe' && signal?.aborted) return superseded;
       const detail = describeError(error);
       if (phase === 'apply') {
         return {
@@ -236,11 +248,12 @@ export class ModelConfigCoordinator {
 }
 
 async function loadDefaultProbe(
-  config: Pick<Config, 'endpoint' | 'provider'> & Partial<Pick<Config, 'api_key'>>
+  config: Pick<Config, 'endpoint' | 'provider'> & Partial<Pick<Config, 'api_key'>>,
+  signal?: AbortSignal
 ): Promise<ModelCapabilityProbe> {
   const { probeModelCapabilities } = await import('../llm/ProviderAdapter.js');
   return async (_endpoint, model) => {
-    const result = await probeModelCapabilities(config, model);
+    const result = await probeModelCapabilities(config, model, signal);
     return {
       toolsVerified: result.tools !== 'unknown',
       supportsTools: result.tools !== 'unsupported',

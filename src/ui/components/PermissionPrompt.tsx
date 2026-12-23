@@ -198,7 +198,7 @@ export function PermissionPrompt({
     position += Math.max(1, line.length);
     return start;
   });
-  const previewRows = Math.min(7, availableRows - (pinExplanation ? explanationRows : 0));
+  const previewRows = availableRows - (pinExplanation ? explanationRows : 0);
   const maximum = Math.max(0, lines.length - previewRows);
   const pageStart = (current: typeof anchor) => current.requestIdentity === requestIdentity
     ? Math.min(maximum, Math.max(0, positions.findLastIndex(value => value <= current.position)))

@@ -164,28 +164,15 @@ export class AskUserQuestionTool extends BaseTool {
           required: true,
         });
       } else {
-        // Build choices from options + automatic "Other"
-        const choices = [
-          ...q.options!.map((opt, i) => ({
-            value: opt.label,
-            label: `${i + 1}. ${opt.label}`,
-            description: opt.description,
-          })),
-          {
-            value: '__other__',
-            label: `${q.options!.length + 1}. Other`,
-            description: 'Type a custom response',
-          },
-        ];
-
         fields.push({
           name: q.header,
           type: 'choice' as const,
           label: q.header,
           description: q.question,
           required: true,
-          choices,
+          choices: q.options!.map(({ label, description }) => ({ value: label, label, description })),
           multiSelect: q.multiSelect,
+          allowCustom: true,
         });
       }
     }
@@ -291,8 +278,6 @@ export class AskUserQuestionTool extends BaseTool {
       const formattedLines: string[] = [];
 
       for (const q of questions) {
-        // Form data contains the actual answer - for "Other" selections,
-        // the UI stores the typed text directly (not '__other__')
         const answer = formData[q.header];
         answers[q.header] = answer;
 

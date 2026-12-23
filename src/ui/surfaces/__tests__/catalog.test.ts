@@ -13,7 +13,7 @@ import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { configPage } from '../config.js';
 import { diagnosticsPage } from '../diagnostics.js';
 import { helpPage } from '../help.js';
-import { surfacePages, type FormSurface } from '../index.js';
+import { surfacePages } from '../index.js';
 import { profileInstructionsPage, projectInstructionsPage } from '../instructions.js';
 import { marketplacePage } from '../marketplace.js';
 import { skillsPage } from '../skills.js';
@@ -102,7 +102,7 @@ describe('instructions', () => {
     const before = walk(projectInstructionsPage(contextOf({})));
     expect((await before.rows()).filter(row => !row.unavailable).map(row => row.id)).toEqual(['init']);
     await before.choose('init');
-    expect(before.opened).toEqual([{ kind: 'project' }]);
+    expect(await before.title()).toBe('Describe this project');
     await writeFile(file, '# Rules');
     const after = walk(projectInstructionsPage(contextOf({})));
     await after.choose('clear', 'cancel');
@@ -164,7 +164,7 @@ describe('settings', () => {
     await at.choose('api_key');
     expect(JSON.stringify(await at.page())).not.toContain('old-credential');
     await at.choose('edit');
-    expect(await at.page()).toMatchObject({ kind: 'form', field: { secret: true, initial: undefined } });
+    expect(await at.page()).toMatchObject({ kind: 'form', fields: [{ secret: true, initial: undefined }] });
     await at.type('private-token');
     expect(await at.problem()).toBe('The key was not saved. Check it and try again.');
     await at.type('private-token');
@@ -211,12 +211,25 @@ describe('settings', () => {
     expect(await at.page()).toMatchObject({ title: 'Reset all settings?', text: expect.stringContaining('keys are deleted') });
   });
 
+  it('says what is wrong with a value where it is typed, and edits it as it is', async () => {
+    const execute = vi.spyOn(ConfigCommand.prototype, 'execute').mockResolvedValue(notice('Saved'));
+    const at = walk(configPage(settingsOf({ context_size: 32768 })));
+    await categoryOf(at, 'context_size');
+    await at.choose('context_size', 'edit');
+    expect(await at.page()).toMatchObject({ fields: [{ initial: '32768' }] });
+    await at.type('lots');
+    expect((await at.draft())?.fields.value?.error).toBe('Context size must be a number');
+    expect(execute).not.toHaveBeenCalled();
+    await at.type('65536');
+    expect(execute).toHaveBeenCalledWith(['set', 'context_size=65536'], [], expect.anything(), { interactive: true });
+  });
+
   it('starts an unset setting empty instead of with the word for that', async () => {
     const at = walk(configPage(settingsOf({ temperature: undefined })));
     await categoryOf(at, 'temperature');
     expect((await at.row('temperature')).meta).toBe('(model default)');
     await at.choose('temperature', 'edit');
-    expect(await at.page()).toMatchObject({ kind: 'form', field: { initial: undefined } });
+    expect(await at.page()).toMatchObject({ kind: 'form', fields: [{ initial: undefined, placeholder: 'model default' }] });
     const model = walk(configPage(settingsOf({ model: 'llama' })));
     await model.choose('changed', 'model');
     expect(await model.page()).toMatchObject({ body: { text: expect.stringContaining('Default: (not selected)') } });
@@ -225,14 +238,15 @@ describe('settings', () => {
   });
 });
 
-it('has a page for every surface that is not a form', () => {
+it('has a page for every surface', () => {
   const requests = [
     { kind: 'sessions' }, { kind: 'model', role: 'ally' }, { kind: 'connections' }, { kind: 'config' }, { kind: 'mcp' },
     { kind: 'marketplace' }, { kind: 'skills' }, { kind: 'memory' }, { kind: 'todos' }, { kind: 'processes' }, { kind: 'schedules' },
     { kind: 'objectives' }, { kind: 'prompts' }, { kind: 'newPrompt' }, { kind: 'rewind' }, { kind: 'undo' },
     { kind: 'projectInstructions' }, { kind: 'profileInstructions' }, { kind: 'diagnostics' }, { kind: 'help' },
+    { kind: 'setup' }, { kind: 'project' }, { kind: 'promptEditor' },
     { kind: 'confirm', confirmation: { question: 'Sure?', effect: '', verb: 'Go', run: async () => ({ to: 'close' }) } },
-  ] satisfies Exclude<SurfaceRequest, FormSurface>[];
+  ] satisfies SurfaceRequest[];
   const context = contextOf({ config_manager: { getConfig: () => DEFAULT_CONFIG } });
   for (const request of requests) expect(surfacePages(request, context), request.kind).toHaveLength(1);
   // Going straight to adding still leaves the list to go back to.

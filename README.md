@@ -179,7 +179,7 @@ manager, Esc goes back one level. `pgup` and `pgdn` scroll longer reports.
 | Command | Description |
 |---------|-------------|
 | `/project` | Manage project instructions |
-| `/project init` | Initialize ALLY.md |
+| `/project init` | Describe the project in ALLY.md, or add to or replace what is there |
 | `/project view` | View project context |
 | `/project edit` | Edit ALLY.md |
 | `/focus <path>` | Restrict operations to directory |
@@ -370,7 +370,9 @@ lives at `~/.ally/config.json`.
 Inside Ally, use `/config setup` to choose a provider, enter its endpoint and
 optional API key, select a model and context window, configure permissions, then
 review before saving. Auto uses the primary model and its existing connection.
-Escape or Ctrl+C goes back a step, and closes setup from the first step.
+Setup reads the models from the server, so the server has to be running. Name a
+model yourself with `/model <name>` when it is not. Escape or Ctrl+C goes back a
+step with what you entered still there, and closes setup from the first step.
 Rerunning setup preserves unrelated settings and integrations. `/config` shows
 common settings; `/config show all` shows the full catalogue, and
 `/config show <key>` explains an individual setting. `/config set ` completes setting
@@ -381,18 +383,20 @@ the primary model. Secrets are hidden in configuration output and completion.
 ### Multiple model connections
 
 Open `/connections` to test, browse, edit, disable or remove an endpoint.
-Your existing provider appears as `default`. Choose **Add connection** or run
-`/connections add` and enter a unique name, provider, base URL and optional key.
-Test the connection and save it. Switch any models using a connection before
+Your existing provider appears as `default`. Choose **Add a connection…** or run
+`/connections add`, choose the provider, and enter a unique name, base URL and
+optional key. Ally tests the endpoint and asks before it adds one that does not
+answer. Open a connection to change one part of it. A saved key is deleted when
+its provider or address changes. Switch any models using a connection before
 disabling or removing it. Saved connections belong to the current profile.
 Launch without temporary endpoint or provider overrides when editing them.
 
 `/model` lists models across enabled connections as each server responds.
-Select a model and pin it to a connection, or choose **Automatic** to set
-the preferred connection and add backups in order. For a server without
-discovery, browse that connection and enter an exact model ID. Use
-`/model service` for background work such as titles, or choose **Follow
-primary model and backups** to restore inheritance.
+With one connection, choosing a model uses it. With several, choose where it
+runs, on its own or with backups in order. **Enter a model name…** takes an exact
+model ID that no server lists, and Ally asks once before using it. Use
+`/model service` for background work such as titles, or choose **Follow the
+primary model and its backups** to restore inheritance.
 
 ```text
 /model unique-model
@@ -404,8 +408,8 @@ primary model and backups** to restore inheritance.
 
 Models that support reasoning effort ask for it as part of choosing the
 model. After you pick the model and its connection, a **Reasoning effort**
-page lists **Model default** (send no effort) followed by the levels that model
-offers, with a check on the current one. The menu also has a **Reasoning
+page lists **Model default** (send no effort) followed by the levels that
+model offers, with the current one marked. The menu also has a **Reasoning
 effort** row that changes only the effort of the model already in use.
 Models without an effort setting skip the page.
 

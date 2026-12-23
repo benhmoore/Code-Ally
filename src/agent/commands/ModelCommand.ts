@@ -1,6 +1,6 @@
-import { chooseWithDetails, currentTarget, notifySelection, setEffort, setVision } from '@services/ModelConnections.js';
-import { discover, groupModels } from '@services/modelCatalog.js';
-import { modelEffort, requireConnection, settings, type Target } from '@config/modelConnections.js';
+import { chooseWithDetails, currentTarget, setEffort, setVision } from '@services/ModelConnections.js';
+import { discover, discoverConnection, doubtAbout, enabledConnections, groupModels, problemOf, type Discovery } from '@services/modelCatalog.js';
+import { modelEffort, requireConnection, settings, type ModelRole } from '@config/modelConnections.js';
 import { MODEL_DEFAULT_EFFORT } from '@config/constants.js';
 import { EFFORT_LEVELS, effortLabel, parseEffortInput } from '@config/reasoningEffort.js';
 import type { Config } from '@shared/index.js';
@@ -20,15 +20,14 @@ import { failure, notice, open, report, type CommandResult } from './CommandResu
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata, Interaction } from './types.js';
-import { listProviderModels, offeredEfforts } from '@llm/ProviderAdapter.js';
-import { fileSize } from '@ui/theme/format.js';
-import { createModelConfigCoordinator } from '@services/createModelConfigCoordinator.js';
+import { offeredEfforts } from '@llm/ProviderAdapter.js';
+import type { Question } from '@ui/pages/page.js';
 
 const USAGE = 'Usage: /model [service|vision] <model> [--connection <name>] [--effort <level|default>]';
 
 export interface ParsedModelArgs {
   error?: string;
-  role: 'ally' | 'service' | 'vision';
+  role: ModelRole;
   model: string;
   connection?: string;
   /** Stored value: a level or "default". */
@@ -72,20 +71,9 @@ export function parseModelArgs(args: string[]): ParsedModelArgs {
   return parsed;
 }
 
-/** Use another model of the one configured endpoint. */
-export async function switchModel(
-  registry: ServiceRegistry,
-  model: string,
-  role: 'ally' | 'service',
-  ownsRequest?: () => boolean,
-): Promise<CommandResult> {
-  const outcome = await createModelConfigCoordinator(registry).switchModel(model, role, ownsRequest);
-  if (outcome.configUpdate) notifySelection(registry, outcome.configUpdate);
-  const content = outcome.messages.join('\n');
-  if (outcome.status === 'switched') return outcome.confirmation ? notice(outcome.confirmation) : report(content);
-  if (outcome.status === 'superseded') return notice('A newer model selection replaced this one');
-  return failure(content || 'Model selection unavailable. Run /config setup.');
-}
+/** Asked once before a model is used that may not be there. */
+export const doubtfulModelQuestion = (model: string, doubt: string): Question =>
+  ({ question: `Use "${model}" anyway?`, effect: doubt, verb: 'Use it' });
 
 export class ModelCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -131,88 +119,63 @@ export class ModelCommand extends Command {
     if (parsed.effortOnly || (effort !== undefined && !modelName && !parsed.connection))
       return this.setCurrentEffort(serviceRegistry, modelType, effort);
     if (!modelName && !parsed.connection && context?.interactive) return open({ kind: 'model', role: modelType });
-    // Without saved connections the single endpoint is the only possible target.
-    const connection = parsed.connection ?? (effort && !saved.model_connections ? settings(saved).primary : undefined);
-    if (connection && !modelName) return failure('Specify a model before --connection.');
-    if (modelType === 'vision' || connection || saved.model_connections) {
-      try {
-        if (modelType === 'vision' && modelName === '--reset' && !connection)
-          return notice(await setVision(serviceRegistry));
-        const catalog = connection ? [] : groupModels(await discover(saved));
-        if (!modelName)
-          return report(
-            catalog.map(([name, sources]) => name + ' · ' + sources.join(', ')).join('\n') || 'No available models.'
-          );
-        const matches = catalog.find(([name]) => name === modelName)?.[1] ?? [];
-        if (!connection && matches.length !== 1)
-          return failure(
-            (matches.length ? 'Available on ' + matches.join(', ') : 'Model not discovered') +
-              '. Specify --connection <name> or use /model.'
-          );
-        const target = { connection: connection ?? matches[0]!, model: modelName };
-        const invalid = effort && (await this.invalidEffort(saved, target, effort));
-        if (invalid) return failure(invalid);
-        const result = await chooseWithDetails(serviceRegistry, modelType, target, [], effort);
-        return result.confirmation ? notice(result.confirmation) : report(result.message);
-      } catch (error) {
-        return failure(formatError(error));
-      }
-    }
-
-    // Direct model name provided - set it immediately
-    if (modelName) return switchModel(serviceRegistry, modelName, modelType);
-
+    if (parsed.connection && !modelName) return failure('Specify a model before --connection.');
     try {
-      const configKey = modelType === 'service' ? 'service_model' : 'model';
-      const currentModel = configManager.getValue(configKey);
-      const config = configManager.getConfig();
-      const discovery = await listProviderModels(config);
-      const directCommand = `/model${modelType === 'service' ? ' service' : ''} <name>`;
-      if (discovery.error) {
-        return failure(
-          `Failed to fetch models from the configured provider (${discovery.error}). Check /config setup or use ${directCommand} to set the exact identifier.`
-        );
-      }
+      if (modelType === 'vision' && modelName === '--reset' && !parsed.connection)
+        return notice(await setVision(serviceRegistry));
+      if (!modelName) return await this.listModels(saved, modelType);
 
-      if (!discovery.supported) {
-        return report(
-          `This provider does not support model discovery. Use ${directCommand} to set the exact model identifier.`
-        );
-      }
-      const models = [...discovery.models]
-        .sort((left, right) => left.name.localeCompare(right.name))
-        .map(m => ({
-          name: m.name,
-          size: m.size ? fileSize(m.size) : undefined,
-        }));
-
-      if (models.length === 0) {
-        const providerName = config.provider ?? 'ollama';
-        return report(
-          `No models were reported by ${providerName}. Use ${directCommand} to set one directly.`
-        );
-      }
-
-      const typeName = modelType === 'service' ? 'background model' : 'primary model';
-      let output = `Current ${typeName}: ${currentModel || 'not set'}\n\nAvailable models:\n`;
-      models.forEach(m => {
-        output += `  - ${m.name}${m.size ? ` (${m.size})` : ''}\n`;
-      });
-      output += `\nUse /model ${modelType === 'service' ? 'service ' : ''}<name> to switch.`;
-
-      return report(output);
+      const asked = parsed.connection ? [requireConnection(saved, parsed.connection)] : enabledConnections(saved);
+      const results = await Promise.all(asked.map(entry => discoverConnection(entry)));
+      const listed = results.filter(({ models }) => models.some(({ name }) => name === modelName));
+      if (listed.length > 1)
+        return failure(`Available on ${listed.map(({ entry }) => entry.name).join(', ')}. Specify --connection <name> or use /model.`);
+      // A model that nothing lists runs where the one in use does.
+      const here = currentTarget(saved, modelType)?.connection ?? settings(saved).primary;
+      const found = listed[0] ?? results.find(({ entry }) => entry.name === here) ?? results[0]!;
+      const target = { connection: found.entry.name, model: modelName };
+      const invalid = effort && (await this.invalidEffort(found, modelName, effort));
+      if (invalid) return failure(invalid);
+      const adopt = async (): Promise<CommandResult> => {
+        try {
+          const result = await chooseWithDetails(serviceRegistry, modelType, target, [], effort);
+          return result.confirmation ? notice(result.confirmation) : report(result.message);
+        } catch (error) {
+          return failure(formatError(error));
+        }
+      };
+      const doubt = doubtAbout(found, modelName);
+      return doubt ? await this.askFirst(context, doubtfulModelQuestion(modelName, doubt), adopt) : await adopt();
     } catch (error) {
-      return failure(`Error fetching models: ${formatError(error)}`);
+      return failure(formatError(error));
     }
   }
 
+  private async listModels(config: Config, role: ModelRole): Promise<CommandResult> {
+    const results = await discover(config);
+    const problems = results.flatMap(result => problemOf(result) ?? []);
+    const groups = groupModels(results);
+    const direct = `/model ${role === 'ally' ? '' : `${role} `}<name>`;
+    if (!groups.length) {
+      if (problems.length) return failure(`${problems.join('\n')}\nCheck /connections, or name a model with ${direct}.`);
+      return report(`${results.some(({ supported }) => supported) ? 'The server has no models' : 'The server does not list its models'}. Use ${direct} to name one.`);
+    }
+    return report([
+      `Current ${{ ally: 'primary', service: 'background', vision: 'vision' }[role]} model: ${currentTarget(config, role)?.model ?? 'not set'}`,
+      '',
+      'Available models:',
+      ...groups.map(([name, on]) => `  - ${[name, results.length > 1 && on.join(', ')].filter(Boolean).join(' · ')}`),
+      ...problems,
+      '',
+      `Use ${direct} to switch.`,
+    ].join('\n'));
+  }
+
   /** Why an effort cannot be used with this model, or undefined when it can. */
-  private async invalidEffort(config: Config, target: Target, effort: string): Promise<string | undefined> {
+  private async invalidEffort({ entry, models }: Discovery, model: string, effort: string): Promise<string | undefined> {
     if (effort === MODEL_DEFAULT_EFFORT) return undefined;
-    const entry = requireConnection(config, target.connection);
-    const found = (await listProviderModels(entry)).models.find(m => m.name === target.model);
-    const offered = await offeredEfforts(entry, target.model, found);
-    const where = target.model + ' on ' + target.connection;
+    const offered = await offeredEfforts(entry, model, models.find(({ name }) => name === model));
+    const where = model + ' on ' + entry.name;
     if (!offered.length) return where + ' has no reasoning effort setting. Use default to clear a saved choice.';
     return offered.includes(effort)
       ? undefined
@@ -222,25 +185,23 @@ export class ModelCommand extends Command {
   /** `/model [role] effort [level|default]`: change or show only the current model's effort. */
   private async setCurrentEffort(
     registry: ServiceRegistry,
-    role: 'ally' | 'service' | 'vision',
+    role: ModelRole,
     effort?: string
   ): Promise<CommandResult> {
     try {
       const config = registry.getRequired('config_manager').getConfig();
       const target = currentTarget(config, role);
       if (!target) return failure('No model is selected. Choose one with /model first.');
+      const found = await discoverConnection(requireConnection(config, target.connection));
       if (!effort) {
-        const found = (await listProviderModels(requireConnection(config, target.connection))).models.find(
-          m => m.name === target.model
-        );
-        const offered = await offeredEfforts(requireConnection(config, target.connection), target.model, found);
+        const offered = await offeredEfforts(found.entry, target.model, found.models.find(({ name }) => name === target.model));
         const now = modelEffort(config, target);
         return report(
           target.model + ' on ' + target.connection + ' · reasoning effort ' + effortLabel(now ?? MODEL_DEFAULT_EFFORT) +
             (offered.length ? '\nOffered: ' + [MODEL_DEFAULT_EFFORT, ...offered].join(', ') : '\nThis model has no reasoning effort setting.')
         );
       }
-      const invalid = await this.invalidEffort(config, target, effort);
+      const invalid = await this.invalidEffort(found, target.model, effort);
       if (invalid) return failure(invalid);
       return notice(await setEffort(registry, role, effort));
     } catch (error) {

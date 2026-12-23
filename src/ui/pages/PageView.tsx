@@ -7,7 +7,6 @@ import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
 import { DiffList, diffSettings } from '../components/DiffDisplay.js';
 import { InteractiveSurface } from '../components/InteractiveSurface.js';
 import { MarkdownText } from '../components/MarkdownText.js';
-import { TextInput } from '../components/TextInput.js';
 import { useSurfaceRows } from '../contexts/SurfaceViewportContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
@@ -17,7 +16,8 @@ import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { selectorText } from '../utils/formatters.js';
-import type { Fact, FormPage, Page, PageSource, ReportBody, Row } from './page.js';
+import { Fields, formHints, stepOf } from './Fields.js';
+import type { Fact, Page, PageSource, ReportBody, Row } from './page.js';
 import { PageStack, type PageHost, type PageState } from './pageStack.js';
 import { filterRows, selectedRow } from './rows.js';
 import { FILTER_FROM, SelectList, type SelectListProps } from './SelectList.js';
@@ -61,7 +61,8 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   const visible = filterable ? filterRows(rows, state.filter) : rows;
   const selected = selectedRow(visible, state.selected, state.filter ? undefined : 'selected' in shown ? shown.selected : undefined);
   const place = filterable && selected ? `${visible.indexOf(selected) + 1} of ${visible.length}` : undefined;
-  const meta = [shown.meta && clean(shown.meta), place].filter(Boolean).join(` ${GLYPHS.separator} `);
+  const step = shown.kind === 'form' && state.draft ? stepOf(shown, state.draft) : undefined;
+  const meta = [shown.meta && clean(shown.meta), step ?? place].filter(Boolean).join(` ${GLYPHS.separator} `);
   const list: Omit<SelectListProps, 'height'> = {
     rows: visible,
     selected,
@@ -92,7 +93,10 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
       {shown.kind === 'list' ? rows.length
         ? <FittedList {...list} filter={filterable ? state.filter : undefined} onFilter={text => stack.filter(text)}/>
         : <Text>{prose(shown.empty, width)}</Text>
-        : shown.kind === 'form' ? <Form page={shown} state={state} stack={stack}/>
+        : shown.kind === 'form' ? state.draft && (
+          <Fields {...shown} draft={state.draft} scope="surface" active={!state.waiting}
+            onChange={change => stack.write(change)} onEnter={() => stack.submit()}/>
+        )
         : <Body body={shown.body} config={config} width={width}/>}
     </InteractiveSurface>
   );
@@ -136,24 +140,6 @@ function Body({ body, config, width }: { body: ReportBody; config?: Partial<Conf
   return <Text>{prose(body.text, width)}</Text>;
 }
 
-function Form({ page: { field }, state, stack }: { page: FormPage; state: PageState; stack: PageStack }) {
-  const { text = '', cursor = 0 } = state.draft ?? {};
-  return (
-    <TextInput
-      value={text}
-      cursorPosition={cursor}
-      isActive={!state.waiting}
-      mask={field.secret ? GLYPHS.bullet : undefined}
-      multiline={!field.secret}
-      maxVisibleRows={4}
-      placeholder={field.placeholder}
-      onValueChange={value => stack.write({ text: value })}
-      onCursorChange={position => stack.write({ cursor: position })}
-      onSubmit={value => stack.submit(value)}
-    />
-  );
-}
-
 /** What is going on, or why it did not happen. */
 function Progress({ state: { problem, waiting, slow }, width }: { state: PageState; width: number }) {
   const theme = useTheme();
@@ -163,14 +149,15 @@ function Progress({ state: { problem, waiting, slow }, width }: { state: PageSta
 }
 
 function footer(state: PageState, page?: Page, selected?: Row, rows: readonly Row[] = []): Hint[] {
-  const { waiting, slow, filter, failure, depth } = state;
+  const { waiting, slow, filter, failure, first } = state;
   // What takes no time to finish does not change the hints.
   if (waiting && slow) return [hint('surface', 'back', waiting.abortable ? 'cancel' : 'back')];
-  const verb = page?.kind === 'form' ? page.submit.label : selected?.open?.verb ?? selected?.run?.label;
+  const verb = selected?.open?.verb ?? selected?.run?.label;
   return [
+    ...(page?.kind === 'form' && state.draft ? formHints(page, state.draft, page.submit.label, 'surface') : []),
     ...(rows.length > 1 ? [hint('surface', ['up', 'down'])] : []),
     ...(verb && failure === undefined ? [hint('surface', 'select', verb)] : []),
     ...(failure === undefined ? [] : [hint('surface', 'retry')]),
-    hint('surface', 'back', filter ? 'clear' : depth > 1 ? 'back' : 'close'),
+    hint('surface', 'back', filter ? 'clear' : first ? 'close' : 'back'),
   ];
 }

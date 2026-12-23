@@ -1,5 +1,6 @@
 import type { Config } from '../types/index.js';
 import { MODEL_DEFAULT_EFFORT } from './constants.js';
+import { parseEndpoint } from './endpoint.js';
 import { isEffortLevel } from './reasoningEffort.js';
 import { getModelProvider, pinnedProviderLabels, providerPinsConversation, type ModelProvider } from './providers.js';
 
@@ -192,9 +193,7 @@ export function validConnections(state: Connections): boolean {
     const enabled = new Set([state.primary]);
     for (const c of state.others) {
       if (!validName(c.name) || names.has(c.name) || !c.provider || !getModelProvider(c.provider)) return false;
-      const url = new URL(c.endpoint);
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
-        return false;
+      if (parseEndpoint(c.endpoint) === undefined) return false;
       if (c.api_key !== null && typeof c.api_key !== 'string') return false;
       if (c.disabled !== undefined && typeof c.disabled !== 'boolean') return false;
       names.add(c.name);

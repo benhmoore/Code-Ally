@@ -45,6 +45,7 @@ describe('StatusIndicator layout invariant', () => {
       <TerminalContext.Provider value={deriveWidths(columns, 30)}><IdleStatus {...props}/></TerminalContext.Provider>, { columns });
     expect(idle(100)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find · ctrl\+o details$/);
     expect(idle(100, { completed: true, agentName: 'review' })).toContain('✓ Completed · review');
+    expect(idle(44, { noModel: true })).toContain('No model yet · /config setup');
     expect(idle(44)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find$/);
   });
 

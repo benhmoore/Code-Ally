@@ -32,10 +32,10 @@ export interface ImageSupportResult {
 export async function testModelToolCalling(
   endpoint: string,
   modelName: string,
-  apiKey?: string | null
+  apiKey?: string | null,
+  signal?: AbortSignal
 ): Promise<ToolCallingSupportResult> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_TIMEOUTS.OLLAMA_VALIDATION_CHAT_TIMEOUT);
+  const timeout = AbortSignal.timeout(API_TIMEOUTS.OLLAMA_VALIDATION_CHAT_TIMEOUT);
   try {
     // Minimal test payload with a dummy function
     const testPayload = {
@@ -66,7 +66,7 @@ export async function testModelToolCalling(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}) },
       body: JSON.stringify(testPayload),
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
 
     if (!response.ok) {
@@ -96,8 +96,6 @@ export async function testModelToolCalling(
       supportsTools: true,
       error: errorMsg,
     };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -115,10 +113,10 @@ export async function testModelToolCalling(
 export async function testModelImageSupport(
   endpoint: string,
   modelName: string,
-  apiKey?: string | null
+  apiKey?: string | null,
+  signal?: AbortSignal
 ): Promise<ImageSupportResult> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_TIMEOUTS.OLLAMA_VALIDATION_CHAT_TIMEOUT);
+  const timeout = AbortSignal.timeout(API_TIMEOUTS.OLLAMA_VALIDATION_CHAT_TIMEOUT);
   try {
     // Valid 10x10 red PNG in base64 (generated with sharp)
     const base64Image =
@@ -141,7 +139,7 @@ export async function testModelImageSupport(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}) },
       body: JSON.stringify(testPayload),
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
 
     if (!response.ok) {
@@ -184,8 +182,6 @@ export async function testModelImageSupport(
       supportsImages: true,
       error: errorMsg,
     };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -211,7 +207,8 @@ export interface ModelCapabilitiesResult {
 export async function testModelCapabilities(
   endpoint: string,
   modelName: string,
-  apiKey?: string | null
+  apiKey?: string | null,
+  signal?: AbortSignal
 ): Promise<ModelCapabilitiesResult> {
   const capabilitiesIndex = ModelCapabilitiesIndex.getInstance();
 
@@ -233,9 +230,11 @@ export async function testModelCapabilities(
 
   // Run both tests in parallel
   const [toolResult, imageResult] = await Promise.all([
-    testModelToolCalling(endpoint, modelName, apiKey),
-    testModelImageSupport(endpoint, modelName, apiKey),
+    testModelToolCalling(endpoint, modelName, apiKey, signal),
+    testModelImageSupport(endpoint, modelName, apiKey, signal),
   ]);
+  // A check that was stopped says nothing about the model.
+  signal?.throwIfAborted();
 
   // Cache persistence is optional; a read-only home must not invalidate a
   // successful capability probe or leave an unhandled background rejection.

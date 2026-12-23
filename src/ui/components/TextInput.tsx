@@ -87,12 +87,6 @@ export interface TextInputProps {
    * Example: mask="*" will display "****" for value "test"
    */
   mask?: string;
-  /**
-   * Optional label displayed above the input. It stands out while the input is active.
-   * When provided, renders in a vertical layout with the label on its own line.
-   * This ensures consistent layout regardless of terminal width.
-   */
-  label?: string;
 }
 
 /** Single source of truth for the multiline submit contract. */
@@ -121,7 +115,6 @@ export const TextInput: React.FC<TextInputProps> = ({
   showPrompt = false,
   promptText = '> ',
   mask,
-  label,
 }) => {
   const theme = useTheme();
   // Use refs to avoid stale closure issues with rapid input events
@@ -650,7 +643,7 @@ export const TextInput: React.FC<TextInputProps> = ({
   const cursorRow = Math.max(0, visualLinesData.findIndex(line => line.hasCursor));
   const firstVisibleRow = Math.max(0, Math.min(visualLinesData.length - visibleRows, cursorRow - visibleRows + 1));
   const visibleLines = visualLinesData.slice(firstVisibleRow, firstVisibleRow + visibleRows);
-  const focusRef = useSurfaceFocus(isActive, (label ? 1 : 0) + cursorRow - firstVisibleRow);
+  const focusRef = useSurfaceFocus(isActive, cursorRow - firstVisibleRow);
 
   // Render the text content with proper visual line handling
   const renderContent = () => (
@@ -727,7 +720,6 @@ export const TextInput: React.FC<TextInputProps> = ({
 
   return (
     <Box ref={focusRef} flexDirection="column" width="100%">
-      {label && <Text {...(isActive ? theme.focus : theme.muted)}>{label}</Text>}
       {renderInput()}
     </Box>
   );

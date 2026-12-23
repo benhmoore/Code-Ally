@@ -11,6 +11,7 @@ import { CommandHistory } from '@services/CommandHistory.js';
 import { CompletionProvider } from '@services/CompletionProvider.js';
 import { CommandHandler } from '@agent/CommandHandler.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
+import { needsSetup } from '../../cli/validation.js';
 import { AppActions } from '../contexts/AppContext.js';
 
 /**
@@ -63,29 +64,10 @@ export const useServiceInitialization = (
         const serviceRegistry = ServiceRegistry.getInstance();
         const configManager = serviceRegistry.get('config_manager');
 
-        // First-run detection: Check if setup has been completed
-        // OR if explicitly requested via --init flag
-        // OR if required configuration values are missing
         if (configManager && !firstRunChecked.current) {
           firstRunChecked.current = true;
-          const setupCompleted = configManager.getValue('setup_completed');
-
-          // Check for required configuration values
-          const endpoint = configManager.getValue('endpoint');
-          const model = configManager.getValue('model');
-
-          // Force setup if:
-          // 1. Setup not completed
-          // 2. Explicitly requested via --init flag
-          // 3. Missing critical config (endpoint or model)
-          const requiresSetup = !setupCompleted ||
-                               showSetupWizard ||
-                               !endpoint ||
-                               !model;
-
-          if (requiresSetup) {
-            setShouldShowSetupWizard(true);
-          }
+          const config = configManager.getConfig();
+          setShouldShowSetupWizard(!config.setup_completed || !!showSetupWizard || needsSetup(config));
         }
 
         // Create and load command history

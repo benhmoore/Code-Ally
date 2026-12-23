@@ -3,9 +3,10 @@ import { existsSync } from 'node:fs';
 import { InstructionsCommand } from '@agent/commands/InstructionsCommand.js';
 import { ProjectCommand } from '@agent/commands/ProjectCommand.js';
 import { getActiveProfile, getProfileInstructionsFile, getProjectInstructionsFile } from '@config/paths.js';
-import { page, type PageSource } from '../pages/page.js';
+import { nested, page, type PageSource } from '../pages/page.js';
 import { displayPath } from '../theme/format.js';
 import { runCommand, type SurfaceContext } from './context.js';
+import { projectPage } from './project.js';
 
 export const projectInstructionsPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('project instructions', () => {
   const file = getProjectInstructionsFile();
@@ -18,7 +19,7 @@ export const projectInstructionsPage = ({ registry }: Pick<SurfaceContext, 'regi
     rows: [
       { id: 'view', label: 'Read ALLY.md', unavailable, run: { label: 'read', run: () => run('view') } },
       { id: 'edit', label: 'Open ALLY.md in the default app', unavailable, run: { label: 'open', run: () => run('edit') } },
-      { id: 'init', label: 'Create ALLY.md from this project…', run: { label: 'start', run: async () => ({ to: 'surface', surface: { kind: 'project' } }) } },
+      { id: 'init', label: unavailable ? 'Create ALLY.md from this project…' : 'Add to or replace ALLY.md…', open: { verb: 'start', page: nested(projectPage({ registry })) } },
       { id: 'clear', label: 'Delete ALLY.md…', danger: true, unavailable, run: { label: 'review', run: () => run('clear', 'root') } },
     ],
   };

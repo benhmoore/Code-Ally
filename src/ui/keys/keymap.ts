@@ -42,14 +42,14 @@ const LIST = {
   select: { keys: ['enter'], label: 'select', help: 'Do what the hint says for the selected entry.' },
   next: { keys: ['tab'], label: 'next', help: 'Go to the next or previous field, or the next waiting request.' },
   previous: { keys: ['shift+tab'], label: 'previous', help: 'Go to the next or previous field, or the next waiting request.' },
+  toggle: { keys: ['space'], label: 'toggle' },
+  /** In a field of several lines. A terminal that cannot report Shift+Enter still sends the first one. */
+  newline: { keys: ['ctrl+j', 'shift+enter'], label: 'new line' },
 } as const;
 
 export const KEYMAP = {
   request: {
     ...LIST,
-    toggle: { keys: ['space'], label: 'toggle' },
-    left: { keys: ['left'], label: 'previous field' },
-    right: { keys: ['right'], label: 'next field' },
     cancel: { keys: ['esc'], label: 'cancel' },
   },
   surface: {

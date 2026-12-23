@@ -373,11 +373,7 @@ export class ConfigManager implements IService {
       if (key in DEFAULT_CONFIG) {
         const validation = validateConfigValue(key as keyof Config, value);
 
-        if (!validation.valid) {
-          throw new Error(
-            `Cannot set config value '${key}': ${validation.error}`
-          );
-        }
+        if (!validation.valid) throw new Error(validation.error);
 
         validations.push([key as keyof Config, validation.coercedValue]);
       } else {

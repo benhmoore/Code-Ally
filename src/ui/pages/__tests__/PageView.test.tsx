@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { visibleLength } from '@utils/terminalText.js';
 import { KEY, mountSurface, settle } from '../../components/__tests__/helpers/keys.js';
 import { confirm } from '../confirmation.js';
-import { nested, page, type ListPage, type Next, type Page, type PageSource, type Row } from '../page.js';
+import { textOf } from '../formState.js';
+import { nested, page, type ListPage, type Next, type Page, type PageSource, type Row, type TextField } from '../page.js';
 import { PageView } from '../PageView.js';
 
 function show(sources: PageSource | PageSource[], geometry?: { columns: number; rows: number }) {
@@ -248,8 +249,10 @@ describe('acting', () => {
 });
 
 describe('typing', () => {
-  const form = (submit: (value: string) => Promise<Next>, field = {}): Page =>
-    ({ kind: 'form', title: 'Name', field, submit: { label: 'save', run: submit } });
+  const form = (submit: (value: string) => Promise<Next>, field: Partial<TextField> = {}): Page => ({
+    kind: 'form', title: 'Name', layout: 'stack', fields: [{ kind: 'text', id: 'name', label: 'Name', ...field }],
+    submit: { label: 'save', run: async values => submit(textOf(values, 'name')) },
+  });
 
   it('needs a value, trims it, and keeps what was typed when it is refused', async () => {
     const submit = vi.fn(async (_: string): Promise<Next> => { throw new Error('Already taken'); });
@@ -258,7 +261,7 @@ describe('typing', () => {
     await see('Enter a value to continue');
     await press('mine ', KEY.enter);
     await see('Already taken');
-    expect(submit).toHaveBeenCalledExactlyOnceWith('mine', expect.anything());
+    expect(submit).toHaveBeenCalledExactlyOnceWith('mine');
     expect(press.frame()).toContain('mine');
     expect(hints(press.frame())).toBe('enter save · esc close');
     await press('2');
@@ -277,6 +280,60 @@ describe('typing', () => {
     expect(press.frame()).not.toContain('half done');
   });
 
+  it('goes back through the steps of a form one at a time', async () => {
+    const field = (id: string): TextField => ({ kind: 'text', id, label: id });
+    const { press, close } = show(page('steps', () => ({
+      kind: 'form', title: 'Steps', layout: 'steps', fields: [field('One'), field('Two')],
+      submit: { label: 'save', run: async (): Promise<Next> => ({ to: 'close' }) },
+    })));
+    expect(hints(press.frame())).toContain('esc close');
+    await press('first', KEY.enter, 'second');
+    expect(hints(press.frame())).toContain('esc back');
+    await press(KEY.escape);
+    expect(press.frame()).toContain('1 of 2');
+    expect(press.frame()).toContain('first');
+    await press(KEY.enter);
+    expect(press.frame()).toContain('second');
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('asks once before the surface closes with something that was typed', async () => {
+    const { press, close } = show(page('rows', () => list('Rows', [
+      { id: 'add', label: 'Add…', open: { verb: 'write', page: page('name', () => form(async () => ({ to: 'back' }))) } },
+    ])));
+    await press(KEY.enter, KEY.escape, KEY.enter, 'half done', KEY.escape);
+    expect(press.frame()).toContain('Rows');
+    await press(KEY.escape);
+    expect(press.frame()).toContain('Discard what you entered?');
+    expect(press.frame()).toContain('“Name” is not saved.');
+    // Cancel is selected, and nothing is lost.
+    await press(KEY.enter, KEY.enter);
+    expect(press.frame()).toContain('half done');
+    expect(close).not.toHaveBeenCalled();
+    await press(KEY.escape, KEY.escape, KEY.down, KEY.enter);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('closes without a question when what was typed is what was there', async () => {
+    const { press, close } = show(page('name', () => form(async () => ({ to: 'close' }), { initial: 'mine' })));
+    await press('x', '\x7f', KEY.escape);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('says what closing means when the page that started it knows', async () => {
+    let asks = true;
+    const { press, close } = show({ ...page('name', () => form(async () => ({ to: 'close' }))),
+      leaving: () => asks ? { question: 'Leave setup?', effect: 'Nothing can answer yet.', verb: 'Leave' } : undefined });
+    await press(KEY.escape);
+    expect(press.frame()).toContain('Leave setup?');
+    await press(KEY.escape);
+    expect(press.frame()).toContain('Name');
+    expect(close).not.toHaveBeenCalled();
+    asks = false;
+    await press(KEY.escape);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('wraps what is wider than the surface where the surface ends', async () => {
     const value = Array.from({ length: 60 }, (_, index) => String.fromCharCode(65 + index % 26)).join('');
     const { press } = show(page('name', () => form(async () => ({ to: 'close' }))), { columns: 44, rows: 16 });
@@ -293,7 +350,7 @@ describe('typing', () => {
       await press(key);
       expect(press.frame()).not.toContain('private-token');
     }
-    expect(submit).toHaveBeenCalledWith('private-token', expect.anything());
+    expect(submit).toHaveBeenCalledWith('private-token');
   });
 });
 

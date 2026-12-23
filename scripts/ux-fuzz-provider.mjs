@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Deterministic loopback-only Ollama fixture. Never contacts a model or executes commands.
  * node scripts/ux-fuzz-provider.mjs --port 11435 --workdir /tmp/ally-ux --trace /tmp/ally-ux/trace.jsonl
- * Prompt markers: UX:markdown|thinking|question|permission|edit|late-permission|requests|plan|background|delegate|failure|slow|tool-error.
+ * Prompt markers: UX:markdown|thinking|question|questions|permission|edit|late-permission|requests|plan|background|delegate|failure|slow|tool-error.
  * edit changes the file that permission wrote. late-permission waits six seconds before asking; requests asks for two permissions and one answer in the same response.
  * Each marker produces at most one tool per user turn; subsequent tool results get a final answer.
  */
@@ -170,6 +170,25 @@ function response(body) {
             { label: 'Blue', description: 'Use blue for the fixture.' },
             { label: 'Green', description: 'Use green for the fixture.' },
           ],
+        },
+      ],
+    }),
+    questions: call('ask-user-question', {
+      questions: [
+        {
+          header: 'Color',
+          question: 'Which fixture color should I use?',
+          options: [
+            { label: 'Blue', description: 'Use blue for the fixture.' },
+            { label: 'Green', description: 'Use green for the fixture.' },
+            { label: 'Red', description: 'Use red for the fixture.' },
+          ],
+        },
+        {
+          header: 'Checks',
+          question: 'Which fixture checks should I run?',
+          multiSelect: true,
+          options: [{ label: 'Unit', description: 'Run the unit checks.' }, { label: 'Lint', description: 'Run the lint checks.' }],
         },
       ],
     }),

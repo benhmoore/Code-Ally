@@ -89,6 +89,18 @@ describe('prompts', () => {
     expect(await at.page()).toMatchObject({ title: 'Prompt library', text: 'No saved prompts yet.' });
   });
 
+  it('goes back to the library with the prompt that was saved', async () => {
+    const addPrompt = vi.fn(async () => ({ id: 'b', title: 'Mine', content: 'Text', createdAt: 1 }));
+    const at = walk(promptsPage(contextOf({ prompt_library_manager: { ...library(), addPrompt } }, { agent: { getMessages: () => [] } })));
+    await at.choose('new', 'empty');
+    await at.type('Mine');
+    await at.type('Text');
+    await at.type('one, two');
+    expect(addPrompt).toHaveBeenCalledWith('Mine', 'Text', ['one', 'two']);
+    expect(await at.title()).toBe('Prompt library');
+    expect(at.close).not.toHaveBeenCalled();
+  });
+
   it('starts a new prompt empty or from a message that was sent, newest first', async () => {
     const agent = { getMessages: () => [
       { role: 'user', content: 'First', timestamp: 1 },
@@ -100,8 +112,15 @@ describe('prompts', () => {
     expect((await at.rows()).map(row => row.label)).toEqual([
       'Write a new prompt', expect.stringContaining('· Second'), expect.stringContaining('· First'),
     ]);
-    await at.choose('empty', '0');
-    expect(at.opened).toEqual([{ kind: 'promptEditor', content: undefined }, { kind: 'promptEditor', content: 'Second' }]);
+    const start = async () => {
+      const editor = await at.page();
+      return editor.kind === 'form' && editor.fields.map(field => field.initial);
+    };
+    await at.choose('empty');
+    expect(await start()).toEqual([undefined, undefined, undefined]);
+    at.back();
+    await at.choose('0');
+    expect(await start()).toEqual([undefined, 'Second', undefined]);
   });
 });
 

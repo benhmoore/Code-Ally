@@ -10,7 +10,8 @@ import type { Config } from '../types/index.js';
 import { isHooksConfigShape } from '../hooks/types.js';
 import { formatError } from '../utils/errorUtils.js';
 import { REASONING_EFFORT } from './constants.js';
-import { CONFIG_CHOICES, CONFIG_NUMBER_RULES } from './metadata.js';
+import { ENDPOINT_RULE, parseEndpoint } from './endpoint.js';
+import { CONFIG_CHOICES, CONFIG_NUMBER_RULES, settingName } from './metadata.js';
 import { TIMEOUT_LIMITS } from './toolDefaults.js';
 
 /**
@@ -243,6 +244,7 @@ export function validateConfigValue(
   value: any
 ): { valid: boolean; coercedValue?: any; error?: string } {
   const expectedType = getConfigType(key);
+  const name = settingName(key);
 
   if (key === 'model_connections') {
     return value === null || validConnections(value)
@@ -255,14 +257,8 @@ export function validateConfigValue(
       : { valid: false, error: 'Invalid model efforts. Use /model effort <level|default>.' };
   }
   if (key === 'endpoint') {
-    try {
-      if (typeof value !== 'string') throw new Error('Invalid URL');
-      const url = new URL(value);
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid URL');
-      return { valid: true, coercedValue: value.trim().replace(/\/+$/, '') };
-    } catch {
-      return { valid: false, error: 'endpoint must be an HTTP or HTTPS base URL; use api_key for credentials' };
-    }
+    const endpoint = parseEndpoint(value);
+    return endpoint === undefined ? { valid: false, error: ENDPOINT_RULE } : { valid: true, coercedValue: endpoint };
   }
 
   // An unset temperature means "use the backend/model default".
@@ -294,7 +290,7 @@ export function validateConfigValue(
     const normalized = value.toLowerCase();
     return choices.includes(normalized)
       ? { valid: true, coercedValue: normalized }
-      : { valid: false, error: `${key} must be one of: ${choices.join(', ')}` };
+      : { valid: false, error: `${name} must be one of: ${choices.join(', ')}` };
   }
 
   // Handle null/undefined/empty api_key (no auth)
@@ -310,7 +306,7 @@ export function validateConfigValue(
     if (Array.isArray(value) && value.every(v => typeof v === 'string')) {
       return { valid: true, coercedValue: value };
     }
-    return { valid: false, error: 'stop must be an array of strings' };
+    return { valid: false, error: `${name} must be a list of texts, such as ["END"]` };
   }
 
   // Handle null/undefined search_api_key
@@ -328,16 +324,16 @@ export function validateConfigValue(
     if (isHooksConfigShape(value)) {
       return { valid: true, coercedValue: value };
     }
-    return { valid: false, error: 'hooks must be an object keyed by hook event' };
+    return { valid: false, error: `${name} must be an object with an entry for each event` };
   }
 
   const validateNumber = (number: number) => {
     const rule = CONFIG_NUMBER_RULES[key];
-    if (rule?.integer && !Number.isInteger(number)) return { valid: false, error: `${key} must be a whole number` };
+    if (rule?.integer && !Number.isInteger(number)) return { valid: false, error: `${name} must be a whole number` };
     if (rule?.minimum !== undefined && number < rule.minimum)
-      return { valid: false, error: `${key} must be at least ${rule.minimum}` };
+      return { valid: false, error: `${name} must be at least ${rule.minimum}` };
     if (rule?.maximum !== undefined && number > rule.maximum)
-      return { valid: false, error: `${key} must be at most ${rule.maximum}` };
+      return { valid: false, error: `${name} must be at most ${rule.maximum}` };
     return { valid: true, coercedValue: number };
   };
 
@@ -347,7 +343,7 @@ export function validateConfigValue(
         if (typeof value === 'string') {
           return { valid: true, coercedValue: value };
         }
-        return { valid: false, error: `Expected string, got ${typeof value}` };
+        return { valid: false, error: `${name} must be text` };
 
       case 'number':
         if (typeof value === 'number' && Number.isFinite(value)) {
@@ -359,7 +355,7 @@ export function validateConfigValue(
             return validateNumber(parsed);
           }
         }
-        return { valid: false, error: `Expected number, got ${typeof value}` };
+        return { valid: false, error: `${name} must be a number` };
 
       case 'boolean':
         if (typeof value === 'boolean') {
@@ -375,7 +371,7 @@ export function validateConfigValue(
             return { valid: true, coercedValue: false };
           }
         }
-        return { valid: false, error: `Expected boolean, got ${typeof value}` };
+        return { valid: false, error: `${name} must be true or false` };
 
       default:
         return { valid: false, error: `Unknown type: ${expectedType}` };

@@ -1,8 +1,8 @@
-/** The pages of every surface that is made of pages. The last one is in front, and Esc goes back through the others. */
+/** The pages of every surface. The last one is in front, and Esc goes back through the others. */
 import { confirm } from '../pages/confirmation.js';
 import type { PageSource, SurfaceRequest } from '../pages/page.js';
 import { configPage } from './config.js';
-import { addConnectionPage, connectionsPage } from './connections.js';
+import { addConnectionPage, connectionsPage, modelPage } from './connections.js';
 import type { SurfaceContext } from './context.js';
 import { diagnosticsPage } from './diagnostics.js';
 import { helpPage } from './help.js';
@@ -10,21 +10,20 @@ import { profileInstructionsPage, projectInstructionsPage } from './instructions
 import { marketplacePage } from './marketplace.js';
 import { addServerPage, mcpPage } from './mcp.js';
 import { memoryPage } from './memory.js';
-import { modelPage } from './model.js';
 import { objectivesPage } from './objectives.js';
 import { processesPage } from './processes.js';
+import { projectPage } from './project.js';
+import { promptEditorPage } from './promptEditor.js';
 import { newPromptPage, promptsPage } from './prompts.js';
 import { rewindPage } from './rewind.js';
 import { schedulesPage } from './schedules.js';
 import { sessionsPage } from './sessions.js';
+import { setupPage } from './setup.js';
 import { skillsPage } from './skills.js';
 import { todosPage } from './todos.js';
 import { undoPage } from './undo.js';
 
-/** These have fields of their own and are drawn by a component. */
-export type FormSurface = Extract<SurfaceRequest, { kind: 'setup' | 'project' | 'promptEditor' }>;
-
-export function surfacePages(request: Exclude<SurfaceRequest, FormSurface>, context: SurfaceContext): readonly PageSource[] {
+export function surfacePages(request: SurfaceRequest, context: SurfaceContext): readonly PageSource[] {
   switch (request.kind) {
     case 'sessions': return [sessionsPage(context)];
     case 'model': return [modelPage(context, request.role)];
@@ -40,8 +39,11 @@ export function surfacePages(request: Exclude<SurfaceRequest, FormSurface>, cont
     case 'objectives': return [objectivesPage(context)];
     case 'prompts': return [promptsPage(context)];
     case 'newPrompt': return [newPromptPage(context)];
+    case 'promptEditor': return [promptEditorPage(context, request)];
     case 'rewind': return [rewindPage(context)];
     case 'undo': return [undoPage(context)];
+    case 'setup': return [setupPage(context)];
+    case 'project': return [projectPage(context)];
     case 'projectInstructions': return [projectInstructionsPage(context)];
     case 'profileInstructions': return [profileInstructionsPage(context)];
     case 'diagnostics': return [diagnosticsPage(context)];

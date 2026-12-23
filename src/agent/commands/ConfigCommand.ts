@@ -18,6 +18,7 @@ import { DEFAULT_CONFIG, validateConfigValue } from '@config/defaults.js';
 import { presentConfiguration } from '@config/configPresentation.js';
 import { SEARCH_PROVIDER_INFO } from '../../types/integration.js';
 import { readSearchConfiguration, updateSearchConfiguration } from '@services/SearchConfiguration.js';
+import { identityChangeBlock } from '@services/modelIdentity.js';
 import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
 
 // Fields stored in IntegrationStore instead of ConfigManager
@@ -94,7 +95,7 @@ export class ConfigCommand extends Command {
             serviceRegistry
           ));
         }
-        const block = this.identityChangeBlock(serviceRegistry, { [setting]: DEFAULT_CONFIG[setting] });
+        const block = identityChangeBlock(serviceRegistry, { [setting]: DEFAULT_CONFIG[setting] });
         if (block) return failure(block);
         const manager = serviceRegistry.get('config_manager');
         if (!manager) return failure('Configuration manager not available');
@@ -129,14 +130,6 @@ export class ConfigCommand extends Command {
       : failure(
           `No setting or category matches '${query}'. Use /config show all or /config show context_size.`
         );
-  }
-
-  private identityChangeBlock(registry: ServiceRegistry, updates: Partial<Config>): string | null {
-    return (
-      registry.get('agent')?.getModelIdentityChangeBlock(updates) ??
-      registry.get('agent_pool')?.getModelIdentityChangeBlock(updates) ??
-      null
-    );
   }
 
   /** Persist once, refresh runtime once, then notify the frontend of committed settings. */
@@ -237,7 +230,7 @@ export class ConfigCommand extends Command {
       }
       const validation = validateConfigValue(parsed.key, parsedValue);
       if (validation.valid) {
-        const block = this.identityChangeBlock(serviceRegistry, { [parsed.key]: validation.coercedValue });
+        const block = identityChangeBlock(serviceRegistry, { [parsed.key]: validation.coercedValue });
         if (block) return failure(block);
       }
     }
@@ -354,12 +347,7 @@ export class ConfigCommand extends Command {
 
     let committed: Partial<Config> | undefined;
     try {
-      const block =
-        serviceRegistry.get('agent')?.getModelIdentityChangeBlock({
-          provider: DEFAULT_CONFIG.provider,
-          model: DEFAULT_CONFIG.model,
-          endpoint: DEFAULT_CONFIG.endpoint,
-        }) ?? serviceRegistry.get('agent_pool')?.getModelIdentityChangeBlock(DEFAULT_CONFIG);
+      const block = identityChangeBlock(serviceRegistry, DEFAULT_CONFIG);
       if (block) return failure(block);
       const changes = await configManager.reset();
       const changedKeys = Object.keys(changes);

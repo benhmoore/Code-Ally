@@ -118,7 +118,7 @@ describe('CommandHandler', () => {
 
     it('should handle /model', async () => {
       const result = await commandHandler.handleCommand('/model', []);
-      expect(resultText(result)).toMatch(/Error fetching models|Current model|Failed to fetch|No models were reported/);
+      expect(resultText(result)).toMatch(/Could not reach http|Current primary model/);
     });
 
     it('should handle /model <name>', async () => {

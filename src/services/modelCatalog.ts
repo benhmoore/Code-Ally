@@ -47,6 +47,17 @@ export function groupModels(results: Discovery[]) {
   return [...groups].sort(([a], [b]) => a.localeCompare(b));
 }
 
+/** Why a connection could not say which models it has, with the address that was asked. */
+export const problemOf = ({ entry, error }: Discovery): string | undefined =>
+  error && `Could not reach ${entry.endpoint}: ${error}`;
+
+/** Why a model may not be there. A server that never lists its models leaves no doubt. */
+export function doubtAbout(result: Discovery, model: string): string | undefined {
+  if (result.error) return `${problemOf(result)}.`;
+  if (!result.supported || result.models.some(({ name }) => name === model)) return undefined;
+  return `${result.entry.endpoint} does not list a model with this name.`;
+}
+
 export function catalogModels(results: Discovery[]): CatalogModel[] {
   return results.flatMap(({ entry, models }) =>
     models.map(info => ({ connection: entry.name, model: info.name, info })));

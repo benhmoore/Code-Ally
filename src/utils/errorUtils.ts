@@ -128,6 +128,32 @@ export function isNetworkError(error: unknown): boolean {
   return code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || code === 'ENOTFOUND';
 }
 
+export const NO_ANSWER = 'no answer in time';
+
+const CONNECTION_PROBLEMS: Readonly<Record<string, string>> = {
+  ECONNREFUSED: 'connection refused',
+  ECONNRESET: 'the connection was closed',
+  UND_ERR_SOCKET: 'the connection was closed',
+  ENOTFOUND: 'no such host',
+  EAI_AGAIN: 'no such host',
+  EHOSTUNREACH: 'the host is unreachable',
+  ENETUNREACH: 'the network is unreachable',
+  ETIMEDOUT: NO_ANSWER,
+  UND_ERR_CONNECT_TIMEOUT: NO_ANSWER,
+};
+
+/** Why a request got no answer. `fetch` only says that it failed, and has the reason further in. */
+export function connectionProblem(error: unknown): string {
+  let last = error;
+  for (let current = error; current instanceof Error; current = current.cause) {
+    if (current.name === 'TimeoutError' || current.name === 'APIConnectionTimeoutError') return NO_ANSWER;
+    const known = CONNECTION_PROBLEMS[(current as NodeJS.ErrnoException).code ?? ''];
+    if (known) return known;
+    last = current;
+  }
+  return formatError(last);
+}
+
 /**
  * Telemetry-safe error info — contains only categories and errno codes,
  * never file paths, command text, or user content.

@@ -4,6 +4,7 @@ import type { PromptInfo } from '@services/PromptLibraryManager.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
 import { formatMessageTime, formatRelativeTime } from '../utils/timeUtils.js';
 import { runCommand, type SurfaceContext } from './context.js';
+import { promptEditorPage } from './promptEditor.js';
 
 export const promptsPage = (context: SurfaceContext): PageSource => page('saved prompts', async () => {
   const manager = context.registry.getPromptLibraryManager();
@@ -16,7 +17,7 @@ export const promptsPage = (context: SurfaceContext): PageSource => page('saved 
     detail: prompt.content,
     open: { verb: 'open', page: promptPage(context, prompt) },
   }));
-  rows.push({ id: 'new', label: 'New prompt…', open: { verb: 'write', page: newPromptPage(context) } });
+  rows.push({ id: 'new', label: 'New prompt…', open: { verb: 'write', page: newPromptPage(context, 'root') } });
   if (prompts.length > 1) rows.push({
     id: 'clear', label: 'Delete all prompts…', danger: true,
     run: { label: 'review', run: () => runCommand(new PromptCommand(), context.registry, ['clear'], 'root') },
@@ -34,18 +35,16 @@ const promptPage = ({ registry, insert }: SurfaceContext, prompt: PromptInfo): P
       insert(prompt.content);
       return { to: 'close' };
     } } },
-    { id: 'edit', label: 'Edit', run: { label: 'edit', run: async () =>
-      ({ to: 'surface', surface: { kind: 'promptEditor', id: prompt.id } }) } },
+    { id: 'edit', label: 'Edit', open: { verb: 'edit', page: promptEditorPage({ registry }, { id: prompt.id, done: 'root' }) } },
     { id: 'delete', label: 'Delete…', danger: true,
       run: { label: 'review', run: () => runCommand(new PromptCommand(), registry, ['delete', prompt.id], 'root') } },
   ],
 }));
 
 /** Most prompts worth saving were already sent once. */
-export const newPromptPage = ({ agent }: SurfaceContext): PageSource => page('messages', () => {
+export const newPromptPage = ({ registry, agent }: SurfaceContext, done: 'root' | 'close' = 'close'): PageSource => page('messages', () => {
   const edit = (id: string, label: string, content?: string, detail?: string): Row => ({
-    id, label, detail,
-    run: { label: 'use', run: async () => ({ to: 'surface', surface: { kind: 'promptEditor', content } }) },
+    id, label, detail, open: { verb: 'use', page: promptEditorPage({ registry }, { content, done }) },
   });
   const sent = agent.getMessages().filter(isSubmittedPrompt).map(withSubmittedContent).reverse();
   return {

@@ -832,6 +832,7 @@ export interface FormField {
   choices?: FormFieldChoice[];        // For 'choice' type fields
   validation?: FormFieldValidation;
   multiSelect?: boolean;              // For 'choice' type: allow multiple selections
+  allowCustom?: boolean;              // For 'choice' type: accept text that is not among the choices
 }
 
 /** Schema defining a tool form */

@@ -387,7 +387,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       )}
 
           {terminalRows >= 14 && !displayed.isThinking && !displayed.isCompacting && !displayed.isCancelling && (
-            <IdleStatus completed={!!completedChild}
+            <IdleStatus completed={!!completedChild} noModel={!displayedModel}
               agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined}/>
           )}
 

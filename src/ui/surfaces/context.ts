@@ -7,6 +7,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { ActivityEventType, Message } from '@shared/index.js';
 import type { AppActions } from '../contexts/AppContext.js';
 import { confirm } from '../pages/confirmation.js';
+import { textOf } from '../pages/formState.js';
 import { page, type Next, type PageSource, type TextField } from '../pages/page.js';
 
 export interface SurfaceContext {
@@ -43,10 +44,14 @@ export async function runCommand(
 /** One question with a typed answer. */
 export const question = (
   title: string,
-  field: TextField,
+  field: Omit<TextField, 'kind' | 'id' | 'label'>,
   label: string,
   next: (value: string, signal: AbortSignal) => Next | Promise<Next>,
-): PageSource => page(title, () => ({ kind: 'form', title, field, submit: { label, run: async (value, signal) => next(value, signal) } }));
+): PageSource => page(title, () => ({
+  kind: 'form', title, layout: 'stack',
+  fields: [{ kind: 'text', id: 'value', label: title, ...field }],
+  submit: { label, run: async (values, signal) => next(textOf(values, 'value'), signal) },
+}));
 
 /** Read the page again when one of these happens. */
 export const onActivity = (registry: ServiceRegistry, ...types: ActivityEventType[]) => (changed: () => void): (() => void) => {

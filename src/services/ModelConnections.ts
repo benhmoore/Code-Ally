@@ -16,6 +16,7 @@ import { effortLabel } from '../config/reasoningEffort.js';
 import { ActivityEventType, type Config } from '../types/index.js';
 import { applyRuntimeConfigUpdates } from './RuntimeConfigSync.js';
 import { createModelConfigCoordinator } from './createModelConfigCoordinator.js';
+import { identityChangeBlock } from './modelIdentity.js';
 import type { ServiceRegistry } from './ServiceRegistry.js';
 
 export function notifySelection(registry: ServiceRegistry, patch: Partial<Config>) {
@@ -76,9 +77,10 @@ export async function choose(
   slot: ModelRole,
   target: Target,
   backups: Target[] = [],
-  effort?: string
+  effort?: string,
+  signal?: AbortSignal
 ) {
-  return (await chooseWithDetails(registry, slot, target, backups, effort)).message;
+  return (await chooseWithDetails(registry, slot, target, backups, effort, signal)).message;
 }
 
 export async function chooseWithDetails(
@@ -86,18 +88,19 @@ export async function chooseWithDetails(
   slot: ModelRole,
   target: Target,
   backups: Target[] = [],
-  effort?: string
+  effort?: string,
+  signal?: AbortSignal
 ) {
   if (slot === 'vision') {
     if (backups.length) throw new Error('Choose one connection for images.');
     const message = await setVision(registry, target, effort);
     return { message, confirmation: message };
   }
-  const outcome = await createModelConfigCoordinator(registry).switchModel(target.model, slot, undefined, {
-    target,
-    backups,
-    effort,
-  });
+  const config = registry.getRequired('config_manager').getConfig();
+  // Another model of the one configured endpoint needs no saved connections.
+  const only = !config.model_connections && target.connection === settings(config).primary && !backups.length;
+  const outcome = await createModelConfigCoordinator(registry).switchModel(
+    target.model, slot, { signal, effort, choice: only ? undefined : { target, backups } });
   if (outcome.configUpdate) notifySelection(registry, outcome.configUpdate);
   if (outcome.status !== 'switched') throw new Error(outcome.messages.join(' ') || 'Selection superseded.');
   return { message: outcome.messages.join(' '), confirmation: outcome.confirmation };
@@ -155,9 +158,7 @@ export async function saveConnection(registry: ServiceRegistry, original: string
   }
   if (primary && next) {
     Object.assign(updates, { provider: next.provider, endpoint: next.endpoint, api_key: next.api_key });
-    const block =
-      registry.get('agent')?.getModelIdentityChangeBlock(updates) ??
-      registry.get('agent_pool')?.getModelIdentityChangeBlock(updates);
+    const block = identityChangeBlock(registry, updates);
     if (block) throw new Error(block);
   }
   await manager.setValues(updates);

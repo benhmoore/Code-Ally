@@ -10,7 +10,7 @@ vi.mock('@services/CommandHistory.js', () => ({ CommandHistory: class { async lo
 vi.mock('@services/CompletionProvider.js', () => ({ CompletionProvider: class {} }));
 vi.mock('@agent/CommandHandler.js', () => ({ CommandHandler: class {} }));
 vi.mock('@services/ServiceRegistry.js', () => ({ ServiceRegistry: { getInstance: () => ({
-  get: (name: string) => name === 'config_manager' ? { getValue: () => true } : undefined,
+  get: (name: string) => name === 'config_manager' ? { getConfig: () => ({ setup_completed: true, endpoint: 'http://localhost', model: 'm' }) } : undefined,
 }) } }));
 class Stdout extends EventEmitter { columns = 80; rows = 24; write = () => true; }
 

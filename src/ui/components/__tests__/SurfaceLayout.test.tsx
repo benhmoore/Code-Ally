@@ -1,9 +1,10 @@
 import React from 'react';
 import { EventEmitter } from 'events';
 import { Text } from 'ink';
-import { render } from './helpers/keys.js';
+import { KEY, mountSurface, render, settle } from './helpers/keys.js';
 import { describe, expect, test } from 'vitest';
 import { InteractiveSurface } from '../InteractiveSurface.js';
+import { SelectionIndicator } from '../SelectionIndicator.js';
 
 class FakeStdout extends EventEmitter {
   public frames: string[] = [];
@@ -38,6 +39,21 @@ function renderFrame(node: React.ReactElement, columns = 80, rows = 24): string[
 }
 
 describe('compact interactive surfaces', () => {
+  test('a long summary can be read with its title and actions in view', async () => {
+    const press = mountSurface(<InteractiveSurface scrollable title="Confirm agent" footer={<Text>enter create · esc cancel</Text>}>
+      <Text>SUMMARY NAME</Text>
+      {Array.from({ length: 30 }, (_, index) => <Text key={index}>DETAIL {index}</Text>)}
+      <SelectionIndicator isSelected>Create Agent</SelectionIndicator>
+    </InteractiveSurface>, { columns: 40, rows: 12 });
+    await settle();
+    expect(press.frame()).toContain('Create Agent');
+    for (let index = 0; index < 8; index++) await press(KEY.pageUp);
+    expect(press.frame()).toContain('SUMMARY NAME');
+    expect(press.frame()).toContain('Confirm agent');
+    expect(press.frame()).toContain('enter create · esc cancel');
+    expect(press.frame().split('\n').length).toBeLessThanOrEqual(12);
+  });
+
   test('long titles and metadata share one bounded row on narrow terminals', () => {
     const lines = renderFrame(
       <InteractiveSurface title="A very long surface title that needs truncation" meta="20 of 100">

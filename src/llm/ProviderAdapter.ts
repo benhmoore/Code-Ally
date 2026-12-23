@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { testModelCapabilities } from './ModelValidation.js';
 import { getModelProvider } from '../config/providers.js';
 import { defaultOfferedEfforts, RESPONSES_REASONING_MODEL } from '../config/reasoningEffort.js';
+import { connectionProblem, NO_ANSWER } from '../utils/errorUtils.js';
 import { resolveModelProfile } from './modelProfile.js';
 
 export interface ProviderModel {
@@ -94,11 +95,11 @@ async function listAnthropicModels(
   } catch (error) {
     const status = (error as { status?: number })?.status;
     const message = status === 401
-      ? 'Anthropic rejected the API key (HTTP 401). Set api_key or the ANTHROPIC_API_KEY environment variable.'
-      : timeout.aborted || (error instanceof Error && error.name === 'APIConnectionTimeoutError')
-        ? 'Connection timeout'
+      ? 'the API key was refused (HTTP 401). Enter one, or set ANTHROPIC_API_KEY'
+      : timeout.aborted
+        ? NO_ANSWER
         : status ? `HTTP ${status}` + (error instanceof Error && error.message ? `: ${error.message}` : '')
-          : error instanceof Error ? error.message : 'Connection failed';
+          : connectionProblem(error);
     return { supported: true, models: [], error: message };
   }
 }
@@ -121,12 +122,13 @@ export async function listProviderModels(
       if (kind === 'openai-compat' && [404, 405, 501].includes(response.status)) {
         return { supported: false, models: [] };
       }
-      return { supported: true, models: [], error: `HTTP ${response.status}` };
+      return { supported: true, models: [], error: [401, 403].includes(response.status)
+        ? `the API key was refused (HTTP ${response.status})` : `HTTP ${response.status}` };
     }
 
     const data = await response.json() as any;
     const rawModels = kind === 'ollama' ? data.models : data.data;
-    if (!Array.isArray(rawModels)) return { supported: true, models: [], error: 'Invalid model-list response' };
+    if (!Array.isArray(rawModels)) return { supported: true, models: [], error: 'it did not answer with a list of models' };
     return {
       supported: true,
       models: rawModels
@@ -143,10 +145,7 @@ export async function listProviderModels(
         .filter((model: ProviderModel) => model.name.trim() && ![...model.name].some(char => char.charCodeAt(0) < 32)),
     };
   } catch (error) {
-    const message = error instanceof Error && error.name === 'TimeoutError'
-      ? 'Connection timeout'
-      : error instanceof Error ? error.message : 'Connection failed';
-    return { supported: true, models: [], error: message };
+    return { supported: true, models: [], error: connectionProblem(error) };
   }
 }
 
@@ -178,14 +177,15 @@ export async function validateProvider(
 
 export async function probeModelCapabilities(
   config: Pick<Config, 'provider' | 'endpoint'> & Partial<Pick<Config, 'api_key'>>,
-  modelName: string
+  modelName: string,
+  signal?: AbortSignal,
 ): Promise<ModelCapabilities> {
   if (provider(config) !== 'ollama') {
-    const discovery = await listProviderModels({ ...config, api_key: config.api_key ?? null });
+    const discovery = await listProviderModels({ ...config, api_key: config.api_key ?? null }, undefined, signal);
     return discovery.models.find(model => model.name === modelName)?.capabilities
       ?? { tools: 'unknown', images: 'unknown' };
   }
-  const capabilities = await testModelCapabilities(config.endpoint, modelName, config.api_key);
+  const capabilities = await testModelCapabilities(config.endpoint, modelName, config.api_key, signal);
   return {
     tools: capabilities.supportsTools ? 'supported' : 'unsupported',
     images: capabilities.supportsImages ? 'supported' : 'unsupported',

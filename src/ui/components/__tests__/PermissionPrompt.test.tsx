@@ -59,6 +59,15 @@ function mount(request: PermissionRequest, modelClient?: ModelClient, columns = 
   return { stdout, stdin, frame, rerender: (next: PermissionRequest) => instance.rerender(tree(next)) };
 }
 
+it('shows as much of the operation as the terminal has room for', async () => {
+  const content = Array.from({ length: 60 }, (_, index) => `ROW-${index}`).join('\n');
+  const f = mount({ ...base, toolName: 'write', command: undefined, path: 'notes.txt', arguments: { content } }, undefined, 100, 36);
+  await vi.waitFor(() => expect(f.frame()).toContain('ROW-0'));
+  expect(f.frame().match(/ROW-/g)!.length).toBeGreaterThan(15);
+  expect(f.frame()).toContain('Deny');
+  expect(f.frame().split('\n').length).toBeLessThanOrEqual(36);
+});
+
 describe('unanswered prompt status', () => {
   it('says nothing until the agent reacts to the silence', async () => {
     const f = mount(base);

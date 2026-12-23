@@ -4,16 +4,13 @@
  */
 import { formatError } from '@utils/errorUtils.js';
 import type { Notify } from '../shell/notices.js';
-import { page, type Next, type Page, type PageSource, type Row, type SurfaceRequest, type Verb } from './page.js';
+import { confirm } from './confirmation.js';
+import { focusBy, isChanged, proceed, startForm, valuesOf, type FormDraft } from './formState.js';
+import { page, type FormPage, type Next, type Page, type PageSource, type Question, type Row, type SurfaceRequest, type Verb } from './page.js';
 import { filterRows, selectedRow } from './rows.js';
 
 /** Reading that finishes sooner is not worth a message. */
 const SLOW_MS = 150;
-
-export interface Draft {
-  text: string;
-  cursor: number;
-}
 
 export interface PageHost {
   close(): void;
@@ -47,12 +44,13 @@ interface Work {
 export interface PageState {
   /** Changes when another page is shown. */
   id: number;
-  depth: number;
+  /** There is nothing before what is shown, so Esc closes the surface. */
+  first: boolean;
   subject: string;
   page?: Page;
   selected?: string;
   filter: string;
-  draft?: Draft;
+  draft?: FormDraft;
   /** Why the page could not be read. */
   failure?: string;
   /** Why the last action did not happen. */
@@ -73,7 +71,7 @@ function keptSelection(before: Page | undefined, after: Page | undefined, select
 
 export class PageStack {
   private readonly levels: Level[] = [];
-  private readonly drafts = new Map<string, Draft>();
+  private readonly drafts = new Map<string, { form: FormPage; draft: FormDraft }>();
   private readonly listeners = new Set<() => void>();
   private nextId = 0;
   private work?: Work;
@@ -128,8 +126,11 @@ export class PageStack {
     this.changed();
   }
 
-  write(changes: Partial<Draft>): void {
-    this.drafts.set(this.top.path, { ...this.draftOf(this.top)!, ...changes });
+  /** Change what is entered in the form in front. */
+  write(change: (draft: FormDraft) => FormDraft): void {
+    const { page: form, path } = this.top;
+    if (form?.kind !== 'form') return;
+    this.drafts.set(path, { form, draft: change(this.draftOf(this.top)!) });
     this.problem = undefined;
     this.changed();
   }
@@ -147,15 +148,16 @@ export class PageStack {
     else if (row.run) void this.perform(row.label, row.run, undefined);
   }
 
-  submit(text: string): void {
-    const { page } = this.top;
-    if (this.busy || page?.kind !== 'form') return;
-    const value = text.trim();
-    if (!value) return this.fail('Enter a value to continue');
-    void this.perform(page.title, page.submit, value);
+  /** What Enter does in a form. */
+  submit(): void {
+    const { page: form } = this.top;
+    if (this.busy || form?.kind !== 'form') return;
+    const { draft, ready } = proceed(form.fields, this.draftOf(this.top)!);
+    this.write(() => draft);
+    if (ready) void this.perform(form.title, form.submit, valuesOf(form.fields, draft));
   }
 
-  /** One step: stop what can be stopped, clear the filter, then the page before, then close. */
+  /** One step: stop what can be stopped, clear the filter, then the step or page before, then close. */
   back(): void {
     if (this.work?.abortable) {
       this.work.controller.abort();
@@ -164,13 +166,32 @@ export class PageStack {
     // It finishes on its own, and `perform` reports it.
     this.work = undefined;
     if (this.top.filter) return this.filter('');
+    const step = this.stepBefore(this.top);
+    if (step) return this.write(() => step);
+    const question = this.levels.length === 1 ? this.leaving() : undefined;
+    if (question) return this.push(confirm({ ...question, run: async () => ({ to: 'close' }) }), 'leave');
     this.pop();
   }
 
-  private draftOf({ path, page }: Level): Draft | undefined {
-    if (page?.kind !== 'form') return undefined;
-    const { initial = '' } = page.field;
-    return this.drafts.get(path) ?? { text: initial, cursor: initial.length };
+  /** What to ask before the surface closes and takes what was entered with it. */
+  private leaving(): Question | undefined {
+    const asked = this.top.source.leaving?.();
+    if (asked) return asked;
+    const unsaved = [...this.drafts.values()].find(({ form, draft }) => isChanged(form.fields, draft));
+    return unsaved && {
+      question: 'Discard what you entered?', effect: `“${unsaved.form.title}” is not saved.`, verb: 'Discard',
+    };
+  }
+
+  /** The form one step earlier, where it shows one step at a time. */
+  private stepBefore(level: Level): FormDraft | undefined {
+    const { page: form } = level;
+    const draft = this.draftOf(level);
+    return form?.kind === 'form' && form.layout === 'steps' && draft?.focus ? focusBy(form.fields, draft, -1) : undefined;
+  }
+
+  private draftOf({ path, page: form }: Level): FormDraft | undefined {
+    return form?.kind === 'form' ? startForm(form.fields, this.drafts.get(path)?.draft) : undefined;
   }
 
   private get top(): Level {
@@ -340,7 +361,7 @@ export class PageStack {
     const shown = arriving && !top.slow && before?.page ? before : top;
     return {
       id: shown.id,
-      depth: this.levels.length,
+      first: this.levels.length === 1 && !this.stepBefore(top),
       subject: shown.source.subject,
       page: shown.page,
       selected: shown.selected,

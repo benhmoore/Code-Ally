@@ -1,6 +1,7 @@
 /** Go through the pages of a surface as data: what they say and where their rows lead, not how they look. */
 import { afterEach, vi } from 'vitest';
 import type { Page, PageSource, Row, SurfaceRequest } from '../../page.js';
+import { enter, moveTo, toggle } from '../../formState.js';
 import { PageStack } from '../../pageStack.js';
 
 const open: Array<() => void> = [];
@@ -53,11 +54,28 @@ export function walk(...sources: readonly PageSource[]) {
       for (const id of ids) stack.activate(await row(id));
       await settled();
     },
+    /** Replace the text of the field in use and press Enter. */
     type: async (text: string) => {
-      await settled();
-      stack.submit(text);
+      const { page: form } = await settled();
+      if (form?.kind !== 'form') throw new Error('No form to type in');
+      stack.write(draft => enter(draft, form.fields[draft.focus]!, { text, cursor: text.length }));
+      stack.submit();
       await settled();
     },
+    /** Go to options of the field in use, and press Enter on the last one. */
+    pick: async (...ids: string[]) => {
+      const { page: form } = await settled();
+      for (const id of ids) stack.write(draft => {
+        const field = form?.kind === 'form' ? form.fields[draft.focus] : undefined;
+        if (field?.kind !== 'choice') throw new Error('No choice to make');
+        const there = moveTo(draft, field, field.options.findIndex(option => option.id === id));
+        return field.many ? toggle(there, field) : there;
+      });
+      stack.submit();
+      await settled();
+    },
+    /** What is entered in the form so far. */
+    draft: async () => (await settled()).draft,
     /** Without waiting, to stop something that is going on. */
     back: () => stack.back(),
     start: async (id: string) => stack.activate(await row(id)),

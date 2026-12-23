@@ -1,7 +1,7 @@
 /**
  * Popular MCP server presets for guided setup
  *
- * Shared between SetupWizardView and /mcp add command.
+ * Offered by /mcp add.
  */
 
 import type { MCPServerConfig } from './MCPConfig.js';
