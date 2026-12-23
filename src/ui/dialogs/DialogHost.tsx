@@ -46,9 +46,10 @@ function Layer({ shown, children }: { shown: boolean; children: React.ReactNode 
 export function DialogHost({ dialogs, status, notice, surface, children, ...view }: DialogHostProps) {
   const { requests } = dialogs;
   const head = requests[0];
-  const armed = useArmed(head?.id, surface ? 'surface' : 'composer');
+  const { armed, bringForward } = useArmed(head?.id, surface ? 'surface' : 'composer');
   useKeys('request', action => {
     if (action !== 'next') return false;
+    bringForward();
     dialogs.next();
     return true;
   }, requests.length > 1);

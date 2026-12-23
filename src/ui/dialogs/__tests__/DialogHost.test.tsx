@@ -285,10 +285,23 @@ describe('arming', () => {
     expect(ui.answers[0]!.data.choice).toBe(PermissionChoice.DENY);
   });
 
+  it('takes text at once when the user went to the request', async () => {
+    const ui = setup();
+    ui.permission('one');
+    ui.permission('two');
+    await armed();
+    await ui.press(KEY.tab, 'use another name', KEY.enter);
+    expect(ui.onInstruct).toHaveBeenCalledExactlyOnceWith('use another name', undefined);
+    expect(ui.answers.map(event => event.data.requestId)).toEqual(['two']);
+    // The other one comes back by itself.
+    await ui.press(KEY.enter);
+    expect(ui.answers).toHaveLength(1);
+  });
+
   it('never renders the next request armed, not even for one frame', async () => {
     const frames: string[] = [];
     function Head({ id }: { id: string }) {
-      frames.push(`${id} ${useArmed(id, 'composer')}`);
+      frames.push(`${id} ${useArmed(id, 'composer').armed}`);
       return null;
     }
     const press = mount(<Head id="one"/>);
