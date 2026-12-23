@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { AgentTool } from '../AgentTool.js';
@@ -30,4 +30,16 @@ it('offers the tools that act on a handle only when a handle was returned', () =
   const agent = new AgentTool(new ActivityStream());
   expect(agent.companionTools({ success: true, error: '' })).toEqual(['wait', 'cancel-agent']);
   expect(agent.companionTools({ success: false, error: 'no' })).toEqual([]);
+});
+
+it('does not wake the caller for an exit it asked for', async () => {
+  const clearWatched = vi.fn();
+  const registry = ServiceRegistry.getInstance();
+  registry.registerInstance('bash_process_manager', {
+    getProcess: () => ({ status: 'running', startTime: Date.now(), command: 'npm run dev', pid: 1 }), killProcess: () => true,
+  } as any);
+  registry.registerInstance('background_task_registry', { clearWatched } as any);
+  const result = await new KillShellTool(new ActivityStream()).execute({ shell_id: 'shell-1' });
+  expect(result.success).toBe(true);
+  expect(clearWatched).toHaveBeenCalledWith('shell-1');
 });

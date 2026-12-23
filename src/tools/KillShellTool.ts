@@ -128,6 +128,9 @@ export class KillShellTool extends BaseTool {
       );
     }
 
+    // The caller chose this ending, so the exit is not news to wake it for.
+    registry.get('background_task_registry')?.clearWatched(shellId);
+
     // The model keeps the shell id (to correlate with its earlier launch); the
     // user sees the command that was running instead of the internal id.
     const commandLabel = processInfo.command.length > 40

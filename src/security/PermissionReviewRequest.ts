@@ -55,12 +55,11 @@ const COMMAND_ROLE = [
  */
 const EDIT_ROLE = [
   TASK,
-  'Allow only when the human task clearly authorizes the action and its effects are understood, routine and proportionate. Removing a specific task-owned directory can qualify.',
-  'Ask for significant or irreversible effects, privileged operations, attempts to bypass policy, uncertain behavior, or missing or contradictory authorization.',
   ANSWER,
   'First settle what kind of task this is. If the human asked for an answer, explanation, opinion or review, no edit is authorized. If the human asked for a change, authorization covers every edit that work needs: supporting code, later corrections, tests, documentation and build registration.',
   'The application has already verified that this edit targets ordinary files inside the project, applies cleanly and can be undone. It is one step of a larger job: do not ask because it is partial, unexplained or imperfect.',
-  'Ask when it is unrelated to the requested change, touches something the human excluded, weakens a security check, or removes or disables a test.',
+  'You see one edit without the discussion around it, so a new helper, field or flag, or a correction to a test written for this task, may serve the change in ways not shown: allow those.',
+  'Ask when it clearly belongs to different work, touches something the human excluded, weakens a security check, or removes, disables or hollows out an existing test.',
 ].join(' ');
 
 export function createPermissionReviewRequest(
@@ -106,6 +105,8 @@ export async function reviewAction(
         reasoningEffort,
         retryPolicy: 'auxiliary',
         responseSchema: REVIEW_RESPONSE,
+        // A verdict is a judgement, not a draft: the same action must get the same answer.
+        temperature: 0,
         // Reasoning tokens can consume most of the output allowance before JSON begins.
         dynamicMaxTokens: 4096,
         // Off the conversation stream, but scoped so session cost still counts it.

@@ -106,7 +106,6 @@ const GREP = tool('grep', 'Search files for text or regular-expression patterns.
 const BASH = tool('bash', 'Run a shell command in the repository.', {
   command: { type: 'string', description: 'Exact shell command' },
   timeout: { type: 'integer', description: 'Timeout in seconds' },
-  output_mode: { type: 'string', description: 'full, last_line, or exit_code_only' },
   run_in_background: { type: 'boolean', description: 'Run a long-lived command in background' },
 }, ['command']);
 
