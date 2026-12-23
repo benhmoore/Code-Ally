@@ -26,7 +26,7 @@ import { isWaiting } from './dialogs/requestInbox.js';
 import { KeyRouter, useKeys } from './keys/KeyRouter.js';
 import { useInterruptKey } from './hooks/useInterruptKey.js';
 import { interruptTurn } from './utils/interruptTurn.js';
-import { Composer } from './prompt/Composer.js';
+import { DraftComposer } from './prompt/Composer.js';
 import { QueuedMessages } from './prompt/QueuedMessages.js';
 import { usePrompt } from './prompt/usePrompt.js';
 import { AgentFleetView, agentFleetLabel } from './components/AgentFleetView.js';
@@ -197,7 +197,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       if (!text) return;
       fleet.handleExitFleet();
       // Nobody is left to send it to here, and the main prompt can hold a draft.
-      prompt.append(completedChild ? 'main' : state.activeAgentId, text);
+      prompt.drafts.append(completedChild ? 'main' : state.activeAgentId, text);
       if (completedChild) returnToMain();
     },
   });
@@ -209,7 +209,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     settling: displayed.isCancelling,
     isRunning,
     interrupt,
-    clearDraft: prompt.clear,
+    clearDraft: () => prompt.drafts.replace(state.activeAgentId, ''),
   });
 
   useOpening({
@@ -225,7 +225,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     agent: primaryAgent,
     actions,
     child: isChildSelected,
-    insert: prompt.insert,
+    insert: text => prompt.drafts.insert(text),
     resume,
   };
 
@@ -313,14 +313,12 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         )}
         <QueuedMessages inputs={pendingInput} promptEmpty={prompt.isEmpty}/>
         {completedChild && <Box paddingLeft={1}><AmbientHints hints={[hint('composer', 'interrupt', 'back to main')]}/></Box>}
-        <Composer
+        <DraftComposer
           key={state.activeAgentId}
-          draft={prompt.draft}
-          onDraftChange={next => {
-            // Whoever writes has left the list of agents.
-            fleet.handleExitFleet();
-            prompt.write(next);
-          }}
+          drafts={prompt.drafts}
+          conversationId={state.activeAgentId}
+          // Whoever writes has left the list of agents.
+          onWrite={fleet.handleExitFleet}
           onSubmit={prompt.submit}
           onEmptySubmit={() => foregroundAgent.getSession().resumePending()}
           onOpenFleet={fleet.handleEnterFleet}
@@ -331,7 +329,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           finished={completedChild}
           focused={!fleet.fleetFocused}
           permissionMode={permission.effectiveMode}
-          inserted={prompt.isInserted}
         />
         {/* Reachable with ↓ from an empty prompt */}
         <AgentFleetView

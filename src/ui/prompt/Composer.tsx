@@ -15,6 +15,7 @@ import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useKeyGuard, useKeys } from '../keys/KeyRouter.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { CompletionList } from './CompletionList.js';
+import { useDraft, type Drafts } from './drafts.js';
 import { EMPTY_EDITOR, type EditorState } from './editor.js';
 import { parsePrompt, type ParsedPrompt } from '@utils/parsePrompt.js';
 import type { SubmitIntent } from './submit.js';
@@ -47,6 +48,19 @@ export interface ComposerProps {
   permissionMode?: PermissionMode;
   /** The draft was put here, by a saved prompt or a rewind, and is not edited yet. */
   inserted?: boolean;
+}
+
+/** The composer with the draft of a conversation. */
+export function DraftComposer({ drafts, conversationId, onWrite, ...props }: Omit<ComposerProps, 'draft' | 'onDraftChange' | 'inserted'> & {
+  drafts: Drafts;
+  conversationId: string;
+  onWrite: () => void;
+}) {
+  return <Composer {...props} draft={useDraft(drafts, conversationId)} inserted={drafts.isInserted(conversationId)}
+    onDraftChange={next => {
+      onWrite();
+      drafts.set(conversationId, next);
+    }}/>;
 }
 
 export function Composer({

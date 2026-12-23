@@ -1,5 +1,5 @@
-/** What is written in the prompt of each conversation, and where it goes. */
-import { useCallback, useMemo, useState } from 'react';
+/** The drafts of the conversations, and where they go when they are sent. */
+import { useMemo, useState } from 'react';
 import { useApp } from 'ink';
 import type { Agent } from '@agent/Agent.js';
 import type { CommandHandler } from '@agent/CommandHandler.js';
@@ -9,7 +9,7 @@ import { childRoute, primaryRoute } from '@services/ConversationRoute.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { ParsedPrompt } from '@utils/parsePrompt.js';
 import type { Notify } from '../shell/notices.js';
-import { edit, EMPTY_EDITOR, type EditorState } from './editor.js';
+import { Drafts, useIsEmpty } from './drafts.js';
 import { createSubmitter, type CommandTerminal, type SubmitIntent } from './submit.js';
 
 export interface PromptOptions extends Pick<CommandTerminal, 'open' | 'resume'> {
@@ -26,17 +26,9 @@ export interface PromptOptions extends Pick<CommandTerminal, 'open' | 'resume'> 
 }
 
 export interface Prompt {
-  draft: EditorState;
+  drafts: Drafts;
+  /** Nothing is written to the conversation in view. */
   isEmpty: boolean;
-  /** The text was put here, by a saved prompt or a rewind, and is not edited yet. */
-  isInserted: boolean;
-  write: (next: EditorState) => void;
-  /** Undo brings the text back. */
-  clear: () => void;
-  /** Replace what is written to the main conversation. */
-  insert: (text: string) => void;
-  /** Add text to what is written to a conversation. */
-  append: (conversationId: string, text: string) => void;
   /** Send to the conversation in view. False when it could not be sent, so that it stays here. */
   submit: (intent: SubmitIntent, prompt: ParsedPrompt) => boolean;
   /** Tell the agent that asked what to do instead, whichever conversation is in view. */
@@ -48,23 +40,15 @@ export interface Prompt {
 export function usePrompt({
   conversationId, primaryAgent, foregroundAgent, foregroundAgentId, activityStream, commands, history, open, resume, notify,
 }: PromptOptions): Prompt {
-  // Each conversation has a draft of its own, with its own undo.
-  const [drafts, setDrafts] = useState<Record<string, EditorState>>({});
-  const [insertedText, setInsertedText] = useState<string>();
-  const draft = drafts[conversationId] ?? EMPTY_EDITOR;
-  const change = useCallback((id: string, next: (current: EditorState) => EditorState) =>
-    setDrafts(current => ({ ...current, [id]: next(current[id] ?? EMPTY_EDITOR) })), []);
-  const insert = useCallback((text: string) => {
-    change('main', current => edit(current, { type: 'replace', text }));
-    setInsertedText(text);
-  }, [change]);
+  const [drafts] = useState(() => new Drafts());
+  const isEmpty = useIsEmpty(drafts, conversationId);
 
   const { exit } = useApp();
   const registry = ServiceRegistry.getInstance();
   const submitter = useMemo(() => createSubmitter({
     registry, commands, history: history ?? undefined, notify,
-    terminal: { open, insert, resume, exit: () => exit() },
-  }), [registry, commands, history, notify, open, insert, resume, exit]);
+    terminal: { open, insert: text => drafts.insert(text), resume, exit: () => exit() },
+  }), [registry, commands, history, notify, drafts, open, resume, exit]);
 
   const agents = registry.get('background_agent_manager');
   const mainRoute = useMemo(() => primaryRoute(primaryAgent, activityStream), [primaryAgent, activityStream]);
@@ -73,14 +57,8 @@ export function usePrompt({
     [mainRoute, foregroundAgent, foregroundAgentId, agents]);
 
   return {
-    draft,
-    isEmpty: draft.text === '',
-    isInserted: draft.text !== '' && draft.text === insertedText,
-    write: next => change(conversationId, () => next),
-    clear: () => change(conversationId, current => edit(current, { type: 'replace', text: '' })),
-    insert,
-    append: (id, text) =>
-      change(id, current => edit(current, { type: 'replace', text: [current.text, text].filter(Boolean).join('\n') })),
+    drafts,
+    isEmpty,
     submit: (intent, prompt) => submitter.submit(intent, prompt, route) !== undefined,
     instruct: (instruction, agentId) => {
       const task = agents?.listTasks().find(({ subAgent }) => subAgent.getInstanceId() === agentId);
