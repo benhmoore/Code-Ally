@@ -50,6 +50,16 @@ describe('BackgroundTaskRegistry', () => {
     } finally { await registry.shutdown(); }
   });
 
+  it('tells of a command in the words of whoever ran it', async () => {
+    const shells = new BashProcessManager(2);
+    const outcome = { status: 'exited', exitCode: 0, exitSignal: null, startTime: 1, exitTime: 2, outputBuffer: new CircularBuffer() };
+    shells.addProcess({ ...outcome, id: 'described', command: 'node -e "…"', description: 'Run the checks' } as any);
+    shells.addProcess({ ...outcome, id: 'plain', command: 'npm test' } as any);
+    const registry = new BackgroundTaskRegistry(fakeAgentManager(), shells, fakeStream());
+    expect(registry.list().map(task => registry.arrivalOf(task).subject)).toEqual(['Run the checks', 'npm test']);
+    await registry.shutdown();
+  });
+
   it.each(['cancel', 'deadline', 'check timeout'] as const)('does not accept a late predicate success after %s', async boundary => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const stream = fakeStream();

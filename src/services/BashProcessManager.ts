@@ -125,6 +125,8 @@ export interface ProcessInfo {
   pid: number;
   /** Original command that was executed */
   command: string;
+  /** What it is for, in the words of whoever ran it */
+  description?: string;
   /** ChildProcess instance */
   process: ChildProcess;
   /** Circular buffer containing process output */

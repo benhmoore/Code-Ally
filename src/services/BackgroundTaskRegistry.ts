@@ -193,7 +193,8 @@ export class BackgroundTaskRegistry {
   arrivalOf({ id, kind, status, label }: BackgroundTask): ConversationArrival {
     const agent = kind === 'agent' ? this.agentManager.findTask(id) : undefined;
     return agent ? agentArrival(agent) : {
-      kind: 'arrival', from: kind === 'shell' ? 'command' : kind === 'agent' ? 'agent' : 'watch', subject: label,
+      kind: 'arrival', from: kind === 'shell' ? 'command' : kind === 'agent' ? 'agent' : 'watch',
+      subject: (kind === 'shell' && this.bashManager.getProcess(id)?.description) || label,
       ...(status !== 'running' && { status }),
     };
   }

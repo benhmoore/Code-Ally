@@ -303,11 +303,11 @@ export class BashTool extends BaseTool {
 
     // Branch on execution mode
     if (runInBackground) {
-      return this.executeCommand(command, workingDir, Infinity, this.currentAbortSignal, readPlan, true, blocksCompletion);
+      return this.executeCommand(command, workingDir, Infinity, this.currentAbortSignal, readPlan, true, blocksCompletion, args.description);
     } else {
       // Existing foreground execution
       try {
-        const result = await this.executeCommand(command, workingDir, timeout, this.currentAbortSignal, readPlan);
+        const result = await this.executeCommand(command, workingDir, timeout, this.currentAbortSignal, readPlan, false, false, args.description);
         return result;
       } catch (error) {
         return this.formatErrorResponse(
@@ -399,6 +399,7 @@ export class BashTool extends BaseTool {
     readPlan?: ReadCommandPlan,
     initiallyBackground = false,
     blocksCompletion = false,
+    description?: string,
   ): Promise<ToolResult> {
     const stdoutBuffer = new BoundedOutputBuffer();
     const stderrBuffer = new BoundedOutputBuffer();
@@ -452,7 +453,7 @@ export class BashTool extends BaseTool {
         if (backgrounded || closed || !child.pid || child.exitCode !== null || child.signalCode !== null
           || cancellation.signal.aborted || abortSignal?.aborted || !processManager) return false;
         try {
-          processManager.addProcess({ id: shellId, ownerId, pid: child.pid, command, process: child,
+          processManager.addProcess({ id: shellId, ownerId, pid: child.pid, command, description, process: child,
             outputBuffer: backgroundOutput, startTime, status: 'running', exitCode: null,
             exitSignal: null, terminationSignal: null, blocksCompletion, exitTime: null });
         } catch (error) { admissionError = formatError(error); throw error; }
