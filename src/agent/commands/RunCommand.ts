@@ -1,4 +1,5 @@
 /** Durable objectives, which outlive the session that began them. */
+import { formatDateTime } from '@utils/time.js';
 import { ask, failure, open, report } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 
@@ -18,7 +19,7 @@ export const runCommand: CommandSpec = {
         const runs = await supervisorOf(context).listResumableRuns();
         if (!runs.length) return report('No objectives were interrupted or blocked.');
         return report(runs.map(({ runId, objective, status, updatedAt }) =>
-          `- \`${runId}\` ${objective.slice(0, 160)} (${status}, ${new Date(updatedAt).toLocaleString()})`).join('\n'));
+          `- \`${runId}\` ${objective.slice(0, 160)} (${status}, ${formatDateTime(updatedAt)})`).join('\n'));
       },
     }),
     action({

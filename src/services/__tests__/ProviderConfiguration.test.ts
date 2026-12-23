@@ -85,8 +85,10 @@ describe('provider configuration across user entry points', () => {
     registry.registerInstance('model_client', main);
     registry.registerInstance('service_model_client', service);
     await manager.setValue('api_key', 'old-provider-secret');
-    const result = await run('/config set provider=rapid-mlx');
-    expect(result.kind).not.toBe('error');
+    const asked = await run('/config set provider=rapid-mlx');
+    expect(asked).toMatchObject({ kind: 'confirm', question: { effect: expect.stringContaining('API key is deleted') } });
+    expect(manager.getConfig().api_key).toBe('old-provider-secret');
+    if (asked.kind === 'confirm') await asked.act();
     expect(manager.getConfig()).toMatchObject({
       provider: 'rapid-mlx',
       endpoint: 'http://127.0.0.1:8000',

@@ -3,7 +3,7 @@ import { basename, relative, sep } from 'node:path';
 import { API_TIMEOUTS, MODEL_DEFAULT_EFFORT } from '../config/constants.js';
 import { DEFAULT_CONFIG, CONFIG_TYPES, validateConfigValue } from '../config/defaults.js';
 import {
-  CONFIG_CHOICES, CONFIG_DESCRIPTIONS, CONFIG_SUGGESTIONS, formatConfigValue, SECRET_CONFIG_KEYS,
+  CONFIG_CHOICES, CONFIG_DESCRIPTIONS, CONFIG_SUGGESTIONS, formatConfigValue, INTERNAL_SETTINGS, SECRET_CONFIG_KEYS,
 } from '../config/metadata.js';
 import { connections } from '../config/modelConnections.js';
 import { getModelProvider } from '../config/providers.js';
@@ -141,8 +141,8 @@ function recentFiles(typed: string, registry: ServiceRegistry): Suggestion[] {
 function settings(registry: ServiceRegistry): Option[] {
   const manager = registry.get('config_manager');
   return (Object.keys(DEFAULT_CONFIG) as (keyof Config)[])
-    // These are not for typing: one is kept by setup, the other has a page of its own.
-    .filter(key => key !== 'setup_completed' && key !== 'model_connections')
+    // Connections have a page of their own.
+    .filter(key => !INTERNAL_SETTINGS.has(key) && key !== 'model_connections')
     .map(key => ({
       value: key,
       description: CONFIG_DESCRIPTIONS[key] ?? `${CONFIG_TYPES[key]} setting`,

@@ -60,6 +60,15 @@ export function credentials({ provider, endpoint, api_key }: Connection) {
   return { provider, endpoint, api_key };
 }
 
+/** Why a connection cannot be taken away or lead elsewhere, in a few words, if it cannot. */
+export function whyNot(config: ConnectionConfig, name: string, change: 'remove' | 'move'): string | undefined {
+  const { primary, service, vision } = settings(config);
+  // Images are sent only where someone agreed to, so that is chosen again.
+  if (vision?.connection === name) return 'runs the vision model';
+  if (change === 'move') return undefined;
+  return primary === name ? 'runs the primary model' : service === name ? 'runs the background model' : undefined;
+}
+
 export type ModelEfforts = NonNullable<Config['model_efforts']>;
 
 /**

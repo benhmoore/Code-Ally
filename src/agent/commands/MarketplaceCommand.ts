@@ -14,7 +14,8 @@ const installedOf = (context: CommandContext) => service(context, 'plugin_manage
 const PLUGIN = { name: 'plugin', complete: 'plugin' } as const;
 const TRUST = 'A plugin can run its own programs on this computer, so install only what you trust.';
 
-const sourceOf = (typed: string): MarketplaceSource =>
+/** Where a marketplace is, as it is typed. */
+export const marketplaceSourceOf = (typed: string): MarketplaceSource =>
   typed.startsWith('github:') ? { type: 'github', repo: typed.slice('github:'.length) } : { type: 'directory', path: resolvePath(unquote(typed)) };
 const describeSource = ({ type, path, repo }: MarketplaceSource) => type === 'directory' ? displayPath(path ?? '') : `github:${repo}`;
 
@@ -138,7 +139,7 @@ export const marketplaceCommand: CommandSpec = {
       description: 'Add a marketplace from a folder or github:owner/repository',
       args: [{ name: 'source', rest: true, complete: 'directory' }],
       run: async ({ source }, context) =>
-        notice(`Added marketplace ${await marketplacesOf(context).addMarketplace(sourceOf(source))}`),
+        notice(`Added marketplace ${await marketplacesOf(context).addMarketplace(marketplaceSourceOf(source))}`),
     }),
     action({
       name: 'sync',

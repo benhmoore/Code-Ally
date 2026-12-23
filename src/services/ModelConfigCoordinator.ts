@@ -164,7 +164,7 @@ export class ModelConfigCoordinator {
         return {
           status: 'unsupported',
           messages: [
-            `Model '${modelName}' does not support tools. Choose another model with /model, or use /model service ${modelName} for background work.`,
+            `Model "${modelName}" does not support tools. Choose another model with /model, or use /model service ${modelName} for background work.`,
           ],
         };
       }

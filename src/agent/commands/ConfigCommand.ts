@@ -1,7 +1,9 @@
 import { DEFAULT_CONFIG, validateConfigValue } from '@config/defaults.js';
 import { presentConfiguration } from '@config/configPresentation.js';
-import { formatConfigValue, publicConfigPatch, settingName } from '@config/metadata.js';
+import { formatConfigValue, publicConfigPatch, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
+import { connections } from '@config/modelConnections.js';
 import type { ConfigManager } from '@services/ConfigManager.js';
+import { moveQuestion } from '@services/ModelConnections.js';
 import { identityChangeBlock } from '@services/modelIdentity.js';
 import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
 import { isSearchConfigField, readSearchConfiguration, updateSearchConfiguration, type SearchConfigField } from '@services/SearchConfiguration.js';
@@ -69,14 +71,14 @@ async function change(context: CommandContext, write: (manager: ConfigManager) =
   apply(context.registry, updates, 'Settings saved');
 
   const advice = [
-    key === 'setup_completed' && 'It takes effect at the next launch.',
-    updates.provider !== undefined && `The endpoint is ${after.endpoint}. Choose a model with /model, and set a key with /config setup.`,
+    updates.provider !== undefined && `The base URL is ${after.endpoint}. Choose a model with /model, and set a key with /config setup.`,
     key === 'context_size' && Number(newValue) < SMALL_CONTEXT
       && `For everyday coding use context_size=${SMALL_CONTEXT} or more. A smaller one is for stress testing.`,
   ].filter(Boolean);
-  if (!advice.length) return notice(`Saved ${key}`);
+  const name = settingName(setting);
+  if (!advice.length) return notice(SECRET_CONFIG_KEYS.has(setting) ? `${name} saved` : `${name} set to ${formatConfigValue(setting, newValue)}`);
   return report([
-    `Saved ${key}: ${formatConfigValue(setting, oldValue)} is now ${formatConfigValue(setting, newValue)}`, ...advice,
+    `${name} set to ${formatConfigValue(setting, newValue)}. It was ${formatConfigValue(setting, oldValue)}.`, ...advice,
   ].join('\n\n'));
 }
 
@@ -88,9 +90,10 @@ async function changeSearch(key: SearchConfigField, value: unknown, context: Com
   await updateSearchConfiguration(store, key, coercedValue);
   if (key === 'search_api_key') return notice(coercedValue ? 'Search API key saved' : 'Search API key cleared');
   const provider = SEARCH_PROVIDER_INFO[coercedValue as keyof typeof SEARCH_PROVIDER_INFO];
-  if (!provider?.requiresAPIKey || savedKey) return notice(`Search provider set to ${coercedValue}`);
+  const saved = `${settingName(key)} set to ${formatConfigValue(key, coercedValue)}`;
+  if (!provider?.requiresAPIKey || savedKey) return notice(saved);
   return report([
-    `Search provider set to ${coercedValue}. It needs an API key: \`/config set search_api_key=<your-key>\``,
+    `${saved}. It needs an API key: \`/config set search_api_key=<your-key>\``,
     provider.signupURL && `Get one at ${provider.signupURL}`,
   ].filter(Boolean).join('\n\n'));
 }
@@ -114,6 +117,8 @@ async function set(assignment: string, context: CommandContext): Promise<Command
       const { valid, coercedValue } = validateConfigValue(parsed.key as keyof Config, value);
       const block = valid && identityChangeBlock(context.registry, { [parsed.key]: coercedValue });
       if (block) return failure(block);
+      const question = valid && moveQuestion(connections(manager.getConfig())[0]!, { [parsed.key]: coercedValue });
+      if (question) return ask(question, () => change(context, settings => settings.setFromString(assignment)));
     }
   }
   return change(context, settings => settings.setFromString(assignment));
@@ -130,9 +135,9 @@ async function reset(key: string | undefined, context: CommandContext): Promise<
   if (!manager.hasKey(key)) return failure(manager.unknownSetting(key).message);
 
   const setting = key as keyof Config;
-  const askToReset = (current: unknown, act: () => Promise<CommandResult>) => ask({
+  const askToReset = (current: unknown, act: () => Promise<CommandResult>, effect = '') => ask({
     question: `Reset "${settingName(setting)}"?`,
-    effect: `It goes from ${formatConfigValue(setting, current)} back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}.`,
+    effect: `It goes from ${formatConfigValue(setting, current)} back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}. ${effect}`.trim(),
     verb: 'Reset',
   }, act);
   if (isSearchConfigField(setting)) {
@@ -141,7 +146,9 @@ async function reset(key: string | undefined, context: CommandContext): Promise<
   }
   const block = identityChangeBlock(context.registry, { [setting]: DEFAULT_CONFIG[setting] });
   if (block) return failure(block);
-  return askToReset(manager.getConfig()[setting], () => change(context, settings => settings.resetField(setting)));
+  const config = manager.getConfig();
+  const moved = moveQuestion(connections(config)[0]!, { ...(['provider', 'endpoint'].includes(setting) && { [setting]: DEFAULT_CONFIG[setting] }) });
+  return askToReset(config[setting], () => change(context, settings => settings.resetField(setting)), moved?.effect);
 }
 
 async function resetAll(context: CommandContext): Promise<CommandResult> {

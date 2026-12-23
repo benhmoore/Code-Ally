@@ -105,3 +105,9 @@ export function formatMessageTime(timestamp?: number): string {
   const date = new Date(timestamp);
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
+
+/** A date and time, wherever one is written out. With a time zone it is the time there, and says so. */
+export const formatDateTime = (at: Date | string | number, timeZone?: string): string => new Intl.DateTimeFormat('en-US', {
+  year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  ...(timeZone && { timeZone, timeZoneName: 'short' }),
+}).format(new Date(at));

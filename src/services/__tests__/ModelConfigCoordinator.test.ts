@@ -199,7 +199,7 @@ describe('ModelConfigCoordinator', () => {
       expect(outcome.status).toBe('unsupported');
       expect(outcome.configUpdate).toBeUndefined();
       expect(outcome.messages).toEqual([
-        "Model 'toyllm' does not support tools. Choose another model with /model, or use /model service toyllm for background work.",
+        'Model "toyllm" does not support tools. Choose another model with /model, or use /model service toyllm for background work.',
       ]);
       expect(configManager.setValues).not.toHaveBeenCalled();
       expect(applyRuntimeConfig).not.toHaveBeenCalled();

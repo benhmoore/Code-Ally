@@ -109,7 +109,7 @@ export class ProfileManager implements IService {
 
     // Check reserved names
     if (ProfileManager.RESERVED_NAMES.includes(name.toLowerCase())) {
-      return { valid: false, error: `Profile name '${name}' is reserved` };
+      return { valid: false, error: `Profile name "${name}" is reserved` };
     }
 
     // Check for names starting with dot
@@ -476,7 +476,7 @@ export class ProfileManager implements IService {
       logger.info(`[PROFILE] Deleted profile '${name}' (moved to quarantine: ${quarantinePath})`);
     } catch (error) {
       logger.error(`Failed to delete profile ${name}:`, error);
-      throw new Error(`Failed to delete profile '${name}': ${error}`, { cause: error });
+      throw new Error(`Failed to delete profile "${name}": ${error}`, { cause: error });
     }
   }
 

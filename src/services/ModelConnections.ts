@@ -7,11 +7,13 @@ import {
   type ConnectionConfig,
   type ModelRole,
   requireConnection,
+  whyNot,
   withModelEffort,
   type Target,
 } from '../config/modelConnections.js';
 import { effortLabel } from '../config/reasoningEffort.js';
 import { ActivityEventType, type Config } from '../types/index.js';
+import type { Question } from '../types/surface.js';
 import { applyRuntimeConfigUpdates } from './RuntimeConfigSync.js';
 import { createModelConfigCoordinator } from './createModelConfigCoordinator.js';
 import { identityChangeBlock } from './modelIdentity.js';
@@ -97,6 +99,18 @@ export async function followPrimary(registry: ServiceRegistry) {
   return 'Background requests now follow the primary model.';
 }
 
+/** Asked before a connection leads to another server. Its key stays behind, because it is for the one it has now. */
+export function moveQuestion(entry: Connection, next: Partial<Pick<Connection, 'provider' | 'endpoint'>>): Question | undefined {
+  const changes = (key: 'provider' | 'endpoint') => next[key] !== undefined && next[key] !== entry[key];
+  const what = changes('provider') ? 'provider' : changes('endpoint') ? 'base URL' : undefined;
+  if (!what || !entry.api_key) return undefined;
+  return {
+    question: `Change the ${what} of "${entry.name}"?`,
+    effect: `Its saved API key is deleted, because it is for the ${what} it has now.`,
+    verb: 'Change',
+  };
+}
+
 export async function saveConnection(registry: ServiceRegistry, original: string | undefined, next?: Connection) {
   const manager = registry.get('config_manager');
   if (!manager) throw new Error('Configuration unavailable.');
@@ -109,16 +123,10 @@ export async function saveConnection(registry: ServiceRegistry, original: string
     throw new Error('Choose a unique name using letters, digits, dots, underscores or hyphens.');
   if (original && !all.some(c => c.name === original)) throw new Error('Connection no longer exists.');
   const primary = original === state.primary;
-  if (
-    original &&
-    (!next || next.disabled) &&
-    (primary || state.service === original || state.vision?.connection === original)
-  )
-    throw new Error('Switch the model using this connection first.');
   const before = all.find(c => c.name === original);
   const moved = before && (before.endpoint !== next?.endpoint || before.provider !== next?.provider || next?.disabled);
-  if (moved && state.vision?.connection === original)
-    throw new Error('Switch the vision model before changing its endpoint.');
+  const reason = moved && whyNot(config, before.name, !next || next.disabled ? 'remove' : 'move');
+  if (reason) throw new Error(`"${original}" ${reason}. Choose another model for that first.`);
   const rename = (name: string) => (name === original && next ? next.name : name);
   const revise = (list: Target[]) =>
     list.filter(t => !moved || t.connection !== original).map(t => ({ ...t, connection: rename(t.connection) }));

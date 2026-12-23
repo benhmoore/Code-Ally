@@ -1,5 +1,6 @@
 import { isSubmittedPrompt } from '@services/conversationBounds.js';
 import { plural } from '@utils/format.js';
+import { formatDateTime } from '@utils/time.js';
 import { ask, failure, notice, open, report } from './CommandResult.js';
 import { action, service, type CommandContext, type CommandSpec } from './spec.js';
 
@@ -32,7 +33,7 @@ export const promptCommand: CommandSpec = {
           '| ID | Title | Tags | Created |',
           '|----|-------|------|---------|',
           ...prompts.map(({ id, title, tags, createdAt }) =>
-            `| \`${id}\` | ${title} | ${tags?.join(', ') || '-'} | ${new Date(createdAt).toLocaleDateString()} |`),
+            `| \`${id}\` | ${title} | ${tags?.join(', ') || '-'} | ${formatDateTime(createdAt)} |`),
         ].join('\n'));
       },
     }),

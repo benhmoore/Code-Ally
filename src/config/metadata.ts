@@ -1,7 +1,9 @@
 import { DIFF_LAYOUT_VALUES, MOUSE_SUPPORT_VALUES, THEME_VALUES, type Config } from '../types/index.js';
 import { MODEL_PROVIDERS } from './providers.js';
 import { CONTEXT_SIZES, REASONING_EFFORT_API_VALUES } from './constants.js';
-import { PERMISSION_MODES } from '../security/PermissionMode.js';
+import { EFFORT_LEVELS } from './reasoningEffort.js';
+import { PERMISSION_MODE_LABELS, PERMISSION_MODES } from '../security/PermissionMode.js';
+import { SEARCH_PROVIDER_INFO } from '../types/integration.js';
 
 export function publicConfigPatch(config: Partial<Config>) {
   const patch = { ...config };
@@ -112,9 +114,11 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'diff_display_color_modified',
   ],
   'Tool result truncation': ['tool_result_max_context_percent', 'tool_result_min_tokens'],
-  Setup: ['setup_completed'],
   'Search integration': ['search_provider', 'search_api_key'],
 };
+
+/** Kept by Ally itself, so there is nothing for anyone to set. */
+export const INTERNAL_SETTINGS: ReadonlySet<keyof Config> = new Set(['setup_completed']);
 
 export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // LLM Model Settings
@@ -122,7 +126,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   model_connections: 'Manage saved endpoints with /connections',
   service_model: 'Background model, for titles and summaries',
   provider: 'Model provider',
-  endpoint: 'Provider base URL',
+  endpoint: 'Address of the model server',
   api_key: 'Provider API key (stored encrypted); Anthropic falls back to ANTHROPIC_API_KEY when unset',
   context_size:
     'Context window in tokens. Use at least 32768 for everyday coding; smaller windows are for stress testing.',
@@ -182,17 +186,42 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // Tool Result Truncation
   tool_result_max_context_percent: 'Max context % per tool result',
   tool_result_min_tokens: 'Minimum tokens per result',
-  setup_completed: 'Whether setup wizard has completed',
 };
 
-/** How a setting is called where its key is not needed: `API key`. */
-export const settingName = (key: keyof Config): string =>
-  key.replaceAll('_', ' ').replace(/^service model$/, 'background model').replace(/\bapi\b/, 'API').replace(/^./, first => first.toUpperCase());
+/** The names that cannot be read off the key. */
+const SETTING_NAMES: Partial<Record<keyof Config, string>> = {
+  endpoint: 'Base URL',
+  api_key: 'API key',
+  search_api_key: 'Search API key',
+  service_model: 'Background model',
+  model_efforts: 'Reasoning effort by model',
+  min_p: 'Min P',
+  top_k: 'Top K',
+  top_p: 'Top P',
+  reviewer_shadow: 'Reviewer in the background',
+};
 
+/** What a setting is called wherever its key is not what someone types: `Base URL`. */
+export const settingName = (key: keyof Config): string =>
+  SETTING_NAMES[key] ?? key.replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
+
+const VALUE_NAMES: Partial<Record<keyof Config, Readonly<Record<string, string>>>> = {
+  provider: Object.fromEntries(MODEL_PROVIDERS.map(({ value, label }) => [value, label])),
+  permission_mode: PERMISSION_MODE_LABELS,
+  reviewer_effort: { inherit: 'Same as the model' },
+  search_provider: Object.fromEntries(Object.entries(SEARCH_PROVIDER_INFO).map(([id, { displayName }]) => [id, displayName])),
+};
+
+/** What a value is called on screen. What to type for it is in `CONFIG_CHOICES`. */
 export function formatConfigValue(key: keyof Config, value: unknown): string {
-  if (SECRET_CONFIG_KEYS.has(key) && value) return '[REDACTED]';
   // Among the settings that can be undefined, only the hooks are not for the model.
-  if (value === undefined && key !== 'hooks') return '(model default)';
-  if (value == null || value === '') return '(not set)';
-  return typeof value === 'string' ? value : JSON.stringify(value);
+  if (value === undefined && key !== 'hooks') return 'model default';
+  if (value == null || value === '') return 'not set';
+  if (SECRET_CONFIG_KEYS.has(key)) return 'set';
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (typeof value !== 'string') return JSON.stringify(value);
+  const name = VALUE_NAMES[key]?.[value];
+  if (name) return name;
+  // Any other choice is a plain word. Efforts are written the way servers call them.
+  return CONFIG_CHOICES[key] && !EFFORT_LEVELS.includes(value) ? value.replace(/^./, first => first.toUpperCase()) : value;
 }

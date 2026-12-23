@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { homePath } from '../utils/pathUtils.js';
 import { formatError } from '../utils/errorUtils.js';
+import { formatDateTime } from '../utils/time.js';
 import type { ScheduledTask, ScheduledTaskManager } from './ScheduledTaskManager.js';
 import { SchedulerInstaller, type SchedulerInstallStatus } from './SchedulerInstaller.js';
 
@@ -9,14 +10,15 @@ const MAX_OUTPUT_CHARS = 80_000;
 
 export function formatSchedule({ schedule }: ScheduledTask): string {
   if (schedule.type === 'daily') return `daily ${schedule.time} ${schedule.timezone}`;
-  return `once ${new Intl.DateTimeFormat('en-US', {
-    timeZone: schedule.timezone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-  }).format(new Date(schedule.run_at))}`;
+  return `once ${formatDateTime(schedule.run_at, schedule.timezone)}`;
 }
+
+/** A moment of a task, on the clock its schedule is written for. */
+export const formatRunTime = ({ schedule }: ScheduledTask, at: string | number): string => formatDateTime(at, schedule.timezone);
 
 export function formatLastRun(task: ScheduledTask): string {
   const status = task.last_status.replaceAll('_', ' ');
-  return task.last_run_at ? `${status} ${new Date(task.last_run_at).toLocaleString()}` : status;
+  return task.last_run_at ? `${status} ${formatRunTime(task, task.last_run_at)}` : status;
 }
 
 export function describeScheduledTasks(tasks: ScheduledTask[]): string {
@@ -25,7 +27,7 @@ export function describeScheduledTasks(tasks: ScheduledTask[]): string {
     `ID: \`${task.id}\``,
     `State: ${task.enabled ? 'enabled' : 'disabled'}`,
     `Schedule: ${formatSchedule(task)}`,
-    `Next: ${new Date(task.next_run_at).toLocaleString()}`,
+    `Next: ${formatRunTime(task, task.next_run_at)}`,
     `Last: ${formatLastRun(task)}`,
   ].join('\n'))].join('\n\n');
 }

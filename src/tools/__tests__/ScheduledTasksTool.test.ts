@@ -48,7 +48,7 @@ describe('ScheduledTasksTool', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.content).toContain('Runs: once Jun 22, 2026, 2:10 PM CDT');
+    expect(result.content).toContain('Runs: once Jun 22, 2026, 14:10 CDT');
     expect(result.task.schedule.run_at).toBe('2026-06-22T19:10:00.000Z');
     expect(result.task.schedule.timezone).toBe('America/Chicago');
   });

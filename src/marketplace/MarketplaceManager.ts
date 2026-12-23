@@ -63,20 +63,7 @@ export class MarketplaceManager implements IService {
    * Add a new marketplace source. Validates that it contains a valid marketplace.json.
    */
   async addMarketplace(source: MarketplaceSource): Promise<string> {
-    const location = await this.resolveSourceLocation(source);
-
-    // Validate marketplace.json exists
-    const manifest = await this.readMarketplaceManifest(location);
-    if (!manifest) throw noManifest(location);
-
-    const name = manifest.name;
-
-    // Check for name collision
-    if (this.knownMarketplaces[name]) {
-      throw new Error(
-        `The marketplace ${name} was added already. Remove it first to add it from somewhere else.`
-      );
-    }
+    const { name, location } = await this.locateNew(source);
 
     this.knownMarketplaces[name] = {
       source,
@@ -87,6 +74,21 @@ export class MarketplaceManager implements IService {
     await this.saveKnownMarketplaces();
     logger.info(`[MarketplaceManager] Added marketplace '${name}' from ${source.type}: ${source.path || source.repo}`);
     return name;
+  }
+
+  /** Fails with the reason why a folder cannot be added, if there is one. */
+  async checkFolder(path: string): Promise<void> {
+    await this.locateNew({ type: 'directory', path });
+  }
+
+  private async locateNew(source: MarketplaceSource): Promise<{ name: string; location: string }> {
+    const location = await this.resolveSourceLocation(source);
+    const manifest = await this.readMarketplaceManifest(location);
+    if (!manifest) throw noManifest(location);
+    if (this.knownMarketplaces[manifest.name]) {
+      throw new Error(`The marketplace ${manifest.name} was added already. Remove it first to add it from somewhere else.`);
+    }
+    return { name: manifest.name, location };
   }
 
   /**

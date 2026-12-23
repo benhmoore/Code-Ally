@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import {
-  collectOutput, describeScheduler, formatLastRun, formatSchedule, uninstallIdleScheduler,
+  collectOutput, describeScheduler, formatLastRun, formatRunTime, formatSchedule, uninstallIdleScheduler,
 } from '../../services/scheduledRuns.js';
 import { ScheduledTaskManager, type ScheduledTask } from '../../services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from '../../services/SchedulerInstaller.js';
@@ -48,7 +48,7 @@ export async function runScheduler(request: SchedulerRequest): Promise<void> {
 
 const describe = (task: ScheduledTask): string => [
   `${task.id}  ${task.title}  ${task.enabled ? 'enabled' : 'disabled'}`, formatSchedule(task),
-  `next ${new Date(task.next_run_at).toLocaleString()}`, `last ${formatLastRun(task)}`,
+  `next ${formatRunTime(task, task.next_run_at)}`, `last ${formatLastRun(task)}`,
 ].join(', ');
 
 const runDueTasks = (tasks: ScheduledTaskManager): Promise<void> => tasks.withGlobalLock(async () => {

@@ -70,8 +70,8 @@ it('imports the flat connection, encrypts both credentials and restores independ
   await reloaded.initialize();
   expect(route(reloaded.getConfig(), 'service').preferred.api_key).toBe('secret-A');
   expect(route(reloaded.getConfig(), 'ally').preferred.api_key).toBe('secret-B');
-  await expect(saveConnection(registry, 'default')).rejects.toThrow(/Switch/);
-  await expect(saveConnection(registry, 'B')).rejects.toThrow(/Switch/);
+  await expect(saveConnection(registry, 'default')).rejects.toThrow(/runs the (background|vision|primary) model/);
+  await expect(saveConnection(registry, 'B')).rejects.toThrow(/runs the (background|vision|primary) model/);
 });
 
 it('combines live catalogs and resolves unique names, requiring disambiguation for duplicates', async () => {
@@ -247,7 +247,7 @@ it('pins vision independently and protects its destination across edits and rest
   expect(manager.getConfig().model_connections?.vision).toEqual({connection:'B',model:'observer'});
   expect(manager.getConfig().model).toBe('shared');
   await expect(saveConnection(registry,'B',{ ...b, endpoint:'http://other' })).rejects.toThrow(/vision/);
-  await expect(saveConnection(registry,'B')).rejects.toThrow(/Switch/);
+  await expect(saveConnection(registry,'B')).rejects.toThrow(/runs the (background|vision|primary) model/);
   await saveConnection(registry,'B',{...b,name:'studio'});
   const reloaded = new ConfigManager(join(dir, 'config.json'));
   await reloaded.initialize();
