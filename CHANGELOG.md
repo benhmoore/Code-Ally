@@ -369,6 +369,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `enter next` when there is another match, and `space toggle` where Space chooses.
 - Home and End go to the first and last answer of a permission or plan request, as they
   do in other lists.
+- A canceled question or a rejected plan no longer shows the note meant for the model.
 
 ## [0.1.0] - 2025-11-25
 
