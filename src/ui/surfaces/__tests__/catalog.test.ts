@@ -147,7 +147,7 @@ it('lists the commands of the conversation in front and the keys, and runs none 
 describe('settings', () => {
   const set = actionNamed(configCommand, 'set')!;
   const settingsOf = (changes = {}) => contextOf(
-    { config_manager: { getConfig: () => ({ ...DEFAULT_CONFIG, ...changes }) } },
+    { config_manager: { getConfig: () => ({ ...DEFAULT_CONFIG, ...changes }), hasKey: () => true } },
     { agent: { getModelIdentityChangeBlock: () => null } },
   );
   const categoryOf = async (at: ReturnType<typeof walk>, key: string) => {

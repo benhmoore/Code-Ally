@@ -7,6 +7,7 @@ import { shutdownApplication } from '../services/shutdownApplication.js';
 import { homePath } from '../ui/theme/format.js';
 import { writeDebugExport } from '../utils/debugExport.js';
 import { formatError } from '../utils/errorUtils.js';
+import { redactSensitiveText } from '../utils/redaction.js';
 import { UserError } from '../utils/UserError.js';
 import { canWrite, isScreenClaimed, reassertScreen, releaseScreen, writeTerminal } from './terminal.js';
 
@@ -77,7 +78,7 @@ function reportError(error: unknown): number {
     return 2;
   }
   const details = inspect(error);
-  const [message] = formatError(error).split('\n');
+  const [message] = redactSensitiveText(formatError(error)).split('\n');
   let log = '';
   try {
     const recent = logger.getAllLogs().map(entry => `${new Date(entry.timestamp).toISOString()} ${entry.message}`);

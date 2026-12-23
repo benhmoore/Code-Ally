@@ -7,31 +7,18 @@
  */
 
 import { resolve, sep } from 'path';
-import { realpath, access, stat } from 'fs/promises';
-import { constants } from 'fs';
-import { homedir } from 'os';
 import { formatError } from '../utils/errorUtils.js';
+import { canonicalPath, findDirectory, resolvePath } from '../utils/pathUtils.js';
 import { homePath } from '../ui/theme/format.js';
 
 export interface DirectoryResult {
   success: boolean;
   message: string;
-  path?: string; // The resolved absolute path
+  /** The absolute path that was added or removed. Left out when nothing changed. */
+  path?: string;
 }
 
-/**
- * Helper function to create structured error results
- */
-function createDirectoryError(
-  message: string,
-  path?: string
-): DirectoryResult {
-  return {
-    success: false,
-    message,
-    path,
-  };
-}
+const refused = (message: string): DirectoryResult => ({ success: false, message });
 
 /**
  * AdditionalDirectoriesManager manages directories that extend Ally's scope
@@ -47,169 +34,33 @@ export class AdditionalDirectoriesManager {
   }
 
   /**
-   * Add a directory to the additional directories list
-   *
-   * Validates that the path exists, is a directory, and is accessible.
-   * Resolves symlinks to canonical paths. If the path is already within
-   * the CWD, returns success with a message indicating this.
-   *
-   * @param path - Directory path to add (can be relative or absolute)
-   * @returns Result indicating success or failure with resolved path
+   * Add a directory, by the path that its links lead to. Adding one that Ally
+   * can reach already succeeds and changes nothing.
    */
-  async addDirectory(path: string): Promise<DirectoryResult> {
+  async addDirectory(typed: string): Promise<DirectoryResult> {
+    let directory: string;
     try {
-      if (!path || path.trim() === '') {
-        return createDirectoryError('Directory path cannot be empty');
-      }
-
-      // Expand tilde and remove trailing slashes
-      let processedPath = path.trim();
-
-      // Remove trailing slashes (but keep single / for root)
-      if (processedPath.length > 1 && processedPath.endsWith(sep)) {
-        processedPath = processedPath.slice(0, -1);
-      }
-
-      // Expand ~ to home directory
-      if (processedPath.startsWith('~/')) {
-        const home = homedir();
-        processedPath = processedPath.replace('~', home);
-      } else if (processedPath === '~') {
-        processedPath = homedir();
-      }
-
-      // Resolve the path to absolute
-      let absolutePath = resolve(processedPath);
-
-      // Validate the directory exists
-      try {
-        await access(absolutePath, constants.R_OK);
-      } catch {
-        return createDirectoryError(
-          `Directory is not accessible: ${path}`,
-          absolutePath
-        );
-      }
-
-      // Check if it's a directory
-      const stats = await stat(absolutePath);
-      if (!stats.isDirectory()) {
-        return createDirectoryError(
-          `Path is not a directory: ${path}`,
-          absolutePath
-        );
-      }
-
-      // Resolve symlinks to get the real path
-      absolutePath = await realpath(absolutePath);
-
-      // Check if path is already within the CWD
-      const currentWd = this.initialWorkingDirectory;
-      if (
-        absolutePath === currentWd ||
-        absolutePath.startsWith(currentWd + sep)
-      ) {
-        return {
-          success: true,
-          message: 'Path is already within working directory',
-          path: absolutePath,
-        };
-      }
-
-      // Check if already added (idempotent operation)
-      if (this.additionalDirectories.has(absolutePath)) {
-        return {
-          success: true,
-          message: 'Directory already added',
-          path: absolutePath,
-        };
-      }
-
-      // Add the directory
-      this.additionalDirectories.add(absolutePath);
-
-      const displayPath = homePath(absolutePath);
-      return {
-        success: true,
-        message: `Added directory: ${displayPath}`,
-        path: absolutePath,
-      };
+      directory = await findDirectory(typed);
     } catch (error) {
-      return createDirectoryError(
-        `Error adding directory: ${formatError(error)}`,
-        path
-      );
+      return refused(formatError(error));
     }
+    const shown = homePath(directory);
+    const workspace = this.initialWorkingDirectory;
+    if (directory === workspace || directory.startsWith(workspace + sep)) {
+      return { success: true, message: `${typed} is in this project already` };
+    }
+    if (this.additionalDirectories.has(directory)) return { success: true, message: `${shown} was added already` };
+    this.additionalDirectories.add(directory);
+    return { success: true, message: `Added ${shown}`, path: directory };
   }
 
-  /**
-   * Remove a directory from the additional directories list
-   *
-   * @param path - Directory path to remove (can be relative or absolute)
-   * @returns Result indicating success or failure
-   */
-  removeDirectory(path: string): DirectoryResult {
-    try {
-      if (!path || path.trim() === '') {
-        return createDirectoryError('Directory path cannot be empty');
-      }
-
-      // Expand tilde and remove trailing slashes
-      let processedPath = path.trim();
-
-      // Remove trailing slashes (but keep single / for root)
-      if (processedPath.length > 1 && processedPath.endsWith(sep)) {
-        processedPath = processedPath.slice(0, -1);
-      }
-
-      // Expand ~ to home directory
-      if (processedPath.startsWith('~/')) {
-        const home = homedir();
-        processedPath = processedPath.replace('~', home);
-      } else if (processedPath === '~') {
-        processedPath = homedir();
-      }
-
-      // Resolve to absolute path for comparison
-      const absolutePath = resolve(processedPath);
-
-      // Try to find and remove the directory
-      // Check exact match first
-      if (this.additionalDirectories.has(absolutePath)) {
-        this.additionalDirectories.delete(absolutePath);
-        const displayPath = homePath(absolutePath);
-        return {
-          success: true,
-          message: `Removed directory: ${displayPath}`,
-          path: absolutePath,
-        };
-      }
-
-      // If not found by exact match, try to find by comparing all entries
-      // This handles cases where the path might have been added differently
-      for (const dir of this.additionalDirectories) {
-        if (dir === absolutePath) {
-          this.additionalDirectories.delete(dir);
-          const displayPath = homePath(dir);
-          return {
-            success: true,
-            message: `Removed directory: ${displayPath}`,
-            path: dir,
-          };
-        }
-      }
-
-      const displayPath = homePath(absolutePath);
-      return createDirectoryError(
-        `Directory not found in additional directories: ${displayPath}`,
-        absolutePath
-      );
-    } catch (error) {
-      return createDirectoryError(
-        `Error removing directory: ${formatError(error)}`,
-        path
-      );
-    }
+  /** Remove a directory, also by a link to it, and also when it no longer exists. */
+  removeDirectory(typed: string): DirectoryResult {
+    const path = resolve(resolvePath(typed));
+    const directory = [path, canonicalPath(path)].find(candidate => this.additionalDirectories.has(candidate));
+    if (directory === undefined) return refused(`${typed} was not added. Use /dirs to see what was.`);
+    this.additionalDirectories.delete(directory);
+    return { success: true, message: `Removed ${homePath(directory)}`, path: directory };
   }
 
   /**

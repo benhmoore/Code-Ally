@@ -73,6 +73,9 @@ describe('settings and models', () => {
     const refused = resultText(await session.run('/config set api=wrong'));
     expect(refused).toContain('No setting "api". Did you mean api_key');
     expect(refused).not.toMatch(/credential-never-print|another-private-key|wrong/);
+    for (const input of ['/config set temperatrue=1', '/config show temperatrue', '/config reset temperatrue']) {
+      expect(await session.run(input)).toEqual({ kind: 'error', message: 'No setting "temperatrue". Did you mean temperature?' });
+    }
   });
 
   it('resets the encrypted search key to nothing rather than to the word null', async () => {

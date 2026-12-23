@@ -59,7 +59,6 @@ function routineWebRead(name: 'web-search' | 'web-fetch', args: AutoActionInput[
   }
   if (text.includes('\0') || /[\r\n]|-----BEGIN /i.test(text)) return false;
   if (/(?:^|[?&\s])(?:token|key|signature|sig|auth|code|session|cookie|x-amz-signature)\s*[=:]/i.test(text)) return false;
-  if (/(?:gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}/i.test(text)) return false;
   return redactSensitiveText(text) === text;
 }
 

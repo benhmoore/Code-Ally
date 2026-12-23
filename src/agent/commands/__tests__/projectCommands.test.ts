@@ -1,6 +1,6 @@
 /** Commands about the folder Ally works in, with real files. */
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -40,7 +40,9 @@ it('focuses on a folder with a space in its name, quoted or not, and takes the f
     expect(await run(`/focus ${path}`)).toMatchObject({ kind: 'notice' });
     expect(focus.getFocusDisplay()).toContain('my src');
   }
-  expect(await run('/focus nosuch')).toMatchObject({ kind: 'error' });
+  expect(await run('/focus ..')).toMatchObject({ kind: 'notice', text: `Focused on ${root}` });
+  expect(await run('/focus nosuch')).toEqual({ kind: 'error', message: 'There is no directory nosuch' });
+  expect(focus.getFocusDisplay()).toBe(root);
   expect(await run('/focus clear')).toMatchObject({ kind: 'notice' });
   expect(focus.isFocused()).toBe(false);
 });
@@ -49,11 +51,27 @@ it('adds, lists and removes a directory, and tells Ally about both', async () =>
   const addMessage = vi.fn();
   const { run } = commandSession({ additional_dirs_manager: new AdditionalDirectoriesManager() }, { addMessage });
   expect(resultText(await run('/dirs'))).toContain('No additional directories');
-  expect(await run('/dirs add ../nosuch')).toMatchObject({ kind: 'error' });
+  await writeFile(join(root, 'file'), '');
+  expect(await run('/dirs add ../nosuch')).toEqual({ kind: 'error', message: 'There is no directory ../nosuch' });
+  expect(await run('/dirs add ../file')).toEqual({ kind: 'error', message: '../file is not a directory' });
+  expect(await run('/dirs add my src')).toMatchObject({ kind: 'notice', text: expect.stringContaining('in this project already') });
   expect(addMessage).not.toHaveBeenCalled();
   expect(await run('/dirs add ../my other')).toMatchObject({ kind: 'notice' });
   expect(resultText(await run('/dirs'))).toContain('my other');
   expect(await run('/dirs remove "../my other"')).toMatchObject({ kind: 'notice' });
   expect(resultText(await run('/dirs'))).toContain('No additional directories');
   expect(addMessage).toHaveBeenCalledTimes(2);
+  expect(await run('/dirs remove ../my other')).toMatchObject({ kind: 'error' });
+});
+
+it('knows a directory by a link to it, and removes one that is gone', async () => {
+  const { run } = commandSession({ additional_dirs_manager: new AdditionalDirectoriesManager() }, { addMessage: vi.fn() });
+  await symlink(join(root, 'my other'), join(root, 'link'));
+  const target = join(root, 'my other');
+  expect(await run('/dirs add ../link/')).toEqual({ kind: 'notice', text: `Added ${target}` });
+  expect(await run('/dirs add ../my other')).toEqual({ kind: 'notice', text: `${target} was added already` });
+  expect(await run('/dirs remove ../link')).toEqual({ kind: 'notice', text: `Removed ${target}` });
+  await run('/dirs add ../link');
+  await rm(target, { recursive: true });
+  expect(await run('/dirs remove ../my other')).toEqual({ kind: 'notice', text: `Removed ${target}` });
 });

@@ -48,8 +48,9 @@ async function show(topic: string | undefined, context: CommandContext): Promise
   const store = context.registry.get('integration_store');
   // They cannot always be decrypted, which is no reason to show nothing else.
   const search = store && await readSearchConfiguration(store).catch(() => undefined);
-  const content = presentConfiguration({ ...settingsOf(context).getConfig(), ...search }, topic);
-  return content ? report(content) : failure(`No setting or group "${topic}". Use /config show all to see every one.`);
+  const manager = settingsOf(context);
+  const content = presentConfiguration({ ...manager.getConfig(), ...search }, topic);
+  return content ? report(content) : failure(manager.unknownSetting(topic ?? '').message);
 }
 
 /** Change one setting of the profile, and everything that follows from it. */
@@ -125,7 +126,8 @@ async function reset(key: string | undefined, context: CommandContext): Promise<
     verb: 'Reset',
   }, () => resetAll(context));
   if (key === 'model_connections') return failure('Manage model servers with /connections');
-  if (!Object.hasOwn(DEFAULT_CONFIG, key)) return failure(`No setting "${key}". Use /config show all to see every one.`);
+  const manager = settingsOf(context);
+  if (!manager.hasKey(key)) return failure(manager.unknownSetting(key).message);
 
   const setting = key as keyof Config;
   const askToReset = (current: unknown, act: () => Promise<CommandResult>) => ask({
@@ -139,7 +141,7 @@ async function reset(key: string | undefined, context: CommandContext): Promise<
   }
   const block = identityChangeBlock(context.registry, { [setting]: DEFAULT_CONFIG[setting] });
   if (block) return failure(block);
-  return askToReset(settingsOf(context).getConfig()[setting], () => change(context, manager => manager.resetField(setting)));
+  return askToReset(manager.getConfig()[setting], () => change(context, settings => settings.resetField(setting)));
 }
 
 async function resetAll(context: CommandContext): Promise<CommandResult> {

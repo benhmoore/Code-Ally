@@ -1,6 +1,6 @@
 /** The program as a shell starts it: what it prints, where, and the exit code. */
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -45,10 +45,11 @@ afterAll(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-function ally(...args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+const ally = (...args: string[]) => allyIn(join(home, 'data'), ...args);
+function allyIn(data: string, ...args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((done, reject) => {
     const child = spawn(process.execPath, ['--import', 'tsx', join(root, 'src/cli.ts'), ...args], {
-      cwd: root, env: { ...process.env, HOME: home, ALLY_DATA_DIR: join(home, 'data'), NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: root, env: { ...process.env, HOME: home, ALLY_DATA_DIR: data, NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
@@ -74,6 +75,19 @@ describe('ally', { timeout: 60_000 }, () => {
     [['--resume', 'nosuch', '--once', 'hi'], 'No session "nosuch". Use --session nosuch to start it.'],
   ])('%j is refused in one line', async (args, message) => {
     expect(await ally(...args)).toEqual({ code: 2, stdout: '', stderr: `${message}\n` });
+  });
+
+  it('says in one line that it failed, and keeps the details in a file, both without keys', async () => {
+    const data = join(home, 'token=hunter2hunter2');
+    await mkdir(data);
+    await writeFile(join(data, 'profiles'), 'not a folder');
+    const { code, stdout, stderr } = await allyIn(data, '--profile-list');
+    expect({ code, stdout }).toEqual({ code: 1, stdout: '' });
+    expect(stderr).toMatch(/^Ally stopped: EEXIST: [^\n]*token=\[REDACTED\][^\n]*\. Details: [^\n]*error-[^\n]*\.txt\n$/);
+    const [file = ''] = await readdir(join(data, 'exports'));
+    const details = await readFile(join(data, 'exports', file), 'utf8');
+    expect(details).toContain('ProfileManager');
+    expect(details).not.toContain('hunter2');
   });
 
   it('sends the word scheduler to the model when it is a message', async () => {

@@ -1,8 +1,9 @@
 import type { ConversationRoute } from '../services/ConversationRoute.js';
 import type { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
+import { nearest } from '../utils/nearest.js';
 import { failure, type CommandResult } from './commands/CommandResult.js';
-import { actionNamed, nearest, parseArgs } from './commands/parseArgs.js';
+import { actionNamed, parseArgs } from './commands/parseArgs.js';
 import { movedTo } from './commands/renamed.js';
 
 /** Runs a slash command as its spec describes it. */

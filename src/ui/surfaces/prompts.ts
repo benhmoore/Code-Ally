@@ -8,7 +8,6 @@ import { promptEditorPage } from './promptEditor.js';
 
 export const promptsPage = (context: SurfaceContext): PageSource => page('saved prompts', async () => {
   const manager = context.registry.getRequired('prompt_library_manager');
-  if (!manager) throw new Error('Prompt storage is unavailable');
   const prompts = await manager.getPrompts();
   const rows: Row[] = prompts.map(prompt => ({
     id: prompt.id,

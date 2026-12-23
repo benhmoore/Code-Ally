@@ -1,4 +1,5 @@
 /** What a plugin brings into a running session, with everything real but the network. */
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -146,7 +147,27 @@ it('is replaced by its new version', async () => {
   await session.run('/marketplace sync shop');
   expect(resultText(await session.confirm('/marketplace update'))).toContain('Updated to greeter 1.1.0. It adds /welcome');
   expect(await present()).toEqual({ ...everything, commands: ['welcome'] });
+  await session.confirm('/marketplace remove greeter');
+  // Nor is the version before it left.
+  expect(existsSync(`${directory}/cache/shop/greeter`)).toBe(false);
 }, 30_000);
+
+it('is refused when a name of it leads out of its folder', async () => {
+  await release('../../../escaped');
+  await session.confirm('/marketplace install greeter').then(
+    () => expect.unreachable(), error => { expect(String(error)).toContain('is not the name of a folder: ../../../escaped'); });
+  expect(await present()).toEqual(nothing);
+});
+
+it('says which marketplace could not be refreshed, and refreshes the others', async () => {
+  await session.run('/marketplace add examples/plugins');
+  expect(await session.run('/marketplace sync')).toEqual({ kind: 'notice', text: 'Refreshed 2 marketplaces' });
+  await rm(join(source, '.claude-plugin'), { recursive: true });
+  expect(await session.run('/marketplace sync shop')).toMatchObject({ kind: 'error', message: expect.stringContaining('no valid .claude-plugin/marketplace.json') });
+  const { message } = await session.run('/marketplace sync') as { message: string };
+  expect(message).toMatch(/^Not refreshed:\n- shop: There is no valid/);
+  expect(message).not.toContain('ally-examples');
+});
 
 it('says what of it cannot be used, and why', async () => {
   const text = resultText(await session.confirm('/marketplace install broken'));

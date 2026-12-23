@@ -31,6 +31,9 @@ import type { IService } from '../types/index.js';
 
 const execFileAsync = promisify(execFile);
 
+const noManifest = (location: string): Error =>
+  new Error(`There is no valid .claude-plugin/marketplace.json in ${displayPath(location)}`);
+
 export class MarketplaceManager implements IService {
   private knownMarketplaces: KnownMarketplacesFile = {};
   private initialized = false;
@@ -62,11 +65,7 @@ export class MarketplaceManager implements IService {
 
     // Validate marketplace.json exists
     const manifest = await this.readMarketplaceManifest(location);
-    if (!manifest) {
-      throw new Error(
-        `There is no valid .claude-plugin/marketplace.json in ${displayPath(location)}`
-      );
-    }
+    if (!manifest) throw noManifest(location);
 
     const name = manifest.name;
 
@@ -114,25 +113,25 @@ export class MarketplaceManager implements IService {
 
     // Re-validate the manifest
     const manifest = await this.readMarketplaceManifest(entry.installLocation);
-    if (!manifest) {
-      logger.warn(`[MarketplaceManager] Marketplace '${name}' has no valid manifest after sync`);
-    }
+    if (!manifest) throw noManifest(entry.installLocation);
 
     entry.lastUpdated = new Date().toISOString();
     await this.saveKnownMarketplaces();
   }
 
-  /**
-   * Sync all known marketplaces.
-   */
-  async syncAll(): Promise<void> {
+  /** Sync all known marketplaces. One that fails does not keep the others from it. */
+  async syncAll(): Promise<{ synced: string[]; problems: string[] }> {
+    const synced: string[] = [];
+    const problems: string[] = [];
     for (const name of Object.keys(this.knownMarketplaces)) {
       try {
         await this.syncMarketplace(name);
+        synced.push(name);
       } catch (error) {
-        logger.error(`[MarketplaceManager] Failed to sync '${name}': ${formatError(error)}`);
+        problems.push(`${name}: ${formatError(error)}`);
       }
     }
+    return { synced, problems };
   }
 
   // ===========================================================================
@@ -150,7 +149,7 @@ export class MarketplaceManager implements IService {
         const manifest = await this.readMarketplaceManifest(entry.installLocation);
         if (manifest) {
           results.push({
-            name: manifest.name,
+            name,
             description: manifest.description,
             owner: manifest.owner.name,
             source: entry.source,
@@ -160,7 +159,7 @@ export class MarketplaceManager implements IService {
         } else {
           results.push({
             name,
-            description: '(manifest unavailable)',
+            description: 'Its list of plugins cannot be read. Refresh it, or remove it and add it again.',
             owner: 'unknown',
             source: entry.source,
             lastUpdated: entry.lastUpdated,

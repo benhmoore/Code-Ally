@@ -29,6 +29,9 @@ import type {
 import { hookEventMap, type HooksConfig } from '../hooks/types.js';
 import type { IService } from '../types/index.js';
 
+/** What a marketplace calls things becomes a path, in which files are deleted, and `plugin@marketplace` names a plugin. */
+const isFolderName = (name: string): boolean => /^(?!\.{1,2}$)[^/\\@\0]+$/.test(name);
+
 export class PluginManager implements IService {
   private installedPlugins: InstalledPluginsFile = { version: 2, plugins: {} };
   private blocklist: BlocklistFile = { fetchedAt: '', plugins: [] };
@@ -128,7 +131,18 @@ export class PluginManager implements IService {
     }
 
     const version = sourceManifest.version || pluginEntry.version || '0.0.0';
-    const installPath = join(PLUGIN_CACHE_DIR, marketplace, pluginName, version);
+    const names = [marketplace, pluginName, version];
+    if (!names.every(isFolderName)) {
+      return {
+        success: false,
+        pluginName,
+        marketplace,
+        version,
+        installPath: '',
+        error: `The plugin cannot be installed, because a name in ${marketplace} is not the name of a folder: ${names.filter(name => !isFolderName(name)).join(', ')}`,
+      };
+    }
+    const installPath = join(PLUGIN_CACHE_DIR, ...names);
 
     // Check if already installed at this version
     const existing = this.getInstalledEntry(pluginKey);
@@ -200,20 +214,17 @@ export class PluginManager implements IService {
       return { success: false, pluginName: pluginKey, error: `No plugin "${pluginKey}" is installed` };
     }
 
-    const entry = this.getInstalledEntry(resolvedKey);
-    if (entry) {
-      // Remove cache directory
-      try {
-        await rm(entry.installPath, { recursive: true, force: true });
-      } catch (error) {
-        logger.warn(`[PluginManager] Failed to remove cache for '${resolvedKey}': ${formatError(error)}`);
-      }
+    const [pluginName = resolvedKey, marketplace = ''] = resolvedKey.split('@');
+    try {
+      // With the versions before the installed one, which an update leaves for sessions that still use them.
+      await rm(join(PLUGIN_CACHE_DIR, marketplace, pluginName), { recursive: true, force: true });
+    } catch (error) {
+      logger.warn(`[PluginManager] Failed to remove cache for '${resolvedKey}': ${formatError(error)}`);
     }
 
     delete this.installedPlugins.plugins[resolvedKey];
     await this.saveInstalledPlugins();
 
-    const pluginName = resolvedKey.split('@')[0] ?? resolvedKey;
     logger.info(`[PluginManager] Uninstalled '${resolvedKey}'`);
     return { success: true, pluginName };
   }

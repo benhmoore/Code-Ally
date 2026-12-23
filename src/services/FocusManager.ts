@@ -7,10 +7,10 @@
  */
 
 import { resolve, relative, sep } from 'path';
-import { realpath, access, stat } from 'fs/promises';
-import { constants } from 'fs';
+import { realpath } from 'fs/promises';
+import { displayPath } from '../ui/theme/format.js';
 import { formatError } from '../utils/errorUtils.js';
-import { resolvePath } from '../utils/pathUtils.js';
+import { findDirectory, resolvePath } from '../utils/pathUtils.js';
 import { ServiceRegistry } from './ServiceRegistry.js';
 
 interface IAdditionalDirsManager {
@@ -21,31 +21,9 @@ interface IAdditionalDirsManager {
 export interface FocusResult {
   success: boolean;
   message: string;
-  error_details?: {
-    message: string;
-    operation: string;
-    path?: string;
-  };
 }
 
-/**
- * Helper function to create structured error results
- */
-function createFocusError(
-  message: string,
-  operation: string,
-  path?: string
-): FocusResult {
-  return {
-    success: false,
-    message,
-    error_details: {
-      message,
-      operation,
-      path,
-    },
-  };
-}
+const refused = (message: string): FocusResult => ({ success: false, message });
 
 export class FocusManager {
   private readonly listeners = new Set<() => void>();
@@ -85,46 +63,12 @@ export class FocusManager {
    */
   async setFocus(inputPath: string): Promise<FocusResult> {
     try {
-      // Resolve path (handles ~, absolute, and relative paths)
-      let focusPath = resolvePath(inputPath, this.initialWorkingDirectory);
-
-      // Resolve symlinks
-      focusPath = await realpath(focusPath);
-
-      // Validate the focus directory exists and is accessible
-      try {
-        await access(focusPath, constants.R_OK);
-      } catch {
-        return createFocusError(
-          `Focus directory is not accessible: ${inputPath}`,
-          'setFocus',
-          inputPath
-        );
-      }
-
-      const stats = await stat(focusPath);
-      if (!stats.isDirectory()) {
-        return createFocusError(
-          `Focus path is not a directory: ${inputPath}`,
-          'setFocus',
-          inputPath
-        );
-      }
-
-      this.focusDirectory = focusPath;
-      this.listeners.forEach(listener => listener());
-      const relativeDisplay = relative(this.initialWorkingDirectory, focusPath);
-
-      return {
-        success: true,
-        message: `Focus set to: ${relativeDisplay || '.'}`,
-      };
+      this.focusDirectory = await findDirectory(inputPath, this.initialWorkingDirectory);
     } catch (error) {
-      return createFocusError(
-        `Error setting focus: ${formatError(error)}`,
-        'setFocus'
-      );
+      return refused(formatError(error));
     }
+    this.listeners.forEach(listener => listener());
+    return { success: true, message: `Focused on ${this.getFocusDisplay()}` };
   }
 
   /**
@@ -162,7 +106,7 @@ export class FocusManager {
 
     return {
       success: true,
-      message: `Focus cleared (was: ${oldFocus})`,
+      message: `No longer focused on ${oldFocus}`,
     };
   }
 
@@ -176,17 +120,12 @@ export class FocusManager {
   }
 
   /**
-   * Get the focus directory for display (relative to working directory)
+   * Get the focus directory for display
    *
-   * @returns Relative path for display or null if no focus is set
+   * @returns Path for display or null if no focus is set
    */
   getFocusDisplay(): string | null {
-    if (this.focusDirectory === null) {
-      return null;
-    }
-
-    const relPath = relative(this.initialWorkingDirectory, this.focusDirectory);
-    return relPath || '.';
+    return this.focusDirectory && displayPath(this.focusDirectory, { cwd: this.initialWorkingDirectory });
   }
 
   /**
@@ -233,7 +172,7 @@ export class FocusManager {
     }
 
     if (!filePath) {
-      return createFocusError('Path cannot be empty', 'validatePathInFocus');
+      return refused('Path cannot be empty');
     }
 
     try {
@@ -243,11 +182,7 @@ export class FocusManager {
       // Check if path is in excluded files list
       if (this.excludedFiles.has(normalizedPath)) {
         const inputPath = relative(this.initialWorkingDirectory, normalizedPath);
-        return createFocusError(
-          `Access denied: path '${inputPath}' is excluded from access`,
-          'validatePathInFocus',
-          inputPath
-        );
+        return refused(`Access denied: path '${inputPath}' is excluded from access`);
       }
 
       // If focus is set, check focus constraints
@@ -266,20 +201,13 @@ export class FocusManager {
 
           const focusDisplay = this.getFocusDisplay();
           const inputPath = relative(this.initialWorkingDirectory, normalizedPath);
-          return createFocusError(
-            `Access denied: path '${inputPath}' is outside focused directory '${focusDisplay}'`,
-            'validatePathInFocus',
-            inputPath
-          );
+          return refused(`Access denied: path '${inputPath}' is outside focused directory '${focusDisplay}'`);
         }
       }
 
       return { success: true, message: '' };
     } catch (error) {
-      return createFocusError(
-        `Error validating focus constraint: ${formatError(error)}`,
-        'validatePathInFocus'
-      );
+      return refused(`Error validating focus constraint: ${formatError(error)}`);
     }
   }
 

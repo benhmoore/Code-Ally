@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { done } from '../CommandResult.js';
-import { nearest, parseArgs, slotAt, tokenize, usageOf } from '../parseArgs.js';
+import { parseArgs, slotAt, tokenize, usageOf } from '../parseArgs.js';
 import { action, type CommandSpec } from '../spec.js';
 
 const run = () => done;
@@ -95,17 +95,5 @@ describe('slotAt', () => {
 
   it('replaces the whole of a free text', () => {
     expect(slot(' add my long')).toMatchObject({ arg: { name: 'text' }, start: 5, end: 12 });
-  });
-});
-
-describe('nearest', () => {
-  it('finds a slip of the finger, and nothing that is only similar', () => {
-    const names = ['model', 'memory', 'exit', 'mcp'];
-    expect(nearest('moddel', names)).toBe('model');
-    expect(nearest('mdoel', names)).toBe('model');
-    expect(nearest('EXTI', names)).toBe('exit');
-    expect(nearest('mpc', names)).toBe('mcp');
-    expect(nearest('todo', names)).toBeUndefined();
-    expect(nearest('tmp', names)).toBeUndefined();
   });
 });

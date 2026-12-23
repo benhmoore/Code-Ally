@@ -1,3 +1,4 @@
+import { nearest } from '../utils/nearest.js';
 import { UserError } from '../utils/UserError.js';
 import { reconcileRoutes } from '../config/modelConnections.js';
 /**
@@ -460,9 +461,12 @@ export class ConfigManager implements IService {
 
   /** Refuse a setting that does not exist, with those it could have been. */
   requireKey(key: string): asserts key is keyof Config {
-    if (this.hasKey(key)) return;
+    if (!this.hasKey(key)) throw this.unknownSetting(key);
+  }
+
+  unknownSetting(key: string): UserError {
     const similar = this.getSimilarKeys(key);
-    throw new UserError(`No setting "${key}". ${similar.length ? `Did you mean ${similar.join(' or ')}?` : 'See them all with --config-show or /config show all.'}`);
+    return new UserError(`No setting "${key}". ${similar.length ? `Did you mean ${similar.join(' or ')}?` : 'See them all with --config-show or /config show all.'}`);
   }
 
   /**
@@ -573,39 +577,14 @@ export class ConfigManager implements IService {
     return 'default';
   }
 
-  /**
-   * Get similar configuration keys for typo suggestions
-   *
-   * Finds keys that start with or contain the input string (case-insensitive).
-   * Results are sorted by relevance (prefix matches first, then contains).
-   *
-   * @param input - The input string to match against
-   * @param limit - Maximum number of suggestions to return (default: 3)
-   * @returns Array of similar configuration keys
-   */
-  getSimilarKeys(input: string, limit: number = 3): string[] {
-    const lowerInput = input.toLowerCase();
-    const allKeys = this.getKeys() as string[];
-
-    // Find keys that start with the input or contain it
-    const matches = allKeys.filter(key => {
-      const lowerKey = key.toLowerCase();
-      return lowerKey.startsWith(lowerInput) || lowerKey.includes(lowerInput);
-    });
-
-    // Sort by relevance (exact prefix match first, then contains)
-    return matches
-      .sort((a, b) => {
-        const aStr = a.toLowerCase();
-        const bStr = b.toLowerCase();
-        const aStarts = aStr.startsWith(lowerInput);
-        const bStarts = bStr.startsWith(lowerInput);
-
-        if (aStarts && !bStarts) return -1;
-        if (!aStarts && bStarts) return 1;
-        return aStr.localeCompare(bStr);
-      })
+  /** The settings that a name can have meant: those it is a part of, or else the one it is a slip of. */
+  private getSimilarKeys(input: string, limit = 3): string[] {
+    const typed = input.toLowerCase();
+    const keys: string[] = this.getKeys();
+    const containing = keys.filter(key => key.includes(typed))
+      .sort((a, b) => Number(b.startsWith(typed)) - Number(a.startsWith(typed)) || a.localeCompare(b))
       .slice(0, limit);
+    return containing.length ? containing : [nearest(typed, keys) ?? []].flat();
   }
 
   /**

@@ -1,5 +1,6 @@
 /** What the user, Ally and the command line all do with scheduled tasks, in the same words. */
 import { spawn } from 'node:child_process';
+import { homePath } from '../ui/theme/format.js';
 import { formatError } from '../utils/errorUtils.js';
 import type { ScheduledTask, ScheduledTaskManager } from './ScheduledTaskManager.js';
 import { SchedulerInstaller, type SchedulerInstallStatus } from './SchedulerInstaller.js';
@@ -30,14 +31,14 @@ export function describeScheduledTasks(tasks: ScheduledTask[]): string {
 }
 
 export const describeScheduler = ({ installed, platform, detail }: SchedulerInstallStatus): string =>
-  `Scheduler ${installed ? 'installed' : 'not installed'} (${platform}): ${detail}`;
+  `Scheduler ${installed ? 'installed' : 'not installed'} (${platform}): ${homePath(detail)}`;
 
 /** The scheduler wakes up every minute, which is for nothing once no project has a task for it. Returns what was done, if anything. */
 export async function uninstallIdleScheduler(manager: ScheduledTaskManager): Promise<string | undefined> {
   if (await manager.countEnabledAll() !== 0) return undefined;
   try {
     const { platform, detail } = await new SchedulerInstaller().uninstall();
-    return `Scheduler uninstalled, as no task is left (${platform}): ${detail}`;
+    return `Scheduler uninstalled, as no task is left (${platform}): ${homePath(detail)}`;
   } catch (error) {
     return `Scheduler could not be uninstalled: ${formatError(error)}`;
   }

@@ -103,7 +103,10 @@ describe('what is hard to reverse', () => {
   const todos = [{ id: '1', task: 'Write', status: 'completed' }];
   const clearConversation = vi.fn();
   const { run } = commandSession({
-    config_manager: { getConfig: () => ({}), resetField: change, reset: change },
+    config_manager: {
+      getConfig: () => ({}), hasKey: (key: string) => key === 'temperature', unknownSetting: (key: string) => new Error(`No setting "${key}"`),
+      resetField: change, reset: change,
+    },
     todo_manager: { getTodos: () => todos, getCompletedTodos: () => todos, clearTodos: change },
     memory_service: { recall: async ({ name }: { name: string }) => name === 'idea' ? [{ name }] : [], delete: change },
     scheduled_task_manager: { listCurrentProject: async () => [task], delete: change, deleteAllCurrentProject: change },

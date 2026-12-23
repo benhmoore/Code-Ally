@@ -132,7 +132,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   // LLM Model Settings
   model: 'LLM model name',
   model_connections: 'Manage saved endpoints with /connections',
-  service_model: 'Model for background services (titles, summaries)',
+  service_model: 'Background model, for titles and summaries',
   provider: 'Model provider',
   endpoint: 'Provider base URL',
   api_key: 'Provider API key (stored encrypted); Anthropic falls back to ANTHROPIC_API_KEY when unset',
@@ -207,7 +207,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
 
 /** How a setting is called where its key is not needed: `API key`. */
 export const settingName = (key: keyof Config): string =>
-  key.replaceAll('_', ' ').replace(/\bapi\b/, 'API').replace(/^./, first => first.toUpperCase());
+  key.replaceAll('_', ' ').replace(/^service model$/, 'background model').replace(/\bapi\b/, 'API').replace(/^./, first => first.toUpperCase());
 
 export function formatConfigValue(key: keyof Config, value: unknown): string {
   if (SECRET_CONFIG_KEYS.has(key) && value) return '[REDACTED]';

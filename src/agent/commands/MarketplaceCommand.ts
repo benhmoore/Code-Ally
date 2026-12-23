@@ -146,8 +146,13 @@ export const marketplaceCommand: CommandSpec = {
       args: [{ name: 'marketplace', optional: true, complete: 'marketplace' }],
       async run({ marketplace }, context) {
         const marketplaces = marketplacesOf(context);
-        await (marketplace ? marketplaces.syncMarketplace(marketplace) : marketplaces.syncAll());
-        return notice(marketplace ? `Refreshed ${marketplace}` : 'Refreshed all marketplaces');
+        if (marketplace) {
+          await marketplaces.syncMarketplace(marketplace);
+          return notice(`Refreshed ${marketplace}`);
+        }
+        const { synced, problems } = await marketplaces.syncAll();
+        if (problems.length) return failure(['Not refreshed:', ...problems.map(problem => `- ${problem}`)].join('\n'));
+        return notice(synced.length ? `Refreshed ${plural(synced.length, 'marketplace')}` : 'There are no marketplaces to refresh');
       },
     }),
     action({

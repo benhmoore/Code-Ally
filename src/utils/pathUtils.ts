@@ -45,6 +45,32 @@ export function resolvePaths(paths: string[], basePath?: string): string[] {
   return paths.map(p => resolvePath(p, basePath));
 }
 
+/** The path that links lead to, or the path itself when nothing is there. */
+export function canonicalPath(absolutePath: string): string {
+  try {
+    return fs.realpathSync(absolutePath);
+  } catch {
+    return absolutePath;
+  }
+}
+
+/** The path that links lead to of a directory that has to be there. Rejects in words for whoever typed it. */
+export async function findDirectory(pathStr: string, basePath?: string): Promise<string> {
+  let directory: string;
+  try {
+    directory = await fs.promises.realpath(resolvePath(pathStr, basePath));
+  } catch (error) {
+    throw new Error(`There is no directory ${pathStr}`, { cause: error });
+  }
+  if (!(await fs.promises.stat(directory)).isDirectory()) throw new Error(`${pathStr} is not a directory`);
+  try {
+    await fs.promises.access(directory, fs.constants.R_OK);
+  } catch (error) {
+    throw new Error(`${pathStr} cannot be read`, { cause: error });
+  }
+  return directory;
+}
+
 export type PathKind = 'file' | 'directory' | 'image';
 
 /** What an existing path leads to, or undefined when nothing is there that can be read. */

@@ -22,8 +22,8 @@ export function useProviderDiagnostics(enabled: boolean, config: Config, stream:
     // not restart requests. Cleanup rejects stale results after a model switch.
     void runStartupValidation({ provider, endpoint, model, api_key } as Config, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      setState(result.providerConnected ? 'connected' : result.reached ? 'refused' : 'unreachable');
-      if (!result.providerConnected) {
+      setState(result.connected ? 'connected' : result.reached ? 'refused' : 'unreachable');
+      if (!result.connected) {
         report(result.reached ? `${result.error}. Check it with /connections.`
           : `${result.error}. Start the server, or choose another with /config setup.`);
       } else if (result.modelStatus === 'missing') {

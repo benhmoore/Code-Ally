@@ -78,9 +78,14 @@ export function reassertScreen(): void {
 /** Ask before Ally has its screen. Anything but yes is no, and so is closing the input. */
 export async function confirm(question: string): Promise<boolean> {
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  const closed = new Promise<string>(resolve => prompt.once('close', () => resolve('')));
+  const closed = new Promise<undefined>(resolve => prompt.once('close', () => resolve(undefined)));
   try {
     const answer = await Promise.race([prompt.question(`${question} (y/N) `), closed]);
+    if (answer === undefined) {
+      // Nobody pressed Enter, so what is printed next would follow the question.
+      writeTerminal('\n');
+      return false;
+    }
     return /^y(es)?$/i.test(answer.trim());
   } finally {
     prompt.close();
