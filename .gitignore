@@ -38,6 +38,9 @@ logs/
 *.temp
 .cache/
 
+# Python
+__pycache__/
+
 # TypeScript
 *.tsbuildinfo
 
