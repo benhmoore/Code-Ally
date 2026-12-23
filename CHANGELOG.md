@@ -308,6 +308,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leaves out sessions without messages.
 - Interruptions and rewinds are part of the saved conversation. They are still there
   after a resume, and no longer appear in another session that is opened later.
+- A command or an agent that ends while another session is open is saved in the
+  session that started it, instead of reading as interrupted after a restart.
+- Two Ally processes with the same session open no longer lose what the other saves.
 - A rejected edit that was never corrected is shown when the turn ends.
 - A command that needed approval keeps its place when it finishes.
 - The details of an edit no longer report a failed check for errors that were there before.

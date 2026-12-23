@@ -49,7 +49,8 @@ describe('shell lifecycle', () => {
       await new BashTool(stream).execute({ command: 'exit 3', run_in_background: true }, 'call');
       await exited;
       const end = { status: 'error', endTime: expect.any(Number), error: 'Command exited with code 3' };
-      expect(agent.recordTaskEnd).toHaveBeenCalledExactlyOnceWith('call', end);
+      const { id, startTime } = manager.listProcesses()[0]!;
+      expect(agent.recordTaskEnd).toHaveBeenCalledExactlyOnceWith({ id, callId: 'call', startTime }, end);
       expect(agents.recordTaskEnd).toHaveBeenCalledExactlyOnceWith('call', end);
     } finally { await manager.shutdown(); }
   });

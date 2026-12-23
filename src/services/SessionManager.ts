@@ -16,7 +16,7 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { createHash } from 'crypto';
 import { getProjectSessionsDir } from '../config/paths.js';
-import { Session, SessionInfo, Message, IService, type TranscriptPage } from '../types/index.js';
+import { Session, SessionInfo, Message, IService, type StartedWork, type TaskEnd, type TranscriptPage } from '../types/index.js';
 import { generateShortId } from '../utils/id.js';
 import type { TodoItem } from './TodoManager.js';
 import { sessionDiscussion } from './conversationBounds.js';
@@ -25,6 +25,8 @@ import { TEXT_LIMITS, BUFFER_SIZES } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { formatError } from '../utils/errorUtils.js';
 import { JsonFile } from '../utils/jsonFile.js';
+import { ProcessLock } from '../utils/ProcessLock.js';
+import { markRecord, marksOf } from '../utils/conversationMarks.js';
 import { migrateRecord, stampVersion } from '../utils/versionedStore.js';
 import { SESSION_SCHEMA } from '../config/schemas.js';
 import type { ConversationCheckpointV1, ProviderCheckpointState } from '../agent/compaction/types.js';
@@ -72,6 +74,10 @@ export class SessionManager implements IService {
   // Uses pure promise chaining - each new write waits for the previous one to complete
   // This creates a serial queue without explicit locks or busy-wait loops
   private writeQueue: Map<string, Promise<void>> = new Map();
+  /** The queue orders what this process writes. Another one can have the same session open. */
+  private readonly processLock = new ProcessLock(() => join(this.sessionsDir, '.lock'));
+  /** Ends of work on their way into sessions that are not open. */
+  private readonly taskEnds = new Set<Promise<void>>();
 
   // Debouncing for auto-save - reduces I/O by batching rapid saves
   private debounceTimer: NodeJS.Timeout | null = null;
@@ -126,8 +132,8 @@ export class SessionManager implements IService {
     await fs.mkdir(this.sessionsDir, { recursive: true });
     await fs.mkdir(join(this.sessionsDir, '.quarantine'), { recursive: true });
 
-    // Clean up any stale temporary files from previous crashes
-    await this.cleanupTempFiles();
+    // Clean up any stale temporary files from previous crashes, but not what another process is writing
+    await this.processLock.run(() => this.cleanupTempFiles());
 
     // Clean up orphaned patch directories from deleted sessions
     await this.cleanupOrphanedPatchDirectories();
@@ -633,50 +639,48 @@ export class SessionManager implements IService {
     transcriptTail: readonly Message[],
   ): Promise<boolean> {
     return this.enqueueSessionOperation(sessionName, async () => {
-      let manifest = await this.loadSessionManifest(sessionName);
+      const manifest = await this.loadSessionManifest(sessionName);
       if (!manifest) throw new Error(`Session ${sessionName} does not exist`);
-      if (manifest.transcript && !manifest.transcript_segments) {
-        manifest = await this.externalizeTranscript(sessionName, manifest);
-      }
-
       const { transcript: _ignoredTranscript, transcript_segments: _ignoredSegments,
         transcript_tail: _ignoredTail, ...safeUpdates } = updates;
-      Object.assign(manifest, safeUpdates);
-      const incoming = this.filterMessagesForPersistence(transcriptTail);
-      const existingTail = structuredClone(manifest.transcript_tail ?? []);
-      let recent = existingTail;
-      const refs = [...(manifest.transcript_segments ?? [])];
-      if (refs.length > 0) {
-        const last = refs[refs.length - 1]!;
-        recent = [...await this.readTranscriptSegment(sessionName, last), ...existingTail];
-      }
-      const recentIds = new Set(recent.map((message) => message.id).filter(Boolean));
-      let overlap = -1;
-      for (let index = incoming.length - 1; index >= 0; index -= 1) {
-        const id = incoming[index]?.id;
-        if (id && recentIds.has(id)) {
-          overlap = index;
-          break;
-        }
-      }
-      const combinedTail = [...existingTail, ...incoming.slice(overlap + 1)];
-      const chunkSize = SessionManager.TRANSCRIPT_SEGMENT_MESSAGES;
-      while (combinedTail.length >= chunkSize) {
-        const messages = combinedTail.splice(0, chunkSize);
-        refs.push(await this.storeTranscriptSegment(sessionName, messages));
-      }
-
-      const { transcript: _legacy, ...withoutTranscript } = manifest;
-      const next = stampVersion({
-        ...withoutTranscript,
-        transcript_segments: refs,
-        transcript_tail: combinedTail,
-        updated_at: new Date().toISOString(),
-      }, SESSION_SCHEMA);
-      await atomicWriteFile(this.getSessionPath(sessionName), JSON.stringify(next, null, 2));
-      this.sessionCache.delete(sessionName);
+      Object.assign(manifest, safeUpdates, { updated_at: new Date().toISOString() });
+      await this.appendTranscript(sessionName, manifest, transcriptTail);
       return true;
     });
+  }
+
+  /** Write a manifest with what its transcript does not have yet, leaving full segments as they are. */
+  private async appendTranscript(sessionName: string, session: Session, transcriptTail: readonly Message[]): Promise<void> {
+    const manifest = session.transcript && !session.transcript_segments
+      ? await this.externalizeTranscript(sessionName, session) : session;
+    const incoming = this.filterMessagesForPersistence(transcriptTail);
+    const existingTail = structuredClone(manifest.transcript_tail ?? []);
+    let recent = existingTail;
+    const refs = [...(manifest.transcript_segments ?? [])];
+    if (refs.length > 0) {
+      const last = refs[refs.length - 1]!;
+      recent = [...await this.readTranscriptSegment(sessionName, last), ...existingTail];
+    }
+    const recentIds = new Set(recent.map((message) => message.id).filter(Boolean));
+    let overlap = -1;
+    for (let index = incoming.length - 1; index >= 0; index -= 1) {
+      const id = incoming[index]?.id;
+      if (id && recentIds.has(id)) {
+        overlap = index;
+        break;
+      }
+    }
+    const combinedTail = [...existingTail, ...incoming.slice(overlap + 1)];
+    const chunkSize = SessionManager.TRANSCRIPT_SEGMENT_MESSAGES;
+    while (combinedTail.length >= chunkSize) {
+      const messages = combinedTail.splice(0, chunkSize);
+      refs.push(await this.storeTranscriptSegment(sessionName, messages));
+    }
+
+    const { transcript: _legacy, ...withoutTranscript } = manifest;
+    const next = stampVersion({ ...withoutTranscript, transcript_segments: refs, transcript_tail: combinedTail }, SESSION_SCHEMA);
+    await atomicWriteFile(this.getSessionPath(sessionName), JSON.stringify(next, null, 2));
+    this.sessionCache.delete(sessionName);
   }
 
   private async enqueueSessionOperation<T>(
@@ -694,7 +698,7 @@ export class SessionManager implements IService {
     const queued = (async () => {
       await previous?.catch(() => undefined);
       try {
-        resolveResult(await operation());
+        resolveResult(await this.processLock.run(operation));
       } catch (error) {
         rejectResult(error);
         throw error;
@@ -1307,6 +1311,7 @@ export class SessionManager implements IService {
    * @returns True if saved successfully
    */
   async forceSave(): Promise<boolean> {
+    await Promise.all(this.taskEnds);
     this.startPendingAutoSave();
     await Promise.allSettled([...this.autoSaveOperations.keys()]);
     await this.retryFailedAutoSaves();
@@ -1388,6 +1393,51 @@ export class SessionManager implements IService {
     } catch (error) {
       logger.error(`[SESSION] Failed to commit conversation checkpoint ${checkpoint.id}:`, error);
       return false;
+    }
+  }
+
+  /**
+   * Note how work ended in every saved conversation with the call that started
+   * it: the one it was started in, and what a rewind kept of that one. The open
+   * conversation can have noted it already, and then its session is left alone.
+   */
+  recordTaskEnd(work: StartedWork, end: TaskEnd, notedIn?: string | null): void {
+    // Work that is stopped by the shutdown was interrupted, which needs no note.
+    if (this.isShuttingDown) return;
+    const writing = this.writeTaskEnd(work, end, notedIn).finally(() => this.taskEnds.delete(writing));
+    this.taskEnds.add(writing);
+  }
+
+  private async writeTaskEnd(work: StartedWork, end: TaskEnd, notedIn?: string | null): Promise<void> {
+    for (const name of await this.listSessions()) {
+      if (name === notedIn) continue;
+      try {
+        // Whatever has the call was written after it had started the work.
+        if ((await fs.stat(this.getSessionPath(name))).mtimeMs < work.startTime) continue;
+        await this.flushPendingAutoSave(name);
+        await this.enqueueSessionOperation(name, async () => {
+          const manifest = await this.loadSessionManifest(name);
+          if (!manifest || !await this.isEndUnknown(name, manifest, work)) return;
+          // Nobody used the session, so it keeps its place in the list.
+          await this.appendTranscript(name, manifest, [markRecord({ kind: 'task', callId: work.callId, ...end })]);
+        });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; // deleted meanwhile
+        logger.error(`[SESSION] Could not note in ${name} how ${work.id} ended:`, error);
+      }
+    }
+  }
+
+  /** Whether a saved conversation started this work and does not say how it ended. */
+  private async isEndUnknown(sessionName: string, manifest: Session, { id, callId }: StartedWork): Promise<boolean> {
+    const refs = [...manifest.transcript_segments ?? []];
+    let messages = manifest.transcript_tail ?? manifest.transcript ?? manifest.messages;
+    while (true) {
+      if (messages.some(message => marksOf(message).some(mark => mark.kind === 'task' && mark.callId === callId))) return false;
+      if (messages.some(({ metadata }) => metadata?.tool_result?.[callId]?.task === id)) return true;
+      const ref = refs.pop();
+      if (!ref) return false;
+      messages = await this.readTranscriptSegment(sessionName, ref);
     }
   }
 

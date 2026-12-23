@@ -242,7 +242,7 @@ describe('marks in the conversation', () => {
       { role: 'tool', content: 'started', tool_call_id: id, timestamp: 11, metadata: { tool_status: { [id]: 'success' }, tool_result: { [id]: { content: 'started', task: `task-${id}` } } } },
     ];
     await agent.recordTogether([{ role: 'user', content: 'Go', timestamp: 9 }, ...started('failed'), ...started('lost')]);
-    agent.recordTaskEnd('failed', { status: 'error', endTime: 500, error: 'Model unavailable' });
+    agent.recordTaskEnd({ id: 'task-failed', callId: 'failed', startTime: 11 }, { status: 'error', endTime: 500, error: 'Model unavailable' });
     const tasks = (of: Agent) => of.getSession().getSnapshot().activeToolCalls.map(call => call.task);
     expect(tasks(agent)[0]).toEqual({ id: 'task-failed', status: 'error', endTime: 500, error: 'Model unavailable' });
     const resumed = setup();
@@ -257,7 +257,7 @@ describe('marks in the conversation', () => {
     const { agent } = setup();
     await agent.recordTogether([{ role: 'user', content: 'Go', timestamp: 9 }]);
     const before = agent.getTranscript().length;
-    agent.recordTaskEnd('call-from-before-clear', { status: 'done', endTime: 500 });
+    agent.recordTaskEnd({ id: 'task', callId: 'call-from-before-clear', startTime: 11 }, { status: 'done', endTime: 500 });
     expect(agent.getTranscript()).toHaveLength(before);
   });
 

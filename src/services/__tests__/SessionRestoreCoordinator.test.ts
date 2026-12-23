@@ -90,7 +90,7 @@ describe('SessionRestoreCoordinator', () => {
   });
 
   describe('restoreSession', () => {
-    it('switches, rebinds patches and replays the session in order', async () => {
+    it('switches, replays the session and rebinds patches in order', async () => {
       const order: string[] = [];
       const sessionData = { messages: [{ role: 'user', content: 'hi' }] };
       const sessionManager = makeSessionManager({
@@ -114,7 +114,7 @@ describe('SessionRestoreCoordinator', () => {
       const outcome = await makeCoordinator(sessionManager, patchManager).restoreSession('yesterday', loadSession);
 
       expect(outcome).toEqual({ status: 'ok' });
-      expect(order).toEqual(['read', 'switch', 'rebind', 'replay']);
+      expect(order).toEqual(['read', 'switch', 'replay', 'rebind']);
       expect(sessionManager.setCurrentSession).toHaveBeenCalledWith('yesterday');
       expect(sessionManager.getSessionData).toHaveBeenCalledWith('yesterday');
       expect(loadSession).toHaveBeenCalledWith(sessionData, undefined);

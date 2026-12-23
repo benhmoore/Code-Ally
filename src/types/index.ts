@@ -198,6 +198,13 @@ export interface TaskEnd {
   error?: string;
 }
 
+/** What tells work that a call left running from any other. */
+export interface StartedWork {
+  id: string;
+  callId: string;
+  startTime: number;
+}
+
 /** Work that goes on after the call that started it has returned. */
 export interface CallTask {
   id: string;

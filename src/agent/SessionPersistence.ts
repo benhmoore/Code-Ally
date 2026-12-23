@@ -14,7 +14,7 @@
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { ConversationManager } from './ConversationManager.js';
 import { logger } from '../services/Logger.js';
-import type { Message } from '../types/index.js';
+import type { Message, StartedWork, TaskEnd } from '../types/index.js';
 import type { ConversationCheckpointV1, ProviderCheckpointState } from './compaction/types.js';
 
 /**
@@ -51,6 +51,13 @@ export class SessionPersistence {
     } catch (error) {
       logger.error('[AGENT_SESSION]', this.instanceId, 'Failed to prepare auto-save session:', error);
     }
+  }
+
+  /** Note how work ended in the sessions that started it, but for the open one if its conversation already did. */
+  recordTaskEnd(work: StartedWork, end: TaskEnd, isNoted: boolean): void {
+    if (this.agentDepth > 0) return;
+    const sessions = ServiceRegistry.getInstance().get('session_manager');
+    sessions?.recordTaskEnd(work, end, isNoted ? sessions.getCurrentSession() : undefined);
   }
 
   /** Await snapshot admission; critical callers must observe preparation failures. */
