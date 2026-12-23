@@ -83,12 +83,6 @@ export interface AppProps {
   /** Force show setup wizard (e.g., from --init flag) */
   showSetupWizard?: boolean;
 
-  /** Number of active plugins */
-  activePluginCount?: number;
-
-  /** Total number of loaded plugins */
-  totalPluginCount?: number;
-
   /** Number of connected MCP servers */
   activeMcpCount?: number;
 
@@ -124,8 +118,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   returnToPrimaryConversation,
   resumeSession,
   showSetupWizard,
-  activePluginCount,
-  totalPluginCount,
   activeMcpCount,
   totalMcpCount,
   onInteractiveReady,
@@ -361,8 +353,6 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         transcriptViewKey={state.transcriptViewKey}
         connectionState={connectionState}
         config={effectiveConfig}
-        activePluginCount={activePluginCount}
-        totalPluginCount={totalPluginCount}
         activeMcpCount={activeMcpCount}
         totalMcpCount={totalMcpCount}
         startupNotices={startupNotices}
@@ -380,7 +370,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
  * Memoized AppContent - prevents re-renders unless props actually change.
  *
  * Uses React's default shallow prop comparison. A previous hand-written
- * comparator omitted the plugin/MCP count props, which silently froze those
+ * comparator omitted the MCP count props, which silently froze those
  * header values when they changed at runtime; since every prop here is a
  * primitive or stable ref, the default comparison is both correct and safe.
  */

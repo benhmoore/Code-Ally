@@ -29,13 +29,12 @@ export interface StartScreenProps {
   width: number;
   config?: Partial<Config>;
   connectionState?: ConnectionState;
-  plugins?: { active: number; total: number };
   mcpServers?: { active: number; total: number };
   /** One-off notices from session startup. */
   notices?: readonly string[];
 }
 
-export function StartScreen({ width, config, connectionState, plugins, mcpServers, notices = [] }: StartScreenProps) {
+export function StartScreen({ width, config, connectionState, mcpServers, notices = [] }: StartScreenProps) {
   const theme = useTheme();
   const roomy = useTerminalRows() >= ROOMY_ROWS;
   // Read once: the repository does not change while nothing has been asked.
@@ -44,10 +43,6 @@ export function StartScreen({ width, config, connectionState, plugins, mcpServer
   const model = config?.model;
   const state = connectionState && STATES[connectionState];
   const connection = joined(config?.model_connections && settings(config as Config).primary, config?.provider);
-  const extensions = joined(
-    plugins?.total && `${plugins.active}/${plugins.total} plugins`,
-    mcpServers?.total && `${mcpServers.active}/${mcpServers.total} MCP servers`
-  );
 
   const commands = model ? COMMANDS : WITHOUT_MODEL;
   const explained = commands.reduce((sum, [command, what]) => sum + visibleLength(`${command} ${what}`), 4 * (commands.length - 1)) <= width - 1;
@@ -66,7 +61,7 @@ export function StartScreen({ width, config, connectionState, plugins, mcpServer
           {state && <><Text {...theme.muted}>{SEPARATOR}</Text><Text {...theme[state.role]}>{state.text}</Text></>}
         </Text>
       ) : <Text {...theme.warning} wrap="truncate-end">No model is set, so Ally cannot answer</Text>}
-      {extensions && <Text {...theme.muted} wrap="truncate-end">{extensions}</Text>}
+      {!!mcpServers?.total && <Text {...theme.muted} wrap="truncate-end">{mcpServers.active}/{mcpServers.total} MCP servers</Text>}
       <Box marginTop={roomy ? 1 : 0}>
         <Text wrap="truncate-end">
           {commands.map(([command, what], index) => <React.Fragment key={command}>

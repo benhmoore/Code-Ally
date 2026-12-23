@@ -26,8 +26,6 @@ export const TOOL_LIMITS = {
   /** Maximum context lines to show around matches */
   MAX_CONTEXT_LINES: 10,
 
-  /** Maximum output size for plugin execution (10MB) */
-  MAX_PLUGIN_OUTPUT_SIZE: 10 * 1024 * 1024,
 
   /** Absolute max file size before pre-read rejection (50MB) */
   ABSOLUTE_MAX_FILE_SIZE: 50 * 1024 * 1024,

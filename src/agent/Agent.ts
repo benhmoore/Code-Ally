@@ -67,9 +67,9 @@ import { CheckpointTracker } from './CheckpointTracker.js';
 import { PromptCacheKeeper } from './PromptCacheKeeper.js';
 import { ToolResultManager } from '../services/ToolResultManager.js';
 import { ConfigManager } from '../services/ConfigManager.js';
+import { MCPTool } from '../mcp/MCPTool.js';
 import { PermissionManager } from '../security/PermissionManager.js';
 import type { WriteScope } from '../security/WriteScope.js';
-import { policyFromToolList } from '../security/RunAuthorizationPolicy.js';
 import { permissionTask } from '../security/permissionTask.js';
 import { isPermissionDeniedError } from '../security/PathSecurity.js';
 import { ResponseProcessor, ResponseContext } from './ResponseProcessor.js';
@@ -152,10 +152,6 @@ export interface AgentExecutionContext {
   /** The turn is about work that has ended, and not a prompt. */
   taskWake?: readonly ConversationArrival[];
   onMessageAdmitted?: () => void;
-  /** What the user typed, which the conversation shows, where the message says more than that. */
-  submittedContent?: string;
-  /** Tools this turn can use without asking. */
-  allowedTools?: readonly string[];
   /** Add to the conversation what the message refers to, once it is recorded and before the model reads it. */
   attach?: () => Promise<void>;
   parentCallId?: string;
@@ -1097,7 +1093,8 @@ export class Agent {
     executionContext?: AgentExecutionContext,
     images?: string[]
   ): Promise<string> {
-    const submittedContent = executionContext?.submittedContent ?? message;
+    // Without what a hook adds to it below.
+    const submittedContent = message;
     if (this.closing) throw new Error('Agent is closing and cannot admit a new turn');
     if (this.turnAdmissionActive) {
       throw new Error('Agent is already processing a turn; submit this message as an interjection instead.');
@@ -1178,10 +1175,6 @@ export class Agent {
         const run = await supervisor.startRun(message, policy);
         objectiveReminder = createActiveObjectiveReminder(run, true);
       }
-    }
-
-    if (!this.config.isDelegatedAgent && executionContext?.allowedTools?.length) {
-      ServiceRegistry.getInstance().get('trust_manager')?.allowForTask(policyFromToolList(executionContext.allowedTools));
     }
 
     // Reset all invocation-scoped state when a pooled agent is reused.
@@ -1785,7 +1778,7 @@ export class Agent {
       // Automatic mode keeps built-ins warm and loads extension schemas on demand.
       // Explicit stable mode retains eager loading for integration-heavy workflows.
       deferUntilRequested: this.appConfig.prompt_stability === 'stable' ? undefined
-        : name => Boolean(this.toolManager.getTool(name)?.pluginName),
+        : name => this.toolManager.getTool(name) instanceof MCPTool,
       schemaBudget: toolSchemaBudget(this.tokenManager.getContextSize(), this.appConfig.max_tokens),
       estimateTokens: text => this.tokenManager.estimateTokens(text),
     });

@@ -32,7 +32,7 @@ export async function addAndConnectServer(
 }
 
 /** By their owner, because a dropped connection forgets which tools it had. */
-export function unregisterServerTools(registry: Pick<ServiceRegistry, 'get'>, name: string): void {
+function unregisterServerTools(registry: Pick<ServiceRegistry, 'get'>, name: string): void {
   const tools = registry.get('tool_manager');
   for (const tool of tools?.getAllTools() ?? []) {
     if (tool instanceof MCPTool && tool.serverName === name) tools?.unregisterTool(tool.name);

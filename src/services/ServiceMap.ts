@@ -24,9 +24,6 @@ import type { CommandRegistry } from '../agent/commands/CommandRegistry.js';
 import type { TokenManager } from '../agent/TokenManager.js';
 import type { TrustManager } from '../agent/TrustManager.js';
 import type { ModelClient } from '../llm/ModelClient.js';
-import type { MarketplaceManager } from '../marketplace/MarketplaceManager.js';
-import type { PluginLifecycle } from '../marketplace/PluginLifecycle.js';
-import type { PluginManager } from '../marketplace/PluginManager.js';
 import type { MCPServerManager } from '../mcp/MCPServerManager.js';
 import type { PermissionManager } from '../security/PermissionManager.js';
 import type { StructuredOutputSink } from '../tools/StructuredOutputTool.js';
@@ -129,10 +126,7 @@ export interface ServiceMap {
   permission_manager: PermissionManager;
 
   // --- Extensions ---
-  marketplace_manager: MarketplaceManager;
-  plugin_manager: PluginManager;
-  plugin_lifecycle: PluginLifecycle;
-  /** The slash commands of this session, those of plugins included. */
+  /** The slash commands. */
   command_registry: CommandRegistry;
   mcp_server_manager: MCPServerManager;
   skill_manager: SkillManager;

@@ -7,7 +7,6 @@ import type { SurfaceContext } from './context.js';
 import { diagnosticsPage } from './diagnostics.js';
 import { helpPage } from './help.js';
 import { profileInstructionsPage, projectInstructionsPage } from './instructions.js';
-import { marketplacePage } from './marketplace.js';
 import { addServerPage, mcpPage } from './mcp.js';
 import { memoryPage } from './memory.js';
 import { objectivesPage } from './objectives.js';
@@ -27,7 +26,6 @@ export function surfacePages(request: OpenRequest, context: SurfaceContext): rea
     case 'connections': return request.add ? [connectionsPage(context), addConnectionPage(context)] : [connectionsPage(context)];
     case 'config': return [configPage(context)];
     case 'mcp': return request.add ? [mcpPage(context), addServerPage(context)] : [mcpPage(context)];
-    case 'marketplace': return [marketplacePage(context)];
     case 'skills': return [skillsPage(context)];
     case 'memory': return [memoryPage(context)];
     case 'todos': return [todosPage(context)];

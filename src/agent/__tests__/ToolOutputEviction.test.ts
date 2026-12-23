@@ -210,7 +210,7 @@ describe('evictStaleToolOutputs', () => {
       .tool_calls![0]!.function.arguments.content).toBe(source);
   });
 
-  it('retains generic and plugin payloads unless the tool explicitly opts in', () => {
+  it('retains the payloads of other tools unless the tool explicitly opts in', () => {
     const content = 'external payload\n'.repeat(200);
     const messages: Message[] = [{
       id: 'assistant-old', role: 'assistant', content: '', timestamp: 1,

@@ -1,8 +1,8 @@
 /**
  * MCPServerSpec - Single source of truth for authoring MCP server configs.
  *
- * Every path that turns user/plugin input into an {@link MCPServerConfig}
- * (the `/mcp add` command, the setup wizard, JSON import, plugin loading)
+ * Every path that turns user input into an {@link MCPServerConfig}
+ * (the `/mcp add` command, the setup wizard, JSON import)
  * funnels through the pure functions here so parsing, normalization, and
  * validation behave identically everywhere.
  *

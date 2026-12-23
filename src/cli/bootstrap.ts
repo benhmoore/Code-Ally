@@ -9,11 +9,9 @@ import { TrustManager } from '../agent/TrustManager.js';
 import { AGENT_CONFIG } from '../config/constants.js';
 import { isHeadlessRun, openHeadlessSession, type HeadlessSessionHandle } from '../headless/HeadlessSession.js';
 import { HookRunner } from '../hooks/HookRunner.js';
+import { loadHooksConfig } from '../hooks/HooksConfigLoader.js';
 import { createModelClient } from '../llm/createModelClient.js';
 import type { ModelClient } from '../llm/ModelClient.js';
-import { MarketplaceManager } from '../marketplace/MarketplaceManager.js';
-import { PluginLifecycle } from '../marketplace/PluginLifecycle.js';
-import { PluginManager } from '../marketplace/PluginManager.js';
 import { MCPServerManager } from '../mcp/MCPServerManager.js';
 import { PermissionManager } from '../security/PermissionManager.js';
 import { policyFromFlags } from '../security/RunAuthorizationPolicy.js';
@@ -84,15 +82,9 @@ interface WithModels extends Foundation {
   modelClient: ModelClient;
 }
 
-interface Count {
-  active: number;
-  total: number;
-}
-
 interface WithTools extends WithModels {
   toolManager: ToolManager;
-  plugins: Count;
-  mcpServers: Count;
+  mcpServers: { active: number; total: number };
 }
 
 interface WithPermissions extends WithTools {
@@ -228,27 +220,16 @@ async function buildProjectKnowledge({ registry }: WithModels): Promise<void> {
   registry.registerInstance('skill_manager', skills);
 }
 
-/** The tools and commands of Ally, of plugins and of MCP servers. */
+/** The commands, and the tools of Ally and of MCP servers. */
 async function buildTools(context: WithModels): Promise<WithTools> {
-  const { registry, activityStream, config, options, answerSchema, runPolicy } = context;
+  const { registry, activityStream, config, answerSchema, runPolicy } = context;
   const builtIn = createBuiltInTools(activityStream, config);
   if (answerSchema) builtIn.push(new StructuredOutputTool(activityStream, answerSchema));
   registry.registerInstance('command_registry', createCommandRegistry());
 
-  const marketplaces = new MarketplaceManager();
-  await marketplaces.initialize();
-  registry.registerInstance('marketplace_manager', marketplaces);
-  const plugins = new PluginManager(marketplaces);
-  await plugins.initialize();
-  registry.registerInstance('plugin_manager', plugins);
-
   const servers = new MCPServerManager(activityStream);
   registry.registerInstance('mcp_server_manager', servers);
-  // Those of the user first: a plugin cannot take the name of one.
   await servers.loadConfig(process.cwd());
-  const lifecycle = new PluginLifecycle(registry, options.settings);
-  registry.registerInstance('plugin_lifecycle', lifecycle);
-  await lifecycle.load();
 
   const toolManager = new ToolManager([...builtIn, ...await servers.startAutoStartServers()]);
   registry.registerInstance('tool_manager', toolManager);
@@ -258,7 +239,6 @@ async function buildTools(context: WithModels): Promise<WithTools> {
   return {
     ...context,
     toolManager,
-    plugins: { active: plugins.getEnabledPlugins().length, total: plugins.getInstalledPlugins().length },
     mcpServers: { active: servers.getConnectedServers().length, total: servers.getConfiguredServers().length },
   };
 }
@@ -291,12 +271,12 @@ async function buildAgentPool(
   registry.registerInstance('agent_pool', pool);
 }
 
-/** Once plugins and servers are in place and before the agent is made, so that what SessionStart adds is in the first system prompt. */
-async function startHooks({ registry, sessionManager, resumed, options }: WithPermissions): Promise<string[]> {
+/** Once the servers are in place and before the agent is made, so that what SessionStart adds is in the first system prompt. */
+async function startHooks({ registry, configManager, sessionManager, resumed, options }: WithPermissions): Promise<string[]> {
   const context = new SessionContext();
   registry.registerInstance('session_context', context);
   // Also without any hooks, so that a caller can ask for them without checking.
-  const hooks = new HookRunner(await registry.getRequired('plugin_lifecycle').loadHooks(), {
+  const hooks = new HookRunner(await loadHooksConfig({ configManager, settingsFile: options.settings }), {
     sessionId: () => sessionManager.getCurrentSession(),
     cwd: process.cwd(),
     projectDir: process.cwd(),

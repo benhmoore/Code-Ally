@@ -445,7 +445,7 @@ export class ConversationViewStore {
           ...(data.result?._task && { task: { id: data.result._task, status: 'running', ...taskEndsIn(this.readMessages()).get(event.id) } }),
           error: data.result?.error_type === 'permission_pending' ? undefined : data.error, error_type: data.result?.error_type, agentId: data.result?.agent_id,
           ...(data.success ? {} : { diffPreview: undefined }),
-          ...((data.shouldCollapse || call?.shouldCollapse) && !call?.isLinkedPlugin
+          ...((data.shouldCollapse || call?.shouldCollapse)
             ? { collapsed: true } : data.collapsed !== undefined ? { collapsed: data.collapsed } : {}),
         });
         break;

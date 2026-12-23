@@ -49,7 +49,7 @@ export interface ToolArgumentCompactionPolicy {
 export abstract class BaseTool {
   /**
    * Opt-in active-window compaction contract. The safe default is retention:
-   * generic tools and plugins never lose arguments merely because a property
+   * generic and MCP tools never lose arguments merely because a property
    * happens to be named "content" or "patch".
    */
   readonly argumentCompaction?: ToolArgumentCompactionPolicy;
@@ -228,19 +228,6 @@ export abstract class BaseTool {
    * Example: "When answering questions about current information, always verify by searching first."
    */
   readonly usageGuidance?: string;
-
-  /**
-   * Optional plugin name for plugin-provided tools
-   * Set by ExecutableToolWrapper to identify the source plugin
-   */
-  readonly pluginName?: string;
-
-  /**
-   * Whether this plugin is linked (dev mode)
-   * Linked plugins show verbose output and errors in the UI
-   * Set by ExecutableToolWrapper for plugins installed via symlink
-   */
-  readonly isLinkedPlugin?: boolean;
 
   /**
    * Delegates cannot discover or execute tools marked mainAgentOnly.

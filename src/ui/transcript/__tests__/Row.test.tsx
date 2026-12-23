@@ -21,9 +21,9 @@ describe('Row', () => {
   });
 
   it('moves a long name to a row of its own rather than cutting it', () => {
-    const plugin = call({ status: 'awaiting_user', toolName: 'permission-demonstration', target: 'write a file' });
-    expect(rowsOf(plugin, 44)).toEqual(['◌ Awaiting approval', '  Permission Demonstration · write a file']);
-    expect(rowsOf(plugin, 30)).toEqual(['◌ Awaiting approval', '  Permission Demonstration']);
+    const asking = call({ status: 'awaiting_user', toolName: 'permission-demonstration', target: 'write a file' });
+    expect(rowsOf(asking, 44)).toEqual(['◌ Awaiting approval', '  Permission Demonstration · write a file']);
+    expect(rowsOf(asking, 30)).toEqual(['◌ Awaiting approval', '  Permission Demonstration']);
   });
 
   it.each([

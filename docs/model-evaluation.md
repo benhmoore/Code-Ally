@@ -101,7 +101,7 @@ two temperatures into one aggregate.
 After any model turn, run `/debug request` inside Ally. It writes a mode-0600
 JSON file containing the exact provider-ready body captured at the send
 boundary, including normalized messages, the dynamic reminder, model options,
-and every built-in, plugin, and MCP tool visible on that turn. The snapshot also
+and every built-in and MCP tool visible on that turn. The snapshot also
 contains its SHA-256 hash, character count, estimated tokens, message count, and
 tool count.
 

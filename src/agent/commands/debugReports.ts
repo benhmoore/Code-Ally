@@ -38,7 +38,6 @@ export const describeToolCalls = (calls: readonly ToolCallState[]): string => ca
   fence('Arguments', clip(asJson(call.arguments), ARGUMENT_CHARS)),
   call.error && fence('Error', call.result?.error || call.error),
   call.output && fence('Output', clip(call.output, OUTPUT_CHARS)),
-  call.result?.logs && fence('Logs', clip(call.result.logs, ARGUMENT_CHARS)),
 ].filter(Boolean).join('\n\n')).join('\n\n');
 
 /** The JSON of the last request exactly as it was sent, and what it comes to. */
@@ -73,7 +72,6 @@ export const describeAgentCalls = (calls: readonly ToolCallState[]): string => c
     call.thinking && section('THINKING', call.thinking),
     section('PROMPT', task_prompt || prompt || asJson(call.arguments)),
     section('ANSWER', call.output || (call.error ? `Error: ${call.error}` : 'None')),
-    call.result?.logs && section('LOGS', call.result.logs),
   ].filter(Boolean).join('\n');
 }).join('\n');
 
@@ -106,7 +104,6 @@ const callEntry = (call: ToolCallState): Entry => ({
     `Arguments: ${clip(asJson(call.arguments), ARGUMENT_CHARS)}`,
     call.error && `Error: ${call.error}`,
     call.output && `Output: ${call.output}`,
-    call.result?.logs && `Logs: ${call.result.logs}`,
   ].filter(Boolean).join('\n'),
 });
 

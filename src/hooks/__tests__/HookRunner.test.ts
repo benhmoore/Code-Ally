@@ -67,11 +67,11 @@ describe('HookRunner exit codes', () => {
 
   it('blocks on exit 2 with stderr as the reason', async () => {
     const path = await script('deny.sh', 'echo "not allowed here" >&2\nexit 2');
-    const verdict = await runner([group(path, { source: 'plugin:guard' })]).run('PreToolUse', {
+    const verdict = await runner([group(path, { source: 'settings' })]).run('PreToolUse', {
       tool_name: 'bash',
       tool_input: {},
     });
-    expect(verdict).toEqual({ kind: 'block', reason: 'not allowed here', source: 'plugin:guard' });
+    expect(verdict).toEqual({ kind: 'block', reason: 'not allowed here', source: 'settings' });
   });
 
   it('treats any other exit code as a non-blocking failure', async () => {
@@ -156,24 +156,11 @@ describe('HookRunner payload and environment', () => {
     });
   });
 
-  it('exports the project dir under both names and the plugin root for plugin hooks', async () => {
+  it('exports the project dir under both names', async () => {
     const out = join(scriptDir, 'env.txt');
-    const path = await script(
-      'env.sh',
-      `printf '%s|%s|%s' "$CLAUDE_PROJECT_DIR" "$ALLY_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT" > ${out}`,
-    );
-    await runner([group(path, { source: 'plugin:guardrails', pluginRoot: '/plugins/guardrails' })]).run(
-      'PreToolUse',
-      { tool_name: 'bash', tool_input: {} },
-    );
-    expect(await fs.readFile(out, 'utf-8')).toBe('/project/root|/project/root|/plugins/guardrails');
-  });
-
-  it('leaves CLAUDE_PLUGIN_ROOT unset for hooks that did not come from a plugin', async () => {
-    const out = join(scriptDir, 'env-noplugin.txt');
-    const path = await script('env-noplugin.sh', `printf '%s' "$CLAUDE_PLUGIN_ROOT" > ${out}`);
+    const path = await script('env.sh', `printf '%s|%s' "$CLAUDE_PROJECT_DIR" "$ALLY_PROJECT_DIR" > ${out}`);
     await runner([group(path)]).run('PreToolUse', { tool_name: 'bash', tool_input: {} });
-    expect(await fs.readFile(out, 'utf-8')).toBe('');
+    expect(await fs.readFile(out, 'utf-8')).toBe('/project/root|/project/root');
   });
 });
 

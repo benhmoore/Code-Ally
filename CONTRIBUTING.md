@@ -53,10 +53,6 @@ When reporting bugs, please include:
 - Node.js version
 - Operating system
 
-## Plugin Development
-
-See [docs/plugins.md](docs/plugins.md) for creating custom tools and agents.
-
 ## License
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).

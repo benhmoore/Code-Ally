@@ -8,9 +8,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- What a plugin adds can be used as soon as `/marketplace` installs or enables
-  it, and is gone as soon as it is disabled or removed. No restart is needed.
-- `allowed-tools` in a plugin command is honored for the turn it starts.
 - `/help <command>` shows every form of a command, and a mistyped command names
   the closest one. A message that starts with a path is sent as a message.
 - `/config show changed`, `/todo complete <number>`, `/processes stop <id>` and
@@ -113,10 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detected, such as through tmux or ssh.
 - Hooks: external commands run at fixed points in a session. `SessionStart`,
   `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` and `SessionEnd`,
-  configured from the profile config, a plugin's `hooks/hooks.json`, or
-  `--settings <file>`. A hook decides policy before any permission prompt.
+  configured from the profile config or `--settings <file>`. A hook decides policy before any permission prompt.
   The payload and exit code contract matches Claude Code, so a hook script
-  written for either host runs unmodified. See `docs/plugins.md`.
+  written for either host runs unmodified. See `docs/hooks.md`.
 - Headless protocol: `--output-format text|json|stream-json` and
   `--input-format text|stream-json`. Stream mode writes one JSON event per
   line, accepts user turns and a `control_request` interrupt on stdin, and
@@ -177,8 +173,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one line on stderr and exit code 2.
 - `--no-session` saves nothing, `--resume <id>` works with `--once`, and
   `--session <name>` works in a conversation.
-- The plugin guide and the example describe the marketplace format that Ally
-  loads.
 - Tool results reach the model as plain text instead of JSON, and messages from
   tools and other agents are clearly marked where they begin and end.
 - `read` returns the part of a file that fits and says where to continue,
@@ -271,6 +265,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formulas between single dollar signs are drawn like the others. Prices are left alone.
 
 ### Removed
+- Plugins and `/marketplace`. Skills, hooks and MCP servers of your own work as
+  before. To keep what a plugin gave you, copy its skills to `~/.ally/skills`, add its
+  servers with `/mcp add` and put its hooks under `hooks` in `config.json`. Installed
+  plugins stay in `~/.ally/plugins` but are no longer loaded.
 - Scheduled tasks: `/schedule`, `ally scheduler` and the `scheduled-tasks` tool.
   Let the scheduler of your system run `ally --once` instead. Saved tasks stay
   where they are but no longer run. If you installed the scheduler, its job now
@@ -293,14 +291,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It names the files that can no longer be undone, and what was undone is not
   offered again when another file could not be.
 - A damaged file in the data folder is no longer taken for an empty one and
-  written over. Settings, plugins, MCP servers and the search key are left as they are, and Ally names the file and what is
+  written over. Settings, MCP servers and the search key are left as they are, and Ally names the file and what is
   wrong with it. A damaged prompt history or undo list is kept under another name.
   One damaged session no longer keeps `/resume` from listing the others.
 - The mouse wheel scrolls an open list or text, and a click goes to a text field.
 - Text typed while a list is still loading goes to its filter.
 - A connection in use says why it cannot be removed or disabled, instead of
-  refusing after you confirm, and a marketplace folder is checked before Ally
-  asks to add it.
+  refusing after you confirm.
 - Choosing another search provider asks before it deletes the saved search key,
   and `ally --config-set` says when a change of server deleted a key.
 - Parallel calls to an MCP server that uses OAuth could spend a refresh token
@@ -318,8 +315,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - API keys in errors from a server are left out of sessions, run journals and reports
   of agents.
 - `glob` finds files in a project that is itself inside a folder such as `build` or `dist`.
-- A marketplace added from a relative folder is found again after Ally is started
-  in another one.
 - `grep` context lines between two matches were attributed to the first one,
   which could give them wrong line numbers and count lines Ally never saw, even
   in another file, as read before an edit.

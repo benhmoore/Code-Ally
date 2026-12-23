@@ -93,7 +93,6 @@ Skills are discovered from these locations (in priority order):
 | `.claude/skills/` | Project | High |
 | `.ally/skills/` | Project | High |
 | `~/.ally/skills/` | User | Lower |
-| Plugin skills | Plugin | Lowest |
 
 Project skills override user skills with the same name.
 

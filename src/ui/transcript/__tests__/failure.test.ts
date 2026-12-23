@@ -34,13 +34,6 @@ describe('summarizeFailure', () => {
     expect(failure.text.length).toBeLessThanOrEqual(60);
   });
 
-  it('shows the end of what a linked plugin wrote', () => {
-    const error = Array.from({ length: 12 }, (_, index) => `line ${index}`).join('\n');
-    const failure = summarizeFailure(call(error, { isLinkedPlugin: true }), 80)!;
-    expect(failure.text.split('\n')).toHaveLength(10);
-    expect(failure).toMatchObject({ shortened: true, text: expect.stringMatching(/line 11$/) });
-  });
-
   it('has nothing to say about a call that did not fail', () => {
     expect(summarizeFailure(call('old', { status: 'success' }), 80)).toBeUndefined();
     expect(summarizeFailure(call('old', { status: 'executing' }), 80)).toBeUndefined();

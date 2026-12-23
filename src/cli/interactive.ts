@@ -21,7 +21,7 @@ export interface Appearance {
 }
 
 export async function runInteractive(application: Application, { accent, color, setup }: Appearance): Promise<void> {
-  const { config, activityStream, agent, options, resumed, notices, plugins, mcpServers } = application;
+  const { config, activityStream, agent, options, resumed, notices, mcpServers } = application;
   setTerminalTitle('New Session');
 
   // Terminal reports (mouse, cursor position) are split off before Ink
@@ -49,8 +49,6 @@ export async function runInteractive(application: Application, { accent, color, 
       resumeSession: resumed,
       showSetupWizard: setup,
       validateProviderOnStartup: !setup,
-      activePluginCount: plugins.active,
-      totalPluginCount: plugins.total,
       activeMcpCount: mcpServers.active,
       totalMcpCount: mcpServers.total,
       startupNotices: notices,

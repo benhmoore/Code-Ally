@@ -56,13 +56,6 @@ describe('CompletionProvider', () => {
       expect(await complete('/dirs l')).toEqual([]);
     });
 
-    it('names the marketplace of a plugin only when several have it', async () => {
-      const plugins = [{ marketplace: 'one', name: 'notes' }, { marketplace: 'one', name: 'lint' }, { marketplace: 'two', name: 'lint' }];
-      const services = { marketplace_manager: { listAvailablePlugins: async () => plugins } };
-      expect(await values('/marketplace install notes', services)).toEqual(['notes']);
-      expect(await values('/marketplace install lint', services)).toEqual(['one/lint', 'two/lint']);
-    });
-
     it('completes an action, then its options and their values', async () => {
       expect(await values('/MODEL ')).toEqual(['primary', 'background', 'vision', 'effort']);
       expect(await values('/model effort ')).toEqual(['default', 'low', 'medium', 'high', 'xhigh', 'max']);

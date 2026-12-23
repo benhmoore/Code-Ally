@@ -23,7 +23,6 @@ export class MCPTool extends BaseTool {
   readonly description: string;
   readonly capabilities: readonly ToolCapability[];
   readonly displayName: string;
-  readonly pluginName: string;
 
   readonly serverName: string;
   readonly readOnlyHint: boolean;
@@ -36,9 +35,7 @@ export class MCPTool extends BaseTool {
     definition: MCPToolDefinition,
     capabilities: readonly ToolCapability[],
     serverManager: MCPServerManager,
-    activityStream: ActivityStream,
-    /** If this tool comes from a marketplace plugin, the plugin name */
-    ownerPluginName?: string
+    activityStream: ActivityStream
   ) {
     super(activityStream);
 
@@ -55,7 +52,6 @@ export class MCPTool extends BaseTool {
 
     this.description = definition.description || `MCP tool ${definition.name} from ${serverName}`;
     this.capabilities = capabilities;
-    this.pluginName = ownerPluginName ? `plugin:${ownerPluginName}` : `mcp:${serverName}`;
 
     // Human-readable display: "ServerName / Tool Name"
     const displayServer = serverName.charAt(0).toUpperCase() + serverName.slice(1);
@@ -119,7 +115,7 @@ export class MCPTool extends BaseTool {
           .join('\n') || 'MCP tool returned an error';
         return this.formatErrorResponse(
           errorText,
-          'plugin_error',
+          'mcp_error',
           undefined,
           images.length > 0 ? { images } : undefined,
         );
@@ -141,7 +137,7 @@ export class MCPTool extends BaseTool {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.error(`[MCPTool] ${this.name} execution failed: ${message}`);
-      return this.formatErrorResponse(message, 'plugin_error');
+      return this.formatErrorResponse(message, 'mcp_error');
     }
   }
 }

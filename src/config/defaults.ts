@@ -113,7 +113,7 @@ export const DEFAULT_CONFIG: Config = {
   // HOOKS
   // ==========================================
   // Declared with no value so the key is recognized on load; the loader
-  // merges it with plugin hooks and any --settings file.
+  // merges it with those of any --settings file.
   hooks: undefined,
 };
 
@@ -289,7 +289,7 @@ export function validateConfigValue(
 
   // Hooks: the shape check here is the outer object only. Per-event and
   // per-command validation lives in the hook loader, which applies the same
-  // rules to profile config, plugin files, and --settings.
+  // rules to the profile config and --settings.
   if (key === 'hooks') {
     if (value === null || value === undefined) {
       return { valid: true, coercedValue: undefined };

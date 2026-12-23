@@ -69,14 +69,9 @@ type HookOutcome =
 
 export class HookRunner {
   constructor(
-    private config: ResolvedHooksConfig,
+    private readonly config: ResolvedHooksConfig,
     private readonly env: HookRunnerEnv,
   ) {}
-
-  /** Use other hooks from now on. A run that has begun keeps the ones it began with. */
-  configure(config: ResolvedHooksConfig): void {
-    this.config = config;
-  }
 
   /** Cheap guard so call sites can skip building a payload they will not use. */
   hasHooks(event: HookEvent): boolean {
@@ -169,7 +164,6 @@ export class HookRunner {
       CLAUDE_PROJECT_DIR: this.env.projectDir,
       ALLY_PROJECT_DIR: this.env.projectDir,
     };
-    if (group.pluginRoot) env.CLAUDE_PLUGIN_ROOT = group.pluginRoot;
 
     const label = `${event} hook from ${group.source}`;
     let stdout = '';

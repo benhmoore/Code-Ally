@@ -9,6 +9,7 @@ import { BashOutputTool } from '../../tools/BashOutputTool.js';
 import { KillShellTool } from '../../tools/KillShellTool.js';
 import { ToolSearchTool } from '../../tools/ToolSearchTool.js';
 import { WebFetchTool } from '../../tools/WebFetchTool.js';
+import { MCPTool } from '../../mcp/MCPTool.js';
 import type { Config } from '@shared/index.js';
 
 function makeAgent(opts: { stablePromptPrefix?: boolean; setting?: Config['prompt_stability']; model?: string; extension?: boolean }) {
@@ -18,11 +19,10 @@ function makeAgent(opts: { stablePromptPrefix?: boolean; setting?: Config['promp
     providerId: 'prov', modelName: opts.model ?? 'm1',
     capabilities: { stablePromptPrefix: opts.stablePromptPrefix },
   } as any;
-  const extension = new WebFetchTool(stream);
-  if (opts.extension) Object.assign(extension, { pluginName: 'example' });
   const tools = new ToolManager([
     new ReadTool(stream), new WaitTool(stream), new BashOutputTool(stream), new KillShellTool(stream),
-    new ToolSearchTool(stream), extension,
+    new ToolSearchTool(stream), new WebFetchTool(stream),
+    ...(opts.extension ? [new MCPTool('wiki', { name: 'search', description: 'Search', inputSchema: {} }, [], {} as never, stream)] : []),
   ]);
   const agent = new Agent(client, tools, stream, {
     config: { model: 'm1', endpoint: 'http://x', context_size: 8192, max_tokens: 1024,
@@ -51,11 +51,11 @@ describe('Agent tool surface mode', () => {
     expect(makeAgent({ stablePromptPrefix: false, setting: 'stable' }).surface()).toContain('wait');
   });
 
-  it('defers extensions by registration metadata only in automatic mode', () => {
+  it('defers the tools of MCP servers only in automatic mode', () => {
     const options = { stablePromptPrefix: true, extension: true };
-    expect(makeAgent(options).surface()).not.toContain('web-fetch');
+    expect(makeAgent(options).surface()).not.toContain('mcp-wiki-search');
     expect(makeAgent(options).surface()).toContain('tool-search');
-    expect(makeAgent({ ...options, setting: 'stable' }).surface()).toContain('web-fetch');
+    expect(makeAgent({ ...options, setting: 'stable' }).surface()).toContain('mcp-wiki-search');
   });
 
   it('stable surface is identical across background-task state flips and resets on model switch', () => {

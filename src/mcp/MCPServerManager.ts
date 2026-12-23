@@ -40,7 +40,7 @@ const PRINTED_LIMIT = 4000;
 const MCP_PROTOCOL_VERSION = '2026-07-28';
 
 const configAt = (path: string) => new JsonFile(path, contents =>
-  objectWith<MCPConfig>({ servers: 'map' })({ servers: {}, ...objectWith()(contents) }));
+  objectWith<MCPConfig>('servers')({ servers: {}, ...objectWith()(contents) }));
 
 /**
  * The library tries out a server on a process of its own, whose output it
@@ -96,9 +96,6 @@ export class MCPServerManager implements IService {
   private shuttingDown = false;
   private projectRoot?: string;
   private projectServers = new Set<string>();
-
-  /** Tracks which servers belong to which marketplace plugin (serverKey -> pluginName) */
-  private pluginServerOwnership: Map<string, string> = new Map();
 
   constructor(
     activityStream: ActivityStream,
@@ -259,7 +256,6 @@ export class MCPServerManager implements IService {
       logger.debug(`[MCP] Server '${name}' connected with ${definitions.length} tool(s)`);
 
       // Create BaseTool wrappers
-      const ownerPlugin = this.pluginServerOwnership.get(name);
       // `requiresConfirmation` stays a user preference in MCP config; this is the
       // single point where it becomes a tool capability. Every MCP call reaches a
       // system outside this machine, so Network is always present; RemoteEffect is
@@ -273,8 +269,7 @@ export class MCPServerManager implements IService {
         definitions,
         capabilities,
         this,
-        this.activityStream,
-        ownerPlugin
+        this.activityStream
       );
     } catch (error) {
       const problem = connectionProblem(error, config, MCP_PROTOCOL_VERSION);
@@ -514,8 +509,7 @@ export class MCPServerManager implements IService {
     await this.saveServers({ [name]: config });
   }
 
-  getServerSource(name: string): 'plugin' | 'project' | 'profile' {
-    if (this.pluginServerOwnership.has(name)) return 'plugin';
+  getServerSource(name: string): 'project' | 'profile' {
     return this.projectServers.has(name) ? 'project' : 'profile';
   }
 
@@ -533,7 +527,7 @@ export class MCPServerManager implements IService {
         throw new MCPError('TRANSPORT_ERROR', `Invalid configuration for "${name}": ${errors.join('; ')}`, name);
       }
     }
-    // The servers of the profile alone, not merged with those of the project and of plugins.
+    // The servers of the profile alone, not merged with those of the project.
     const file = configAt(getMCPConfigFile());
     const profile = await file.read() ?? { servers: {} };
     if (options.createOnly) {
@@ -549,7 +543,7 @@ export class MCPServerManager implements IService {
   async removeServerConfig(name: string): Promise<void> {
     this.assertProfileServer(name);
     const config = this.serverConfigs.get(name);
-    // The servers of the profile alone, not merged with those of the project and of plugins.
+    // The servers of the profile alone, not merged with those of the project.
     const file = configAt(getMCPConfigFile());
     const profile = await file.read() ?? { servers: {} };
     if (!Object.hasOwn(profile.servers, name)) throw new Error(`No profile server named "${name}"`);
@@ -563,75 +557,6 @@ export class MCPServerManager implements IService {
   }
 
   // ===========================
-  // Plugin Server Management
-  // ===========================
-
-  /**
-   * Add MCP server configs from a marketplace plugin.
-   * Plugin servers always auto-start and are tracked by plugin ownership.
-   *
-   * @returns The servers whose name belongs to another one already, which are left out.
-   */
-  addPluginServers(pluginName: string, configs: Record<string, MCPServerConfig>): string[] {
-    const taken: string[] = [];
-    for (const [serverKey, config] of Object.entries(configs)) {
-      if (this.serverConfigs.has(serverKey)) {
-        taken.push(serverKey);
-        continue;
-      }
-      // Plugin servers are always enabled and auto-start
-      const pluginConfig: MCPServerConfig = {
-        ...config,
-        enabled: true,
-        autoStart: true,
-      };
-      this.serverConfigs.set(serverKey, pluginConfig);
-      this.pluginServerOwnership.set(serverKey, pluginName);
-      logger.debug(`[MCP] Added plugin server '${serverKey}' from plugin '${pluginName}'`);
-    }
-    return taken;
-  }
-
-  /**
-   * Stop and remove all MCP servers belonging to a plugin.
-   *
-   * @returns Their names
-   */
-  async removePluginServers(pluginName: string): Promise<string[]> {
-    const removed: string[] = [];
-    for (const [serverKey, owner] of this.pluginServerOwnership.entries()) {
-      if (owner === pluginName) {
-        this.cancelConnect(serverKey);
-        if (this.clients.has(serverKey)) {
-          await this.stopServer(serverKey).catch(err =>
-            logger.warn(`[MCP] Error stopping plugin server '${serverKey}': ${err}`)
-          );
-        }
-        this.serverConfigs.delete(serverKey);
-        this.statuses.delete(serverKey);
-        this.discoveredTools.delete(serverKey);
-        removed.push(serverKey);
-      }
-    }
-    for (const serverKey of removed) this.pluginServerOwnership.delete(serverKey);
-    return removed;
-  }
-
-  /**
-   * Get the plugin name that owns a server, or undefined for standalone servers.
-   */
-  getServerPluginOwner(serverName: string): string | undefined {
-    return this.pluginServerOwnership.get(serverName);
-  }
-
-  /**
-   * Check if a server is owned by a plugin.
-   */
-  isPluginServer(serverName: string): boolean {
-    return this.pluginServerOwnership.has(serverName);
-  }
-
-  // ===========================
   // Private helpers
   // ===========================
 
@@ -641,7 +566,7 @@ export class MCPServerManager implements IService {
     credentials: MCPServerCredentials,
     oauth?: MCPOAuthSession
   ): Transport {
-    // A profile or a plugin can hold what no form would have let through.
+    // A file can hold what no form would have let through.
     const { errors } = validateConfig(config);
     if (errors.length > 0) throw new MCPError('TRANSPORT_ERROR', errors.join('. '), name);
     if (config.transport === 'stdio') {

@@ -9,7 +9,6 @@ import { exitCommand } from './ExitCommand.js';
 import { focusCommand } from './FocusCommand.js';
 import { helpCommand } from './HelpCommand.js';
 import { instructionsCommand } from './InstructionsCommand.js';
-import { marketplaceCommand } from './MarketplaceCommand.js';
 import { mcpCommand } from './MCPCommand.js';
 import { memoryCommand } from './MemoryCommand.js';
 import { modelCommand } from './ModelCommand.js';
@@ -24,7 +23,6 @@ import { skillCommand } from './SkillCommand.js';
 import { todoCommand } from './TodoCommand.js';
 import { undoCommand } from './UndoCommand.js';
 
-/** The commands of Ally itself, for plugins to add theirs to. */
 export const createCommandRegistry = (): CommandRegistry => new CommandRegistry([
   clearCommand,
   compactCommand,
@@ -36,7 +34,6 @@ export const createCommandRegistry = (): CommandRegistry => new CommandRegistry(
   focusCommand,
   helpCommand,
   instructionsCommand,
-  marketplaceCommand,
   mcpCommand,
   memoryCommand,
   modelCommand,

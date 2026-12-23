@@ -171,7 +171,12 @@ describe('versionedStore', () => {
       expect(migrateRecord({ [SCHEMA_VERSION_KEY]: 5, model: 'kept', enable_idle_messages: true }, CONFIG_SCHEMA))
         .toEqual({ [SCHEMA_VERSION_KEY]: CONFIG_SCHEMA.current, model: 'kept' });
       expect(migrateRecord({ [SCHEMA_VERSION_KEY]: 3, id: 'kept', idle_messages: ['Thinking'] }, SESSION_SCHEMA))
-        .toEqual({ [SCHEMA_VERSION_KEY]: 4, id: 'kept' });
+        .toEqual({ [SCHEMA_VERSION_KEY]: SESSION_SCHEMA.current, id: 'kept' });
+    });
+
+    it('session v4 -> v5 drops the list of plugins', () => {
+      expect(migrateRecord({ [SCHEMA_VERSION_KEY]: 4, id: 'kept', active_plugins: ['example'] }, SESSION_SCHEMA))
+        .toEqual({ [SCHEMA_VERSION_KEY]: 5, id: 'kept' });
     });
 
     it('config v6 -> v7 drops the settings that nothing read', () => {

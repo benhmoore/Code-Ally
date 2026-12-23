@@ -59,9 +59,9 @@ works:
 | `mcp__github__*` | every tool from the `github` MCP server |
 | `mcp__plugin_gitea-mcp_gitea__gitea_clone` | `mcp-gitea-gitea-clone` |
 
-A server a plugin provides is named `plugin_<plugin>_<server>` by Claude Code
-and by its bare server key here, so only the last segment carries over. Each
-part is then kebab-cased, matching how MCP tools are registered.
+Claude Code names the server of a plugin `plugin_<plugin>_<server>`. Here a server
+goes by its own key, so only the last segment carries over. Each part is then
+kebab-cased, matching how MCP tools are registered.
 
 The same normalization applies to `required_tools_all` and
 `required_tools_one_of` in agent requirements, so a list written either way

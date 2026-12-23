@@ -18,7 +18,7 @@ const DURABLE_ROOT_EXCLUSIONS = DURABLE_OBJECTIVE_TOOLS;
 
 /**
  * Produce the same built-in schemas an interactive root Ally receives.
- * Contextual MCP/plugin tools are intentionally a separate profile because
+ * Contextual MCP tools are intentionally a separate profile because
  * their availability is installation-dependent and must be captured explicitly.
  */
 export function createRuntimeCoreToolDefinitions(

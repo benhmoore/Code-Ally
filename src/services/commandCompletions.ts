@@ -63,14 +63,6 @@ const COMPLETERS: Record<CompletionSource, Completer> = {
     return startingWith(typed.replace(/^\//, ''), [...topics].map(([value, description]) => ({ value, description }))
       .sort((a, b) => a.value.localeCompare(b.value)));
   },
-  marketplace: async (typed, { registry }) =>
-    containing(typed, (await registry.get('marketplace_manager')?.listMarketplaces() ?? []).map(({ name, description }) => quoted({ value: name, description }))),
-  'marketplace-plugin': async (typed, { registry }) => {
-    const available = await registry.get('marketplace_manager')?.listAvailablePlugins() ?? [];
-    const isOnly = (name: string) => available.filter(plugin => plugin.name === name).length === 1;
-    return containing(typed, available.map(({ marketplace, name, description }) =>
-      quoted({ value: isOnly(name) ? name : `${marketplace}/${name}`, description })));
-  },
   'mcp-preset': typed => startingWith(typed, Object.entries(MCP_PRESETS).map(([value, { description, needsPath }]) =>
     ({ value, description, complete: !needsPath }))),
   'mcp-server': (typed, { registry }) => {
@@ -93,8 +85,6 @@ const COMPLETERS: Record<CompletionSource, Completer> = {
     const recent = /[/\\]|^[.~]/.test(typed) ? [] : recentFiles(typed, context.registry);
     return recent.length ? settle(recent, typed) : context.completePath(typed, context.start, 'any');
   },
-  plugin: (typed, { registry }) => containing(typed, (registry.get('plugin_manager')?.getInstalledPlugins() ?? [])
-    .map(({ pluginName, enabled }) => quoted({ value: pluginName, description: enabled ? 'enabled' : 'disabled' }))),
   process: (typed, { registry }) => containing(typed, (registry.get('bash_process_manager')?.listProcesses() ?? [])
     .filter(({ status }) => status === 'running')
     .map(({ id, command, startTime }) => ({ value: command.replace(/\s+/g, ' '), insertText: id, description: `running ${formatDuration(Date.now() - startTime)}` }))),

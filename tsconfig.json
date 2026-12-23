@@ -39,7 +39,6 @@
       "@llm/*": ["src/llm/*"],
       "@security/*": ["src/security/*"],
       "@checkers/*": ["src/checkers/*"],
-      "@marketplace/*": ["src/marketplace/*"],
       "@mcp/*": ["src/mcp/*"],
       "@ui/*": ["src/ui/*"],
       "@shared/*": ["src/types/*"],

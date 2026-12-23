@@ -64,33 +64,17 @@ export class JsonFile<T extends object> {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function assertEntries(entries: object, where: string, fields: readonly string[] = []): void {
-  for (const [name, entry] of Object.entries(entries) as [string, unknown][]) {
-    if (typeof entry !== 'object' || entry === null) throw new Error(`entry ${name} of ${where} is not an object`);
-    const missing = fields.find(field => (entry as Record<string, unknown>)[field] == null);
-    if (missing) throw new Error(`entry ${name} of ${where} has no "${missing}"`);
-  }
-}
-
-/**
- * An object whose lists and maps hold objects, so that nobody stumbles over an
- * entry later on. A list can be given as the fields that each entry needs.
- */
-export function objectWith<T extends object>(parts: Readonly<Record<string, 'list' | 'map' | readonly string[]>> = {}): (contents: unknown) => T {
+/** An object whose maps hold objects, so that nobody stumbles over an entry later on. */
+export function objectWith<T extends object>(...maps: readonly string[]): (contents: unknown) => T {
   return contents => {
     if (!isObject(contents)) throw new Error('it does not hold an object');
-    for (const [name, kind] of Object.entries(parts)) {
-      const part = contents[name];
-      if (kind === 'map' ? !isObject(part) : !Array.isArray(part)) throw new Error(`"${name}" is not a ${kind === 'map' ? 'map' : 'list'}`);
-      assertEntries(part as object, `"${name}"`, typeof kind === 'string' ? undefined : kind);
+    for (const map of maps) {
+      const entries = contents[map];
+      if (!isObject(entries)) throw new Error(`"${map}" is not a map`);
+      for (const [name, entry] of Object.entries(entries)) {
+        if (typeof entry !== 'object' || entry === null) throw new Error(`entry ${name} of "${map}" is not an object`);
+      }
     }
     return contents as T;
   };
-}
-
-/** Objects by name. */
-export function mapOf<T extends Record<string, object>>(contents: unknown): T {
-  if (!isObject(contents)) throw new Error('it does not hold an object');
-  assertEntries(contents, 'the file');
-  return contents as T;
 }

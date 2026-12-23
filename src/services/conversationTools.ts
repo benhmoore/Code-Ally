@@ -225,7 +225,6 @@ export function reconstructToolCallsFromMessages(
           visibleInChat,
           alwaysShowFullOutput: tool?.alwaysShowFullOutput ?? false,
           ...(tool?.isTransparentWrapper && { isTransparent: true }),
-          ...(tool?.isLinkedPlugin && { isLinkedPlugin: true }),
           ...(tool?.hideToolName && { hideToolName: true }),
           ...(interjections.has(tc.id) ? { interjections: interjections.get(tc.id) } : {}),
           // Add reconstructed tool context fields

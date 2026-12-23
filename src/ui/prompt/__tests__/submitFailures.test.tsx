@@ -52,7 +52,7 @@ function mount(stream = false) {
   cleanups.push(() => instance.unmount());
   const submitter = createSubmitter({
     registry: ServiceRegistry.getInstance(), commands: null,
-    terminal: { open: () => {}, insert: () => {}, resume: async () => {} }, notify: () => {},
+    terminal: { open: () => {}, resume: async () => {}, exit: () => {} }, notify: () => {},
   });
   const route = primaryRoute(agent, activityStream);
   return {

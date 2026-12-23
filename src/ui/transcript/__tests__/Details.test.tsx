@@ -61,7 +61,6 @@ describe('CallView', () => {
   it.each([
     ['closed', {}, undefined, false],
     ['closed by the user', { expanded: false }, undefined, false],
-    ['a closed plugin under development', { isLinkedPlugin: true }, undefined, false],
     ['opened', { expanded: true }, undefined, true],
     ['collapsed by its tool and opened', { expanded: true, collapsed: true }, undefined, true],
     ['made to be read', { alwaysShowFullOutput: true }, undefined, true],
@@ -206,9 +205,9 @@ describe('CallView', () => {
 
   it('shows the children of any other call while it is not collapsed', () => {
     const children = [call({ id: 'child', toolName: 'grep' })];
-    expect(drawn(call({ toolName: 'plugin', children }))).toContain('Grep');
-    expect(drawn(call({ toolName: 'plugin', children, collapsed: true }))).not.toContain('Grep');
-    expect(drawn(call({ toolName: 'plugin', children, collapsed: true }), { config: { show_full_tool_output: true } })).toContain('Grep');
+    expect(drawn(call({ toolName: 'wrapper', children }))).toContain('Grep');
+    expect(drawn(call({ toolName: 'wrapper', children, collapsed: true }))).not.toContain('Grep');
+    expect(drawn(call({ toolName: 'wrapper', children, collapsed: true }), { config: { show_full_tool_output: true } })).toContain('Grep');
   });
 
   it('shows arguments only to users who asked for them', () => {

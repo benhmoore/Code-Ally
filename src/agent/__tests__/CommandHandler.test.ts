@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { markdownCommand } from '@marketplace/MarkdownCommandLoader.js';
 import { CompletionProvider } from '@services/CompletionProvider.js';
 import { agree, commandSession } from '../commands/__tests__/helpers/commandSession.js';
 import { resultText } from '../commands/__tests__/helpers/resultText.js';
@@ -27,6 +26,7 @@ describe('running a command', () => {
     ['/memory forget idea', '/memory forget was renamed to /memory remove'],
     ['/prompt list', '/prompt was removed. The prompts you saved are still in the data folder.'],
     ['/schedule run t1', '/schedule was removed. Use the scheduler of your system with ally --once.'],
+    ['/marketplace install tool', '/marketplace was removed. Skills, hooks and MCP servers of your own still work without a plugin.'],
     ['/history', '/history was removed. Scroll the conversation to read it.'],
   ])('says where %s went', async (input, message) => {
     expect(await commandSession().run(input)).toEqual({ kind: 'error', message });
@@ -75,30 +75,6 @@ describe('/help', () => {
   });
 });
 
-describe('a command of a plugin', () => {
-  const review = markdownCommand('ReviewFiles', 'fixture', '---\ndescription: Review files\nallowed-tools: Read, Bash(git diff:*)\n---\nReview $ARGUMENTS');
-
-  it('is sent as a prompt with the tools it may use', async () => {
-    const { commands, run } = commandSession();
-    expect(commands.add(review)).toBe(true);
-    expect(await run('/reviewfiles src/a.ts  and "b"')).toEqual({
-      kind: 'submit', prompt: 'Review src/a.ts  and "b"', allowedTools: ['Read', 'Bash(git diff:*)'],
-    });
-    expect(resultText(await run('/help plugins'))).toContain('Review files');
-  });
-
-  it('belongs to its session and cannot take or remove a name of Ally', async () => {
-    const { commands } = commandSession();
-    commands.add(review);
-    expect(commands.add(review)).toBe(false);
-    expect(commands.add({ ...review, name: 'help' })).toBe(false);
-    expect(commands.remove('help')).toBe(false);
-    expect(commandSession().commands.get('reviewfiles')).toBeUndefined();
-    expect(commands.remove('reviewfiles')).toBe(true);
-    expect(commands.get('reviewfiles')).toBeUndefined();
-  });
-});
-
 describe('what is hard to reverse', () => {
   const change = vi.fn();
   const todos = [{ id: '1', task: 'Write', status: 'completed' }];
@@ -113,8 +89,6 @@ describe('what is hard to reverse', () => {
     mcp_server_manager: { getServerConfig: (name: string) => name === 'demo' ? {} : undefined, removeServerConfig: change },
     bash_process_manager: { getProcess: (id: string) => id === 'p1' ? { status: 'running', command: 'sleep 100' } : undefined, killProcess: change },
     run_supervisor: { listResumableRuns: async () => [{ runId: 'r1', objective: 'Ship it' }], resumeRun: change },
-    marketplace_manager: { listMarketplaces: async () => [{ name: 'shop' }], listAvailablePlugins: async () => [{ marketplace: 'shop', name: 'tool' }], removeMarketplace: change },
-    plugin_lifecycle: { find: (name: string) => name === 'tool' ? { pluginName: 'tool' } : undefined, install: change, remove: change },
   }, { clearConversation });
 
   it.each([
@@ -126,9 +100,6 @@ describe('what is hard to reverse', () => {
     ['/mcp remove demo', 'Remove server "demo"?', 'Remove'],
     ['/processes stop p1', 'Stop this command?', 'Stop'],
     ['/run resume r1', 'Resume this objective?', 'Resume'],
-    ['/marketplace install tool', 'Install "tool" from shop?', 'Install'],
-    ['/marketplace remove tool', 'Remove plugin "tool"?', 'Remove'],
-    ['/marketplace remove shop', 'Remove marketplace "shop"?', 'Remove'],
     ['/clear', 'Clear this conversation?', 'Clear'],
   ])('%s asks first', async (input, question, verb) => {
     expect(await run(input)).toMatchObject({ kind: 'confirm', question: { question, verb, effect: expect.stringMatching(/\.$/) } });
@@ -138,7 +109,7 @@ describe('what is hard to reverse', () => {
 
   it.each([
     '/config reset nosuch', '/memory remove nosuch', '/mcp remove nosuch',
-    '/processes stop nosuch', '/run resume nosuch', '/marketplace install nosuch', '/marketplace remove nosuch',
+    '/processes stop nosuch', '/run resume nosuch',
   ])('%s asks nothing about what is not there', async input => {
     expect(await run(input)).toMatchObject({ kind: 'error', message: expect.stringContaining('"nosuch"') });
   });

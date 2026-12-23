@@ -7,8 +7,6 @@ import { shownStatus } from '@utils/toolStatus.js';
 
 /** Rows of an explanation before the rest moves to the details. */
 const MAX_ROWS = 3;
-/** Someone developing a plugin needs the end of its output, where the cause usually is. */
-const LINKED_PLUGIN_LINES = 10;
 /** The user knows what they denied. PERMISSION_MESSAGES tells the model how to go on. */
 const USER_DENIAL = /^The user denied (?:permission for|this operation)\b/;
 /** `Command interrupted by user` below a row that begins with `Interrupted`. */
@@ -39,7 +37,6 @@ export function summarizeFailure(call: ToolCallState, width: number): Failure | 
   const text = failureText(call);
   if (!text) return undefined;
   const lines = text.split('\n');
-  if (call.isLinkedPlugin) return { text: lines.slice(-LINKED_PLUGIN_LINES).join('\n'), shortened: lines.length > LINKED_PLUGIN_LINES };
   const fits = (line: string) => wrapAnsiText(line, width).length <= MAX_ROWS;
   if (fits(lines[0]!)) return { text: lines[0]!, shortened: lines.length > 1 };
   // A long path would push out the cause, which comes after it.

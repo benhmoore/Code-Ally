@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -72,8 +72,10 @@ it('cancels a connection that waits for someone', async () => {
   expect(manager.getServerStatus('slow').status).toBe('disconnected');
 });
 
-it('leaves plugin servers to their plugin, refuses duplicates and keeps an unreadable profile', async () => {
-  manager.addPluginServers('example', { demo: { transport: 'http', url: 'https://example.test' } });
+it('leaves the servers of a project to its file, refuses duplicates and keeps an unreadable profile', async () => {
+  await mkdir(join(dir, '.ally'));
+  await writeFile(join(dir, '.ally', 'mcp-config.json'), '{"servers":{"demo":{"transport":"http","url":"https://example.test"}}}');
+  await manager.loadConfig(dir);
   const at = open();
   await at.choose('server:demo');
   expect(await at.ids()).toEqual(['start']);

@@ -2,7 +2,7 @@
  * Encryption configuration constants
  *
  * Centralized configuration for AES-256-GCM encryption used across
- * plugin configs, integration settings, and other sensitive data.
+ * integration settings, and other sensitive data.
  */
 
 /**

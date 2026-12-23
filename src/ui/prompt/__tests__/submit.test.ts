@@ -78,7 +78,7 @@ function setup({ busy = false, model = 'fixture' as string | null, available = t
     return commandResult;
   });
   const history = { addCommand: vi.fn() };
-  const terminal = { open: vi.fn(), insert: vi.fn(), resume: vi.fn(async () => {}), exit: vi.fn() };
+  const terminal = { open: vi.fn(), resume: vi.fn(async () => {}), exit: vi.fn() };
   const notify = vi.fn();
   const submitter = createSubmitter({
     registry: { get: (name: string) => services[name] ?? null } as unknown as ServiceRegistry,
@@ -251,37 +251,6 @@ describe('what a command did', () => {
     resumed.terminal.resume.mockRejectedValueOnce(new Error('The session file is damaged'));
     await resumed.submit('/command');
     expect(resumed.conversation().at(-1)![1]).toBe('The session file is damaged');
-  });
-
-  describe('when it is a prompt', () => {
-    const commandResult = { kind: 'submit', prompt: 'Review the changes in src', allowedTools: ['Read'] };
-    const sent = ['Review the changes in src', { submittedContent: '/review src', allowedTools: ['Read'] }, undefined];
-
-    it('is sent with what the command allows, and shown as the command', async () => {
-      const ui = setup({ commandResult });
-      await ui.submit('/review src');
-      expect(ui.agent.sendMessage).toHaveBeenCalledExactlyOnceWith(...sent);
-      expect(ui.history.addCommand).toHaveBeenCalledExactlyOnceWith('/review src');
-      expect(ui.conversation()).toEqual([]);
-    });
-
-    it('waits for the end of the turn as the command, because it cannot steer', async () => {
-      const ui = setup({ commandResult, busy: true });
-      void ui.submit('/review src');
-      await tick();
-      expect(ui.agent.sendMessage).not.toHaveBeenCalled();
-      expect(ui.session.getSnapshot().pendingInputs.map(({ text }) => text)).toEqual(['/review src']);
-      await ui.endTurn();
-      expect(ui.agent.sendMessage).toHaveBeenCalledExactlyOnceWith(...sent);
-    });
-
-    it('goes back to the prompt when no model is chosen', async () => {
-      const ui = setup({ commandResult, model: null });
-      await ui.submit('/review src');
-      expect(ui.notify).toHaveBeenCalledExactlyOnceWith(NO_MODEL, { failed: true });
-      expect(ui.terminal.insert).toHaveBeenCalledExactlyOnceWith('/review src');
-      expect(ui.agent.sendMessage).not.toHaveBeenCalled();
-    });
   });
 
   it('never shows a credential that was assigned with it', async () => {

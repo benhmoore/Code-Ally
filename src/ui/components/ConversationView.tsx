@@ -51,8 +51,6 @@ interface ConversationViewProps {
   transcriptViewKey: number;
   config?: Partial<Config>;
   connectionState?: ConnectionState;
-  activePluginCount?: number;
-  totalPluginCount?: number;
   activeMcpCount?: number;
   totalMcpCount?: number;
   /** One-off notices from session startup, shown on the start screen. */
@@ -186,8 +184,6 @@ export const ConversationView = React.memo(function ConversationView({
   transcriptViewKey,
   config,
   connectionState,
-  activePluginCount = 0,
-  totalPluginCount = 0,
   activeMcpCount = 0,
   totalMcpCount = 0,
   startupNotices,
@@ -276,7 +272,7 @@ export const ConversationView = React.memo(function ConversationView({
   return (
     <Box flexDirection="column">
       {starting && <StartScreen width={width} config={config} connectionState={connectionState} notices={startupNotices}
-        plugins={{ active: activePluginCount, total: totalPluginCount }} mcpServers={{ active: activeMcpCount, total: totalMcpCount }}/>}
+        mcpServers={{ active: activeMcpCount, total: totalMcpCount }}/>}
       <TranscriptViewport key={transcriptViewKey} entries={entries} width={width} renderItem={renderEntry} searchableText={searchEntry}>
         <ActiveContent
           runningToolCalls={liveRows}

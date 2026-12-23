@@ -9,68 +9,63 @@ import { SkillManager } from '../SkillManager.js';
  * its directory, and skills written for Claude Code routinely carry only a
  * description, so the directory has to be able to supply the name.
  */
-describe('SkillManager plugin skill loading', () => {
+describe('SkillManager', () => {
   let root: string;
   let manager: SkillManager;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'ally-skills-'));
     manager = new SkillManager(root);
-    // Plugin skills reach the live map only once the manager is initialized,
-    // which is the order the composition root uses.
-    await manager.initialize();
   });
 
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function skill(dirName: string, contents: string): Promise<string> {
-    const pluginRoot = join(root, 'plugin');
-    const dir = join(pluginRoot, 'skills', dirName);
+  async function skill(dirName: string, contents: string, folder = '.claude/skills'): Promise<void> {
+    const dir = join(root, folder, dirName);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'SKILL.md'), contents);
-    return pluginRoot;
   }
 
   it('takes the name from the directory when frontmatter omits it', async () => {
-    const pluginRoot = await skill(
-      'triage-infra-error',
-      '---\ndescription: "Runbook for unattended triage batches."\n---\n\nFollow these steps.\n'
-    );
-    await manager.loadPluginSkills(pluginRoot, 'guardrails');
+    await skill('triage-infra-error', '---\ndescription: "Runbook for unattended triage batches."\n---\n\nFollow these steps.\n');
 
-    expect(manager.hasSkill('triage-infra-error')).toBe(true);
     expect(await manager.getSkill('triage-infra-error')).toMatchObject({
       name: 'triage-infra-error',
       description: 'Runbook for unattended triage batches.',
       instructions: 'Follow these steps.',
+      source: 'project',
     });
   });
 
   it('lets an explicit frontmatter name win over the directory', async () => {
-    const pluginRoot = await skill(
-      'some-directory',
-      '---\nname: preferred-name\ndescription: "Has its own name."\n---\n\nBody.\n'
-    );
-    await manager.loadPluginSkills(pluginRoot, 'guardrails');
+    await skill('some-directory', '---\nname: preferred-name\ndescription: "Has its own name."\n---\n\nBody.\n');
 
-    expect(manager.hasSkill('preferred-name')).toBe(true);
-    expect(manager.hasSkill('some-directory')).toBe(false);
+    expect(await manager.getSkill('preferred-name')).not.toBeNull();
+    expect(await manager.getSkill('some-directory')).toBeNull();
   });
 
   it('still requires a description', async () => {
-    const pluginRoot = await skill('no-description', '---\nname: no-description\n---\n\nBody.\n');
-    await manager.loadPluginSkills(pluginRoot, 'guardrails');
+    await skill('no-description', '---\nname: no-description\n---\n\nBody.\n');
 
-    expect(manager.hasSkill('no-description')).toBe(false);
+    expect(await manager.getSkill('no-description')).toBeNull();
   });
 
   it('rejects a directory name that is not a valid skill name', async () => {
-    const pluginRoot = await skill('Not Kebab Case', '---\ndescription: "Bad directory name."\n---\n\nBody.\n');
-    await manager.loadPluginSkills(pluginRoot, 'guardrails');
+    await skill('Not Kebab Case', '---\ndescription: "Bad directory name."\n---\n\nBody.\n');
 
-    expect(manager.hasSkill('Not Kebab Case')).toBe(false);
-    expect(manager.hasSkill('not-kebab-case')).toBe(false);
+    expect(await manager.listSkills()).toEqual([]);
+  });
+
+  it('finds the skills in every project folder, of which the one for Ally counts', async () => {
+    await skill('review', '---\ndescription: "Shared."\n---\n\nShared.\n', '.github/skills');
+    await skill('deploy', '---\ndescription: "Claude."\n---\n\nClaude.\n');
+    await skill('review', '---\ndescription: "Own."\n---\n\nOwn.\n', '.ally/skills');
+
+    expect(await manager.listSkills()).toEqual([
+      { name: 'deploy', description: 'Claude.', source: 'project' },
+      { name: 'review', description: 'Own.', source: 'project' },
+    ]);
   });
 });

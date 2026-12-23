@@ -99,29 +99,6 @@ export function policyFromFlags(flags: RunAuthorizationFlags): RunAuthorizationP
 }
 
 /**
- * The tools a command of a plugin may use without asking. `Bash(git diff:*)`
- * names what a shell command begins with, as Claude Code writes it. Any other
- * condition cannot be kept to, so such a tool is left out and asks as usual.
- */
-export function policyFromToolList(tools: readonly string[]): RunAuthorizationPolicy {
-  const allowed: string[] = [];
-  const commands: CommandRule[] = [];
-  for (const tool of tools) {
-    const conditional = /^\s*([^()]+)\((.*)\)\s*$/s.exec(tool);
-    if (!conditional) {
-      if (tool.trim()) allowed.push(tool);
-      continue;
-    }
-    if (conditional[1]!.trim().toLowerCase() !== 'bash') continue;
-    const [, start, wildcard] = /^(.*?)(:?\*)?$/s.exec(conditional[2]!.trim())!;
-    if (start) commands.push(...(wildcard === ':*'
-      ? [{ match: 'exact' as const, value: start }, { match: 'prefix' as const, value: `${start} ` }]
-      : [{ match: wildcard ? 'prefix' as const : 'exact' as const, value: start }]));
-  }
-  return { allowed_tools: allowed, allowed_bash_commands: commands };
-}
-
-/**
  * Allow-list matcher for shell commands. Exhaustive by design: only the two
  * literal match kinds grant anything, and every other value - an unknown kind,
  * a typo, a rule smuggled into a hand-edited store - returns false. There is

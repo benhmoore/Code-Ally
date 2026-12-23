@@ -18,12 +18,10 @@ export class MCPToolFactory {
     definitions: MCPToolDefinition[],
     capabilities: readonly ToolCapability[],
     serverManager: MCPServerManager,
-    activityStream: ActivityStream,
-    /** If these tools come from a marketplace plugin, the plugin name */
-    ownerPluginName?: string
+    activityStream: ActivityStream
   ): BaseTool[] {
     return definitions.map(def =>
-      new MCPTool(serverName, def, capabilities, serverManager, activityStream, ownerPluginName)
+      new MCPTool(serverName, def, capabilities, serverManager, activityStream)
     );
   }
 }

@@ -1,4 +1,4 @@
-/** The surfaces of what Ally is made of: skills, plugins, instructions, diagnostics, help and settings. */
+/** The surfaces of what Ally is made of: skills, instructions, diagnostics, help and settings. */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +20,6 @@ import { diagnosticsPage } from '../diagnostics.js';
 import { helpPage } from '../help.js';
 import { surfacePages } from '../index.js';
 import { profileInstructionsPage, projectInstructionsPage } from '../instructions.js';
-import { marketplacePage } from '../marketplace.js';
 import { skillsPage } from '../skills.js';
 import { contextOf } from './context.js';
 
@@ -43,60 +42,6 @@ it('reads a skill in place and refreshes the list after a reload', async () => {
   await at.choose('reload');
   expect(manager.reload).toHaveBeenCalledOnce();
   expect(await at.page()).toMatchObject({ title: 'Skills', empty: 'No skills found.', rows: [] });
-});
-
-describe('marketplace', () => {
-  const plugin = { pluginKey: 'example@demo', pluginName: 'example', marketplace: 'demo', version: '1', enabled: true };
-
-  it('removes the plugin of the chosen marketplace, after asking', async () => {
-    let installed = [plugin];
-    const remove = vi.fn(async () => { installed = []; });
-    const at = walk(marketplacePage(contextOf({
-      plugin_manager: { getInstalledPlugins: () => installed },
-      plugin_lifecycle: { find: (key: string) => installed.find(({ pluginKey }) => pluginKey === key), remove },
-      marketplace_manager: { listMarketplaces: async () => [] },
-    })));
-    await at.choose('installed', 'example@demo', 'remove');
-    expect(await at.title()).toBe('Remove plugin "example"?');
-    await at.choose('cancel');
-    expect(remove).not.toHaveBeenCalled();
-    await at.choose('remove', 'confirm');
-    expect(remove).toHaveBeenCalledWith(plugin);
-    expect(at.notices).toEqual(['Removed example']);
-  });
-
-  it('warns before it installs and opens what is installed already', async () => {
-    const source = { name: 'demo', description: 'Demo plugins', source: { type: 'github', repo: 'a/b' }, plugins: [
-      { name: 'example', version: '1' }, { name: 'other', version: '2', description: 'Another' },
-    ] };
-    const at = walk(marketplacePage(contextOf({
-      plugin_manager: { getInstalledPlugins: () => [plugin] },
-      marketplace_manager: {
-        listMarketplaces: async () => [source],
-        listAvailablePlugins: async () => source.plugins.map(entry => ({ ...entry, marketplace: 'demo' })),
-      },
-    })));
-    await at.choose('source:demo');
-    expect((await at.row('plugin:example')).meta).toBe('installed · v1');
-    await at.choose('plugin:other');
-    expect(await at.page()).toMatchObject({ title: 'Install "other" from demo?', text: expect.stringContaining('trust') });
-    at.back();
-    await at.choose('plugin:example');
-    expect(await at.title()).toBe('example');
-  });
-});
-
-it('checks a marketplace folder where it is typed, before it asks about it', async () => {
-  const checkFolder = vi.fn().mockRejectedValueOnce(new Error('Could not read the folder /nonexistent')).mockResolvedValue(undefined);
-  const at = walk(marketplacePage(contextOf({
-    plugin_manager: { getInstalledPlugins: () => [] },
-    marketplace_manager: { listMarketplaces: async () => [], checkFolder },
-  })));
-  await at.choose('add');
-  await at.type('/nonexistent');
-  expect(await at.problem()).toBe('Could not read the folder /nonexistent');
-  await at.type('/there');
-  expect(await at.title()).toBe('Add this marketplace?');
 });
 
 describe('instructions', () => {
@@ -283,7 +228,7 @@ describe('settings', () => {
 it('has a page for every surface', () => {
   const requests = [
     { kind: 'sessions' }, { kind: 'model', role: 'ally' }, { kind: 'connections' }, { kind: 'config' }, { kind: 'mcp' },
-    { kind: 'marketplace' }, { kind: 'skills' }, { kind: 'memory' }, { kind: 'todos' }, { kind: 'processes' },
+    { kind: 'skills' }, { kind: 'memory' }, { kind: 'todos' }, { kind: 'processes' },
     { kind: 'objectives' }, { kind: 'rewind' }, { kind: 'undo' },
     { kind: 'projectInstructions' }, { kind: 'profileInstructions' }, { kind: 'diagnostics' }, { kind: 'help' },
     { kind: 'setup' }, { kind: 'project' },

@@ -2,7 +2,7 @@
  * Integration Types for External Services
  *
  * Defines types for search providers and other external service integrations.
- * Follows patterns from PluginConfigManager for encryption and validation.
+ * The key is encrypted where it is stored.
  */
 
 // ===========================

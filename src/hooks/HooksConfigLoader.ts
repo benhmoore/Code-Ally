@@ -1,8 +1,8 @@
 /**
  * HooksConfigLoader - the one place hook configuration is read.
  *
- * Three sources are concatenated per event, in the order profile config,
- * enabled plugins, then the --settings override. Nothing overrides anything:
+ * Two sources are concatenated per event, the profile config and then the
+ * --settings file. Nothing overrides anything:
  * a block from any source blocks. Every group carries the source it came from
  * so a denial can name the file that caused it.
  *
@@ -17,19 +17,16 @@ import { readFile } from 'fs/promises';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
 import type { ConfigManager } from '../services/ConfigManager.js';
-import type { PluginManager } from '../marketplace/PluginManager.js';
 import {
   isHookEvent,
   type CommandHook,
   type HookEvent,
   type ResolvedHookGroup,
   type ResolvedHooksConfig,
-  hookEventMap,
 } from './types.js';
 
 export interface LoadHooksConfigOptions {
   configManager?: Pick<ConfigManager, 'getValue'> | null;
-  pluginManager?: Pick<PluginManager, 'getEnabledPlugins' | 'getPluginHooksConfig'> | null;
   settingsFile?: string;
 }
 
@@ -40,15 +37,6 @@ export async function loadHooksConfig(
 
   const profile = options.configManager?.getValue('hooks');
   if (profile) mergeInto(merged, normalizeHooksConfig(profile, 'profile'));
-
-  for (const plugin of options.pluginManager?.getEnabledPlugins() ?? []) {
-    const config = await options.pluginManager?.getPluginHooksConfig(plugin.installPath);
-    if (!config) continue;
-    mergeInto(
-      merged,
-      normalizeHooksConfig(config, `plugin:${plugin.pluginName}`, plugin.installPath),
-    );
-  }
 
   if (options.settingsFile) {
     mergeInto(merged, normalizeHooksConfig(await readSettingsHooks(options.settingsFile), 'settings'));
@@ -85,7 +73,6 @@ async function readSettingsHooks(path: string): Promise<unknown> {
 export function normalizeHooksConfig(
   raw: unknown,
   source: string,
-  pluginRoot?: string,
 ): ResolvedHooksConfig {
   const result: ResolvedHooksConfig = {};
   if (raw === undefined || raw === null) return result;
@@ -94,7 +81,7 @@ export function normalizeHooksConfig(
     return result;
   }
 
-  for (const [event, groups] of Object.entries(hookEventMap(raw))) {
+  for (const [event, groups] of Object.entries(raw)) {
     if (!isHookEvent(event)) {
       logger.warn(`[HOOKS] Ignoring unknown hook event '${event}' from ${source}`);
       continue;
@@ -104,7 +91,7 @@ export function normalizeHooksConfig(
       continue;
     }
     for (const group of groups) {
-      const normalized = normalizeGroup(group, event, source, pluginRoot);
+      const normalized = normalizeGroup(group, event, source);
       if (normalized) (result[event] ??= []).push(normalized);
     }
   }
@@ -116,7 +103,6 @@ function normalizeGroup(
   raw: unknown,
   event: HookEvent,
   source: string,
-  pluginRoot?: string,
 ): ResolvedHookGroup | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     logger.warn(`[HOOKS] Ignoring a '${event}' group from ${source}: expected an object`);
@@ -143,7 +129,6 @@ function normalizeGroup(
     ...(matcher === undefined ? {} : { matcher }),
     hooks: commands,
     source,
-    ...(pluginRoot ? { pluginRoot } : {}),
   };
 }
 

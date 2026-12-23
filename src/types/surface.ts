@@ -9,7 +9,6 @@ export type SurfaceRequest =
   | { kind: 'connections'; add?: boolean }
   | { kind: 'config' }
   | { kind: 'mcp'; add?: boolean }
-  | { kind: 'marketplace' }
   | { kind: 'skills' }
   | { kind: 'memory' }
   | { kind: 'todos' }

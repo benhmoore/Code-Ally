@@ -38,7 +38,6 @@ describe('isRoutine', () => {
     ['a hidden call', call('a', 'read', { visibleInChat: false })],
     ['a transparent wrapper', call('a', 'read', { isTransparent: true })],
     ['output that is always shown', call('a', 'read', { alwaysShowFullOutput: true })],
-    ['a linked plugin', call('a', 'read', { isLinkedPlugin: true })],
     ['a direction from the user', call('a', 'read', { interjections: [{ message: 'Stop', timestamp: 1 }] })],
     ['a change by a tool that is not an edit', call('a', 'read', {
       diffPreview: { oldContent: 'a', newContent: 'b', filePath: 'file.ts', operationType: 'replace' } })],
@@ -218,7 +217,6 @@ describe('a running batch', () => {
 
   it('gives calls with something to show a row beside it', () => {
     expect(calls.map(node => isInBar(node))).toEqual([true, true, true]);
-    expect(isInBar({ ...calls[1]!, isLinkedPlugin: true })).toBe(false);
     expect(isInBar({ ...calls[0]!, status: 'error' })).toBe(false);
   });
 

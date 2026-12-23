@@ -33,7 +33,7 @@ const UNREAD_SETTINGS = new Set([
 /** ~/.ally/projects/<key>/sessions/<name>.json */
 export const SESSION_SCHEMA: StoreSchema = defineStoreSchema({
   kind: 'session',
-  current: 4,
+  current: 5,
   migrations: [
     identity,
     (data: StoreRecord): StoreRecord => {
@@ -50,6 +50,8 @@ export const SESSION_SCHEMA: StoreSchema = defineStoreSchema({
     },
     identity,
     withoutIdleMessages,
+    // Up to v4 a session listed the plugins it had, and there are none any more.
+    ({ active_plugins: _plugins, ...rest }: StoreRecord): StoreRecord => rest,
   ],
 });
 

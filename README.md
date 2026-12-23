@@ -13,7 +13,6 @@ Code Ally gives you an AI that lives where you work—your terminal. It reads yo
 - **Parallel tasks** — Delegate implementation or read-only investigation
 - **Agent skills** — Reusable workflows that load on-demand (open standard)
 - **Todo list** — Ally can keep a todo list as it works to stay on track
-- **Plugins** — Extend with custom tools in Python or Node.js
 - **Change tracking** — Full undo support for file modifications
 - **Session persistence** — Resume conversations across restarts
 - **Hooks** — Run your own commands at session and tool boundaries to enforce policy
@@ -226,7 +225,6 @@ Type to filter a long list: in `/config` that finds single settings, and in
 | Command | Description |
 |---------|-------------|
 | `/skill` | See the skills Ally can use |
-| `/marketplace` | Find, install and manage plugins |
 | `/mcp` | See and manage MCP servers and their tools |
 | `/mcp add [server]` | Add a server from a URL, the command that starts it, a preset or JSON |
 | `/mcp tools [name]` | List the tools of one server or of all |
@@ -614,7 +612,7 @@ Set the window to `0` to avoid idle requests entirely.
 Changing tool definitions or system instructions can invalidate the cached
 prefix on Anthropic and OpenAI Responses. With `prompt_stability=auto` (the
 default), Ally loads built-in tools that fit the schema budget up front on
-these providers. It advertises plugin and MCP tools through `tool-search` and
+these providers. It advertises MCP tools through `tool-search` and
 loads their schemas when requested. Required tools stay available. Loading a
 schema may cause a cache miss, so loaded tools remain available until
 compaction or a model switch, subject to permissions and registration.
@@ -756,21 +754,11 @@ Each profile has separate:
 - Configuration (`~/.ally/profiles/<name>/config.json`)
 - Prompts
 
-## Plugin System
+## Hooks
 
-A plugin adds commands, skills, hooks and MCP servers. Plugins come from a
-marketplace, which is a folder or a GitHub repository:
-
-```
-/marketplace add github:owner/repository
-/marketplace install <plugin>
-```
-
-What a plugin adds can be used at once, and is gone as soon as the plugin is
-disabled or removed. A plugin can run its own programs on your computer, so
-install only what you trust. Plugins are shared by all profiles.
-
-See [docs/plugins.md](docs/plugins.md) for how to write one.
+A hook is a command of yours that Ally runs at a fixed point, such as before a tool
+call or when you send a message. It can add context or block what would happen. Set
+hooks under `hooks` in `config.json`. See [docs/hooks.md](docs/hooks.md).
 
 ## MCP Servers
 
@@ -814,7 +802,7 @@ Add another compatible server by pasting the `mcpServers` block from its docs or
 
 Use `/mcp` to see connection status and tool counts. Move with ↑/↓, press Enter to open or apply, and press Esc to go back. Select **Add a server…** to choose a preset, enter a URL or the command that starts a server, or import JSON. Review the settings and choose **Add**. Select the saved server to connect now or enable auto-start for the next launch. When a server cannot be reached, its page says why, and **Error details** shows what it printed.
 
-Choose **Reconnect and refresh the tools** to discover changed tools. **Tools** lists them, and Enter shows the full description and arguments of one. Profile servers support removal with confirmation in the panel. Manage project and plugin definitions at their source.
+Choose **Reconnect and refresh the tools** to discover changed tools. **Tools** lists them, and Enter shows the full description and arguments of one. Profile servers support removal with confirmation in the panel. Edit the servers of a project in its file.
 
 Other commands: `/mcp list`, `/mcp stop|restart <name>`, `/mcp remove <name>`.
 
@@ -855,7 +843,6 @@ CLI → Ink UI / Headless → SessionRuntime → Agent → LLM/Tools
 **Core components:**
 - **Agent** (`src/agent/`) — LLM orchestration, tool coordination, context management
 - **Tools** (`src/tools/`) — File operations, shell commands, search utilities
-- **Plugins** (`src/marketplace/`) — Commands, skills, hooks and MCP servers from a marketplace
 - **UI** (`src/ui/`) — React/Ink terminal interface
 - **Services** (`src/services/`) — Configuration, sessions, focus management
 
@@ -889,7 +876,6 @@ src/
 ├── tools/        # Built-in tools
 ├── checkers/     # Syntax and style checks behind the lint and format tools
 ├── mcp/          # MCP servers and their tools
-├── marketplace/  # Plugins and where they come from
 ├── hooks/        # Commands that run on events
 ├── security/     # Permission modes, policies and path access
 ├── services/     # Sessions, configuration, processes, undo and other shared state

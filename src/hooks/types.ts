@@ -34,7 +34,7 @@ export interface HookGroup {
   hooks: CommandHook[];
 }
 
-/** The shape of a `hooks` key in profile config, a plugin file, or --settings. */
+/** The shape of a `hooks` key in the profile config or a --settings file. */
 export type HooksConfig = Partial<Record<HookEvent, HookGroup[]>>;
 
 /**
@@ -48,10 +48,8 @@ export function isHooksConfigShape(value: unknown): value is HooksConfig {
 
 /** A group after loading, tagged with where it came from. */
 export interface ResolvedHookGroup extends HookGroup {
-  /** 'profile' | 'plugin:<name>' | 'settings'. Diagnostics only. */
+  /** 'profile' | 'settings'. Diagnostics only. */
   source: string;
-  /** Plugin install path, exported to the hook as CLAUDE_PLUGIN_ROOT. */
-  pluginRoot?: string;
 }
 
 export type ResolvedHooksConfig = Partial<Record<HookEvent, ResolvedHookGroup[]>>;
@@ -101,20 +99,3 @@ export const PROCEED: HookVerdict = Object.freeze({
   additionalContext: Object.freeze([]) as unknown as string[],
   systemMessages: Object.freeze([]) as unknown as string[],
 });
-
-/**
- * The event map inside a hooks document.
- *
- * A plugin hooks file written for Claude Code nests its events under a `hooks`
- * key; a settings or profile block is already the event map. Both shapes are
- * accepted, so one file serves either host, and every reader resolves them
- * here rather than repeating the check.
- */
-export function hookEventMap(raw: unknown): Record<string, unknown> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const record = raw as Record<string, unknown>;
-  const nested = record.hooks;
-  return nested && typeof nested === 'object' && !Array.isArray(nested)
-    ? (nested as Record<string, unknown>)
-    : record;
-}

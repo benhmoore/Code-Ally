@@ -62,14 +62,14 @@ export function usePrompt({
   const submitter = useMemo(() => createSubmitter({
     registry, commands, history: history ?? undefined, notify,
     terminal: {
-      open, insert: text => drafts.insert(text), resume,
+      open, resume,
       exit: () => {
         const work = runningWork(registry);
         if (work) open({ kind: 'confirm', confirmation: exitQuestion(work, exit) });
         else exit();
       },
     },
-  }), [registry, commands, history, notify, drafts, open, resume, exit]);
+  }), [registry, commands, history, notify, open, resume, exit]);
 
   const agents = registry.get('background_agent_manager');
   const mainRoute = useMemo(() => primaryRoute(primaryAgent, activityStream), [primaryAgent, activityStream]);

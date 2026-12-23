@@ -74,7 +74,7 @@ export class ToolManager {
    * Register a single contextual tool at runtime
    *
    * Contextual tools are dynamically added based on the current context
-   * (e.g., plugin-provided tools). This method checks for duplicates
+   * (e.g., the tools of an MCP server). This method checks for duplicates
    * to prevent overwriting existing tools.
    *
    * @param tool - Tool to register
@@ -146,24 +146,8 @@ export class ToolManager {
    * @returns List of function definitions for LLM function calling
    */
   getFunctionDefinitions(excludeTools?: string[], allowedTools?: string[]): FunctionDefinition[] {
-    // Get enabled plugin state from PluginManager
-    let enabledPluginNames: Set<string> | null = null;
-    try {
-      const registry = ServiceRegistry.getInstance();
-      const pluginManager = registry.get('plugin_manager');
-      if (pluginManager && typeof pluginManager.getEnabledPlugins === 'function') {
-        const enabled = pluginManager.getEnabledPlugins() as Array<{ pluginName: string }>;
-        enabledPluginNames = new Set(enabled.map((p: { pluginName: string }) => p.pluginName));
-      }
-    } catch {
-      // If PluginManager is not registered, include all tools
-      enabledPluginNames = null;
-    }
+    const cacheKey = this.generateCacheKey(excludeTools, allowedTools);
 
-    // Generate cache key based on plugin state, exclusions and allowed tools
-    const cacheKey = this.generateCacheKey(enabledPluginNames, excludeTools, allowedTools);
-
-    // Check cache with activation-aware key
     if (this.functionDefinitionsCache.has(cacheKey)) {
       return this.functionDefinitionsCache.get(cacheKey)!;
     }
@@ -183,18 +167,6 @@ export class ToolManager {
         continue;
       }
 
-      // Filter by plugin enabled state
-      if (enabledPluginNames !== null && tool.pluginName) {
-        if (tool.pluginName.startsWith('plugin:')) {
-          // Marketplace plugin tool: only include if plugin is enabled
-          const pluginName = tool.pluginName.slice(7); // strip "plugin:" prefix
-          if (!enabledPluginNames.has(pluginName)) {
-            continue;
-          }
-        }
-        // Standalone MCP tools (mcp:xxx) are always included
-      }
-
       // Filter by plan mode (only allow read-only + plan-specific tools)
       try {
         const registry = ServiceRegistry.getInstance();
@@ -210,28 +182,22 @@ export class ToolManager {
       functionDefs.push(functionDef);
     }
 
-    // Cache the result with the activation-aware key
     this.functionDefinitionsCache.set(cacheKey, functionDefs);
 
     return functionDefs;
   }
 
   /**
-   * Generate a cache key based on active plugins, excluded and allowed tools
+   * Generate a cache key based on excluded and allowed tools and plan mode
    *
-   * The cache key includes the sorted list of enabled plugins to ensure that
-   * cached function definitions match the current plugin state.
-   *
-   * @param enabledPlugins - Set of enabled plugin names (null if no plugin system)
    * @param excludeTools - Optional list of tool names to exclude
    * @returns Cache key string
    */
-  private generateCacheKey(enabledPlugins: Set<string> | null, excludeTools?: string[], allowedTools?: string[]): string {
+  private generateCacheKey(excludeTools?: string[], allowedTools?: string[]): string {
     const planModeManager = ServiceRegistry.getInstance().get('plan_mode_manager');
     // Preserve the difference between an absent allow-list and an empty one.
     // Structured fields also prevent names containing separators from colliding.
     return JSON.stringify({
-      plugins: enabledPlugins === null ? null : [...enabledPlugins].sort(),
       excluded: [...new Set(excludeTools ?? [])].sort(),
       allowed: allowedTools === undefined ? null : [...new Set(allowedTools)].sort(),
       planMode: planModeManager?.isActive() ?? false,
@@ -248,7 +214,7 @@ export class ToolManager {
     // This avoids a second, global guidance block that can drift from the
     // actual tool set while keeping UI-only labels out of argument schemas.
     const definition = tool.getFunctionDefinition();
-    const guidance = this.formatToolUsageGuidance(tool);
+    const guidance = tool.usageGuidance;
     if (!guidance) return definition;
 
     return {
@@ -262,21 +228,6 @@ export class ToolManager {
     };
   }
 
-  private formatToolUsageGuidance(tool: BaseTool): string | undefined {
-    if (!tool.usageGuidance) return undefined;
-    if (!tool.pluginName) return tool.usageGuidance;
-
-    const lines = tool.usageGuidance.split('\n');
-    const firstLine = lines[0];
-    if (!firstLine) return tool.usageGuidance;
-
-    const whenMatch = firstLine.match(/^(\*\*When to use [^:]+:\*\*)/);
-    lines[0] = whenMatch
-      ? `${whenMatch[1]} (from plugin: ${tool.pluginName})`
-      : `(from plugin: ${tool.pluginName}) ${firstLine}`;
-    return lines.join('\n');
-  }
-
   /**
    * Get all tool usage guidance strings for catalog and diagnostic consumers.
    * Live model requests receive the same text through each visible function
@@ -288,8 +239,7 @@ export class ToolManager {
     const guidances: string[] = [];
 
     for (const tool of this.tools.values()) {
-      const guidance = this.formatToolUsageGuidance(tool);
-      if (guidance) guidances.push(guidance);
+      if (tool.usageGuidance) guidances.push(tool.usageGuidance);
     }
 
     return guidances;

@@ -38,8 +38,6 @@ export type SubmitIntent = 'send' | 'queue' | 'background-and-send';
 /** What a command result can ask of the terminal. */
 export interface CommandTerminal {
   open(surface: OpenRequest): void;
-  /** Put text in the prompt. */
-  insert(text: string): void;
   /** Continue a saved session. Rejects with the reason when that fails. */
   resume(sessionId: string): Promise<void>;
   exit(): void;
@@ -71,22 +69,12 @@ const FINISHED = 'This agent has finished: press esc to go back to main';
 
 type Execute = (text: string, signal: AbortSignal) => Promise<void>;
 
-/** What sets a message apart from one that the user wrote as it is. */
-interface MessageOrigin {
-  /** The work it is about, where nobody wrote it. */
-  taskWake?: readonly ConversationArrival[];
-  /** The command it comes from, which the conversation shows in its place. */
-  command?: string;
-  allowedTools?: readonly string[];
-}
-
 export function createSubmitter({ registry, commands, history, terminal, notify }: SubmitterDependencies): Submitter {
   const show = (route: ConversationRoute, message: Message) => route.agent.getSession().addDisplayMessage(message);
   const showError = (route: ConversationRoute, content: string) =>
     show(route, { role: 'assistant', content, metadata: { isError: true } });
 
-  /** Without a signal it runs at once, and a prompt that it sends has to wait for its turn. */
-  async function runCommand(text: string, route: ConversationRoute, signal?: AbortSignal): Promise<void> {
+  async function runCommand(text: string, route: ConversationRoute): Promise<void> {
     // A command that answers in the conversation is shown above its answer.
     const answer = (content: string, metadata: Message['metadata']) => {
       show(route, { role: 'user', content: redactSensitiveConfigCommand(text) });
@@ -104,16 +92,6 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
         case 'confirm': terminal.open({ kind: 'confirm', confirmation: confirmationOf(result, run, 'close') }); break;
         case 'resume': await terminal.resume(result.sessionId); break;
         case 'exit': terminal.exit(); break;
-        case 'submit':
-          if (!route.agent.getModelClient().modelName) {
-            notify(NO_MODEL, { failed: true });
-            terminal.insert(text);
-          } else if (signal) {
-            await converse(result.prompt, [], route, signal, { command: text, allowedTools: result.allowedTools });
-          } else {
-            await deliver(text, route, false, perform(route));
-          }
-          break;
       }
     } catch (error) {
       answer(formatError(error), { isError: true });
@@ -131,20 +109,19 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
   const runShell = (prompt: ParsedPrompt, route: ConversationRoute, signal: AbortSignal): Promise<void> =>
     new UserToolRunner(route).runCommand(prompt.body, prompt.text.trim(), signal);
 
-  /** Send a message and see its turn through. */
+  /** Send a message and see its turn through. One that nobody wrote is about work that has ended. */
   async function converse(text: string, mentions: readonly Mention[], route: ConversationRoute, signal: AbortSignal,
-    { taskWake, command, allowedTools }: MessageOrigin = {}): Promise<void> {
+    taskWake?: readonly ConversationArrival[]): Promise<void> {
     if (signal.aborted) return;
     if (!route.isAvailable()) {
       notify(FINISHED, { failed: true });
       return;
     }
     const { agent } = route;
-    const typed = command ?? text;
-    if (!taskWake) grantUserReferencedPaths(typed);
+    if (!taskWake) grantUserReferencedPaths(text);
 
     const showUnsent = (reason: string) => {
-      show(route, { role: 'user', content: typed });
+      show(route, { role: 'user', content: text });
       showError(route, `Not sent, because ${reason}. Press ↑ to edit the message.`);
     };
     // A model that cannot see an image can still be told about its file.
@@ -184,7 +161,6 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
       const runner = new UserToolRunner(route);
       const response = await agent.sendMessage(text, {
         ...(taskWake && { taskWake }),
-        ...(command && { submittedContent: command, allowedTools }),
         ...(attached.length && { attach: async () => {
           if (route.kind === 'primary') promoteNextTodo();
           await runner.attach(attached, signal);
@@ -229,7 +205,7 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
     // The text can have been edited in the queue.
     const prompt = parsePrompt(text);
     switch (prompt.mode) {
-      case 'command': return runCommand(prompt.text.trim(), route, signal);
+      case 'command': return runCommand(prompt.text.trim(), route);
       case 'shell': return runShell(prompt, route, signal);
       case 'memory': return remember(prompt.body, route);
       case 'chat': return converse(prompt.body, prompt.mentions, route, signal);
@@ -283,7 +259,7 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
     },
     instruct: (text, route) => report(deliver(text, route, true, (message, signal) => converse(message, [], route, signal))),
     wake: (text, work, route) => route.agent.getSession().submit(text, {
-      mode: 'internal', execute: (message, signal) => converse(message, [], route, signal, { taskWake: work }),
+      mode: 'internal', execute: (message, signal) => converse(message, [], route, signal, work),
     }).then(() => undefined),
   };
 }

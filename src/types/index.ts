@@ -299,7 +299,7 @@ export type ErrorType =
   | 'interactive_command'
   | 'depth_limit_exceeded'
   | 'execution_error'
-  | 'plugin_error'
+  | 'mcp_error'
   | 'user_error'
   | 'file_error'
   | 'form_cancelled'
@@ -346,9 +346,6 @@ export interface ToolResult {
    * is a display-only field — see DISPLAY_ONLY_RESULT_FIELDS in utils/toolResultContent.
    */
   display_content?: string;
-
-  /** stderr output from plugin tools, captured for debugging (e.g., plugin print statements) */
-  logs?: string;
 
   [key: string]: any;
 }
@@ -433,7 +430,6 @@ export interface ToolCallStartActivityData {
   collapsed?: boolean;
   shouldCollapse?: boolean;
   alwaysShowFullOutput?: boolean;
-  isLinkedPlugin?: boolean;
   hideToolName?: boolean;
   userCommand?: true;
 }
@@ -565,7 +561,6 @@ export interface ToolCallState {
   acknowledgments?: ToolCallAnnotation[];
   shouldCollapse?: boolean; // For tools that should collapse after completion
   alwaysShowFullOutput?: boolean; // For tools that must always show full output without truncation
-  isLinkedPlugin?: boolean; // For linked plugins (dev mode) that should show verbose output
   thinking?: string; // Thinking content for agent tools
   thinkingStartTime?: number; // When thinking started (for duration calculation)
   thinkingEndTime?: number; // When thinking completed (for duration calculation)
@@ -694,7 +689,7 @@ export interface Config {
   search_provider: 'none' | 'brave' | 'serper';
   search_api_key: string | null;
 
-  // Hooks (merged with plugin hooks and any --settings file at startup)
+  // Hooks (merged with those of any --settings file at startup)
   hooks?: HooksConfig;
 }
 
@@ -775,7 +770,6 @@ export interface Session {
     detectedAt: string;
   };
   metadata?: SessionMetadata;
-  active_plugins?: string[]; // List of active plugin names for this session
   additional_directories?: string[]; // Additional directories added to accessible scope
   /** Billed usage of the whole session (delegates, compaction, background services included). */
   usage?: SessionUsageTotals;

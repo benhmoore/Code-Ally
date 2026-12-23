@@ -674,7 +674,6 @@ describe('SessionManager', () => {
         working_dir: process.cwd(),
         messages: [],
         metadata: {},
-        active_plugins: [],
       };
       await fs.writeFile(sessionJsonPath, JSON.stringify(session, null, 2));
 
@@ -717,7 +716,6 @@ describe('SessionManager', () => {
         working_dir: process.cwd(),
         messages: [],
         metadata: {},
-        active_plugins: [],
       };
       await fs.writeFile(sessionJsonPath, JSON.stringify(session, null, 2));
 
@@ -819,7 +817,7 @@ describe('SessionManager', () => {
     await sessionManager.autoSave(messages, undefined, undefined, ['/extra']);
     await Promise.all([
       sessionManager.updateMetadata(sessionName, { title: 'Concurrent title' }),
-      sessionManager.updateSession(sessionName, { active_plugins: ['example'] }),
+      sessionManager.updateSession(sessionName, { working_dir: '/elsewhere' }),
       sessionManager.setTodos([
         { id: 'todo-1', content: 'Preserved todo', status: 'pending' as const },
       ], sessionName),
@@ -829,7 +827,7 @@ describe('SessionManager', () => {
     const saved = await sessionManager.loadSession(sessionName);
     expect(saved?.messages).toEqual(messages);
     expect(saved?.metadata?.title).toBe('Concurrent title');
-    expect(saved?.active_plugins).toEqual(['example']);
+    expect(saved?.working_dir).toBe('/elsewhere');
     expect(saved?.todos?.[0]?.content).toBe('Preserved todo');
     expect(saved?.additional_directories).toEqual(['/extra']);
   });

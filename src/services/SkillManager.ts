@@ -4,10 +4,9 @@
  * Manages skill definitions stored as SKILL.md files in standard directories.
  * Skills provide contextual instructions that can be loaded on-demand.
  *
- * Standard locations (in priority order - project > user > plugin):
+ * Standard locations (in priority order - project > user):
  * - Project: .github/skills/, .claude/skills/, .ally/skills/
  * - User: ~/.ally/skills/
- * - Plugin: (future - via plugin registration)
  *
  * SKILL.md format:
  * ```markdown
@@ -41,7 +40,7 @@ import type { IService } from '../types/index.js';
 /**
  * Source type for skill definitions
  */
-export type SkillSource = 'project' | 'user' | 'plugin';
+export type SkillSource = 'project' | 'user';
 
 /**
  * Full skill definition including instructions
@@ -95,12 +94,6 @@ export class SkillManager implements IService {
   /** Working directory for project skill discovery */
   private workingDir: string;
 
-  /** Plugin-registered skills */
-  private pluginSkills: Map<string, SkillDefinition> = new Map();
-
-  /** Tracks which plugin owns which skill (skill name -> plugin name) */
-  private pluginSkillOwnership: Map<string, string> = new Map();
-
   /** Whether skills have been loaded */
   private initialized: boolean = false;
 
@@ -125,8 +118,6 @@ export class SkillManager implements IService {
    */
   async cleanup(): Promise<void> {
     this.skills.clear();
-    this.pluginSkills.clear();
-    this.pluginSkillOwnership.clear();
     this.initialized = false;
   }
 
@@ -142,26 +133,18 @@ export class SkillManager implements IService {
 
   /**
    * Load all skills from all sources
-   * Priority: project > user > plugin (same name = project wins)
+   * Priority: project > user (same name = project wins)
    */
   private async loadAllSkills(): Promise<void> {
     this.skills.clear();
 
-    // Load in reverse priority order so higher priority overwrites
-    // 1. Plugin skills (lowest priority)
-    for (const [name, skill] of this.pluginSkills) {
-      this.skills.set(name, skill);
-    }
-    logger.debug(`[SkillManager] Loaded ${this.pluginSkills.size} plugin skill(s)`);
-
-    // 2. User skills (medium priority)
+    // The higher priority comes last, so that it overwrites.
     const userSkills = await this.loadSkillsFromDirectory(USER_SKILLS_DIR, 'user');
     for (const skill of userSkills) {
       this.skills.set(skill.name, skill);
     }
     logger.debug(`[SkillManager] Loaded ${userSkills.length} user skill(s)`);
 
-    // 3. Project skills (highest priority)
     let projectSkillCount = 0;
     for (const relDir of PROJECT_SKILL_DIRS) {
       const absDir = join(this.workingDir, relDir);
@@ -396,102 +379,6 @@ export class SkillManager implements IService {
   getSkillDirectory(name: string): string | null {
     const skill = this.skills.get(name);
     return skill?.directory || null;
-  }
-
-  /**
-   * Register a plugin-provided skill
-   *
-   * @param skill - Skill definition to register
-   */
-  registerPluginSkill(skill: SkillDefinition): void {
-    const nameValidation = validateSkillName(skill.name);
-    if (!nameValidation.valid) {
-      logger.error(`[SkillManager] ${nameValidation.error}`);
-      return;
-    }
-
-    // Ensure source is set to plugin
-    const pluginSkill = { ...skill, source: 'plugin' as SkillSource };
-    this.pluginSkills.set(skill.name, pluginSkill);
-
-    // If already initialized, update the main skills map
-    // But only if no higher-priority skill exists
-    if (this.initialized && !this.hasHigherPrioritySkill(skill.name)) {
-      this.skills.set(skill.name, pluginSkill);
-    }
-
-    logger.debug(`[SkillManager] Registered plugin skill '${skill.name}'`);
-  }
-
-  /**
-   * Unregister a plugin-provided skill
-   *
-   * @param name - Skill name to unregister
-   * @returns True if skill was found and removed
-   */
-  unregisterPluginSkill(name: string): boolean {
-    const existed = this.pluginSkills.delete(name);
-
-    // If initialized, reload to restore any overridden skills
-    if (this.initialized && existed) {
-      // Check if the main map has this skill and it's a plugin skill
-      const current = this.skills.get(name);
-      if (current?.source === 'plugin') {
-        this.skills.delete(name);
-      }
-    }
-
-    return existed;
-  }
-
-  /**
-   * Load all skills from a plugin's skills/ directory.
-   * Scans skills/{name}/SKILL.md and registers each as a plugin skill.
-   *
-   * @param installPath - Absolute path to the plugin's install directory
-   * @param pluginName - Plugin name for tracking
-   * @returns How many there are
-   */
-  async loadPluginSkills(installPath: string, pluginName: string): Promise<number> {
-    const skillsDir = join(installPath, 'skills');
-    const skills = await this.loadSkillsFromDirectory(skillsDir, 'plugin');
-
-    for (const skill of skills) {
-      this.registerPluginSkill(skill);
-      this.pluginSkillOwnership.set(skill.name, pluginName);
-      logger.debug(`[SkillManager] Loaded plugin skill '${skill.name}' from '${pluginName}'`);
-    }
-    return skills.length;
-  }
-
-  /**
-   * Remove all skills that were loaded from a specific plugin.
-   *
-   * @param pluginName - Plugin name whose skills should be removed
-   */
-  removePluginSkills(pluginName: string): void {
-    const toRemove: string[] = [];
-    for (const [skillName, owner] of this.pluginSkillOwnership) {
-      if (owner === pluginName) {
-        toRemove.push(skillName);
-      }
-    }
-    for (const name of toRemove) {
-      this.unregisterPluginSkill(name);
-      this.pluginSkillOwnership.delete(name);
-    }
-  }
-
-  /**
-   * Check if a higher-priority skill (project or user) exists for a name
-   *
-   * @param name - Skill name
-   * @returns True if a project or user skill exists with this name
-   */
-  private hasHigherPrioritySkill(name: string): boolean {
-    const existing = this.skills.get(name);
-    if (!existing) return false;
-    return existing.source === 'project' || existing.source === 'user';
   }
 
   /**

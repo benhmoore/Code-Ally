@@ -1,4 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as paths from '@config/paths.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ToolManager } from '@tools/ToolManager.js';
 import { runServerAction } from '@mcp/serverActions.js';
@@ -18,7 +22,16 @@ const discoverResult = {
 
 describe('MCP protocol', () => {
   const manager = new MCPServerManager(new ActivityStream());
+  let dir: string;
 
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'ally-mcp-'));
+    vi.spyOn(paths, 'getMCPConfigFile').mockReturnValue(join(dir, 'mcp-config.json'));
+  });
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    await rm(dir, { recursive: true, force: true });
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -71,9 +84,7 @@ describe('MCP protocol', () => {
       return Response.json({ jsonrpc: '2.0', id: request.id, result });
     });
     vi.stubGlobal('fetch', fetch);
-    manager.addPluginServers('test-plugin', {
-      remote: { transport: 'http', url: endpoint, headers: { Authorization: 'Bearer test-token' } },
-    });
+    await manager.addServerConfig('remote', { transport: 'http', url: endpoint, headers: { Authorization: 'Bearer test-token' } });
 
     try {
       const tools = await manager.startServer('remote');
@@ -97,7 +108,7 @@ describe('MCP protocol', () => {
     } as unknown as ServiceRegistry;
     const changes: string[] = [];
     const unsubscribe = manager.subscribeStatus(() => changes.push(manager.getServerStatus('changing').status));
-    manager.addPluginServers('test-plugin', { changing: { transport: 'http', url: endpoint } });
+    await manager.addServerConfig('changing', { transport: 'http', url: endpoint });
     let name = 'before';
     vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
       const { id, method } = JSON.parse(String(init?.body));
@@ -132,7 +143,7 @@ describe('MCP protocol', () => {
         error: { code: -32601, message: 'Method not found' },
       });
     });
-    manager.addPluginServers('test-plugin', { legacy: { transport: 'http', url: endpoint } });
+    await manager.addServerConfig('legacy', { transport: 'http', url: endpoint });
 
     await expect(manager.startServer('legacy')).rejects.toThrow(version);
     expect(methods).toEqual(['server/discover']);
@@ -170,12 +181,8 @@ describe('MCP protocol', () => {
         }) + '\\n');
       }
     `;
-    manager.addPluginServers('test-plugin', {
-      local: {
-        transport: 'stdio',
-        command: process.execPath,
-        args: ['--input-type=module', '-e', script],
-      },
+    await manager.addServerConfig('local', {
+      transport: 'stdio', command: process.execPath, args: ['--input-type=module', '-e', script],
     });
 
     try {

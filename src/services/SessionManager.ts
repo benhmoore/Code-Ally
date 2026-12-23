@@ -392,7 +392,6 @@ export class SessionManager implements IService {
       messages: [],
       transcript: [],
       metadata: {},
-      active_plugins: [], // Initialize with empty array
     };
 
     await this.enqueueSessionOperation(name, () => this.writeSessionFile(name, session, false));
@@ -1165,7 +1164,7 @@ export class SessionManager implements IService {
    * Update session fields
    *
    * Allows updating arbitrary session fields while maintaining atomic writes.
-   * Use this for updating session properties like active_plugins, todos, etc.
+   * Use this for updating session properties like todos.
    *
    * @param sessionName - Name of the session to update
    * @param updates - Partial session object with fields to update
@@ -1278,7 +1277,7 @@ export class SessionManager implements IService {
         const transcript = pending.updates.transcript ?? pending.updates.messages ?? [];
         await this.mutateSessionIncremental(
           pending.sessionName,
-          { ...pending.updates, active_plugins: pending.updates.active_plugins ?? [] },
+          pending.updates,
           transcript,
         );
       });

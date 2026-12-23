@@ -46,7 +46,7 @@ import { WriteTool } from './WriteTool.js';
  * Construct the canonical built-in tool catalog in provider-visible order.
  *
  * Keep construction here so CLI startup, request snapshots, and model
- * evaluations exercise exactly the same schemas. Contextual MCP/plugin tools
+ * evaluations exercise exactly the same schemas. Contextual MCP tools
  * are appended by their respective managers after this catalog is created.
  */
 export function createBuiltInTools(

@@ -147,7 +147,7 @@ export function isRoutine(call: ToolCallTreeNode, recoveredFailures?: ReadonlySe
     && (recovered || (!call.error && !call.result?.error && call.result?.success !== false))
     && (call.mcp ? !call.mcp.warning : call.toolName === 'tool-search' ? loadedTools(call) > 0 : call.toolName in KINDS)
     && !call.task && !call.userCommand && !call.interjections?.length && !call.acknowledgments?.length
-    && call.visibleInChat !== false && !call.isTransparent && !call.alwaysShowFullOutput && !call.isLinkedPlugin
+    && call.visibleInChat !== false && !call.isTransparent && !call.alwaysShowFullOutput
     && (!call.diffPreview || KINDS[call.toolName] === EDIT)
     && !call.result?.file_check?.skipped
     && !permissionDecisionText(call.permissionDecision)
@@ -248,7 +248,7 @@ const MAX_CELLS_PER_CALL = 3;
 
 /** Whether an unfinished call has details to show that the progress row cannot. */
 const needsOwnRow = (call: ToolCallTreeNode): boolean =>
-  !!(call.diffPreview || call.interjections?.length || call.children?.length || call.isLinkedPlugin || call.alwaysShowFullOutput);
+  !!(call.diffPreview || call.interjections?.length || call.children?.length || call.alwaysShowFullOutput);
 
 /** Whether the progress row stands for a call. One that went wrong is told on its own as well. */
 export const isInBar = (call: ToolCallTreeNode, recoveredFailures?: ReadonlySet<string>): boolean =>

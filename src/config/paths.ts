@@ -6,7 +6,7 @@
  *
  * Path resolution is profile-aware:
  * - Global paths (ALLY_HOME, COMMAND_HISTORY_FILE, etc.) are shared across profiles
- * - Profile-specific paths (plugins, config, etc.) resolve to the active profile
+ * - Profile-specific paths (config, etc.) resolve to the active profile
  */
 
 import { homedir } from 'os';

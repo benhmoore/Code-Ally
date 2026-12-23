@@ -432,7 +432,6 @@ export class ToolOrchestrator {
           collapsed: false, // Never collapse on start - let shouldCollapse handle post-completion
           shouldCollapse,
           alwaysShowFullOutput,
-          isLinkedPlugin: tool?.isLinkedPlugin || false,
           hideToolName: this.getToolDisplayProps(toolCall.function.name).hideToolName,
         },
       });
@@ -868,7 +867,6 @@ export class ToolOrchestrator {
           collapsed: false, // Never collapse on start - let shouldCollapse handle post-completion
           shouldCollapse, // Collapse after completion (for AgentTool)
           alwaysShowFullOutput, // Always show full output without truncation
-          isLinkedPlugin: tool?.isLinkedPlugin || false,
           hideToolName: tool?.hideToolName || false,
         },
       });
@@ -925,7 +923,7 @@ export class ToolOrchestrator {
       }
 
       // Queue management can only revoke work owned by this orchestrator.
-      // It never invokes a machine tool, permission prompt or plugin hook.
+      // It never invokes a machine tool, permission prompt or hook.
       if (queueControl) {
         result = await this.approvals.withdraw(args);
         return result;

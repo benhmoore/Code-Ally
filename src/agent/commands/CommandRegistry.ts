@@ -1,4 +1,4 @@
-/** The commands of one session, for running, completing and explaining them. */
+/** The slash commands, for running, completing and explaining them. */
 import { usageOf } from './parseArgs.js';
 import type { CommandSpec, HelpCategory } from './spec.js';
 
@@ -22,12 +22,10 @@ const INPUT_MODES: HelpSection = {
 };
 
 export class CommandRegistry {
-  private readonly commands: Map<string, CommandSpec>;
-  private readonly builtIn: ReadonlySet<string>;
+  private readonly commands: ReadonlyMap<string, CommandSpec>;
 
   constructor(commands: readonly CommandSpec[]) {
     this.commands = new Map(commands.map(command => [command.name, command]));
-    this.builtIn = new Set(this.commands.keys());
   }
 
   get(name: string): CommandSpec | undefined {
@@ -39,18 +37,6 @@ export class CommandRegistry {
     return [...this.commands.values()]
       .filter(({ scope }) => !child || scope !== 'primary-conversation')
       .sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  /** Add a command of a plugin. False when the name is taken, which another plugin or Ally itself came first with. */
-  add(command: CommandSpec): boolean {
-    if (this.commands.has(command.name)) return false;
-    this.commands.set(command.name, command);
-    return true;
-  }
-
-  /** Take back a command that was added. The ones of Ally itself stay. */
-  remove(name: string): boolean {
-    return !this.builtIn.has(name) && this.commands.delete(name);
   }
 
   helpSections(child = false): HelpSection[] {

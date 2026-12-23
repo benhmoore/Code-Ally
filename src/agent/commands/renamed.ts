@@ -7,7 +7,6 @@ const RENAMED: Readonly<Record<string, string>> = {
   'remove-dir': 'dirs remove',
   'task': 'processes',
   'task kill': 'processes stop',
-  'marketplace uninstall': 'marketplace remove',
   'mcp status': 'mcp list',
   'memory delete': 'memory remove',
   'memory forget': 'memory remove',
@@ -18,6 +17,7 @@ const RENAMED: Readonly<Record<string, string>> = {
 };
 const REMOVED: Readonly<Record<string, string>> = {
   history: 'Scroll the conversation to read it.',
+  marketplace: 'Skills, hooks and MCP servers of your own still work without a plugin.',
   prompt: 'The prompts you saved are still in the data folder.',
   schedule: 'Use the scheduler of your system with ally --once.',
 };
