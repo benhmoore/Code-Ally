@@ -48,6 +48,10 @@ import {
  * - Turn Management: clearCurrentTurn, startToolExecution
  */
 /** The provider failed again after the bounded partial-stream continuation. */
+/** What a recorded reply keeps of the reasoning before it. */
+const reasoningOf = ({ thinking, thoughtTiming }: LLMResponse): Pick<Message, 'thinking' | 'thinkingStartTime' | 'thinkingEndTime'> =>
+  ({ thinking, ...thoughtTiming });
+
 export class ModelStreamRecoveryError extends Error {
   readonly code = 'model_stream_recovery_exhausted';
   constructor(reason: string) {
@@ -184,7 +188,7 @@ export class ResponseProcessor {
       // potentially incomplete tool calls.
       if (response.content || response.thinking) {
         this.conversationManager.addMessage({
-          role: 'assistant', content: response.content || '', thinking: response.thinking,
+          role: 'assistant', content: response.content || '', ...reasoningOf(response),
           timestamp: Date.now(), metadata: { agentName: context.agentName, partial: true },
         });
       }
@@ -215,7 +219,7 @@ export class ResponseProcessor {
               arguments: tc.function.arguments,
             },
           })),
-          thinking: response.thinking,
+          ...reasoningOf(response),
           timestamp: Date.now(),
           metadata: {
             agentName: context.agentName,
@@ -266,7 +270,7 @@ export class ResponseProcessor {
             arguments: tc.function.arguments,
           },
         })),
-        thinking: response.thinking,
+        ...reasoningOf(response),
         timestamp: Date.now(),
         metadata: {
           agentName: context.agentName,
@@ -340,7 +344,7 @@ export class ResponseProcessor {
         role: 'assistant',
         content: '', // Truly empty - no content, no tool calls
         // No tool_calls since toolCalls.length === 0
-        thinking: response.thinking,
+        ...reasoningOf(response),
         timestamp: Date.now(),
         metadata: {
           agentName: context.agentName,
@@ -403,7 +407,7 @@ export class ResponseProcessor {
       const assistantMessage: Message = {
         role: 'assistant',
         content,
-        thinking: response.thinking,
+        ...reasoningOf(response),
         timestamp: Date.now(),
         metadata: {
           agentName: context.agentName,
@@ -528,7 +532,7 @@ export class ResponseProcessor {
       role: 'assistant',
       content: response.content || '',
       tool_calls: toolCallsForMessage,
-      thinking: response.thinking,
+      ...reasoningOf(response),
       timestamp: Date.now(),
       metadata: {
         ...(Object.keys(tool_visibility).length > 0 ? { tool_visibility } : {}),
@@ -893,8 +897,11 @@ export class ResponseProcessor {
     const assistantMessage: Message = {
       role: 'assistant',
       content: content,
+      ...response.thoughtTiming,
       timestamp: Date.now(),
       metadata: {
+        // Models are not sent the reasoning of a finished answer again, so it is not in `thinking`.
+        ...(response.thinking && { shownThinking: response.thinking }),
         agentName: context.agentName,
         ...(response.finishReason ? { finishReason: response.finishReason } : {}),
         ...(outputLimited ? { outputLimited: true } : {}),

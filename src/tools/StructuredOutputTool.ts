@@ -38,7 +38,6 @@ export class StructuredOutputTool extends BaseTool {
     'Record the final answer as JSON matching the required schema. Call this once, before ending the turn.';
   readonly capabilities: readonly ToolCapability[] = [];
   readonly visibleInChat = false;
-  readonly hideOutput = true;
 
   private readonly schema: ParameterSchema;
   private readonly validator = new ToolValidator();

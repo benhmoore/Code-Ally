@@ -85,8 +85,6 @@ interface AttachmentSpec {
   displayArguments: Record<string, unknown>;
   /** Full arguments passed to `ToolManager.executeTool()`. */
   executeArguments: Record<string, unknown>;
-  /** Include the tool's `hideOutput` flag in the TOOL_CALL_START event payload. */
-  includeHideOutput?: boolean;
   /** Stream the resolved display content as an output chunk on success. */
   streamOutputChunk?: boolean;
   /** Attach per-call status/result metadata to the tool-result message. */
@@ -102,7 +100,6 @@ interface MentionTool {
   visibleInChat?: boolean;
   isTransparentWrapper?: boolean;
   shouldCollapse?: boolean;
-  hideOutput?: boolean;
 }
 
 export class MentionAttachmentService {
@@ -153,7 +150,6 @@ export class MentionAttachmentService {
       missingToolMessage: 'Error: Tree tool not available',
       displayArguments: { paths: dirPaths },
       executeArguments: { paths: dirPaths, description: 'Show directory structure' },
-      includeHideOutput: true,
       streamOutputChunk: true,
       attachResultMetadata: true,
       throwMessagePrefix: 'Error showing directory structure',
@@ -209,7 +205,6 @@ export class MentionAttachmentService {
         arguments: spec.displayArguments,
         visibleInChat: tool.visibleInChat ?? true,
         isTransparent: tool.isTransparentWrapper || false,
-        ...(spec.includeHideOutput ? { hideOutput: tool.hideOutput || false } : {}),
       },
     });
 

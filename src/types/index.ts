@@ -49,6 +49,8 @@ export interface ToolCallContext {
   thinkingDuration?: number;
   /** Timestamp when actual execution started (after permission granted, if applicable) */
   executionStartTime?: number;
+  /** What the call worked on, as its tool described it when it ended. */
+  target?: string;
 }
 
 /**
@@ -146,11 +148,14 @@ export interface MessageMetadata {
     /** Only complete, bounded patches. New files reuse the original write arguments. */
     diff?: string;
     diffTooLarge?: true;
-    file_check?: { passed: false; skipped?: string };
+    file_check?: { passed: false; skipped?: string; errors?: Array<{ message: string }> };
+    files_read?: number;
+    total_lines?: number;
   }>;
   /** Agent that generated this message (for displaying agent name prefix) */
   agentName?: string;
-
+  /** Reasoning that led to this answer, for the user only. */
+  shownThinking?: string;
 }
 
 // ===========================
@@ -304,6 +309,8 @@ export enum ActivityEventType {
   TOOL_CALL_END = 'tool_call_end',
   TOOL_PERMISSION_DECISION = 'tool_permission_decision',
   TOOL_PERMISSION_REQUEST = 'tool_permission_request',
+  /** The user allowed a call that asked. It runs once the others requested with it are settled. */
+  TOOL_APPROVED = 'tool_approved',
   TOOL_EXECUTION_START = 'tool_execution_start',
   TOOL_OUTPUT_CHUNK = 'tool_output_chunk',
   THOUGHT_CHUNK = 'thought_chunk',
@@ -373,7 +380,6 @@ export interface ToolCallStartActivityData {
   isTransparent?: boolean;
   collapsed?: boolean;
   shouldCollapse?: boolean;
-  hideOutput?: boolean;
   alwaysShowFullOutput?: boolean;
   isLinkedPlugin?: boolean;
   hideToolName?: boolean;
@@ -414,7 +420,7 @@ export type ActivityEventData<T extends ActivityEventType> =
   T extends ActivityEventType.TOOL_CALL_START ? ToolCallStartActivityData :
   T extends ActivityEventType.TOOL_CALL_END ? ToolCallEndActivityData :
   T extends ActivityEventType.TOOL_PERMISSION_DECISION ? { decision: PermissionDecision } :
-  T extends ActivityEventType.TOOL_EXECUTION_START ? Record<string, never> :
+  T extends ActivityEventType.TOOL_APPROVED | ActivityEventType.TOOL_EXECUTION_START ? Record<string, never> :
   T extends ActivityEventType.TOOL_OUTPUT_CHUNK ? { chunk: string; toolName?: string } :
   T extends ActivityEventType.ASSISTANT_CHUNK ? { chunk: string } :
   T extends ActivityEventType.ASSISTANT_MESSAGE_COMPLETE ? { content: string } :
@@ -501,7 +507,6 @@ export interface ToolCallState {
   interjections?: ToolCallAnnotation[];
   acknowledgments?: ToolCallAnnotation[];
   shouldCollapse?: boolean; // For tools that should collapse after completion
-  hideOutput?: boolean; // For tools that should never show output
   alwaysShowFullOutput?: boolean; // For tools that must always show full output without truncation
   isLinkedPlugin?: boolean; // For linked plugins (dev mode) that should show verbose output
   thinking?: string; // Thinking content for agent tools
@@ -526,6 +531,8 @@ export interface ToolCallState {
   };
   /** Hide tool name, show only subtext */
   hideToolName?: boolean;
+  /** What the call worked on, as its tool described it when it ended. */
+  target?: string;
 }
 
 /**
@@ -533,7 +540,6 @@ export interface ToolCallState {
  */
 export interface ToolCallTreeNode extends ToolCallState {
   children?: ToolCallTreeNode[];
-  totalChildCount?: number;
 }
 
 // ===========================

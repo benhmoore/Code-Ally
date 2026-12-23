@@ -28,6 +28,16 @@ export interface ConversationViewSnapshot {
 
 }
 
+/** A thought is shown when it ends, and by the reply that led from it once that is recorded. */
+function withoutRecordedThoughts(messages: Message[], recorded: readonly Message[]): Message[] {
+  const ends = new Set(recorded.map(message => message.thinkingEndTime).filter(end => end !== undefined));
+  return ends.size ? messages.filter(message => message.content || !ends.has(message.thinkingEndTime!)) : messages;
+}
+
+/** The recorded receipt still says that a call waits for approval after it has been answered. */
+const isAnswered = ({ status }: ToolCallState): boolean =>
+  status === 'scheduled' || status === 'executing' || isFinishedToolStatus(status);
+
 /** A conversation's live projection survives UI subscriptions and foreground changes. */
 export class ConversationViewStore {
   private snapshot: ConversationViewSnapshot = {
@@ -93,8 +103,7 @@ export class ConversationViewStore {
   toggleToolCallExpanded = (id: string): void => {
     const call = this.snapshot.activeToolCalls.find(candidate => candidate.id === id);
     if (this.closed || !call) return;
-    const summarized = call.status === 'success' && !!(call.diffPreview || call.mcp || (call.output && !call.alwaysShowFullOutput));
-    this.updateTool(id, { expanded: !(call.expanded ?? (!summarized && !call.collapsed)) });
+    this.updateTool(id, { expanded: !call.expanded });
   };
 
   setToolCallsExpanded = (expanded: boolean): void => {
@@ -119,7 +128,7 @@ export class ConversationViewStore {
       // A parked receipt can outlive its prompt in the transcript. Never
       // rewind an approved or completed call, or revive a prompt on resume.
       if (recorded.status === 'awaiting_user') {
-        if (live && (live.status === 'executing' || isFinishedToolStatus(live.status))) continue;
+        if (live && isAnswered(live)) continue;
         if (!live && !this.snapshot.isThinking) {
           calls.set(recorded.id, { ...recorded, status: 'cancelled', error: 'Approval expired', error_type: undefined });
           continue;
@@ -131,11 +140,10 @@ export class ConversationViewStore {
         : live ? { ...live, interjections: mergeToolAnnotations(live.interjections, recorded.interjections) } : recorded);
     }
     const ids = new Set(transcript.map(message => message.id).filter(Boolean));
+    this.displayMessages = withoutRecordedThoughts(this.displayMessages, transcript);
     const messages = [...transcript, ...this.displayMessages.filter(message => !ids.has(message.id))]
       .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
-    this.publish({ messages: boundVisibleMessages(messages.map(message =>
-      message.role === 'assistant' && message.content && this.displayMessages.some(display => display.thinking === message.thinking && display.thinking)
-        ? { ...message, thinking: undefined } : message)), activeToolCalls: boundToolCalls([...calls.values()]),
+    this.publish({ messages: boundVisibleMessages(messages), activeToolCalls: boundToolCalls([...calls.values()]),
       ...(replace ? { progress: undefined, fallback: undefined, generationRate: undefined, streamingContent: undefined, streamedKeys: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
   };
 
@@ -172,7 +180,7 @@ export class ConversationViewStore {
     }
     for (const entry of entries) {
       const existing = calls.get(entry.id);
-      if (entry.status === 'awaiting_user' && existing && isFinishedToolStatus(existing.status)) continue;
+      if (entry.status === 'awaiting_user' && existing && isAnswered(existing)) continue;
       // Live previews precede the tool result. Reconstructing a write from
       // already bounded arguments could turn an omission marker into a diff.
       calls.set(entry.id, message.role !== 'assistant' ? {
@@ -182,7 +190,8 @@ export class ConversationViewStore {
       } : existing ?? entry);
     }
     const activeToolCalls = entries.length || annotationsChanged ? boundToolCalls([...calls.values()]) : this.snapshot.activeToolCalls;
-    const messages = boundVisibleMessages([...this.snapshot.messages, message]);
+    this.displayMessages = withoutRecordedThoughts(this.displayMessages, [message]);
+    const messages = boundVisibleMessages([...withoutRecordedThoughts(this.snapshot.messages, [message]), message]);
     this.messageIds.clear();
     for (const retainedMessage of messages) if (retainedMessage.id) this.messageIds.add(retainedMessage.id);
     // Replace the streamed text with its recorded message in one update; showing
@@ -353,11 +362,13 @@ export class ConversationViewStore {
         const existing = this.snapshot.activeToolCalls.find(call => call.id === event.id);
         const call: ToolCallState = {
           ...data, id: event.id, toolName: data.toolName, arguments: data.arguments ?? {},
-          startTime: event.timestamp, status: 'pending', parentId: own ? undefined : event.parentId,
-          interjections: existing?.interjections, acknowledgments: existing?.acknowledgments,
+          // A call belongs where its request put it, which is also where a resumed session has it.
+          startTime: existing?.startTime ?? event.timestamp, status: 'pending', parentId: own ? undefined : event.parentId,
+          interjections: existing?.interjections, acknowledgments: existing?.acknowledgments, expanded: existing?.expanded,
         };
-        const previous = this.snapshot.activeToolCalls.filter(item => item.id !== call.id);
-        this.publish({ activeToolCalls: boundToolCalls([...previous, call]) });
+        this.publish({ activeToolCalls: boundToolCalls(existing
+          ? this.snapshot.activeToolCalls.map(item => item === existing ? call : item)
+          : [...this.snapshot.activeToolCalls, call]) });
         break;
       }
       case ActivityEventType.TOOL_EXECUTION_START:
@@ -370,6 +381,9 @@ export class ConversationViewStore {
         }, true);
         break;
       }
+      case ActivityEventType.TOOL_APPROVED:
+        this.updateTool(event.id, { status: 'scheduled', error_type: undefined });
+        break;
       case ActivityEventType.TOOL_PERMISSION_DECISION:
         this.updateTool(event.id, { permissionDecision: data.decision });
         break;

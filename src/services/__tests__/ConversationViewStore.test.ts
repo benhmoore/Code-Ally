@@ -59,6 +59,22 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     expect(call()?.status).toBe('cancelled');
   });
 
+  it('tells that a call is approved before it gets its turn', () => {
+    const { store, messages, emit } = setup(parent);
+    const calls = ['a', 'b'].map(id => ({ id, type: 'function' as const, function: { name: 'write', arguments: {} } }));
+    messages.push({ id: 'request', role: 'assistant', content: '', tool_calls: calls }, ...calls.map(({ id }): Message => ({
+      id: `receipt-${id}`, role: 'tool', tool_call_id: id, content: '',
+      metadata: { tool_result: { [id]: { error: 'Awaiting user approval.', error_type: 'permission_pending' } } },
+    })));
+    for (const message of messages) emit(E.CONVERSATION_MESSAGE_ADDED, { message });
+    const statuses = () => store.getSnapshot().activeToolCalls.map(call => call.status);
+    expect(statuses()).toEqual(['awaiting_user', 'awaiting_user']);
+    emit(E.TOOL_APPROVED, {}, 'a');
+    expect(statuses()).toEqual(['scheduled', 'awaiting_user']);
+    store.refresh();
+    expect(statuses()).toEqual(['scheduled', 'awaiting_user']);
+  });
+
   it('keeps deferred wire output and read reminders out of chat and tool annotations on append and restore', () => {
     const { store, messages, emit } = setup(parent);
     const reminder = '<system-reminder>Your read evidence was updated through this edit; other agents must re-read the changed file.</system-reminder>';

@@ -239,37 +239,4 @@ export class WebSearchTool extends BaseTool {
   getEstimatedOutputSize(): number {
     return TOOL_OUTPUT_ESTIMATES.DEFAULT;
   }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-    const resultCount = result.result_count as number;
-    const provider = result.provider as string;
-    const query = result.query as string;
-
-    lines.push(`Found ${resultCount} result${resultCount !== 1 ? 's' : ''} for "${query}" (${provider})`);
-
-    // Show first few results
-    const results = result.results as Array<{ title: string; url: string }>;
-    if (results && results.length > 0) {
-      for (let i = 0; i < Math.min(results.length, maxLines - 1); i++) {
-        const r = results[i];
-        if (r) {
-          const title = r.title.length > 60 ? r.title.substring(0, 57) + '...' : r.title;
-          lines.push(`${i + 1}. ${title}`);
-        }
-      }
-      if (results.length > maxLines - 1) {
-        lines.push(`   ... and ${results.length - (maxLines - 1)} more`);
-      }
-    }
-
-    return lines;
-  }
 }

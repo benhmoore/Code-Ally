@@ -34,7 +34,6 @@ export class TodoWriteTool extends BaseTool {
     'Replace the todo list. Each item needs content and status; [] clears it. Use in_progress for each active parallel task.';
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
   readonly visibleInChat = false; // Todos shown in status bar, not as tool call entries
-  readonly hideOutput = true; // Todo updates shown in status bar, not chat
 
   readonly displayName = 'Update Todos';
 
@@ -211,9 +210,11 @@ export class TodoWriteTool extends BaseTool {
     const count = (status: TodoStatus) => todoItems.filter(todo => todo.status === status).length;
     const incomplete = todoItems.length - count('completed');
     const next = todoManager.getNextPendingTodo();
+    const counts = `${count('in_progress')} in progress, ${count('pending')} pending, ${count('completed')} completed`;
     return this.formatSuccessResponse({
+      display_content: counts,
       content: [
-        `Todos updated: ${count('in_progress')} in progress, ${count('pending')} pending, ${count('completed')} completed.`,
+        `Todos updated: ${counts}.`,
         incomplete === 0
           ? 'All are complete. Add more if work remains; otherwise give the user your final answer.'
           : count('in_progress') === 0 && next ? `Next: ${next.task}` : '',

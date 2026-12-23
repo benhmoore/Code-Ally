@@ -457,7 +457,6 @@ describe('MentionAttachmentService - directory mentions', () => {
         visibleInChat: false,
         isTransparentWrapper: true,
         shouldCollapse: true,
-        hideOutput: true,
       }),
       rec.activityStream
     );
@@ -467,7 +466,6 @@ describe('MentionAttachmentService - directory mentions', () => {
     expect(rec.events[0].data).toMatchObject({
       visibleInChat: false,
       isTransparent: true,
-      hideOutput: true,
     });
     const end = rec.events[rec.events.length - 1];
     expect(end.data).toMatchObject({

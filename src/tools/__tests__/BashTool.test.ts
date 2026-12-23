@@ -50,7 +50,6 @@ describe('BashTool', () => {
       expect(result).toMatchObject({ success: true, return_code: 0, content: 'cleanup-status=7\n', stderr: '' });
       expect(result.warning).toContain('earlier step returned nonzero');
       expect(result.warning).toContain('(7, at or after `true`)');
-      expect(bashTool.getResultPreview(result)[0]).toBe('✓ Exit code: 0');
     });
 
     it.each([
@@ -255,29 +254,5 @@ describe('BashTool', () => {
     const buffer = new CircularBuffer(10_000, 1024);
     buffer.append('x'.repeat(10_000));
     expect(Buffer.byteLength(buffer.getLines().join('\n'))).toBeLessThanOrEqual(1024);
-  });
-
-  describe('getResultPreview', () => {
-    it('should show exit code and output preview', async () => {
-      const result = await bashTool.execute({
-        command: 'echo "Line 1" && echo "Line 2" && echo "Line 3"',
-      });
-
-      const preview = bashTool.getResultPreview(result, 3);
-      expect(preview[0]).toContain('Exit code: 0');
-      expect(preview[0]).toContain('✓');
-      expect(preview.some((line) => line.includes('Line 1'))).toBe(true);
-    });
-
-    it('should show error indicator for non-zero exit', async () => {
-      const result = await bashTool.execute({
-        command: 'exit 1',
-      });
-
-      const preview = bashTool.getResultPreview(result, 3);
-      // When command fails, preview shows error message (not exit code)
-      expect(result.success).toBe(false);
-      expect(result.error).toBeDefined();
-    });
   });
 });

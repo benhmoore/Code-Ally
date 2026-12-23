@@ -9,6 +9,5 @@ export { InputPrompt } from './InputPrompt.js';
 export { MessageDisplay } from './MessageDisplay.js';
 export { StatusIndicator } from './StatusIndicator.js';
 export { DiffDisplay } from './DiffDisplay.js';
-export { ToolCallDisplay } from './ToolCallDisplay.js';
 export { ProgressIndicator } from './ProgressIndicator.js';
 export { FreshnessLabel } from './FreshnessLabel.js';

@@ -9,6 +9,8 @@ export interface LineLayout {
   width: number;
   /** In front of every row: spaces, or gutters already marked as decoration. */
   indent?: string;
+  /** In front of the first row, and as blank space in front of the others. Not copied. */
+  gutter?: string;
   /** Part of the text in front of the first row, such as a bullet. Later rows align with the text after it. */
   lead?: string;
 }
@@ -17,8 +19,9 @@ export interface LineLayout {
 const OWN_LEAD = /^\s*(?:[•◦▪‣*–-]\s+)?/;
 
 /** The rows of a text as drawn. */
-export function layoutLines(text: string, { width, indent = '', lead = '' }: LineLayout, marks: CopyMarks): string[] {
-  const room = Math.max(1, width - visibleLength(indent));
+export function layoutLines(text: string, { width, indent = '', gutter = '', lead = '' }: LineLayout, marks: CopyMarks): string[] {
+  const blank = ' '.repeat(visibleLength(gutter));
+  const room = Math.max(1, width - visibleLength(indent) - blank.length);
   return expandTabsAnsiAware(text).split('\n').flatMap((line, index) => {
     const own = OWN_LEAD.exec(stripAnsi(line))![0];
     // A styled lead stays in the text, where wrapping can keep its style.
@@ -27,7 +30,7 @@ export function layoutLines(text: string, { width, indent = '', lead = '' }: Lin
     const hang = ' '.repeat(visibleLength(start));
     const rows = wrapAnsiText(body, Math.max(1, room - hang.length));
     return marks.rows([start + rows[0]!, ...rows.slice(1)], start + body)
-      .map((row, at) => indent + (at === 0 ? row : hang + row));
+      .map((row, at) => `${indent}${marks.decoration(index + at === 0 ? gutter : blank)}${at === 0 ? '' : hang}${row}`);
   });
 }
 

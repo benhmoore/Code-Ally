@@ -12,10 +12,10 @@ import { FORMATTING } from '@config/constants.js';
 import type { Config, DiffLayout } from '@shared/index.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
 import { displayPath, plural, truncateMiddle } from '../theme/format.js';
-import { GLYPHS } from '../theme/glyphs.js';
 import type { Style, Theme } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { stripAnsi, truncateAnsiToWidth } from '@utils/terminalText.js';
+import { stripAnsi, truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
+import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { fileHyperlink } from '../utils/fileLinks.js';
 
@@ -40,6 +40,8 @@ export interface DiffDisplayProps {
   fileCount?: number;
   /** Maximum lines to display per hunk/edit (0 = no limit) */
   maxLinesPerHunk?: number;
+  /** Continue long lines below themselves instead of cutting them. */
+  wrapLines?: boolean;
   /** Number of edits being applied */
   editsCount?: number;
   /** Number of unchanged context lines around edits */
@@ -172,6 +174,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   filePath = 'file',
   fileCount = 1,
   maxLinesPerHunk = 10,
+  wrapLines = false,
   editsCount,
   contextLines = DEFAULT_CONTEXT_LINES,
   syntaxHighlight = true,
@@ -244,6 +247,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
             contentWidth={renderWidth}
             styles={styles}
             layout={resolvedLayout}
+            wrap={wrapLines}
           />
         ))}
       </Box>
@@ -290,35 +294,40 @@ const DiffHunkDisplay: React.FC<{
   contentWidth: number;
   styles: DiffStyles;
   layout: 'unified' | 'side-by-side';
-}> = ({ hunk, maxLines, isLast, showHeader, contentWidth, styles, layout }) => {
+  wrap: boolean;
+}> = ({ hunk, maxLines, isLast, showHeader, contentWidth, styles, layout, wrap }) => {
   const displayLines = maxLines > 0 ? hunk.lines.slice(0, maxLines) : hunk.lines;
   const truncated = maxLines > 0 && hunk.lines.length > maxLines;
   const hiddenCount = truncated ? hunk.lines.length - maxLines : 0;
   const columnWidth = Math.floor((contentWidth - COLUMN_SEPARATOR.length) / 2);
+  const marks = useCopyMarks();
 
   return (
     <Box flexDirection="column">
       {hunk.file && <Text bold wrap="truncate-start">{hunk.file.content}</Text>}
-      {showHeader && hunk.header && <DiffLineComponent line={hunk.header} contentWidth={contentWidth} styles={styles} />}
+      {showHeader && hunk.header && <DiffLineComponent line={hunk.header} contentWidth={contentWidth} styles={styles} wrap={wrap} />}
       {layout === 'unified'
         ? displayLines.map((line, idx) => (
-            <DiffLineComponent key={idx} line={line} contentWidth={contentWidth} styles={styles} />
+            <DiffLineComponent key={idx} line={line} contentWidth={contentWidth} styles={styles} wrap={wrap} />
           ))
         : pairDiffRows(displayLines).map((row, idx) =>
             row.full ? (
-              <DiffLineComponent key={idx} line={row.full} contentWidth={contentWidth} styles={styles} />
+              <DiffLineComponent key={idx} line={row.full} contentWidth={contentWidth} styles={styles} wrap={wrap} />
             ) : (
               <Box key={idx}>
-                <DiffCell line={row.left} side="left" width={columnWidth} styles={styles} />
-                <Text dimColor>{COLUMN_SEPARATOR}</Text>
-                <DiffCell line={row.right} side="right" width={columnWidth} styles={styles} />
+                <DiffCell line={row.left} side="left" width={columnWidth} styles={styles} wrap={wrap} />
+                <Text dimColor>
+                  {Array(Math.max(...[row.left, row.right].map(line => line ? fitLine(line, columnWidth, wrap).rows.length : 1)))
+                    .fill(marks.decoration(COLUMN_SEPARATOR)).join('\n')}
+                </Text>
+                <DiffCell line={row.right} side="right" width={columnWidth} styles={styles} wrap={wrap} />
               </Box>
             )
           )}
       {truncated && (
         <Box>
           <Text dimColor>
-            {' '.repeat(FORMATTING.LINE_NUMBER_WIDTH)} │ … {plural(hiddenCount, 'more line')} in this region
+            {marks.decoration(`${' '.repeat(FORMATTING.LINE_NUMBER_WIDTH)} │ `)}… {plural(hiddenCount, 'more line')} in this region
           </Text>
         </Box>
       )}
@@ -338,7 +347,15 @@ const DiffLineComponent: React.FC<{
   line: DiffLine;
   contentWidth: number;
   styles: DiffStyles;
-}> = ({ line, contentWidth, styles }) => <DiffCell line={line} side="full" width={contentWidth} styles={styles} />;
+  wrap: boolean;
+}> = ({ line, contentWidth, styles, wrap }) => <DiffCell line={line} side="full" width={contentWidth} styles={styles} wrap={wrap} />;
+
+/** The rows that a line takes in a cell of `width`, and the room that its text has there. */
+function fitLine(line: DiffLine, width: number, wrap: boolean): { text: string; room: number; rows: string[] } {
+  const room = Math.max(20, line.type === 'header' ? width : width - LINE_NUMBER_COLUMN_WIDTH - PREFIX_WIDTH);
+  const text = line.highlightedContent ?? line.content;
+  return { text, room, rows: wrap ? wrapAnsiText(text, room) : [truncateAnsiToWidth(text, room)] };
+}
 
 /**
  * One diff line in a cell: the whole row (unified), or the old or new column
@@ -349,11 +366,13 @@ const DiffCell: React.FC<{
   side: 'full' | 'left' | 'right';
   width: number;
   styles: DiffStyles;
-}> = ({ line, side, width, styles }) => {
+  /** Continue a long line below itself instead of cutting it. */
+  wrap: boolean;
+}> = ({ line, side, width, styles, wrap }) => {
+  const marks = useCopyMarks();
   if (!line) {
     return <Box width={width} />;
   }
-  const contentWidth = width;
   const isDimmed = line.type === 'header' || line.type === 'meta';
   const style = styles[line.type];
 
@@ -381,50 +400,47 @@ const DiffCell: React.FC<{
       : ' '.repeat(FORMATTING.LINE_NUMBER_WIDTH)
     : '';
 
-  // Calculate available width for line content (terminal width - line number column - prefix)
-  const availableWidth =
-    line.type === 'header'
-      ? Math.max(20, contentWidth)
-      : Math.max(20, contentWidth - LINE_NUMBER_COLUMN_WIDTH - PREFIX_WIDTH);
-  const rawContent = line.highlightedContent ?? line.content;
-  const displayContent = truncateAnsiToWidth(rawContent, availableWidth);
-  const hasSyntaxAnsi = rawContent !== stripAnsi(rawContent);
+  const { text, room, rows } = fitLine(line, width, wrap);
+  const hasSyntaxAnsi = text !== stripAnsi(text);
   const content = hasSyntaxAnsi ? undefined : style.content;
 
   return (
     <Box width={side === 'full' ? undefined : width}>
       {hasLineNumber && (
         <Text dimColor {...(style.sign?.color ? { color: style.sign.color } : undefined)}>
-          {lineNumDisplay} │{' '}
+          {rows.map((_, row) => marks.decoration(`${row ? ' '.repeat(lineNumDisplay.length) : lineNumDisplay} │ `)).join('\n')}
         </Text>
       )}
       {prefix && (
         <Text {...style.sign} {...style.fill}>
-          {prefix}
+          {rows.map((_, row) => row ? marks.decoration('  ') : prefix).join('\n')}
         </Text>
       )}
-      <Box width={availableWidth}>
+      <Box width={room}>
         <Text {...content} {...style.fill} dimColor={isDimmed} wrap="truncate">
-          {displayContent}
+          {(wrap ? marks.rows(rows, text) : rows).join('\n')}
         </Text>
       </Box>
     </Box>
   );
 };
 
-// No highlighting, gutters or syntax parsing for a collapsed edit.
-export const EditCounts = React.memo(function EditCounts({ preview }: {
-  preview: Pick<DiffDisplayProps, 'oldContent' | 'newContent' | 'patch' | 'tooLarge'>;
-}) {
-  const theme = useTheme();
-  if (preview.tooLarge) return <Text dimColor> · Preview unavailable</Text>;
+const counted = new WeakMap<object, { added: number; removed: number }>();
+
+/** Changed lines of an edit whose diff is not drawn. Undefined when it was too large to keep. */
+export function countDiffLines(preview: Pick<DiffDisplayProps, 'oldContent' | 'newContent' | 'patch' | 'tooLarge'>): { added: number; removed: number } | undefined {
+  if (preview.tooLarge) return undefined;
+  const known = counted.get(preview);
+  if (known) return known;
   const lines = preview.patch ? parseDiffLines(preview.patch)
     : generateDiffLines(preview.oldContent, preview.newContent, 'file', 0);
-  const added = lines.filter(line => line.type === 'add').length;
-  const removed = lines.filter(line => line.type === 'remove').length;
-  if (!added && !removed) return null;
-  return <Text> · <Text {...theme.success}>{GLYPHS.added}{added}</Text> <Text {...theme.danger}>{GLYPHS.removed}{removed}</Text></Text>;
-});
+  const counts = {
+    added: lines.filter(line => line.type === 'add').length,
+    removed: lines.filter(line => line.type === 'remove').length,
+  };
+  counted.set(preview, counts);
+  return counts;
+}
 
 export function generateDiffLines(
   oldContent: string,

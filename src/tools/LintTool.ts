@@ -271,41 +271,4 @@ export class LintTool extends BaseTool {
   getSubtextParameters(): string[] {
     return ['description', 'file_paths'];
   }
-
-  /**
-   * Get a custom preview for lint results
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    // Handle errors
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    // Handle batch results
-    const filesChecked = result.files_checked || 0;
-    const totalErrors = result.total_errors || 0;
-    const totalWarnings = result.total_warnings || 0;
-
-    const previewLines: string[] = [];
-
-    // Summary line
-    previewLines.push(`Checked ${filesChecked} file${filesChecked !== 1 ? 's' : ''}`);
-
-    // Error/warning counts
-    if (totalErrors > 0) {
-      previewLines.push(`${totalErrors} error${totalErrors !== 1 ? 's' : ''} found`);
-    }
-
-    if (totalWarnings > 0) {
-      previewLines.push(`${totalWarnings} warning${totalWarnings !== 1 ? 's' : ''} found`);
-    }
-
-    if (result.files_skipped) {
-      previewLines.push(String(result.files_skipped) + ' skipped');
-    } else if (filesChecked > 0 && totalErrors === 0 && totalWarnings === 0) {
-      previewLines.push('All files passed');
-    }
-
-    return previewLines.slice(0, maxLines);
-  }
 }

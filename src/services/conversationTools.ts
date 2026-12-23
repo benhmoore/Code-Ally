@@ -26,7 +26,7 @@ export function mergeToolAnnotations(...groups: ReadonlyArray<readonly ToolCallA
  *
  * Tool context data is stored in two places:
  * - Assistant messages: parentId, thinking, thinkingDuration (in metadata.tool_context)
- * - Tool result messages: executionStartTime, agentModel (in metadata.tool_context)
+ * - Tool result messages: executionStartTime, agentModel, target (in metadata.tool_context)
  *
  * @param messages - Array of messages from the session
  * @param serviceRegistry - Service registry to look up tool definitions
@@ -40,7 +40,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
     error?: string;
     isError: boolean;
     timestamp?: number;
-    metadata?: any;
+    metadata?: Message['metadata'];
     images?: string[];
   }>();
 
@@ -106,31 +106,10 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           parsedArgs = tc.function.arguments;
         }
 
-        // Prefer stored metadata over current tool definitions (for backwards compatibility with version changes)
-        let visibleInChat = true; // Default to visible
-        let alwaysShowFullOutput = false; // Default to not always showing full output
+        // Stored visibility wins: the tool may have changed since.
+        const tool = toolManager?.getTool(tc.function.name);
+        const visibleInChat = msg.metadata?.tool_visibility?.[tc.id] ?? tool?.visibleInChat ?? true;
         let status: ToolCallState['status'] = result ? 'success' : 'pending';
-
-        // First, try to get visibility from stored metadata
-        if (msg.metadata?.tool_visibility?.[tc.id] !== undefined) {
-          visibleInChat = msg.metadata.tool_visibility[tc.id] ?? true;
-        } else if (toolManager) {
-          // Fallback to current tool definition if no stored metadata
-          const toolDef = toolManager.getTool(tc.function.name);
-          if (toolDef) {
-            visibleInChat = toolDef.visibleInChat ?? true;
-          }
-        }
-
-        // Get display flags from tool definition
-        let hideOutput = false;
-        if (toolManager) {
-          const toolDef = toolManager.getTool(tc.function.name);
-          if (toolDef) {
-            alwaysShowFullOutput = (toolDef as any).alwaysShowFullOutput ?? false;
-            hideOutput = (toolDef as any).hideOutput ?? false;
-          }
-        }
 
         // Try to get status from stored metadata (prefer tool result message metadata over assistant message)
         // Tool result message metadata is more accurate as it's set at execution time
@@ -141,16 +120,13 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           status = toolEndStatus(false, errorType);
         } else if (result?.isError === true) {
           status = 'error';
-        } else if (result?.metadata?.tool_status?.[tc.id]) {
-          status = result.metadata.tool_status[tc.id];
         } else if (result) {
-          // Fallback to inferring from result
-          status = hasError ? 'error' : 'success';
+          status = result.metadata?.tool_status?.[tc.id] ?? (hasError ? 'error' : 'success');
         }
 
         // Merge tool_context from both assistant message and tool result message
         // Assistant message contains: parentId, thinking, thinkingDuration
-        // Tool result message contains: executionStartTime, agentModel
+        // Tool result message contains: executionStartTime, agentModel, target
         const assistantToolContext = msg.metadata?.tool_context?.[tc.id];
         const resultToolContext = result?.metadata?.tool_context?.[tc.id];
 
@@ -160,6 +136,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
         const thinkingDuration = assistantToolContext?.thinkingDuration;
         const executionStartTime = resultToolContext?.executionStartTime;
         const agentModel = resultToolContext?.agentModel;
+        const target = resultToolContext?.target;
 
         // Calculate thinking timing if we have thinking content
         let thinkingStartTime: number | undefined;
@@ -193,11 +170,15 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           }
         }
 
+        const facts = status === 'success' ? {
+          ...(edited && display?.file_check?.passed === false && { file_check: display.file_check }),
+          ...(display?.files_read !== undefined && { files_read: display.files_read }),
+          ...(display?.total_lines !== undefined && { total_lines: display.total_lines }),
+        } : {};
+
         const toolCallState: ToolCallState = {
           ...(diffPreview && { diffPreview }),
-          ...(edited && display?.file_check?.passed === false && {
-            result: { success: true, error: '', file_check: display.file_check },
-          }),
+          ...(Object.keys(facts).length > 0 && { result: { success: true, error: '', ...facts } }),
           id: tc.id,
           status,
           toolName: tc.function.name,
@@ -212,9 +193,11 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           // unknown end time should render zero/unknown duration, not keep
           // aging every time the session is opened.
           endTime: result && status !== 'awaiting_user' ? (result.timestamp ?? baseTimestamp + index) : undefined,
-          visibleInChat: visibleInChat,
-          hideOutput,
-          alwaysShowFullOutput,
+          visibleInChat,
+          alwaysShowFullOutput: tool?.alwaysShowFullOutput ?? false,
+          ...(tool?.isTransparentWrapper && { isTransparent: true }),
+          ...(tool?.isLinkedPlugin && { isLinkedPlugin: true }),
+          ...(tool?.hideToolName && { hideToolName: true }),
           ...(interjections.has(tc.id) ? { interjections: interjections.get(tc.id) } : {}),
           // Add reconstructed tool context fields
           ...(parentId !== undefined && { parentId }),
@@ -223,6 +206,7 @@ export function reconstructToolCallsFromMessages(messages: Message[], serviceReg
           ...(thinkingEndTime !== undefined && { thinkingEndTime }),
           ...(executionStartTime !== undefined && { executionStartTime }),
           ...(agentModel !== undefined && { agentModel }),
+          ...(target !== undefined && { target }),
         };
 
         toolCalls.push(toolCallState);

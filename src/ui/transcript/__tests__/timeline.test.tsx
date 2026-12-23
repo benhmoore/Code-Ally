@@ -1,0 +1,233 @@
+import React from 'react';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ActivityEventType as E, type ActivityEvent, type Message, type ToolCall, type ToolCallState } from '@shared/index.js';
+import { Agent } from '../../../agent/Agent.js';
+import { PermissionChoice, TrustManager } from '../../../agent/TrustManager.js';
+import { DEFAULT_CONFIG } from '../../../config/defaults.js';
+import { PermissionManager } from '../../../security/PermissionManager.js';
+import { ActivityStream } from '../../../services/ActivityStream.js';
+import { prepareConversationResume } from '../../../services/ConversationResume.js';
+import { reconstructToolCallsFromMessages } from '../../../services/conversationTools.js';
+import { ConversationViewStore } from '../../../services/ConversationViewStore.js';
+import { ServiceRegistry } from '../../../services/ServiceRegistry.js';
+import { SessionManager } from '../../../services/SessionManager.js';
+import { BashTool } from '../../../tools/BashTool.js';
+import { GrepTool } from '../../../tools/GrepTool.js';
+import { ReadTool } from '../../../tools/ReadTool.js';
+import { ToolManager } from '../../../tools/ToolManager.js';
+import { WriteTool } from '../../../tools/WriteTool.js';
+import { ConversationView } from '../../components/ConversationView.js';
+import { renderToString } from '../../components/__tests__/helpers/keys.js';
+import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
+import { buildCallTree, buildTimeline, searchText, type Timeline } from '../timeline.js';
+
+const user = (content: string, timestamp: number, more: Partial<Message> = {}): Message => ({ role: 'user', content, timestamp, ...more });
+const reply = (content: string, timestamp: number, more: Partial<Message> = {}): Message => ({ role: 'assistant', content, timestamp, ...more });
+const thought = (start: number, end: number, timestamp = end): Message =>
+  reply('', timestamp, { thinking: 'hidden', thinkingStartTime: start, thinkingEndTime: end });
+const call = (id: string, startTime: number, more: Partial<ToolCallState> = {}): ToolCallState => ({
+  id, toolName: 'bash', arguments: {}, status: 'success', startTime, endTime: startTime + 1, ...more,
+});
+const failed = (id: string, startTime: number): ToolCallState =>
+  call(id, startTime, { status: 'error', error: 'Exit code 1', error_type: 'command_failed' });
+const timeline = ({ calls = [], messages = [], ...more }: Partial<Omit<Timeline, 'calls'>> & { calls?: ToolCallState[] }) =>
+  buildTimeline({ ...more, messages, calls: buildCallTree(calls) });
+const keys = (options: Parameters<typeof timeline>[0]) => timeline(options).map(entry => entry.key);
+
+describe('buildTimeline', () => {
+  it('puts messages, calls and notices in the order they began', () => {
+    expect(keys({
+      messages: [user('Go', 1), reply('Done', 6)],
+      calls: [failed('b', 4), call('a', 2, { toolName: 'agent' }), call('running', 5, { status: 'executing' })],
+      statusMessages: [{ id: 'offline', timestamp: 3, message: 'Offline' }],
+      compactionNotices: [{ id: 'c', timestamp: 7, oldContextUsage: 80, threshold: 80 },
+        { id: 'inner', timestamp: 7, oldContextUsage: 80, threshold: 80, parentId: 'a' }],
+      rewindNotices: [{ id: 'r', timestamp: 8, targetMessageIndex: 0 }],
+    })).toEqual(['message-1', 'call-a', 'notice-offline', 'call-b', 'message-6', 'compaction-c', 'rewind-r']);
+  });
+
+  it('leaves out what is for the model or shown in another place', () => {
+    expect(timeline({
+      messages: [
+        user('<system-reminder>internal</system-reminder>', 1, { metadata: { backgroundTaskResult: true } }),
+        user('Look at the tests', 2, { metadata: { isInterjection: true, parentId: 'agent-1' } }),
+        reply('', 3, { tool_calls: [{ id: 'a', type: 'function', function: { name: 'bash', arguments: {} } }] }),
+      ],
+      calls: [call('hidden', 4, { visibleInChat: false }),
+        call('rejected', 5, { toolName: 'write', status: 'error', error: 'Unread lines', error_type: 'validation_error' })],
+    })).toEqual([]);
+  });
+
+  it('shows a steering message where it was sent, without starting a new turn', () => {
+    const entries = timeline({
+      messages: [user('Go', 1), user('Shorter', 5, { metadata: { isInterjection: true } }), reply('Done', 9)],
+      calls: [failed('a', 2), call('b', 7)],
+    });
+    expect(entries.map(entry => entry.type)).toEqual(['message', 'call', 'message', 'call', 'message']);
+  });
+
+  it('stands a transparent wrapper aside for the calls it made', () => {
+    expect(keys({ calls: [
+      call('wrapper', 1, { toolName: 'batch', isTransparent: true }),
+      call('inner', 2, { toolName: 'agent', parentId: 'wrapper' }),
+    ] })).toEqual(['call-inner']);
+  });
+
+  it('tells reasoning around routine calls once, in front of them and without the idle time', () => {
+    const entries = timeline({
+      messages: [user('Go', 1), thought(1000, 3000, 3), thought(1000, 3000, 5), thought(8000, 9000, 7), reply('Done', 8)],
+      calls: [call('a', 2), call('b', 4), call('c', 6)],
+    });
+    expect(entries.map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message']);
+    expect(entries[1]).toMatchObject({ message: { thinkingStartTime: 1000, thinkingEndTime: 4000 } });
+  });
+
+  it('keeps every thought where it was when the reasoning is shown', () => {
+    expect(timeline({
+      messages: [thought(1, 3), thought(5, 6)], calls: [call('a', 4), call('b', 7)], config: { show_thinking_in_chat: true },
+    }).map(entry => entry.type)).toEqual(['thought', 'call', 'thought', 'call']);
+  });
+
+  it('keeps a failed command in its place until the turn has ended', () => {
+    const turn = { messages: [user('Go', 1)], calls: [failed('a', 2), call('b', 4), call('c', 6)] };
+    expect(keys({ ...turn, turnRunning: true })).toEqual(['message-1', 'call-a', 'call-b']);
+    expect(timeline(turn)).toMatchObject([{}, { type: 'group', group: { failures: '(1 failed)' } }]);
+  });
+
+  it('gives a group the key and the place of its first call', () => {
+    const [alone] = timeline({ calls: [call('a', 1)] });
+    const [joined] = timeline({ calls: [call('a', 1), call('b', 2)] });
+    expect(joined).toMatchObject({ key: alone!.key, type: 'group', open: false, timestamp: 1 });
+  });
+
+  it('opens a group for the user and for an open call that joined it', () => {
+    const calls = [call('a', 1), call('b', 2)];
+    expect(timeline({ calls, openGroups: new Set(['a']) })).toMatchObject([{ open: true }]);
+    expect(timeline({ calls: [{ ...calls[0]!, expanded: true }, calls[1]!] })).toMatchObject([{ open: true }]);
+  });
+
+  it('groups nothing when everything is shown', () => {
+    const calls = [call('a', 1), call('b', 2)];
+    expect(keys({ calls, expanded: true })).toEqual(['call-a', 'call-b']);
+    expect(keys({ calls, config: { show_full_tool_output: true } })).toEqual(['call-a', 'call-b']);
+  });
+
+  it('leaves routine calls of a running batch to the live region', () => {
+    const calls = [call('a', 1), failed('b', 2), call('c', 3, { status: 'executing' })];
+    expect(keys({ calls, turnRunning: true, batch: { id: 'batch', calls } })).toEqual(['call-b']);
+  });
+
+  it('gives entries that would share a key different ones', () => {
+    expect(keys({ messages: [user('One', 1), user('Two', 1)] })).toEqual(['message-1', 'message-1-1']);
+  });
+
+  it('is found by any member of a group', () => {
+    const [entry] = timeline({ calls: [
+      call('a', 1, { arguments: { command: 'npm test' } }), call('b', 2, { toolName: 'read', arguments: { file_path: 'src/app.ts' }, target: 'app.ts' }),
+    ] });
+    expect(searchText(entry!)).toContain('npm test');
+    expect(searchText(entry!)).toContain('app.ts');
+  });
+});
+
+describe('a resumed conversation', () => {
+  let directory: string;
+  let sessions: SessionManager;
+  const registry = ServiceRegistry.getInstance();
+  const home = process.cwd();
+
+  beforeEach(async () => {
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'ally-timeline-')));
+    process.chdir(directory);
+    sessions = new SessionManager({ sessionsDir: join(directory, 'sessions') });
+    await sessions.initialize();
+    registry.registerInstance('session_manager', sessions);
+  });
+  afterEach(async () => {
+    process.chdir(home);
+    await sessions.cleanup();
+    for (const name of ['session_manager', 'tool_manager']) registry['_services'].delete(name);
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('has the entries that a replay of its events gives, and draws them the same', async () => {
+    await writeFile('notes.txt', 'one\ntwo\nthree\n');
+    const stream = new ActivityStream();
+    const events: ActivityEvent[] = [];
+    stream.subscribe('*', event => events.push(structuredClone(event)));
+    const trust = new TrustManager('manual', stream);
+    stream.subscribe(E.PERMISSION_REQUEST, event => queueMicrotask(() => stream.emit({
+      id: `answer-${event.id}`, type: E.PERMISSION_RESPONSE, timestamp: Date.now(),
+      data: { requestId: event.data.requestId, choice: JSON.stringify(event.data).includes('refused') ? PermissionChoice.DENY : PermissionChoice.ALLOW },
+    })));
+    const tools = new ToolManager([new BashTool(stream), new GrepTool(stream), new ReadTool(stream), new WriteTool(stream)]);
+    registry.registerInstance('tool_manager', tools);
+
+    const request = (id: string, name: string, args: Record<string, unknown>): ToolCall =>
+      ({ id, type: 'function', function: { name, arguments: args } });
+    const replies: { thinking?: string; content?: string; tool_calls?: ToolCall[] }[] = [
+      { thinking: 'Look first', tool_calls: [
+        request('read', 'read', { file_path: 'notes.txt', description: 'Check the notes' }),
+        request('grep', 'grep', { pattern: 'two', path: '.' }),
+      ] },
+      { tool_calls: [request('fails', 'bash', { command: 'echo broken >&2; exit 3', description: 'Run the checks' })] },
+      { thinking: 'Recover', content: 'The checks fail.', tool_calls: [
+        request('write', 'write', { file_path: 'fixed.txt', content: 'a\nb\n' }),
+        request('refused', 'bash', { command: 'touch refused', description: 'Leave a mark' }),
+      ] },
+      { thinking: 'Sum up', content: 'All **done**.' },
+    ];
+    const emit = (type: E, data: Record<string, unknown>) =>
+      stream.emit({ id: `stream-${events.length}`, type, timestamp: Date.now(), data });
+    const model = {
+      modelName: 'fixture',
+      send: vi.fn(async () => {
+        const { thinking, content = '', tool_calls } = replies.shift() ?? { content: 'Nothing left.' };
+        if (thinking) {
+          emit(E.THOUGHT_CHUNK, { chunk: thinking });
+          await new Promise(resolve => setTimeout(resolve, 20));
+          emit(E.THOUGHT_COMPLETE, { thinking });
+        }
+        if (content) emit(E.ASSISTANT_CHUNK, { chunk: content });
+        return { role: 'assistant', content, thinking, tool_calls };
+      }),
+    };
+    const config = { ...DEFAULT_CONFIG, model: 'fixture' };
+    const agent = new Agent(model as never, tools, stream, { config }, undefined, new PermissionManager(trust));
+    await agent.sendMessage('Fix the notes');
+    await agent.cleanup();
+    trust.cleanup();
+    await sessions.forceSave();
+
+    const reconstruct = (messages: Message[]) => reconstructToolCallsFromMessages(messages, registry);
+    const replayed = new ActivityStream();
+    const recorded: Message[] = [];
+    replayed.subscribe(E.CONVERSATION_MESSAGE_ADDED, event => recorded.push(event.data.message));
+    const live = new ConversationViewStore(replayed, () => recorded, reconstruct);
+    for (const event of events) replayed.emit(event);
+    const saved = await sessions.getSessionData(sessions.getCurrentSession()!);
+    const resumed = new ConversationViewStore(new ActivityStream(), () => prepareConversationResume(saved).state.transcript, reconstruct);
+
+    const entriesOf = (store: ConversationViewStore, expanded: boolean) => {
+      const { messages, activeToolCalls } = store.getSnapshot();
+      return timeline({ messages, calls: activeToolCalls, expanded }).map(({ key, type, timestamp }) => ({ key, type, timestamp }));
+    };
+    const drawn = (store: ConversationViewStore, columns: number, expandTools: boolean) => {
+      const { messages, activeToolCalls } = store.getSnapshot();
+      return renderToString(
+        <TerminalContext.Provider value={deriveWidths(columns, 200)}>
+          <ConversationView messages={messages} activeToolCalls={activeToolCalls} staticRemountKey={0} expandTools={expandTools}/>
+        </TerminalContext.Provider>, { columns });
+    };
+    expect(entriesOf(resumed, false).map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message', 'call', 'call', 'thought', 'message']);
+    for (const expanded of [false, true]) {
+      expect(entriesOf(resumed, expanded)).toEqual(entriesOf(live, expanded));
+      for (const columns of [100, 44]) expect(drawn(resumed, columns, expanded)).toBe(drawn(live, columns, expanded));
+    }
+    live.close();
+    resumed.close();
+  });
+});

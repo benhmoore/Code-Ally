@@ -142,7 +142,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const { state, actions } = useAppContext();
   const activityStream = useActivityStreamContext();
   const theme = useTheme();
-  useProviderDiagnostics(validateProviderOnStartup === true, state.config, activityStream);
+  const connectionState = useProviderDiagnostics(validateProviderOnStartup === true, state.config, activityStream);
 
   // Initialize services (command history, completion provider, command handler)
   const { commandHistory, completionProvider, commandHandler, shouldShowSetupWizard } = useServiceInitialization(
@@ -468,6 +468,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         onToggleToolCall={conversationControls?.toggleToolCallExpanded}
         rewindNotices={isChildSelected ? [] : state.rewindNotices}
         staticRemountKey={state.staticRemountKey}
+        connectionState={connectionState}
         config={effectiveConfig}
         activePluginCount={activePluginCount}
         totalPluginCount={totalPluginCount}

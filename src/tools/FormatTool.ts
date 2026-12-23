@@ -552,29 +552,4 @@ export class FormatTool extends BaseTool {
   getSubtextParameters(): string[] {
     return ['description', 'file_paths'];
   }
-
-  /**
-   * Get result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const previewLines: string[] = [];
-    const filesFormatted = result.files_formatted || 0;
-    const totalChanges = result.total_changes || 0;
-
-    if (filesFormatted > 0) {
-      previewLines.push(`Formatted ${filesFormatted} file${filesFormatted !== 1 ? 's' : ''}`);
-
-      if (totalChanges > 0) {
-        previewLines.push(`${totalChanges} file${totalChanges !== 1 ? 's' : ''} with changes`);
-      }
-    } else {
-      previewLines.push('All files already formatted correctly');
-    }
-
-    return previewLines.slice(0, maxLines);
-  }
 }

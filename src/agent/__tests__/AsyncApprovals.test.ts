@@ -131,12 +131,15 @@ it('continues with reads, sleeps on idle, and resumes the frozen request exactly
   expect(f.requests[1]?.some(m => m.content.includes('Awaiting user approval'))).toBe(true);
   const operation = () => f.agent.getConversationView().getSnapshot().activeToolCalls.find(call => call.id === 'a');
   expect(operation()).toMatchObject({ status: 'awaiting_user', error: undefined, endTime: undefined });
+  const statuses = new Set<string | undefined>();
+  f.agent.getConversationView().subscribe(() => statuses.add(operation()?.status));
   f.answer(0);
   f.answer(0);
 
   expect(await f.turn).toBe('finished-4');
   expect(f.executed).toEqual(['inspect', 'a']);
-  expect(operation()?.status).toBe('success');
+  // Approved, but not running yet, is neither waiting for the user nor for the tool.
+  expect([...statuses].slice(-3)).toEqual(['scheduled', 'executing', 'success']);
   expect(f.ended.filter(id => id === 'a')).toHaveLength(1);
   const history = f.requests.at(-1)!;
   expect(history.filter(m => m.tool_call_id === 'a')).toHaveLength(1);

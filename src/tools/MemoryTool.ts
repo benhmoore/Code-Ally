@@ -30,7 +30,6 @@ export class MemoryTool extends BaseTool {
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
   // Hide the raw result preview; the one-line subtext carries the display.
   // The model still receives the full result content.
-  readonly hideOutput = true;
   // Only the main assistant curates long-term memory; sub-agents never see this tool.
   readonly mainAgentOnly = true;
 

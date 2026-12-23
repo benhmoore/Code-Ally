@@ -17,7 +17,7 @@ import { TOOL_LIMITS, TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { rgPath } from '@vscode/ripgrep';
 import { spawn } from 'child_process';
 import { CONTEXT_SIZES, TOKEN_MANAGEMENT } from '../config/constants.js';
-import { groupByFile, parseRipgrepJson, pathFromCwd, type GrepFileMatches } from './grepResults.js';
+import { groupByFile, parseRipgrepJson, pathFromCwd } from './grepResults.js';
 
 type OutputMode = 'files_with_matches' | 'content' | 'count';
 
@@ -431,26 +431,5 @@ Content lines are prefixed "12:" for a match and "13-" for context.`;
    */
   getEstimatedOutputSize(): number {
     return TOOL_OUTPUT_ESTIMATES.GREP;
-  }
-
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const outputMode = result.output_mode as OutputMode;
-    const totalFiles = result.total_files ?? 0;
-    const summary = outputMode === 'files_with_matches'
-      ? `Found ${totalFiles} file(s) with matches (searched ${result.files_searched ?? 0})`
-      : `Found ${result.total_matches ?? 0} match(es) in ${totalFiles} file(s)`;
-
-    const records = outputMode === 'files_with_matches'
-      ? (result.files as string[] | undefined) ?? []
-      : outputMode === 'count'
-        ? ((result.file_counts as FileCount[] | undefined) ?? []).map(({ file, count }) => `${count}: ${file}`)
-        : ((result.matches as GrepFileMatches[] | undefined) ?? [])
-          .flatMap(({ file, lines }) => lines.map(line => `${file}:${line.trim()}`));
-    const previewed = records.slice(0, Math.max(0, maxLines - 1)).map(record => `  ${record}`);
-    return [summary, ...previewed, ...(records.length > previewed.length ? ['  ...'] : [])];
   }
 }

@@ -127,7 +127,6 @@ describe('WriteTool', () => {
     });
   });
 
-
   describe('path handling', () => {
     it('should create parent directories if they do not exist', async () => {
       const filePath = join(tempDir, 'nested', 'dir', 'file.txt');
@@ -268,21 +267,6 @@ describe('WriteTool', () => {
       expect(def.function.parameters.required).toContain('content');
       expect(def.function.description).toContain('one model response');
       expect(def.function.parameters.properties.content.description).toContain('split large implementations');
-    });
-
-    it('should provide custom result preview', () => {
-      const result = {
-        success: true,
-        error: '',
-        file_path: '/test/file.txt',
-        bytes_written: 123,
-        backup_created: true,
-      };
-
-      const preview = writeTool.getResultPreview(result, 3);
-
-      expect(preview).toContain('Wrote 123 bytes to /test/file.txt');
-      expect(preview).toContain('Backup created: .bak');
     });
   });
 

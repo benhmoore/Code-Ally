@@ -30,7 +30,6 @@ export class ReadTool extends BaseTool {
     'Read file text by line and column, or attach a raster image (downscaled to fit image limits). A read larger than the output allowance returns its first lines and where to continue.';
   readonly capabilities = [ToolCapability.FsRead] as const;
   readonly isExploratoryTool = true;
-  readonly hideOutput = true; // Hide file content from user, show summary in subtext
 
   readonly usageGuidance = `**When to use read:**
 Locate before loading: use tree/glob to discover files and grep to find symbols or usages, then read the smallest relevant line range. Expand the range only when surrounding behavior is needed; read a whole file when it is small or the task is genuinely cross-cutting.
@@ -726,29 +725,13 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     };
   }
 
-
-  /**
-   * Format subtext for display in UI
-   * Shows: [description] (file1.txt - N lines) or (file1.txt, file2.txt - N lines)
-   * Uses actual line count from result when available
-   */
-  formatSubtext(args: Record<string, any>, result?: any): string | null {
+  /** The file, then what the model reads it for. */
+  formatSubtext(args: Record<string, any>): string | null {
     const filePath = args.file_path;
-    const description = args.description as string;
-
     if (typeof filePath !== 'string' || filePath.length === 0) {
       return null;
     }
-
-    const filename = path.basename(filePath) || filePath;
-    const filenameText = `(${filename}${result?.total_lines === undefined ? '' : ` · ${plural(result.total_lines, 'line')}`})`;
-
-    // If description exists, show it first
-    if (description) {
-      return `${description} ${filenameText}`;
-    }
-
-    return filenameText;
+    return [path.basename(filePath) || filePath, args.description].filter(Boolean).join(' · ');
   }
 
   /**
@@ -771,29 +754,5 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
    */
   getEstimatedOutputSize(): number {
     return TOOL_OUTPUT_ESTIMATES.READ;
-  }
-
-  /**
-   * Custom result preview
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-
-    lines.push(`Read ${result.files_read} file(s)`);
-
-    if (result.content) {
-      const contentLines = result.content.split('\n').slice(0, maxLines - lines.length);
-      lines.push(...contentLines);
-
-      if (result.content.split('\n').length > contentLines.length) {
-        lines.push('...');
-      }
-    }
-
-    return lines;
   }
 }

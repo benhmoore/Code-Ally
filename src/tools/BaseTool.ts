@@ -20,7 +20,6 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
 import { TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
-import { TEXT_LIMITS } from '../config/constants.js';
 import { logger } from '../services/Logger.js';
 import { FormManager, FormCancelledError } from '../services/FormManager.js';
 import { createUnifiedDiff } from '../utils/diffUtils.js';
@@ -207,19 +206,11 @@ export abstract class BaseTool {
   readonly persistAgent: boolean = false;
 
   /**
-   * Whether this tool should hide its output in the UI
-   * Set to true for tools where output is not useful to display (e.g., file edits shown via diff)
-   * Default: false
-   */
-  readonly hideOutput: boolean = false;
-
-  /**
    * Whether this tool should always show its full output without truncation
    * Set to true for tools whose output must be displayed completely (e.g., user questions/answers)
    * When true:
    * - Output is shown even when called from delegated agents (ignores hasAgentAncestor)
    * - Output is never truncated regardless of length
-   * IMPORTANT: Cannot be true if hideOutput is true
    * Default: false
    */
   readonly alwaysShowFullOutput: boolean = false;
@@ -292,16 +283,6 @@ export abstract class BaseTool {
 
   constructor(activityStream: ActivityStream) {
     this.activityStream = activityStream;
-  }
-
-  /**
-   * Validate tool configuration. Called by ToolManager during registration.
-   * @throws Error if tool has invalid configuration
-   */
-  validateConfiguration(): void {
-    if (this.hideOutput && this.alwaysShowFullOutput) {
-      throw new Error(`Tool "${this.name}" cannot have both hideOutput and alwaysShowFullOutput set to true`);
-    }
   }
 
   /**
@@ -853,66 +834,6 @@ export abstract class BaseTool {
    */
   getSubtextParameters(): string[] {
     return ['description'];
-  }
-
-  /**
-   * Get a preview of the tool result for display
-   *
-   * This method can be overridden by individual tools to provide
-   * custom preview formatting for their specific result structure.
-   *
-   * @param result - The tool execution result
-   * @param maxLines - Maximum number of lines to return
-   * @returns List of preview lines to display (without indentation)
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    // Skip internal-only results
-    if (result._internal_only) {
-      return [];
-    }
-
-    // Handle error results
-    if (!result.success) {
-      const lines = [`Error: ${result.error}`];
-      if (result.suggestion) {
-        lines.push(`Suggestion: ${result.suggestion}`);
-      }
-      return lines;
-    }
-
-    // Try common content fields. display_content (the user-facing rendering) wins
-    // over content so previews stay consistent with the rest of the display path.
-    if (result.display_content === '') return [];
-    const contentFields = ['display_content', 'content', 'output', 'result', 'data'];
-    for (const field of contentFields) {
-      if (result[field]) {
-        const content = String(result[field]);
-        const lines = content.split('\n').slice(0, maxLines);
-        if (content.split('\n').length > maxLines) {
-          lines.push('...');
-        }
-        return lines;
-      }
-    }
-
-    // Default: show first few fields
-    const entries = Object.entries(result)
-      .filter(([key]) => !['success', 'error'].includes(key))
-      .slice(0, maxLines);
-
-    if (entries.length === 0) {
-      return ['Success'];
-    }
-
-    return entries.map(([key, value]) => {
-      const valueStr =
-        typeof value === 'string'
-          ? value.length > TEXT_LIMITS.TOOL_PARAM_VALUE_MAX
-            ? value.substring(0, TEXT_LIMITS.TOOL_PARAM_VALUE_MAX - TEXT_LIMITS.ELLIPSIS_LENGTH) + '...'
-            : value
-          : JSON.stringify(value);
-      return `${key}: ${valueStr}`;
-    });
   }
 
   /**

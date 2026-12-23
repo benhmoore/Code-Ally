@@ -45,7 +45,6 @@ export abstract class PreparedTextEditTool extends BaseTool {
   readonly name = 'apply-patch';
   abstract readonly description: string;
   readonly capabilities = [ToolCapability.FsRead, ToolCapability.FsWrite] as const;
-  readonly hideOutput = true;
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
@@ -152,12 +151,14 @@ export abstract class PreparedTextEditTool extends BaseTool {
       const single = prepared.length === 1 ? prepared[0] : undefined;
       const response = this.formatSuccessResponse(single ? {
         content: `Updated ${single.absolutePath}`,
+        display_content: `Updated ${displayPath(single.absolutePath)}`,
         file_path: single.absolutePath,
         hunks_applied: single.hunkCount,
         diff: diffs[0],
       } : {
         content: `Updated ${prepared.length} files:\n`
           + prepared.map(edit => `${edit.absolutePath} (${plural(edit.hunkCount, 'hunk')})`).join('\n'),
+        display_content: `Updated ${prepared.map(edit => displayPath(edit.absolutePath)).join(', ')}`,
         diff: this.combinedDiff(prepared, diffs),
       });
       const patchNumbers = published.map(edit => edit.patchNumber).filter(number => number !== null);

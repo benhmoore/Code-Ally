@@ -22,7 +22,7 @@ import type { CommandMetadata, Interaction } from './types.js';
 import type { ModelRequestPreview } from '../../llm/ModelClient.js';
 import { redactSensitiveText } from '../../utils/redaction.js';
 import { tokenCounter } from '../../services/TokenCounter.js';
-import { getOutcomeLabel, getStatusGlyph } from '../../ui/utils/statusUtils.js';
+import { outcomeOf } from '../../ui/transcript/outcome.js';
 import { getToolCallTiming } from '../../utils/toolTiming.js';
 import { plural } from '../../ui/theme/format.js';
 
@@ -571,7 +571,7 @@ export class DebugCommand extends Command {
     // Header
     const timeAgo = this.formatTimeAgo(call.endTime || call.startTime);
     const agentType = call.toolName;
-    const glyph = getStatusGlyph(call.status);
+    const { glyph } = outcomeOf(call);
 
     output += '━'.repeat(80) + '\n';
     output += `AGENT #${callNumber} - ${agentType} (${timeAgo}) ${glyph}\n`;
@@ -600,7 +600,7 @@ export class DebugCommand extends Command {
       }
     }
 
-    output += `Status: ${getOutcomeLabel(call) ?? call.status}\n`;
+    output += `Status: ${outcomeOf(call).word ?? call.status}\n`;
 
     // Context files (if provided)
     if (call.arguments?.context_files && Array.isArray(call.arguments.context_files) && call.arguments.context_files.length > 0) {
@@ -821,7 +821,7 @@ export class DebugCommand extends Command {
     // ISO timestamp is always 24 chars, plus "[" and "] " = 27 chars total
     const indent = ' '.repeat(27);
 
-    const glyph = getStatusGlyph(call.status);
+    const { glyph } = outcomeOf(call);
     const timing = getToolCallTiming(call);
     const duration = call.endTime
       ? `${timing.executionMs}ms execution${timing.preExecutionMs > 0 ? `; ${timing.preExecutionMs}ms pre-execution wait` : ''}`
@@ -844,7 +844,7 @@ export class DebugCommand extends Command {
 
     // Show error if present (full content for debug dump)
     if (call.error) {
-      const detailLabel = getOutcomeLabel(call) ?? 'Error';
+      const detailLabel = outcomeOf(call).word ?? 'Error';
       const errorLines = call.error.split('\n');
       if (errorLines.length === 1) {
         output += `${indent}│ ${detailLabel}: ${call.error}\n`;
@@ -899,7 +899,7 @@ export class DebugCommand extends Command {
 
     // Status
     const statusDisplay =
-      call.status === 'error' ? `error${call.error_type ? ` (${call.error_type})` : ''}` : getOutcomeLabel(call) ?? call.status;
+      call.status === 'error' ? `error${call.error_type ? ` (${call.error_type})` : ''}` : outcomeOf(call).word ?? call.status;
     output += `Status: ${statusDisplay}\n`;
 
     // Duration

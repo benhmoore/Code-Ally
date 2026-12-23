@@ -340,39 +340,4 @@ describe('GrepTool', () => {
       expect(result.matches).toEqual([{ file: testFile1, lines: ['2:  constructor() {}'] }]);
     });
   });
-
-  describe('getResultPreview', () => {
-    it('should show match count', async () => {
-      const result = await grepTool.execute({
-        pattern: 'test',
-        path: tempDir,
-      });
-
-      const preview = grepTool.getResultPreview(result, 3);
-      expect(preview[0]).toContain('Found');
-      expect(preview[0]).toContain('match');
-    });
-
-    it('should show file paths and line numbers', async () => {
-      const result = await grepTool.execute({
-        pattern: 'class',
-        path: tempDir,
-        output_mode: 'content',
-      });
-
-      const preview = grepTool.getResultPreview(result, 5);
-      const hasLineNumbers = preview.some((line) => line.includes(':'));
-      expect(hasLineNumbers).toBe(true);
-    });
-
-    it('should truncate long result lists', async () => {
-      const result = await grepTool.execute({
-        pattern: 'test',
-        path: tempDir,
-      });
-
-      const preview = grepTool.getResultPreview(result, 2);
-      expect(preview.length).toBeLessThanOrEqual(3); // Header + 1 match + ...
-    });
-  });
 });

@@ -1,25 +1,25 @@
-/** One-row progress bar for tool calls the agent requested together. */
+/** One-row progress bar for calls the agent requested together. */
 import React, { useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
 import { AnimationTicker } from '@services/AnimationTicker.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
-import { UI_DELAYS } from '@config/constants.js';
 import { SPINNERS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { getStatusRole } from '../utils/statusUtils.js';
 import { formatDuration } from '../utils/timeUtils.js';
-import { batchCells, type ToolBatch } from '../utils/toolBatch.js';
-import { toolCallLabel } from './ToolCallDisplay.js';
+import { callName, callTarget } from './call.js';
+import { batchCells, type CallBatch } from './groups.js';
+import { outcomeOf } from './outcome.js';
+import { SHOW_TIME_AFTER_MS } from './Row.js';
 
-interface ToolBatchProgressProps {
-  batch: ToolBatch;
+interface BatchProgressProps {
+  batch: CallBatch;
   width: number;
   /** Off for the hidden copy used to measure height. */
   animated?: boolean;
 }
 
-export const ToolBatchProgress: React.FC<ToolBatchProgressProps> = ({ batch, width, animated = true }) => {
+export function BatchProgress({ batch, width, animated = true }: BatchProgressProps) {
   const theme = useTheme();
   const cells = batchCells(batch.calls, width);
   const filled = cells.filter(call => isFinishedToolStatus(call.status)).length;
@@ -41,7 +41,7 @@ export const ToolBatchProgress: React.FC<ToolBatchProgressProps> = ({ batch, wid
   const done = batch.calls.filter(call => isFinishedToolStatus(call.status)).length;
   const current = batch.calls.find(call => call.status === 'executing')
     ?? batch.calls.find(call => !isFinishedToolStatus(call.status));
-  const label = current && toolCallLabel(current);
+  const target = current && callTarget(current);
   // Placed beside the count so a long label cannot truncate it.
   const elapsed = current ? getToolCallTiming(current).executionMs : 0;
 
@@ -51,17 +51,17 @@ export const ToolBatchProgress: React.FC<ToolBatchProgressProps> = ({ batch, wid
         <Text {...theme.accent}>{SPINNERS.arc[frame % SPINNERS.arc.length]} </Text>
         {cells.map((call, index) => {
           if (index < Math.min(shown, filled)) {
-            return <Text key={index} {...theme[getStatusRole(call.status) ?? 'accent']}>━</Text>;
+            return <Text key={index} {...theme[outcomeOf(call).role ?? 'accent']}>━</Text>;
           }
           return index === highlight && index < filled + executing
             ? <Text key={index} {...theme.accent}>─</Text>
-            : <Text key={index} dimColor>─</Text>;
+            : <Text key={index} {...theme.muted}>─</Text>;
         })}
-        <Text dimColor> {done}/{batch.calls.length}</Text>
-        {elapsed > UI_DELAYS.TOOL_DURATION_DISPLAY_THRESHOLD && <Text dimColor> · {formatDuration(elapsed)}</Text>}
-        {label && <Text>  {label.name}</Text>}
-        {label?.detail && <Text dimColor> · {label.detail}</Text>}
+        <Text {...theme.muted}> {done}/{batch.calls.length}</Text>
+        {elapsed >= SHOW_TIME_AFTER_MS && <Text {...theme.muted}> · {formatDuration(elapsed)}</Text>}
+        {current && <Text>  {callName(current)}</Text>}
+        {target && <Text {...theme.muted}> · {target}</Text>}
       </Text>
     </Box>
   );
-};
+}

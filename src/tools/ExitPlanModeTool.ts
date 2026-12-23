@@ -21,7 +21,6 @@ export class ExitPlanModeTool extends BaseTool {
     'Present the plan for user approval. Plan mode ends when the user approves; otherwise it stays on so you can revise the plan.';
   /** Flips an in-process mode flag; touches nothing requiring authorization. */
   readonly capabilities = [] as const;
-  readonly hideOutput = true;
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
@@ -89,6 +88,7 @@ export class ExitPlanModeTool extends BaseTool {
         success: true,
         error: '',
         content: `The user wants changes to the plan:\n\n${response.feedback}`,
+        display_content: `Changes requested: ${response.feedback}`,
         system_reminder:
           'Plan mode is still active. Revise the plan with write-plan based on this feedback, then call exit-plan-mode again.',
       };
@@ -108,12 +108,14 @@ export class ExitPlanModeTool extends BaseTool {
           success: true,
           error: '',
           content: 'Plan approved. Proceed with implementation.',
+          display_content: 'Plan approved',
           system_reminder: 'The user has approved your plan. Proceed with implementation following the plan you wrote.',
         }
       : {
           success: true,
           error: '',
           content: 'Plan approved with context clearing. Proceed with implementation.',
+          display_content: 'Plan approved, and the conversation before it is being summarized',
           system_reminder: 'The user has approved your plan and requested context clearing. Proceed with implementation following the plan you wrote.',
         };
   }

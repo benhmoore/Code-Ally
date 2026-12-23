@@ -15,6 +15,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { getProjectPlansDir } from '../config/paths.js';
 import { logger } from '../services/Logger.js';
+import { displayPath } from '../ui/theme/format.js';
 
 export class WritePlanTool extends BaseTool {
   readonly name = 'write-plan';
@@ -22,7 +23,6 @@ export class WritePlanTool extends BaseTool {
     'Write an implementation plan to a file during plan mode. Creates a markdown file in the project plans directory.';
   // Plans live in Code-Ally's own plans directory, not the user's source tree.
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
-  readonly hideOutput = true;
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
@@ -113,6 +113,7 @@ export class WritePlanTool extends BaseTool {
         success: true,
         error: '',
         content: `Plan written to ${filePath}. Call exit-plan-mode to present it for user approval.`,
+        display_content: `Plan written to ${displayPath(filePath)}`,
       };
     } catch (error) {
       return {

@@ -16,7 +16,6 @@ import { formatError } from '../utils/errorUtils.js';
 import { CircularBuffer } from '../services/BashProcessManager.js';
 import { spawnBashCommand, waitForBashClose, waitForBashSpawn } from '../utils/bashProcess.js';
 import { safeShellEnvironment } from '../utils/shellEnvironment.js';
-import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 const MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_CHUNK_BYTES = 64 * 1024;
@@ -647,32 +646,15 @@ export class BashTool extends BaseTool {
     });
   }
 
-  /**
-   * Format subtext for display in UI
-   * Shows: [command_snippet] - [timeout/background] - [description]
-   */
+  /** What the command is for when the model said so, otherwise the command. */
   formatSubtext(args: Record<string, any>): string | null {
-    const command = args.command as string;
-    const description = args.description as string;
-    const runInBackground = args.run_in_background === true;
-
-    if (!command) {
-      return null;
-    }
-
-    // Lead with the human-readable intent when the model supplied one; fall back
-    // to the command itself (first 40 chars) when it didn't. The exact timeout is
-    // mechanism, not intent — it lives in the verbose args preview, not here.
-    const label = description || truncateAnsiToWidth(command, 40);
-
-    // Background is a mode the user should see; the timeout it would override isn't.
-    return runInBackground ? `${label} · background` : label;
+    return args.command ? args.description || args.command : null;
   }
 
   /**
    * Get parameters shown in subtext
-   * BashTool surfaces the description (or command) and background mode in subtext;
-   * timeout is intentionally left out so it still appears in the verbose args preview.
+   * The row also says that a command runs in the background. The timeout is left out,
+   * so it still appears in the verbose args preview.
    */
   getSubtextParameters(): string[] {
     return ['command', 'run_in_background', 'description'];
@@ -709,44 +691,5 @@ export class BashTool extends BaseTool {
     if (combined) return combined;
 
     return super.getPersistableOutput(result);
-  }
-
-  /**
-   * Custom result preview for bash tool
-   */
-  getResultPreview(result: ToolResult, maxLines: number = 3): string[] {
-    if (!result.success) {
-      return super.getResultPreview(result, maxLines);
-    }
-
-    const lines: string[] = [];
-
-    // Show return code
-    const returnCode = result.return_code ?? -1;
-    const status = returnCode === 0 ? '✓' : '✗';
-    lines.push(`${status} Exit code: ${returnCode}`);
-
-    // Show first few lines of stdout
-    const output = result.content || '';
-    if (output) {
-      const outputLines = output.split('\n').slice(0, maxLines - 1);
-      lines.push(...outputLines);
-
-      if (output.split('\n').length > maxLines - 1) {
-        lines.push('...');
-      }
-    }
-
-    // Show stderr if present and no stdout (warnings/info on success)
-    if (!output && result.stderr) {
-      const stderrLines = result.stderr.split('\n').slice(0, maxLines - 1);
-      lines.push(...stderrLines);
-
-      if (result.stderr.split('\n').length > maxLines - 1) {
-        lines.push('...');
-      }
-    }
-
-    return lines;
   }
 }
