@@ -1,8 +1,10 @@
 /** Go through the pages of a surface as data: what they say and where their rows lead, not how they look. */
 import { afterEach, vi } from 'vitest';
-import type { Page, PageSource, Row, OpenRequest } from '../../page.js';
+import { joined } from '@utils/format.js';
+import type { Page, PageSource, OpenRequest } from '../../page.js';
 import { enter, moveTo, toggle } from '../../formState.js';
 import { PageStack } from '../../pageStack.js';
+import { rowsInView } from '../../rows.js';
 
 const open: Array<() => void> = [];
 afterEach(() => open.splice(0).forEach(close => close()));
@@ -30,11 +32,12 @@ export function walk(...sources: readonly PageSource[]) {
     if (!shown) throw new Error(failure);
     return shown;
   };
-  const rows = async (): Promise<readonly Row[]> => {
-    const shown = await page();
-    return shown.kind === 'form' ? [] : shown.rows ?? [];
+  /** What someone sees of them: items and actions, and the facts of each as one text. */
+  const rows = async () => {
+    const { every, actions } = rowsInView(await page(), '');
+    return [...every, ...actions].map(item => ({ ...item, meta: typeof item.meta === 'object' ? joined(...item.meta) : item.meta }));
   };
-  const row = async (id: string): Promise<Row> => {
+  const row = async (id: string) => {
     const all = await rows();
     const found = all.find(item => item.id === id);
     if (!found) throw new Error(`No row "${id}" among ${all.map(item => item.id).join(', ')}`);

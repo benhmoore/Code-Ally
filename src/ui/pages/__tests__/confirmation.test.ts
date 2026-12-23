@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { page } from '../page.js';
 import { confirm, confirmationPage } from '../confirmation.js';
-import { selectedRow } from '../rows.js';
+import { rowsInView } from '../rows.js';
 import { walk } from './helpers/walk.js';
 
 const confirmation = () => ({
@@ -19,7 +19,7 @@ it('puts Cancel first, selects it, and repeats the verb on the row that acts', (
     ['Cancel', false, 'cancel'],
     ['Delete', true, 'delete'],
   ]);
-  expect(selectedRow(rows, asked.kind === 'list' ? asked.selected : undefined)?.id).toBe('cancel');
+  expect(rowsInView(asked, '').selected?.id).toBe('cancel');
 });
 
 it('keeps the choices in view under something longer to read', () => {

@@ -1,19 +1,21 @@
 /** Where models run: the saved endpoints. Each part of one is changed on its own. */
 import { parseEndpoint } from '@config/endpoint.js';
-import { connections, settings, validName, type Connection, type ModelRole } from '@config/modelConnections.js';
+import { settingName } from '@config/metadata.js';
+import { connections, settings, validName, whyNot, type Connection, type ModelRole } from '@config/modelConnections.js';
 import { getModelProvider, MODEL_PROVIDERS, type ModelProvider } from '@config/providers.js';
-import { currentTarget, saveConnection } from '@services/ModelConnections.js';
+import { currentTarget, moveQuestion, saveConnection } from '@services/ModelConnections.js';
+import { identityChangeBlock } from '@services/modelIdentity.js';
 import { discoverConnection, problemOf } from '@services/modelCatalog.js';
 import { confirm } from '../pages/confirmation.js';
 import { textOf } from '../pages/formState.js';
 import { page, type Next, type PageSource, type Row, type TextField } from '../pages/page.js';
 import { question, type SurfaceContext } from './context.js';
-import { Endpoints, keyField, live, statusOf, validateEndpoint } from './endpoints.js';
+import { Endpoints, keyField, keyStatus, live, PROVIDER_QUESTION, statusOf, validateEndpoint } from './endpoints.js';
 import { modelsPage } from './model.js';
 import { joined } from '@utils/format.js';
 
 /** What a role does that has no model of its own. */
-const FOLLOWS = 'uses the primary model';
+export const FOLLOWS = 'uses the primary model';
 
 type Context = Pick<SurfaceContext, 'registry'>;
 
@@ -33,21 +35,25 @@ function connectionsList(endpoints: Endpoints): PageSource {
   return live(endpoints, 'model connections', () => ({
     kind: 'list',
     title: 'Model connections',
-    rows: [
-      ...connections(endpoints.config).map((entry, index): Row => ({
-        id: `connection:${entry.name}`,
-        label: entry.name,
-        meta: joined(index === 0 && 'primary', getModelProvider(entry.provider).label, entry.disabled ? 'disabled' : statusOf(endpoints.results.get(entry.name))),
-        detail: entry.endpoint,
-        open: { verb: 'open', page: connectionPage(endpoints, entry.name) },
-      })),
-      { id: 'add', label: 'Add a connection…', open: { verb: 'add', page: addPage(endpoints) } },
+    rows: connections(endpoints.config).map((entry, index): Row => ({
+      id: `connection:${entry.name}`,
+      label: entry.name,
+      meta: [index === 0 && 'primary', entry.disabled ? 'disabled' : statusOf(endpoints.results.get(entry.name)), getModelProvider(entry.provider).label],
+      detail: entry.endpoint,
+      open: { verb: 'open', page: connectionPage(endpoints, entry.name) },
+    })),
+    actions: [
+      { id: 'add', label: 'Add a connection…', unavailable: overridden(endpoints), open: { verb: 'add', page: addPage(endpoints) } },
       { id: 'ally', label: 'Primary model and backups', meta: currentTarget(endpoints.config, 'ally')?.model ?? 'not set', open: modelsOf('ally') },
       { id: 'service', label: 'Background model and backups', meta: endpoints.config.service_model ?? FOLLOWS, open: modelsOf('service') },
       { id: 'vision', label: 'Vision model', meta: settings(endpoints.config).vision?.model ?? FOLLOWS, open: modelsOf('vision') },
     ],
   }));
 }
+
+/** Settings that a launch replaced are not the saved ones, so they cannot be changed from here. */
+const overridden = ({ registry }: Endpoints): string | undefined =>
+  registry.getRequired('config_manager').hasConnectionOverrides() ? 'set for this launch only' : undefined;
 
 /** Save a connection and ask it again what it has. Without `next` it is removed. */
 async function save(endpoints: Endpoints, original: string | undefined, next?: Connection): Promise<string> {
@@ -58,7 +64,7 @@ async function save(endpoints: Endpoints, original: string | undefined, next?: C
 }
 
 const nameField = (endpoints: Endpoints, original?: string): Omit<TextField, 'kind' | 'id' | 'label'> => ({
-  placeholder: 'workstation',
+  example: 'workstation',
   initial: original,
   validate: name => validName(name.trim()) && !connections(endpoints.config).some(item => item.name !== original && item.name === name.trim())
     ? undefined : 'Use a new name of letters, numbers, dots, underscores or hyphens',
@@ -67,7 +73,13 @@ const nameField = (endpoints: Endpoints, original?: string): Omit<TextField, 'ki
 const providerRows = (current: ModelProvider | undefined, open: (provider: ModelProvider) => Pick<Row, 'open' | 'run'>): Row[] =>
   MODEL_PROVIDERS.map(({ value, label, endpoint }) => ({ id: value, label, detail: endpoint, current: value === current, ...open(value) }));
 
-function connectionPage(endpoints: Endpoints, initialName: string): PageSource {
+/** The page of the primary connection, at the part of it that a setting is about. */
+export function primaryConnectionPage({ registry }: Context, part: 'provider' | 'endpoint' | 'key'): PageSource {
+  const endpoints = new Endpoints(registry);
+  return connectionPage(endpoints, settings(endpoints.config).primary, part);
+}
+
+function connectionPage(endpoints: Endpoints, initialName: string, selected?: string): PageSource {
   // The page stays with its connection when that gets another name.
   let name = initialName;
   return live(endpoints, `"${initialName}"`, () => {
@@ -77,58 +89,63 @@ function connectionPage(endpoints: Endpoints, initialName: string): PageSource {
     const change = async (changes: Partial<Connection>, steps = 1): Promise<Next> =>
       ({ to: 'back', steps, notice: await save(endpoints, name, { ...entry, ...changes }) });
     /** A key belongs to where it was entered for, so it does not follow the connection elsewhere. */
-    const move = async (changes: Partial<Connection>, what: string): Promise<Next> => key
-      ? { to: 'page', page: confirm({
-        question: `Change the ${what} of "${name}"?`,
-        effect: `Its saved API key is deleted, because it is for the ${what} it has now.`,
-        verb: 'Change',
-        run: () => change({ ...changes, api_key: null }, 2),
-      }) }
-      : change(changes);
+    const move = async (changes: Partial<Connection>): Promise<Next> => {
+      const block = name === settings(endpoints.config).primary && identityChangeBlock(endpoints.registry, changes);
+      if (block) throw new Error(block);
+      const question = moveQuestion(entry, changes);
+      return question
+        ? { to: 'page', page: confirm({ ...question, run: () => change({ ...changes, api_key: null }, 2) }) }
+        : change(changes);
+    };
+    const locked = overridden(endpoints);
+    const stays = locked ?? whyNot(endpoints.config, name, 'move');
+    const needed = locked ?? whyNot(endpoints.config, name, 'remove');
     const browse = (role: ModelRole, label: string): Row =>
       ({ id: role, label, open: { verb: 'browse', page: modelsPage({ endpoints, role, only: name, done: 'root' }) } });
     return {
       kind: 'list',
       title: name,
       meta: entry.disabled ? 'disabled' : statusOf(endpoints.results.get(name)),
-      rows: [
+      selected,
+      rows: [],
+      actions: [
         ...(entry.disabled ? [] : [
           browse('ally', 'Choose the primary model here'),
           browse('service', 'Choose the background model here'),
           browse('vision', 'Choose the vision model here'),
           testRow(endpoints, entry),
         ]),
-        { id: 'name', label: 'Name', meta: name, open: { verb: 'edit', page: question('Name', nameField(endpoints, name), { label: 'save', run: async next => {
+        { id: 'name', label: 'Name', meta: name, unavailable: locked, open: { verb: 'edit', page: question('Name', nameField(endpoints, name), { label: 'save', run: async next => {
           const saved = await change({ name: next });
           name = next;
           return saved;
         } }) } },
-        { id: 'provider', label: 'Provider', meta: getModelProvider(entry.provider).label, open: { verb: 'change', page: page('providers', () => ({
-          kind: 'list', title: `Provider of ${name}`, selected: entry.provider,
+        { id: 'provider', label: settingName('provider'), meta: getModelProvider(entry.provider).label, unavailable: stays, open: { verb: 'change', page: page('providers', () => ({
+          kind: 'list', title: `Provider of ${name}`, text: PROVIDER_QUESTION,
           rows: providerRows(entry.provider, provider => ({ run: { label: 'save', run: async () => provider === entry.provider
             ? { to: 'back' }
             : move({
               provider,
               // An address nobody chose follows the provider.
               ...(entry.endpoint === getModelProvider(entry.provider).endpoint && { endpoint: getModelProvider(provider).endpoint }),
-            }, 'provider') } })),
+            }) } })),
         })) } },
-        { id: 'endpoint', label: 'Base URL', meta: entry.endpoint, open: { verb: 'edit', page: question(
-          'Base URL', { initial: entry.endpoint, validate: validateEndpoint }, { label: 'save', run: async text => {
+        { id: 'endpoint', label: settingName('endpoint'), meta: entry.endpoint, unavailable: stays, open: { verb: 'edit', page: question(
+          settingName('endpoint'), { initial: entry.endpoint, validate: validateEndpoint }, { label: 'save', run: async text => {
             const endpoint = parseEndpoint(text)!;
-            return endpoint === entry.endpoint ? { to: 'back' } : move({ endpoint }, 'address');
+            return endpoint === entry.endpoint ? { to: 'back' } : move({ endpoint });
           } }) } },
-        { id: 'key', label: 'API key', meta: key ? 'set' : 'none', open: { verb: key ? 'replace' : 'enter', page: question(
-          'API key', { secret: true, hint: key ? 'It replaces the saved key' : undefined },
+        { id: 'key', label: settingName('api_key'), meta: keyStatus(entry), unavailable: locked, open: { verb: key ? 'replace' : 'set', page: question(
+          settingName('api_key'), { secret: true, hint: key ? 'It replaces the saved key' : undefined },
           { label: 'save', run: text => change({ api_key: text }) }) } },
-        ...(key ? [{ id: 'forget', label: 'Remove the API key…', danger: true, open: { verb: 'review', page: confirm({
+        ...(key ? [{ id: 'forget', label: 'Remove the API key…', danger: true, unavailable: locked, open: { verb: 'review', page: confirm({
           question: `Remove the API key of "${name}"?`, effect: 'It is deleted from your profile.', verb: 'Remove',
           run: () => change({ api_key: null }),
         }) } }] : []),
-        { id: 'toggle', label: entry.disabled ? 'Enable' : 'Disable', detail: entry.disabled ? undefined : 'It is also taken off the lists of backups.',
+        { id: 'toggle', label: entry.disabled ? 'Enable' : 'Disable', unavailable: needed, detail: entry.disabled ? undefined : 'It is also taken off the lists of backups.',
           run: { label: entry.disabled ? 'enable' : 'disable', run: async () =>
             ({ to: 'stay', notice: await save(endpoints, name, { ...entry, disabled: !entry.disabled }) }) } },
-        { id: 'remove', label: 'Remove…', danger: true, open: { verb: 'review', page: confirm({
+        { id: 'remove', label: 'Remove…', danger: true, unavailable: needed, open: { verb: 'review', page: confirm({
           question: `Remove connection "${name}"?`,
           effect: 'Its address and key are deleted from your profile.',
           verb: 'Remove',
@@ -152,7 +169,7 @@ const testRow = (endpoints: Endpoints, entry: Connection): Row => ({
 const addPage = (endpoints: Endpoints): PageSource => page('providers', () => ({
   kind: 'list',
   title: 'Add a connection',
-  text: 'What does the server speak?',
+  text: PROVIDER_QUESTION,
   rows: providerRows(undefined, provider => ({ open: { verb: 'choose', page: detailsPage(endpoints, provider) } })),
 }));
 
@@ -167,8 +184,7 @@ const detailsPage = (endpoints: Endpoints, provider: ModelProvider): PageSource 
     layout: 'stack',
     fields: [
       { kind: 'text', id: 'name', label: 'Name', ...nameField(endpoints) },
-      // The address of a hosted service is known. Every local server has its own.
-      { kind: 'text', id: 'endpoint', label: 'Base URL', placeholder: endpoint, initial: endpoint.startsWith('https:') ? endpoint : undefined, validate: validateEndpoint },
+      { kind: 'text', id: 'endpoint', label: settingName('endpoint'), initial: endpoint, validate: validateEndpoint },
       keyField(provider),
     ],
     submit: { label: 'add', abortable: true, progress: 'Connecting', run: async (values, signal) => {

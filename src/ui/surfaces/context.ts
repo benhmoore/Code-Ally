@@ -9,7 +9,7 @@ import type { ActivityEventType } from '@shared/index.js';
 import type { AppActions } from '../contexts/AppContext.js';
 import { confirm } from '../pages/confirmation.js';
 import { textOf } from '../pages/formState.js';
-import { page, type Next, type PageSource, type TextField, type Verb } from '../pages/page.js';
+import { page, type FormPage, type Next, type PageSource, type TextField, type Verb } from '../pages/page.js';
 
 export interface SurfaceContext {
   registry: ServiceRegistry;
@@ -40,16 +40,19 @@ export async function runCommand(
   return result.kind === 'confirm' ? { to: 'page', page: confirm(confirmationOf(result, run, to)) } : nextFrom(result, to);
 }
 
-/** One question with a typed answer. */
+/** One question with a typed answer. The title says what to enter, unless a label does. */
 export const question = (
-  title: string,
-  field: Omit<TextField, 'kind' | 'id' | 'label'>,
+  heading: string | Pick<FormPage, 'title' | 'meta'>,
+  field: Omit<TextField, 'kind' | 'id' | 'label'> & Partial<Pick<TextField, 'label'>>,
   submit: Verb<string>,
-): PageSource => page(title, () => ({
-  kind: 'form', title, layout: 'stack',
-  fields: [{ kind: 'text', id: 'value', label: title, ...field }],
-  submit: { ...submit, run: (values, signal) => submit.run(textOf(values, 'value'), signal) },
-}));
+): PageSource => {
+  const head = typeof heading === 'string' ? { title: heading } : heading;
+  return page(head.title, () => ({
+    kind: 'form', ...head, layout: 'stack',
+    fields: [{ kind: 'text', id: 'value', label: head.title, ...field }],
+    submit: { ...submit, run: (values, signal) => submit.run(textOf(values, 'value'), signal) },
+  }));
+};
 
 /** Read the page again when one of these happens. */
 export const onActivity = (registry: ServiceRegistry, ...types: ActivityEventType[]) => (changed: () => void): (() => void) => {

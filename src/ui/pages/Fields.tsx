@@ -8,6 +8,7 @@ import { SelectionIndicator } from '../components/SelectionIndicator.js';
 import { edit } from '../prompt/editor.js';
 import { ErrorText, ERROR_GUTTER } from '../components/ErrorText.js';
 import { TextInput } from '../prompt/TextInput.js';
+import { typedText } from '../prompt/typedText.js';
 import { useSurfaceFocus, useSurfaceRows } from '../contexts/SurfaceViewportContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { footerHints, hint, type Hint } from '../keys/KeyHints.js';
@@ -16,7 +17,7 @@ import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { selectorText } from '../utils/formatters.js';
 import {
-  answerTo, enter, focusBy, moveTo, onCustom, optionCount, toggle, type FieldDraft, type FormDraft,
+  answerTo, enter, focusBy, focusOn, moveTo, onCustom, optionCount, toggle, typeInto, type FieldDraft, type FormDraft,
 } from './formState.js';
 import type { ChoiceField, Field, FormPage, TextField } from './page.js';
 import { joined } from '@utils/format.js';
@@ -72,7 +73,7 @@ export interface FieldsProps extends Form {
 export function Fields({ fields, layout, title, draft, scope, active, onChange, onEnter }: FieldsProps) {
   const field = fields[draft.focus];
   // A text field is further in, so it takes the keys it can use first.
-  useKeys(scope, action => {
+  useKeys(scope, (action, press) => {
     if (!field) return false;
     const choice = field.kind === 'choice' ? field : undefined;
     const go = (option: number) => onChange(now => moveTo(now, choice!, option));
@@ -104,8 +105,12 @@ export function Fields({ fields, layout, title, draft, scope, active, onChange, 
       case 'select':
         onEnter();
         return true;
-      default:
-        return false;
+      default: {
+        const text = typedText(press);
+        if (!choice?.custom || !text.trim()) return false;
+        onChange(now => typeInto(now, choice, text));
+        return true;
+      }
     }
   }, active);
 
@@ -114,7 +119,7 @@ export function Fields({ fields, layout, title, draft, scope, active, onChange, 
   const press = (item: Field, option: number) => {
     if (item.kind !== 'choice') return;
     onChange(now => {
-      const there = moveTo({ ...now, focus: fields.indexOf(item) }, item, option);
+      const there = moveTo(focusOn(fields, now, fields.indexOf(item)), item, option);
       return item.many ? toggle(there, item) : there;
     });
     // The row that takes text waits for it.
@@ -124,7 +129,8 @@ export function Fields({ fields, layout, title, draft, scope, active, onChange, 
     <Box flexDirection="column">
       <KeyScope>
         {shown.map((item, index) => (
-          <Box key={item.id} marginTop={index > 0 ? 1 : 0} flexDirection="column">
+          <Clickable key={item.id} marginTop={index > 0 ? 1 : 0} flexDirection="column"
+            onPress={active && item !== field ? () => onChange(now => focusOn(fields, now, fields.indexOf(item))) : undefined}>
             <FieldView
               field={item}
               draft={draft.fields[item.id]!}
@@ -135,7 +141,7 @@ export function Fields({ fields, layout, title, draft, scope, active, onChange, 
               onEnter={onEnter}
               onPress={option => press(item, option)}
             />
-          </Box>
+          </Clickable>
         ))}
       </KeyScope>
     </Box>
@@ -185,7 +191,7 @@ function TextValue({ field, draft, active, onChange, onEnter }: FieldViewProps<T
       mask={field.secret ? GLYPHS.bullet : undefined}
       multiline={field.multiline}
       maxVisibleRows={TEXT_ROWS}
-      placeholder={field.placeholder ?? ''}
+      placeholder={field.example && `e.g. ${field.example}`}
       onChange={onChange}
       onSubmit={onEnter}
     />

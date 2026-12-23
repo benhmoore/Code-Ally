@@ -29,8 +29,14 @@ export type SurfaceRequest =
   | { kind: 'diagnostics' }
   | { kind: 'help' };
 
+/** Things with what there is to say about each, below a heading. */
+export interface ReportSection {
+  title: string;
+  rows: readonly { label: string; value: string }[];
+}
+
 /** `text` is shown as it is written; `markdown` is formatted. */
-export type ReportBody = { text: string } | { markdown: string } | { diffs: readonly FileDiff[] };
+export type ReportBody = { text: string } | { markdown: string } | { sections: readonly ReportSection[] } | { diffs: readonly FileDiff[] };
 
 /** What someone reads before something that is hard to reverse or leaves the machine. */
 export interface Question {

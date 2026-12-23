@@ -52,7 +52,7 @@ async function loadSessionData(
     additionalDirectories.clear();
     for (const path of sessionData.additional_directories ?? []) {
       const result = await additionalDirectories.addDirectory(path);
-      if (!result.success) throw new Error(`Failed to restore directory '${path}': ${result.message}`);
+      if (!result.success) throw new Error(`Failed to restore directory "${path}": ${result.message}`);
     }
   }
 
@@ -119,7 +119,7 @@ function captureSessionRollback(agent: Agent, actions: AppActions): (resume?: Se
       manager.clear();
       for (const path of directories) {
         const result = await manager.addDirectory(path);
-        if (!result.success) throw new Error(`Failed to restore directory '${path}': ${result.message}`);
+        if (!result.success) throw new Error(`Failed to restore directory "${path}": ${result.message}`);
       }
     }
     actions.resetTranscriptView();

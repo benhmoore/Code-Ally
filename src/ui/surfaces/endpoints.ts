@@ -1,11 +1,14 @@
 /** What the saved endpoints answer, for as long as a surface is open. */
 import { ENDPOINT_RULE, parseEndpoint } from '@config/endpoint.js';
+import { formatConfigValue, settingName } from '@config/metadata.js';
 import { requireConnection, type Connection, type Target } from '@config/modelConnections.js';
 import type { ModelProvider } from '@config/providers.js';
 import { offeredEfforts } from '@llm/ProviderAdapter.js';
 import { discoverConnection, enabledConnections, problemOf, type Discovery } from '@services/modelCatalog.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import type { Page, PageSource, TextField } from '../pages/page.js';
+import { doubtfulModelQuestion } from '@agent/commands/ModelCommand.js';
+import { confirm } from '../pages/confirmation.js';
+import type { Next, Page, PageSource, TextField } from '../pages/page.js';
 import { plural } from '@utils/format.js';
 
 const effortKey = ({ connection, model }: Target) => JSON.stringify([connection, model]);
@@ -85,6 +88,16 @@ export class Endpoints {
 /** Finding out what a model can do takes as long as loading it. */
 export const CHECKING_MODEL = 'Checking the model';
 
+/** Go on with a model, after asking about it where it may not do. `asked` is whether that question is still open. */
+export async function orAsk(model: string, doubt: string | undefined, signal: AbortSignal, go: (signal: AbortSignal, asked: boolean) => Promise<Next>): Promise<Next> {
+  return doubt
+    ? { to: 'page', page: confirm({ ...doubtfulModelQuestion(model, doubt), abortable: true, progress: CHECKING_MODEL, run: signal => go(signal, true) }) }
+    : go(signal, false);
+}
+
+/** Asked wherever a server is added, above the kinds there are. */
+export const PROVIDER_QUESTION = 'Which kind of server runs your models?';
+
 /** In a few words, for beside a name. */
 export function statusOf(result?: Discovery): string {
   if (!result) return 'checking…';
@@ -113,9 +126,13 @@ export async function reach(entry: Connection, signal: AbortSignal): Promise<Dis
 export const validateEndpoint = (text: string): string | undefined =>
   parseEndpoint(text) === undefined ? ENDPOINT_RULE : undefined;
 
+/** Whether a server gets a key, and from where. */
+export const keyStatus = ({ provider, api_key }: Pick<Connection, 'provider' | 'api_key'>): string =>
+  !api_key && provider === 'anthropic' ? 'from ANTHROPIC_API_KEY' : formatConfigValue('api_key', api_key);
+
 /** The key of an endpoint is never shown, so an empty field has to say what it means. */
 export const keyField = (provider: ModelProvider, saved = false): TextField => ({
-  kind: 'text', id: 'key', label: 'API key', secret: true, optional: true,
+  kind: 'text', id: 'key', label: settingName('api_key'), secret: true, optional: true,
   hint: saved ? 'Leave empty to keep the saved key. A new address needs its own.'
     : provider === 'anthropic' ? 'Leave empty to use ANTHROPIC_API_KEY'
     : 'Leave empty if the server needs none',

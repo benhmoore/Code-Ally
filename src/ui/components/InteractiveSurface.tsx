@@ -9,7 +9,8 @@
  */
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
-import { SEPARATOR } from '@utils/format.js';
+import { joined, SEPARATOR } from '@utils/format.js';
+import { visibleLength } from '@utils/terminalText.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { SurfaceViewportContext } from '../contexts/SurfaceViewportContext.js';
 import { fitHints, hint, KeyHints, type Hint } from '../keys/KeyHints.js';
@@ -17,7 +18,8 @@ import { RULE } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { KeyScope, useKeyObserver, useKeys, useKeyScope } from '../keys/KeyRouter.js';
+import { KeyScope, useKeyObserver, useKeys, useKeyScope, useWheel } from '../keys/KeyRouter.js';
+import { selectorText } from '../utils/formatters.js';
 import { surfaceFrame } from '../utils/layout.js';
 import { anchorAt, rowOf, topIn, type ScrollAnchor } from '../utils/scrollAnchor.js';
 
@@ -54,6 +56,14 @@ interface Layout {
   tracked: boolean;
 }
 
+/** The title and what is beside it, on one row or on as many as there is room for. */
+function titleRows(text: string, meta: string | undefined, width: number, rows: number): { title: string; meta?: string }[] {
+  const title = text.replace(/\s+/g, ' ').trim();
+  if (rows === 1 || visibleLength(joined(title, meta)) <= width) return [{ title, meta }];
+  const [first = '', second] = selectorText(title, width, rows).split('\n');
+  return [{ title: first }, { title: second ?? '', meta }].filter(row => row.title || row.meta);
+}
+
 const heightOf = (node: DOMElement | null): number => node ? measureElement(node).height : 0;
 
 export function InteractiveSurface({ title, tone, meta, head, heading, children, choices, status, hints, dimmed }: InteractiveSurfaceProps) {
@@ -63,6 +73,7 @@ export function InteractiveSurface({ title, tone, meta, head, heading, children,
   const terminalRows = useTerminalRows();
   const rows = Math.max(4, terminalRows - 2);
   const frame = surfaceFrame(terminalRows);
+  const heads = titleRows(title, meta, columns, frame.divider ? 2 : 1);
   const above = useRef<DOMElement>(null);
   const below = useRef<DOMElement>(null);
   const body = useRef<DOMElement>(null);
@@ -71,7 +82,7 @@ export function InteractiveSurface({ title, tone, meta, head, heading, children,
   const anchor = useRef<ScrollAnchor | undefined>(undefined);
   // The frame is known, so most surfaces are right without a second pass.
   const [layout, setLayout] = useState<Layout>(() => {
-    const free = frame.rows(choices !== undefined);
+    const free = Math.max(1, frame.rows(choices !== undefined) - heads.length + 1);
     return { free, height: free, content: free, offset: 0, tracked: false };
   });
 
@@ -107,6 +118,14 @@ export function InteractiveSurface({ title, tone, meta, head, heading, children,
   useKeyObserver(() => { if (tracked) anchor.current = undefined; });
   // The arrows belong to whatever there is to move in.
   const arrows = !tracked && choices === undefined;
+  const scrollTo = (target: number) => {
+    // Everything fits, so there is nothing here for it to do.
+    if (!scrolls) return false;
+    anchor.current = anchorAt(body.current!, Math.max(0, Math.min(content - height, target)));
+    update();
+    return true;
+  };
+  useWheel(by => scrollTo(offset + by));
   useKeys(scope, action => {
     const target = action === 'pageUp' ? offset - height
       : action === 'pageDown' ? offset + height
@@ -115,11 +134,7 @@ export function InteractiveSurface({ title, tone, meta, head, heading, children,
       : arrows && action === 'up' ? offset - 1
       : arrows && action === 'down' ? offset + 1
       : undefined;
-    // Everything fits, so the keys are free to scroll the conversation.
-    if (target === undefined || !scrolls) return false;
-    anchor.current = anchorAt(body.current!, Math.max(0, Math.min(content - height, target)));
-    update();
-    return true;
+    return target !== undefined && scrollTo(target);
   });
   const position = `${offset + 1}–${Math.min(content, offset + height)} of ${content}`;
   const scrollHints = fitHints([
@@ -134,10 +149,12 @@ export function InteractiveSurface({ title, tone, meta, head, heading, children,
     <Box flexDirection="column" paddingX={1} flexShrink={0}>
       <Box ref={above} flexDirection="column" flexShrink={0}>
         {frame.divider && <Text {...theme.muted}>{RULE.repeat(columns)}</Text>}
-        <Text wrap="truncate-end">
-          <Text {...(tone && theme[tone])} bold>{title}</Text>
-          {meta && <Text {...theme.muted}>{SEPARATOR}{meta}</Text>}
-        </Text>
+        {heads.map(({ title, meta }, index) => (
+          <Text key={index} wrap="truncate-end">
+            <Text {...(tone && theme[tone])} bold>{title}</Text>
+            {meta && <Text {...theme.muted}>{title && SEPARATOR}{meta}</Text>}
+          </Text>
+        ))}
         {head}
         {content > 0 && <Box flexDirection="column" marginTop={frame.gap}>{heading?.(offset > 0)}</Box>}
       </Box>

@@ -1,14 +1,15 @@
 import { configCommand } from '@agent/commands/ConfigCommand.js';
-import { configurationCategories, settingDetails } from '@config/configPresentation.js';
+import { configurationCategories, settingDescription, settingFacts } from '@config/configPresentation.js';
 import { DEFAULT_CONFIG, getConfigType, validateConfigValue } from '@config/defaults.js';
-import { CONFIG_CHOICES, CONFIG_DESCRIPTIONS, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
+import { CONFIG_CHOICES, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
 import { readSearchConfiguration } from '@services/SearchConfiguration.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { Config } from '@shared/index.js';
 import { nested, page, type Next, type PageSource, type Row } from '../pages/page.js';
 import { plural } from '@utils/format.js';
-import { connectionsPage, modelPage } from './connections.js';
+import { connectionsPage, FOLLOWS, modelPage, primaryConnectionPage } from './connections.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
+import { keyStatus } from './endpoints.js';
 import { setupPage } from './setup.js';
 
 const categories = configurationCategories();
@@ -22,24 +23,24 @@ async function currentSettings(registry: ServiceRegistry): Promise<{ config: Con
   return { config: { ...manager.getConfig(), ...search }, searchAvailable: !!search };
 }
 
-const goTo = (id: string, label: string, surface: PageSource): Row => ({ id, label, open: { verb: 'open', page: nested(surface) } });
+const goTo = (id: string, label: string, surface: PageSource, meta?: Row['meta']): Row => ({ id, label, meta, open: { verb: 'open', page: nested(surface) } });
 
 export const configPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('settings', async () => {
-  const { config } = await currentSettings(registry);
-  const changed = changedKeys(config);
+  const settings = await currentSettings(registry);
+  const changed = changedKeys(settings.config);
   return {
     kind: 'list',
     title: 'Settings',
-    rows: [
-      ...Object.entries(categories).map(([name, keys]): Row => ({
-        id: name, label: name, meta: plural(keys.length, 'setting'),
-        // Shown for the row in use, and what the filter finds a setting by.
-        detail: keys.map(settingName).join(', '),
-        open: { verb: 'open', page: settingsPage(registry, name, () => keys) },
-      })),
+    rows: Object.entries(categories).map(([name, keys]): Row => ({
+      id: name, label: name, meta: plural(keys.length, 'setting'), detail: keys.map(settingName).join(', '),
+      open: { verb: 'open', page: settingsPage(registry, name, () => keys) },
+    })),
+    // Whoever types is after a setting, wherever it is kept.
+    search: Object.entries(categories).flatMap(([name, keys]) => keys.map(key => settingRow(registry, settings, key, name))),
+    actions: [
       { id: 'changed', label: 'Changed settings', meta: String(changed.length), open: { verb: 'open', page: settingsPage(registry, 'Changed settings', changedKeys) } },
-      goTo('connections', 'Model connections', connectionsPage({ registry })),
-      goTo('setup', 'Setup', setupPage({ registry })),
+      goTo('connections', settingName('model_connections'), connectionsPage({ registry })),
+      goTo('setup', 'Set up a model server', setupPage({ registry })),
       { id: 'reset', label: 'Reset all settings…', danger: true, unavailable: changed.length ? undefined : 'nothing has changed',
         run: { label: 'review', run: () => runCommand(registry, configCommand, 'reset', {}, 'root') } },
     ],
@@ -49,22 +50,36 @@ export const configPage = ({ registry }: Pick<SurfaceContext, 'registry'>): Page
 const changedKeys = (config: Config): (keyof Config)[] => Object.values(categories).flat()
   .filter(key => JSON.stringify(config[key]) !== JSON.stringify(DEFAULT_CONFIG[key]));
 
+type CurrentSettings = Awaited<ReturnType<typeof currentSettings>>;
+
+/** What a setting is and where it is changed: on the page of the thing it belongs to, if there is one. */
+function settingRow(registry: ServiceRegistry, { config, searchAvailable }: CurrentSettings, key: keyof Config, category?: string): Row {
+  const label = settingName(key);
+  const meta = [formatConfigValue(key, config[key]), category];
+  switch (key) {
+    case 'provider':
+    case 'endpoint': return goTo(key, label, primaryConnectionPage({ registry }, key), meta);
+    case 'api_key': return goTo(key, label, primaryConnectionPage({ registry }, 'key'), [keyStatus({ provider: config.provider ?? 'ollama', api_key: config.api_key ?? null }), category]);
+    case 'model': return goTo(key, label, modelPage({ registry }, 'ally'), meta);
+    case 'service_model': return goTo(key, label, modelPage({ registry }, 'service'), [config.service_model ?? FOLLOWS, category]);
+    case 'model_efforts': return goTo(key, label, modelPage({ registry }, 'ally'), category);
+    case 'model_connections': return goTo(key, label, connectionsPage({ registry }), category);
+    default: return {
+      id: key, label, meta, detail: settingDescription(key),
+      unavailable: key.startsWith('search_') && !searchAvailable ? 'cannot be read' : undefined,
+      open: { verb: 'change', page: settingPage(registry, key) },
+    };
+  }
+}
+
 const settingsPage = (registry: ServiceRegistry, title: string, keysOf: (config: Config) => (keyof Config)[]): PageSource =>
   page('settings', async () => {
-    const { config, searchAvailable } = await currentSettings(registry);
+    const settings = await currentSettings(registry);
     return {
       kind: 'list',
       title,
       empty: 'Every setting has its default value.',
-      rows: keysOf(config).map((key): Row => {
-        if (key === 'model_connections') return goTo(key, 'Model connections', connectionsPage({ registry }));
-        if (key === 'model_efforts') return goTo(key, 'Reasoning effort by model', modelPage({ registry }, 'ally'));
-        return {
-          id: key, label: settingName(key), meta: formatConfigValue(key, config[key]), detail: CONFIG_DESCRIPTIONS[key] ?? key,
-          unavailable: key.startsWith('search_') && !searchAvailable ? 'cannot be read' : undefined,
-          open: { verb: 'change', page: settingPage(registry, key) },
-        };
-      }),
+      rows: keysOf(settings.config).map(key => settingRow(registry, settings, key)),
     };
   });
 
@@ -85,7 +100,8 @@ function fromTyped(key: keyof Config, text: string): unknown {
 const settingPage = (registry: ServiceRegistry, key: keyof Config): PageSource => page('setting', async () => {
   const { config } = await currentSettings(registry);
   const secret = SECRET_CONFIG_KEYS.has(key);
-  const choices = CONFIG_CHOICES[key] ?? (typeof DEFAULT_CONFIG[key] === 'boolean' ? ['true', 'false'] : []);
+  const boolean = getConfigType(key) === 'boolean';
+  const choices = CONFIG_CHOICES[key] ?? (boolean ? ['true', 'false'] : []);
   const save = async (value: string, to: 'stay' | 'back'): Promise<Next> => {
     try {
       return await runCommand(registry, configCommand, 'set', { 'setting=value': `${key}=${value}` }, to);
@@ -94,26 +110,29 @@ const settingPage = (registry: ServiceRegistry, key: keyof Config): PageSource =
       throw secret ? new Error('The key was not saved. Check it and try again.') : error;
     }
   };
-  const rows: Row[] = choices.map(value => ({
-    id: value, label: value, current: value === String(config[key]), run: { label: 'save', run: () => save(value, 'stay') },
-  }));
-  if (key === 'model' || key === 'service_model') {
-    rows.push(goTo('choose', 'Choose a model', modelPage({ registry }, key === 'model' ? 'ally' : 'service')));
-  } else if (!choices.length) {
-    rows.push({ id: 'edit', label: secret ? 'Enter a new key' : 'Change the value', open: { verb: 'edit', page: question(settingName(key), {
-      secret,
-      initial: secret ? undefined : asTyped(config[key]),
-      // Without a value there is only a word for that, which is nothing to edit.
-      placeholder: secret ? undefined : formatConfigValue(key, config[key]).replace(/[()]/g, ''),
-      hint: secret && config[key] ? 'It replaces the saved key' : undefined,
-      validate: text => {
-        const { valid, error } = validateConfigValue(key, fromTyped(key, text.trim()));
-        return valid ? undefined : error;
-      },
-    }, { label: 'save', run: value => save(JSON.stringify(fromTyped(key, value)), 'back') }) } });
-  }
-  rows.push({ id: 'reset', label: 'Reset to the default…', danger: true,
+  const facts = settingFacts(config, key);
+  const actions: Row[] = [];
+  if (!choices.length) actions.push({ id: 'edit', label: secret ? 'Enter a new key' : 'Change the value', open: { verb: 'edit', page: question(settingName(key), {
+    secret,
+    initial: secret ? undefined : asTyped(config[key]),
+    hint: secret ? config[key] ? 'It replaces the saved key' : undefined : facts.find(({ label }) => label === 'Accepted')?.value,
+    validate: text => {
+      const { valid, error } = validateConfigValue(key, fromTyped(key, text.trim()));
+      return valid ? undefined : error;
+    },
+  }, { label: 'save', run: value => save(JSON.stringify(fromTyped(key, value)), 'back') }) } });
+  actions.push({ id: 'reset', label: 'Reset to the default…', danger: true,
     unavailable: JSON.stringify(config[key]) === JSON.stringify(DEFAULT_CONFIG[key]) ? 'it is the default' : undefined,
     run: { label: 'review', run: () => runCommand(registry, configCommand, 'reset', { setting: key }, 'back') } });
-  return { kind: 'report', title: settingName(key), meta: key, body: { text: settingDetails(config, key) }, rows };
+  return {
+    kind: 'list',
+    title: settingName(key),
+    text: settingDescription(key),
+    facts: [...facts, { label: 'Command', value: `/config set ${key}=<value>` }],
+    rows: choices.map(value => ({
+      id: value, label: formatConfigValue(key, boolean ? value === 'true' : value), current: value === String(config[key]),
+      run: { label: 'save', run: () => save(value, 'stay') },
+    })),
+    actions,
+  };
 });

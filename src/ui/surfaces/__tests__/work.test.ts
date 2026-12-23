@@ -126,7 +126,7 @@ describe('schedules', () => {
     const context = contextOf({ scheduled_task_manager: { listCurrentProject } });
     expect(await walk(schedulesPage(context)).problem()).toBe('Storage offline');
     const at = walk(schedulesPage(context));
-    expect(await at.page()).toMatchObject({ text: 'No scheduled tasks in this project.' });
+    expect(await at.page()).toMatchObject({ empty: 'No scheduled tasks in this project.', rows: [] });
     expect(await at.ids()).toEqual(['status', 'install', 'uninstall']);
   });
 });

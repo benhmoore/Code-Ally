@@ -8,6 +8,10 @@ import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { ConversationView } from '../ConversationView.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
 import { Prompt } from './helpers/prompt.js';
+import { KeyScope } from '../../keys/KeyRouter.js';
+import { page } from '../../pages/page.js';
+import { PageView } from '../../pages/PageView.js';
+import type { TerminalInputStream } from '../../../utils/terminalInput.js';
 import type { Message } from '../../../types/index.js';
 import type { CompletionProvider } from '../../../services/CompletionProvider.js';
 
@@ -162,5 +166,34 @@ describe('bottom interaction layout', () => {
     await settle();
     expect(frame()).not.toContain('Find match');
     expect(frame()).toContain('ordinary-79');
+  });
+
+  it('gives the wheel to what is under it: the list that is open, or the conversation above', async () => {
+    let turn!: (event: { kind: 'wheel'; wheel: 'up' | 'down'; row: number; column: number }) => void;
+    const mouseInput = { onMouse: (listener: typeof turn) => { turn = listener; return () => {}; } } as unknown as TerminalInputStream;
+    const messages: Message[] = Array.from({ length: 100 }, (_, i) =>
+      ({ role: 'user', content: 'ENTRY-' + String(i).padStart(3, '0'), id: String(i), timestamp: i + 1 }));
+    const rows = Array.from({ length: 40 }, (_, at) => ({ id: String(at), label: `Row ${at}` }));
+    const { stdout } = mount(<TerminalContext.Provider value={deriveWidths(80, 24)}>
+      <BottomAlignedLayout historyKey={0} mouseInput={mouseInput} footer={
+        <Box height={12} flexDirection="column"><KeyScope scope="surface">
+          <PageView sources={[page('rows', () => ({ kind: 'list', title: 'Rows', rows }))]} close={() => {}} open={() => {}} notify={() => {}} report={() => {}}/>
+        </KeyScope></Box>
+      }>
+        <ConversationView messages={messages} transcriptViewKey={0} config={{ model: 'test' }}/>
+      </BottomAlignedLayout>
+    </TerminalContext.Provider>);
+    const frame = () => strip(stdout.frames.findLast(value => strip(value).trim().length > 0) ?? '');
+    await settle();
+    expect(frame()).toContain('Rows · 1 of 40');
+    expect(frame()).toContain('ENTRY-099');
+    turn({ kind: 'wheel', wheel: 'down', row: 20, column: 5 });
+    await settle();
+    expect(frame()).toContain('Rows · 4 of 40');
+    expect(frame()).toContain('ENTRY-099');
+    turn({ kind: 'wheel', wheel: 'up', row: 2, column: 5 });
+    await settle();
+    expect(frame()).toContain('Rows · 4 of 40');
+    expect(frame()).not.toContain('ENTRY-099');
   });
 });

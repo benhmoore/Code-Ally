@@ -3,13 +3,6 @@ import { PermissionChoice } from '@agent/TrustManager.js';
 import type { PermissionDecision } from '@shared/index.js';
 import { joined } from '@utils/format.js';
 
-export const permissionModeLabel = (mode: PermissionMode): string =>
-  ({
-    manual: 'Manual',
-    auto: 'Auto',
-    'allow-all': 'Allow-all',
-  })[mode];
-
 /** `agent` is the delegate that is asking, when it is not Ally itself. */
 export const permissionChoiceLabel = (choice: PermissionChoice, delegated = false): string =>
   ({

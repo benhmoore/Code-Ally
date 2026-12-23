@@ -10,21 +10,19 @@ export const skillsPage = ({ registry }: SurfaceContext): PageSource => page('sk
   return {
     kind: 'list',
     title: 'Skills',
-    text: skills.length ? undefined : 'No skills found.',
-    rows: [
-      ...skills.map(({ name, source, description }) => ({
-        id: `skill:${name}`, label: name, meta: source, detail: description,
-        open: { verb: 'read', page: page('skill', async () => {
-          const skill = await manager.getSkill(name);
-          if (!skill) throw new Error(`"${name}" no longer exists`);
-          return {
-            kind: 'report', title: skill.name, meta: skill.source,
-            facts: [{ label: 'Folder', value: displayPath(skill.directory) }],
-            body: { markdown: `${skill.description}\n\n${skill.instructions}` },
-          };
-        }) },
-      })),
-      { id: 'reload', label: 'Reload from disk', run: { label: 'reload', run: () => runCommand(registry, skillCommand, 'reload') } },
-    ],
+    empty: 'No skills found.',
+    rows: skills.map(({ name, source, description }) => ({
+      id: `skill:${name}`, label: name, meta: source, detail: description,
+      open: { verb: 'read', page: page('skill', async () => {
+        const skill = await manager.getSkill(name);
+        if (!skill) throw new Error(`"${name}" no longer exists`);
+        return {
+          kind: 'report', title: skill.name, meta: skill.source,
+          facts: [{ label: 'Folder', value: displayPath(skill.directory) }],
+          body: { markdown: `${skill.description}\n\n${skill.instructions}` },
+        };
+      }) },
+    })),
+    actions: [{ id: 'reload', label: 'Reload from disk', run: { label: 'reload', run: () => runCommand(registry, skillCommand, 'reload') } }],
   };
 });

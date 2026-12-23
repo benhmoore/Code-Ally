@@ -45,7 +45,7 @@ it('starts from what is known, and shows the file before it creates it', async (
 it('needs a name', async () => {
   const at = start();
   await at.type('  ');
-  expect((await at.draft())?.fields.name?.error).toBe('Enter a value to continue');
+  expect((await at.draft())?.fields.name?.error).toBe('Enter the project name');
   expect((await at.draft())?.focus).toBe(0);
 });
 

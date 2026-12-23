@@ -1,6 +1,6 @@
 /** Which model does a kind of work, on which endpoint, and what takes over when it does not answer. */
-import { doubtfulModelQuestion } from '@agent/commands/ModelCommand.js';
 import { MODEL_DEFAULT_EFFORT } from '@config/constants.js';
+import { settingName } from '@config/metadata.js';
 import {
   connections, modelEffort, route, type Connection, type ModelRole, type Target,
 } from '@config/modelConnections.js';
@@ -8,12 +8,12 @@ import { providerPinsConversation } from '@config/providers.js';
 import { effortLabel } from '@config/reasoningEffort.js';
 import { choose, currentTarget, followPrimary, setEffort, setVision } from '@services/ModelConnections.js';
 import { doubtAbout, enabledConnections, groupModels, problemOf } from '@services/modelCatalog.js';
-import { confirm } from '../pages/confirmation.js';
 import type { Next, PageSource, Row, Verb } from '../pages/page.js';
-import { fileSize, plural, joined } from '@utils/format.js';
+import { fileSize, plural } from '@utils/format.js';
 import { question } from './context.js';
-import { CHECKING_MODEL, live, statusOf, type Endpoints } from './endpoints.js';
+import { CHECKING_MODEL, live, orAsk, statusOf, type Endpoints } from './endpoints.js';
 
+export const MODEL_EXAMPLE = 'qwen3-coder:30b';
 const ROLE_NAMES: Record<ModelRole, string> = { ally: 'Primary model', service: 'Background model', vision: 'Vision model' };
 
 /** What is being chosen, and where a choice leads. */
@@ -37,12 +37,10 @@ async function pick(choice: Choice, target: Target, backups: Target[], signal: A
   const now = currentTarget(endpoints.config, role);
   const same = now?.model === target.model && now.connection === target.connection;
   const doubt = same ? undefined : doubtAbout(await endpoints.resultOf(target.connection, signal), target.model);
-  return doubt
-    ? { to: 'page', page: confirm({ ...doubtfulModelQuestion(target.model, doubt), abortable: true, progress: CHECKING_MODEL, run: signal => adopt(choice, target, backups, signal, true) }) }
-    : adopt(choice, target, backups, signal);
+  return orAsk(target.model, doubt, signal, (stop, asked) => adopt(choice, target, backups, stop, asked));
 }
 
-async function adopt({ endpoints, role, done }: Choice, target: Target, backups: Target[], signal: AbortSignal, replace = false): Promise<Next> {
+async function adopt({ endpoints, role, done }: Choice, target: Target, backups: Target[], signal: AbortSignal, replace: boolean): Promise<Next> {
   const save = async (effort: string | undefined, stop: AbortSignal): Promise<Next> => {
     const { confirmation, message } = await choose(endpoints.registry, role, target, backups, effort, stop);
     return confirmation ? { to: done, notice: confirmation } : { to: done, remark: message };
@@ -108,37 +106,37 @@ export function modelsPage({ only, more = [], ...choice }: ModelsPageOptions): P
       const size = sizeOf(model);
       return modelRow({
         id: `model:${model}`, label: model, current,
-        meta: joined(
+        meta: [
           enabled.length > 1 && !only && (current ? `on ${inUse.connection}` : names.join(', ')),
           current && backups.length > 0 && `then ${backups.map(({ name }) => name).join(', ')}`,
-          size && fileSize(size)
-        ) || undefined,
+          size && fileSize(size),
+        ],
       }, model, names);
     });
-    rows.push({ id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
-      'Model name', { placeholder: 'model-name' }, { ...USE, run: async (model, signal) => {
+    const actions: Row[] = [{ id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
+      'Model name', { example: MODEL_EXAMPLE }, { ...USE, run: async (model, signal) => {
         const on = asked.map(({ name }) => name);
         return enabled.length === 1 && role !== 'vision'
           ? pick(choice, { connection: on[0]!, model }, [], signal)
           : { to: 'page', page: whereToRunPage(choice, model, on) };
-      } }) } });
-    if (failed.length) rows.push({ id: 'retry', label: failed.length > 1 ? 'Try the servers again' : 'Try the server again',
+      } }) } }];
+    if (failed.length) actions.push({ id: 'retry', label: failed.length > 1 ? 'Try the servers again' : 'Try the server again',
       run: { label: 'retry', abortable: true, run: async (_, signal) => {
         await Promise.all(failed.map(({ entry }) => endpoints.check(entry, signal)));
         return { to: 'stay' };
       } } });
     if (!only) {
       const efforts = target && endpoints.knownEfforts(target);
-      if (target && efforts?.length) rows.push({
+      if (target && efforts?.length) actions.push({
         id: 'effort', label: 'Reasoning effort', meta: effortLabel(modelEffort(config, target) ?? MODEL_DEFAULT_EFFORT),
         open: { verb: 'change', page: effortPage(endpoints, target, efforts,
           { label: 'use', run: async effort => ({ to: 'back', notice: await setEffort(registry, role, effort) }) }) },
       });
-      if (role === 'vision' && target) rows.push({ id: 'native', label: 'Use the primary model for images',
+      if (role === 'vision' && target) actions.push({ id: 'native', label: 'Use the primary model for images',
         run: { label: 'use', run: async () => ({ to: done, notice: await setVision(registry) }) } });
-      if (role === 'service' && config.service_model) rows.push({ id: 'follow', label: 'Follow the primary model and its backups',
+      if (role === 'service' && config.service_model) actions.push({ id: 'follow', label: 'Follow the primary model and its backups',
         run: { label: 'use', run: async () => ({ to: done, notice: await followPrimary(registry) }) } });
-      rows.push(...more);
+      actions.push(...more);
     }
 
     const silent = answers.length > 0 && !waiting.length && !failed.length && !groupModels(offered).length;
@@ -152,6 +150,7 @@ export function modelsPage({ only, more = [], ...choice }: ModelsPageOptions): P
         : answers.some(({ supported }) => supported) ? 'The server has no models.' : 'The server does not list its models.',
       selected: inUse && `model:${inUse.model}`,
       rows,
+      actions,
     };
   });
   return { ...read, load: async signal => {
@@ -218,17 +217,19 @@ function backupsPage(choice: Choice, target: Target, initial: Target[]): PageSou
   const modelOnPage = (connection: Connection): PageSource => live(endpoints, 'models', () => ({
     kind: 'list',
     title: `Same model on ${connection.name}`,
-    facts: [{ label: 'URL', value: connection.endpoint }],
+    facts: [{ label: settingName('endpoint'), value: connection.endpoint }],
     selected: `model:${target.model}`,
-    rows: [
-      ...(endpoints.results.get(connection.name)?.models ?? []).map(({ name }): Row => ({
-        id: `model:${name}`, label: name, meta: name === target.model ? 'same name' : undefined,
-        run: { label: 'add', run: async () => change([...backups, { connection: connection.name, model: name }], 1, 'save') },
-      })),
-      { id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
-        `Model name on ${connection.name}`, { placeholder: target.model },
-        { label: 'add', run: async model => change([...backups, { connection: connection.name, model }], 2, 'save') }) } },
-    ],
+    rows: (endpoints.results.get(connection.name)?.models ?? []).map(({ name }): Row => ({
+      id: `model:${name}`, label: name, meta: name === target.model ? 'same name' : undefined,
+      run: { label: 'add', run: async () => change([...backups, { connection: connection.name, model: name }], 1, 'save') },
+    })),
+    actions: [{ id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
+      `Model name on ${connection.name}`, { initial: target.model },
+      { ...USE, label: 'add', run: async (model, signal) => {
+        const doubt = doubtAbout(await endpoints.resultOf(connection.name, signal), model);
+        return orAsk(model, doubt, signal, async (_, asked) =>
+          change([...backups, { connection: connection.name, model }], asked ? 3 : 2, 'save'));
+      } }) } }],
   }));
   return live(endpoints, 'backups', () => {
     const free = enabledConnections(endpoints.config).filter(({ name, provider }) =>
@@ -247,8 +248,8 @@ function backupsPage(choice: Choice, target: Target, initial: Target[]): PageSou
           id: `add:${entry.name}`, label: `Add ${entry.name}…`, meta: statusOf(endpoints.results.get(entry.name)), detail: entry.endpoint,
           open: { verb: 'add', page: modelOnPage(entry) },
         })),
-        targetRow(choice, { id: 'save', label: backups.length ? 'Save this order' : `Use on ${target.connection} only` }, target, backups),
       ],
+      actions: [targetRow(choice, { id: 'save', label: backups.length ? 'Save this order' : `Use on ${target.connection} only` }, target, backups)],
     };
   });
 }

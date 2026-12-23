@@ -5,10 +5,10 @@
 import { formatError } from '@utils/errorUtils.js';
 import type { Notify } from '../shell/notices.js';
 import { confirm } from './confirmation.js';
-import { focusBy, isChanged, proceed, startForm, valuesOf, type FormDraft } from './formState.js';
+import { isChanged, proceed, startForm, stepBack, typeInto, valuesOf, type FormDraft } from './formState.js';
 import { page, type FormPage, type Next, type Page, type PageSource, type Row, type Verb, type OpenRequest } from './page.js';
 import type { Question } from '@shared/surface.js';
-import { filterRows, selectedRow } from './rows.js';
+import { rowsInView } from './rows.js';
 
 /** Reading that finishes sooner is not worth a message. */
 const SLOW_MS = 150;
@@ -34,6 +34,8 @@ interface Level {
   slow?: boolean;
   selected?: string;
   filter: string;
+  /** What was typed before the page was there. */
+  typedAhead: string;
 }
 
 interface Work {
@@ -63,7 +65,10 @@ export interface PageState {
 
 /** When the selected row is gone, the one that took its place. */
 function keptSelection(before: Page | undefined, after: Page | undefined, selected: string | undefined): string | undefined {
-  const [old, now] = [before, after].map(page => page && page.kind !== 'form' ? page.rows ?? [] : []);
+  const [old, now] = [before, after].map(page => {
+    const { every, actions } = rowsInView(page, '');
+    return [...every, ...actions];
+  });
   const at = old!.findIndex(row => row.id === selected);
   if (at < 0 || now!.some(row => row.id === selected)) return selected;
   const remains = (row: Row) => now!.some(({ id }) => id === row.id);
@@ -119,12 +124,18 @@ export class PageStack {
 
   filter(text: string): void {
     const { page: shown, filter, selected } = this.top;
-    const rows = shown?.kind === 'list' ? shown.rows : [];
     // The first match, until all rows are back: then the one that was found.
-    this.top.selected = text ? undefined : selectedRow(filterRows(rows, filter), selected)?.id;
+    this.top.selected = text ? undefined : rowsInView(shown, filter, selected).selected?.id;
     this.top.filter = text;
     this.problem = undefined;
     this.changed();
+  }
+
+  /** Keep what is typed while the page in front is still to come. */
+  typeAhead(change: (text: string) => string): boolean {
+    if (!this.arriving) return false;
+    this.top.typedAhead = change(this.top.typedAhead);
+    return true;
   }
 
   /** Change what is entered in the form in front. */
@@ -167,7 +178,7 @@ export class PageStack {
     // It finishes on its own, and `perform` reports it.
     this.work = undefined;
     if (this.top.filter) return this.filter('');
-    const step = this.stepBefore(this.top);
+    const step = this.stepBefore();
     if (step) return this.write(() => step);
     const question = this.levels.length === 1 ? this.leaving() : undefined;
     if (question) return this.push(confirm({ ...question, run: async () => ({ to: 'close' }) }), 'leave');
@@ -180,15 +191,19 @@ export class PageStack {
     if (asked) return asked;
     const unsaved = [...this.drafts.values()].find(({ form, draft }) => isChanged(form.fields, draft));
     return unsaved && {
-      question: 'Discard what you entered?', effect: `“${unsaved.form.title}” is not saved.`, verb: 'Discard',
+      question: 'Discard what you entered?', effect: `"${unsaved.form.title}" is not saved.`, verb: 'Discard',
     };
   }
 
-  /** The form one step earlier, where it shows one step at a time. */
-  private stepBefore(level: Level): FormDraft | undefined {
-    const { page: form } = level;
-    const draft = this.draftOf(level);
-    return form?.kind === 'form' && form.layout === 'steps' && draft?.focus ? focusBy(form.fields, draft, -1) : undefined;
+  /** The form one step earlier, if it has one. */
+  private stepBefore(): FormDraft | undefined {
+    const { page: form } = this.top;
+    return form?.kind === 'form' ? stepBack(form, this.draftOf(this.top)!) : undefined;
+  }
+
+  /** The page in front has not been read yet. */
+  private get arriving(): boolean {
+    return this.top.loading !== undefined && !this.top.page && !this.top.failure;
   }
 
   private draftOf({ path, page: form }: Level): FormDraft | undefined {
@@ -209,7 +224,7 @@ export class PageStack {
   }
 
   private add(source: PageSource, path: string): Level {
-    const level: Level = { id: this.nextId++, path, source, filter: '' };
+    const level: Level = { id: this.nextId++, path, source, filter: '', typedAhead: '' };
     this.levels.push(level);
     return level;
   }
@@ -265,6 +280,7 @@ export class PageStack {
       if (level.loading !== controller || controller.signal.aborted) return;
       const selected = keptSelection(level.page, result.page, level.selected);
       Object.assign(level, { page: undefined, failure: undefined, loading: undefined, slow: false, selected }, result);
+      this.useTyped(level);
       this.changed();
     };
     const failed = (error: unknown) => settle({ failure: formatError(error) });
@@ -280,6 +296,17 @@ export class PageStack {
     } catch (error) {
       failed(error);
     }
+  }
+
+  /** Give what was typed ahead to the filter or the first field, where a moment later it would have gone. */
+  private useTyped(level: Level): void {
+    const { page: shown, typedAhead: text } = level;
+    if (!shown || !text.trim()) return;
+    level.typedAhead = '';
+    if (shown.kind === 'form') {
+      const draft = this.draftOf(level)!;
+      this.drafts.set(level.path, { form: shown, draft: typeInto(draft, shown.fields[draft.focus]!, text) });
+    } else if (rowsInView(shown, '').filterable) level.filter = text.trimStart();
   }
 
   private fail(message: string): void {
@@ -316,7 +343,7 @@ export class PageStack {
     }
     if (this.work === work) {
       this.work = undefined;
-      return this.follow(next, verb.label);
+      return this.follow(next, verb.label, label);
     }
     // The page it started on is gone, so there is only the result to report.
     const result = next.to === 'report' ? next.markdown : next.remark;
@@ -326,7 +353,8 @@ export class PageStack {
     if (!this.closed) this.retry();
   }
 
-  private follow(next: Next, step: string): void {
+  /** `step` tells the way there from others, and `label` is what was chosen. */
+  private follow(next: Next, step: string, label: string): void {
     if (next.notice) this.host.notify(next.notice);
     if (next.remark) this.host.report(next.remark);
     switch (next.to) {
@@ -349,10 +377,10 @@ export class PageStack {
         }
         return this.push(next.page, step);
       case 'report': {
-        const { markdown, replace } = next;
+        const { markdown, title = label.replace(/…$/, ''), replace } = next;
         return this.follow({
-          to: 'page', replace, page: page('result', () => ({ kind: 'report', title: 'Result', body: { markdown } })),
-        }, step);
+          to: 'page', replace, page: page('result', () => ({ kind: 'report', title, body: { markdown } })),
+        }, step, label);
       }
     }
   }
@@ -361,11 +389,11 @@ export class PageStack {
   private describe(): PageState {
     const top = this.top;
     const before = this.levels.at(-2);
-    const arriving = top.loading !== undefined && !top.page && !top.failure;
+    const { arriving } = this;
     const shown = arriving && !top.slow && before?.page ? before : top;
     return {
       id: shown.id,
-      first: this.levels.length === 1 && !this.stepBefore(top),
+      first: this.levels.length === 1 && !this.stepBefore(),
       subject: shown.source.subject,
       page: shown.page,
       selected: shown.selected,

@@ -9,8 +9,10 @@ import React from 'react';
 import { Box } from 'ink';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
+import { agentFleetLabels } from '../components/AgentFleetView.js';
 import { PermissionPrompt } from '../components/PermissionPrompt.js';
 import { PlanApprovalPrompt } from '../components/PlanApprovalPrompt.js';
+import type { BackgroundAgentInfo } from '../hooks/useBackgroundAgents.js';
 import { KeyScope, useKeys } from '../keys/KeyRouter.js';
 import type { DialogController } from './DialogController.js';
 import { FormRequest } from './FormRequest.js';
@@ -18,6 +20,7 @@ import type { AgentRequest } from './requestInbox.js';
 import { useArmed } from './useArmed.js';
 
 interface RequestViewProps {
+  agents?: BackgroundAgentInfo[];
   modelClient?: ModelClient;
   permissionMode?: PermissionMode;
   requestedPermissionMode?: PermissionMode;
@@ -68,7 +71,13 @@ export function DialogHost({ dialogs, status, notice, surface, children, ...view
   );
 }
 
-function RequestView({ item, dialogs, front, armed, modelClient, ...permission }: RequestViewProps & {
+/** Named as in the list of agents, so that it can be found there. */
+function askerOf(agentId: string | undefined, agents: BackgroundAgentInfo[]): string {
+  const at = agents.findIndex(({ subAgent }) => subAgent.getInstanceId() === agentId);
+  return agentFleetLabels(agents)[at] ?? 'Another agent';
+}
+
+function RequestView({ item, dialogs, front, armed, agents = [], modelClient, ...permission }: RequestViewProps & {
   item: AgentRequest;
   dialogs: DialogController;
   front: boolean;
@@ -78,6 +87,7 @@ function RequestView({ item, dialogs, front, armed, modelClient, ...permission }
   switch (item.kind) {
     case 'permission':
       return <PermissionPrompt {...shared} {...permission} request={item.request} modelClient={modelClient} visible={front}
+        asker={item.request.delegated ? askerOf(item.request.agentId, agents) : undefined}
         onAnswer={(choice, instruction) => dialogs.answer(item, { choice, instruction })}/>;
     case 'plan':
       return <PlanApprovalPrompt {...shared} request={item.request} onAnswer={answer => dialogs.answer(item, answer)}/>;

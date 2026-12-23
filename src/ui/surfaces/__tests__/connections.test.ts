@@ -99,6 +99,19 @@ describe('changing a connection', () => {
     expect(await at.title()).toBe('second');
   });
 
+  it('says why a connection in use can be neither removed nor disabled', async () => {
+    const at = await open();
+    expect((await at.row('remove')).unavailable).toBeUndefined();
+    await manager.setValues({ model_connections: { ...two, vision: { connection: 'second', model: 'eyes' } } });
+    const seeing = walk(connectionsPage({ registry }));
+    await seeing.choose('connection:second');
+    for (const id of ['remove', 'toggle', 'endpoint', 'provider']) expect((await seeing.row(id)).unavailable, id).toBe('runs the vision model');
+    const primary = walk(connectionsPage({ registry }));
+    await primary.choose('connection:local');
+    for (const id of ['remove', 'toggle']) expect((await primary.row(id)).unavailable, id).toBe('runs the primary model');
+    expect((await primary.row('endpoint')).unavailable).toBeUndefined();
+  });
+
   it('never shows a key, and deletes it only when it is asked to', async () => {
     const at = await open('kept-key');
     expect(JSON.stringify(await at.page())).not.toContain('kept-key');
@@ -227,6 +240,18 @@ describe('the models of a single endpoint', () => {
     await at.choose('retry');
     expect(await at.ids()).toContain('model:back-again');
     expect(await at.ids()).not.toContain('retry');
+  });
+
+  it('are asked about as a backup too when they are not listed', async () => {
+    answer(() => ({ data: [{ id: 'shared', capabilities: ['tools'] }] }));
+    await manager.setValues({ provider: 'openai-compat', model: 'shared', model_connections: two });
+    const at = walk(modelPage({ registry }, 'ally'));
+    await vi.waitFor(async () => expect(await at.ids()).toContain('model:shared'));
+    await at.choose('model:shared', 'backups:local', 'add:second', 'manual');
+    await at.type('mistyped');
+    expect(await at.title()).toBe('Use "mistyped" anyway?');
+    await at.choose('confirm');
+    expect(await at.row('backup:second')).toMatchObject({ meta: 'mistyped' });
   });
 
   it('can be one that is not listed, which is asked about once', async () => {

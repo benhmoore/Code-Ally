@@ -3,7 +3,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Box, Text } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
 import type { Config } from '@shared/index.js';
-import { wrapAnsiText } from '@utils/terminalText.js';
+import { visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 import { DiffList, diffSettings } from '../components/DiffDisplay.js';
 import { ErrorText, ERROR_GUTTER } from '../components/ErrorText.js';
 import { InteractiveSurface } from '../components/InteractiveSurface.js';
@@ -14,16 +14,17 @@ import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { footerHints, type Hint } from '../keys/KeyHints.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { GLYPHS } from '../theme/glyphs.js';
+import { typedText } from '../prompt/typedText.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { selectorText } from '../utils/formatters.js';
 import { surfaceFrame } from '../utils/layout.js';
 import { Fields, formHints, stepOf } from './Fields.js';
-import type { Page, PageSource, Row } from './page.js';
-import type { ReportBody } from '@shared/surface.js';
+import type { ListPage, Page, PageSource } from './page.js';
+import type { ReportBody, ReportSection } from '@shared/surface.js';
 import { PageStack, type PageHost, type PageState } from './pageStack.js';
-import { filterRows, selectedRow } from './rows.js';
-import { FILTER_FROM, SelectList, type SelectListProps } from './SelectList.js';
+import { FILTER_FROM, rowsInView, type RowsInView } from './rows.js';
+import { SelectList, type SelectListProps } from './SelectList.js';
 import { joined } from '@utils/format.js';
 
 const clean = (text: string) => stripVTControlCharacters(text);
@@ -43,10 +44,11 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   const width = Math.max(10, useContentWidth() - 2);
   const { page } = state;
 
-  useKeys('surface', action => {
+  useKeys('surface', (action, press) => {
     if (action === 'back') stack.back();
     else if (action === 'retry' && state.failure !== undefined) stack.retry();
-    else return false;
+    else if (action === 'erase') return stack.typeAhead(text => Array.from(text).slice(0, -1).join(''));
+    else return stack.typeAhead(text => text + typedText(press));
     return true;
   });
 
@@ -55,17 +57,11 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   }
 
   const shown: Page = page ?? unreadable(state);
-  const rows = shown.kind === 'form' ? [] : shown.rows ?? [];
-  const filterable = shown.kind === 'list' && (rows.length >= FILTER_FROM || state.filter !== '');
-  const visible = filterable ? filterRows(rows, state.filter) : rows;
-  const selected = selectedRow(visible, state.selected, state.filter ? undefined : 'selected' in shown ? shown.selected : undefined);
-  const place = filterable && selected ? `${visible.indexOf(selected) + 1} of ${visible.length}` : undefined;
+  const view = rowsInView(shown, state.filter, state.selected);
   const step = shown.kind === 'form' && state.draft ? stepOf(shown, state.draft) : undefined;
-  const meta = joined(shown.meta && clean(shown.meta), step ?? place);
+  const meta = joined(shown.meta && clean(shown.meta), step ?? placeIn(view, state.filter));
   const list: Omit<SelectListProps, 'height'> = {
-    rows: visible,
-    every: rows,
-    selected,
+    view,
     busy: state.waiting !== undefined,
     onSelect: id => stack.select(id),
     onActivate: row => stack.activate(row),
@@ -74,20 +70,18 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   return (
     <InteractiveSurface
       key={state.id}
-      title={selectorText(clean(shown.title), width)}
+      title={clean(shown.title)}
       tone={state.failure === undefined ? undefined : 'danger'}
       meta={meta}
       head={<Preamble page={shown} width={width}/>}
       heading={shown.kind === 'report' && shown.heading ? () => <Text bold wrap="truncate-end">{shown.heading}</Text> : undefined}
-      choices={shown.kind === 'report' && rows.length > 0
-        ? <SelectList {...list} paged={false} height={Math.min(rows.length + 2, Math.max(2, Math.floor(terminalRows / 3)))}/>
+      choices={shown.kind === 'report' && view.items.length > 0
+        ? <SelectList {...list} paged={false} height={Math.min(view.items.length + 2, Math.max(2, Math.floor(terminalRows / 3)))}/>
         : undefined}
       status={<Progress state={state} width={width}/>}
-      hints={footer(state, shown, selected, visible)}
+      hints={footer(state, shown, view)}
     >
-      {shown.kind === 'list' ? rows.length
-        ? <FittedList {...list} filter={filterable ? state.filter : undefined} onFilter={text => stack.filter(text)}/>
-        : <Text>{prose(shown.empty, width)}</Text>
+      {shown.kind === 'list' ? <List {...list} filter={state.filter} onFilter={text => stack.filter(text)} empty={shown.empty} width={width}/>
         : shown.kind === 'form' ? state.draft && (
           <Fields {...shown} draft={state.draft} scope="surface" active={!state.waiting}
             onChange={change => stack.write(change)} onEnter={() => stack.submit()}/>
@@ -108,7 +102,29 @@ function unreadable({ subject, failure }: PageState): Page {
   };
 }
 
-const FittedList = (props: Omit<SelectListProps, 'height'>) => <SelectList {...props} height={useSurfaceRows() ?? 1}/>;
+/** Which row of how many, once there are too many to see that. */
+function placeIn({ items, selected }: RowsInView, filter: string): string | undefined {
+  if (!filter && items.length < FILTER_FROM) return undefined;
+  const at = selected ? items.indexOf(selected) : -1;
+  return at < 0 ? String(items.length) : `${at + 1} of ${items.length}`;
+}
+
+/** All the rows of the body, below what there is to say when there is nothing in it. */
+function List({ empty, width, ...list }: Omit<SelectListProps, 'height'> & Pick<ListPage, 'empty'> & { width: number }) {
+  const rows = useSurfaceRows() ?? 1;
+  const { gap } = surfaceFrame(useTerminalRows());
+  const { every, actions } = list.view;
+  const note = !every.length && !list.filter && empty ? prose(empty, width) : '';
+  const above = note && note.split('\n').length + gap;
+  return (
+    <>
+      {note && <Text>{note}</Text>}
+      {every.length + actions.length > 0 && (
+        <Box marginTop={note ? gap : 0}><SelectList {...list} height={Math.max(1, rows - Number(above))}/></Box>
+      )}
+    </>
+  );
+}
 
 /** Text that someone else wrote, such as a server's error, can be any length. The rows need their place. */
 function Preamble({ page: { text, facts = [] }, width }: { page: Page; width: number }) {
@@ -136,7 +152,25 @@ function Body({ body, config, width }: { body: ReportBody; config?: Partial<Conf
     return <DiffList files={body.diffs} {...diffSettings(config)} reservedColumns={2} hyperlinks={terminalHyperlinksEnabled(config)}/>;
   }
   if ('markdown' in body) return <MarkdownText content={body.markdown} width={width} hyperlinks={terminalHyperlinksEnabled(config)}/>;
+  if ('sections' in body) return <Sections sections={body.sections} width={width}/>;
   return <Text>{prose(body.text, width)}</Text>;
+}
+
+/** The labels share a column, and what is said about them wraps beside it. */
+function Sections({ sections, width }: { sections: readonly ReportSection[]; width: number }) {
+  const longest = Math.max(0, ...sections.flatMap(({ rows }) => rows.map(({ label }) => visibleLength(label))));
+  const column = Math.min(longest, Math.floor(width * 2 / 5));
+  return sections.map(({ title, rows }, index) => (
+    <React.Fragment key={title}>
+      <Box marginTop={index ? 1 : 0}><Text bold>{title}</Text></Box>
+      {rows.map(({ label, value }) => (
+        <Box key={label} columnGap={2}>
+          <Box width={column} flexShrink={0}><Text>{prose(label, column)}</Text></Box>
+          <Text>{prose(value, width - column - 2)}</Text>
+        </Box>
+      ))}
+    </React.Fragment>
+  ));
 }
 
 /** What is going on, or why it did not happen. */
@@ -147,12 +181,12 @@ function Progress({ state: { problem, waiting, slow }, width }: { state: PageSta
   return <Text {...theme.info}>{waiting.canceling ? 'Canceling' : waiting.progress && clean(waiting.progress)}…</Text>;
 }
 
-function footer(state: PageState, page?: Page, selected?: Row, rows: readonly Row[] = []): Hint[] {
+function footer(state: PageState, page?: Page, { items, actions, selected }: Partial<RowsInView> = {}): Hint[] {
   const { waiting, slow, filter, first } = state;
   // What takes no time to finish does not change the hints.
   if (waiting && slow) return footerHints('surface', { leave: waiting.abortable ? 'cancel' : 'back' });
   const leave = filter ? 'clear' : first ? 'close' : 'back';
   return page?.kind === 'form' && state.draft
     ? formHints(page, state.draft, 'surface', { submit: page.submit.label, leave })
-    : footerHints('surface', { move: rows.length > 1, enter: selected?.open?.verb ?? selected?.run?.label, leave });
+    : footerHints('surface', { move: (items?.length ?? 0) + (actions?.length ?? 0) > 1, enter: selected?.open?.verb ?? selected?.run?.label, leave });
 }

@@ -302,6 +302,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           <SurfaceView key={dialogs.surface.id} request={dialogs.surface.request} context={surfaceContext}
             config={effectiveConfig} open={openSurface} close={dialogs.close} notify={notify} report={report}/>
         )}
+        agents={backgroundAgents}
         modelClient={foregroundAgent.getModelClient()}
         permissionMode={permission.effectiveMode}
         requestedPermissionMode={state.config.permission_mode}

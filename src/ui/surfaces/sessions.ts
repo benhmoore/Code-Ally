@@ -1,6 +1,6 @@
 import { SessionRestoreCoordinator } from '@services/SessionRestoreCoordinator.js';
 import { page, type PageSource } from '../pages/page.js';
-import { plural, joined } from '@utils/format.js';
+import { plural } from '@utils/format.js';
 import { formatRelativeTime } from '@utils/time.js';
 import type { SurfaceContext } from './context.js';
 
@@ -19,7 +19,7 @@ export const sessionsPage = ({ registry, resume }: SurfaceContext): PageSource =
     rows: listed.sessions.map(session => ({
       id: session.session_id,
       label: session.display_name || 'Untitled session',
-      meta: joined(plural(session.message_count, 'message'), formatRelativeTime(session.last_modified_timestamp)),
+      meta: [formatRelativeTime(session.last_modified_timestamp), plural(session.message_count, 'message')],
       detail: session.lastUserMessage || 'No message preview',
       current: session.session_id === open,
       run: {

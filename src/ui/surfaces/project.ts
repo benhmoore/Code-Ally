@@ -46,12 +46,12 @@ export function projectPage({ registry }: Pick<SurfaceContext, 'registry'>): Pag
 }
 
 function fieldsOf(name: string, language?: string): Field[] {
-  const line = (id: string, step: string, label: string, placeholder: string, initial?: string): Field =>
-    ({ kind: 'text', id, step, label, placeholder, initial, optional: true });
-  const commands = (id: string, step: string, label: string, placeholder: string): Field =>
-    ({ kind: 'text', id, step, label, placeholder, multiline: true, optional: true, hint: 'One command per line' });
+  const line = (id: string, step: string, label: string, example: string, initial?: string): Field =>
+    ({ kind: 'text', id, step, label, example, initial, optional: true });
+  const commands = (id: string, step: string, label: string, example: string): Field =>
+    ({ kind: 'text', id, step, label, example, multiline: true, optional: true, hint: 'One command per line' });
   return [
-    { kind: 'text', id: 'name', step: 'Name', label: 'Project name', placeholder: 'my-project', initial: name },
+    { kind: 'text', id: 'name', step: 'Name', label: 'Project name', example: 'my-project', initial: name },
     line('description', 'Description', 'What is it, in a sentence?', 'A terminal client for local models'),
     line('language', 'Language', 'Primary language', 'TypeScript', language),
     commands('setup', 'Setup', 'Commands to set it up', 'npm install'),

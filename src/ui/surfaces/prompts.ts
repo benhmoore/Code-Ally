@@ -10,19 +10,19 @@ import { joined } from '@utils/format.js';
 export const promptsPage = (context: SurfaceContext): PageSource => page('saved prompts', async () => {
   const manager = context.registry.getRequired('prompt_library_manager');
   const prompts = await manager.getPrompts();
-  const rows: Row[] = prompts.map(prompt => ({
+  const rows = prompts.map((prompt): Row => ({
     id: prompt.id,
     label: prompt.title || 'Untitled prompt',
-    meta: joined(formatRelativeTime(prompt.createdAt), prompt.tags?.join(', ')),
+    meta: [formatRelativeTime(prompt.createdAt), prompt.tags?.join(', ')],
     detail: prompt.content,
     open: { verb: 'open', page: promptPage(context, prompt) },
   }));
-  rows.push({ id: 'new', label: 'New prompt…', open: { verb: 'write', page: newPromptPage(context, 'root') } });
-  if (prompts.length > 1) rows.push({
+  const actions: Row[] = [{ id: 'new', label: 'New prompt…', open: { verb: 'write', page: newPromptPage(context, 'root') } }];
+  if (prompts.length > 1) actions.push({
     id: 'clear', label: 'Remove all prompts…', danger: true,
     run: { label: 'review', run: () => runCommand(context.registry, promptCommand, 'clear', {}, 'root') },
   });
-  return { kind: 'list', title: 'Prompt library', text: prompts.length ? undefined : 'No saved prompts yet.', rows };
+  return { kind: 'list', title: 'Prompt library', empty: 'No saved prompts yet.', rows, actions };
 });
 
 const promptPage = ({ registry, insert }: SurfaceContext, prompt: PromptInfo): PageSource => page('prompt', () => ({
@@ -51,13 +51,12 @@ export const newPromptPage = ({ registry, agent }: SurfaceContext, done: 'root' 
     kind: 'list',
     title: 'New prompt',
     text: 'Write one, or start from a message you sent.',
-    rows: [
-      edit('empty', 'Write a new prompt'),
-      ...sent.map((message, index) => edit(
-        String(index),
-        joined(formatMessageTime(message.timestamp), message.content || 'Empty message'),
-        message.content,
-      )),
-    ],
+    selected: 'empty',
+    rows: sent.map((message, index) => edit(
+      String(index),
+      joined(formatMessageTime(message.timestamp), message.content || 'Empty message'),
+      message.content,
+    )),
+    actions: [edit('empty', 'Write a new prompt')],
   };
 });

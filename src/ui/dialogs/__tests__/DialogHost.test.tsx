@@ -10,6 +10,7 @@ import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { useKeys } from '../../keys/KeyRouter.js';
 import { useDialogController, type DialogController } from '../DialogController.js';
 import { DialogHost } from '../DialogHost.js';
+import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 import type { AgentRequest } from '../requestInbox.js';
 import { ARMING_PAUSE_MS, useArmed } from '../useArmed.js';
 
@@ -32,7 +33,7 @@ function Settings({ onClose }: { onClose: () => void }) {
   </>;
 }
 
-function setup({ surface = false, notice }: { surface?: boolean; notice?: string } = {}) {
+function setup({ surface = false, notice, agents }: { surface?: boolean; notice?: string; agents?: object[] } = {}) {
   const stream = new ActivityStream();
   const answers: ActivityEvent[] = [];
   for (const type of ANSWERS) stream.subscribe(type, event => { answers.push(event as ActivityEvent); });
@@ -41,7 +42,7 @@ function setup({ surface = false, notice }: { surface?: boolean; notice?: string
   const onClose = vi.fn();
   function Shell() {
     const dialogs = useDialogController(onInstruct);
-    return <DialogHost dialogs={dialogs} status={<Text>STATUS</Text>} notice={notice && <Text>{notice}</Text>} surface={surface && <Settings onClose={onClose}/>}>
+    return <DialogHost dialogs={dialogs} agents={agents as BackgroundAgentInfo[]} status={<Text>STATUS</Text>} notice={notice && <Text>{notice}</Text>} surface={surface && <Settings onClose={onClose}/>}>
       <Prompt onSubmit={onSubmit}/>
     </DialogHost>;
   }
@@ -191,6 +192,41 @@ describe('what is shown', () => {
     await armed();
     await ui.press(' ', 'y', KEY.enter);
     expect(ui.answers.map(event => event.data.choice)).toEqual([PermissionChoice.INSTRUCT]);
+  });
+
+  it.each([['permission', PermissionChoice.DENY], ['plan', 'reject']] as const)('goes back with Escape from the words to the options, and asks before they are lost (%s)', async (kind, left) => {
+    const ui = setup();
+    ui[kind]('one');
+    await armed();
+    await ui.press('do it differently', KEY.escape);
+    expect(ui.answers).toEqual([]);
+    expect(ui.press.frame()).toContain('do it differently');
+    await ui.press(KEY.escape);
+    expect(ui.press.frame()).toContain('Discard what you entered?');
+    await ui.press(KEY.enter);
+    expect(ui.press.frame()).toContain('do it differently');
+    await ui.press(KEY.escape, KEY.down, KEY.enter);
+    expect(ui.answers.map(event => event.data.choice)).toEqual([left]);
+  });
+
+  it.each(['permission', 'plan'] as const)('says what Enter waits for on the row that takes words (%s)', async kind => {
+    const ui = setup();
+    ui[kind]('one');
+    await armed();
+    await ui.press(...Array.from({ length: 5 }, () => KEY.down), KEY.enter);
+    expect(ui.press.frame()).toContain('Type your answer to continue');
+    expect(ui.answers).toEqual([]);
+  });
+
+  it('names the agent that asks', async () => {
+    const ui = setup({ agents: [{ subAgent: { getInstanceId: () => 'child-1' }, id: 'child-1', agentType: 'writer', taskPrompt: 'Write', description: 'Fixture writing child', status: 'running' }] });
+    ui.permission('one', { delegated: true, agentId: 'child-1' });
+    await armed();
+    expect(ui.press.frame()).toContain('Fixture writing child');
+    const unknown = setup();
+    unknown.permission('one', { delegated: true, agentId: 'gone' });
+    await armed();
+    expect(unknown.press.frame()).toContain('Another agent');
   });
 
   it('tells an agent apart from Ally, and gives it the answer in words', async () => {

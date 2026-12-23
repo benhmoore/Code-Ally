@@ -78,7 +78,7 @@ export const KEYMAP = {
     /** Any other text filters too. */
     erase: { keys: ['backspace'], label: 'erase' },
     retry: { keys: ['r'], label: 'retry' },
-    back: { keys: ['esc'], label: 'back', help: 'Go back one step. Denies a permission request.' },
+    back: { keys: ['esc'], label: 'back', help: 'Go back one step. From the first step it closes a menu, and denies or cancels what an agent asks.' },
   },
   search: {
     next: { keys: ['enter', 'up'], label: 'next', help: 'While finding, go to the next match, newest first.' },

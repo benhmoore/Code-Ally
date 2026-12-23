@@ -24,8 +24,8 @@ export const promptEditorPage = (
     title: saved ? 'Edit prompt' : 'New prompt',
     layout: 'stack',
     fields: [
-      { kind: 'text', id: 'title', label: 'Title', placeholder: 'Release notes', initial: saved?.title },
-      { kind: 'text', id: 'content', label: 'Content', placeholder: 'What to ask Ally', multiline: true, initial: saved?.content ?? content },
+      { kind: 'text', id: 'title', label: 'Title', example: 'Release notes', initial: saved?.title },
+      { kind: 'text', id: 'content', label: 'Content', example: 'Write release notes for the changes since the last tag', multiline: true, initial: saved?.content ?? content },
       { kind: 'text', id: 'tags', label: 'Tags', hint: 'Separated by commas', optional: true, initial: saved?.tags?.join(', ') },
     ],
     submit: { label: 'save', run: async values => {

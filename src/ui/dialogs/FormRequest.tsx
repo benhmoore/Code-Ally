@@ -1,16 +1,17 @@
 /** Answer the questions of a tool. What the fields are is up to the tool; they work as they do on any page. */
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Box, Text } from 'ink';
 import type { FormField, FormRequest as Request, FormSchema, FormValue, FormValues } from '@shared/index.js';
 import { InteractiveSurface } from '../components/InteractiveSurface.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { Fields, formHints, stepOf } from '../pages/Fields.js';
-import { proceed, startForm, valuesOf, type FormDraft } from '../pages/formState.js';
 import type { Field, Value } from '../pages/page.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { wrapAnsiText } from '@utils/terminalText.js';
+import { DiscardQuestion } from './DiscardQuestion.js';
 import { queueLabel } from './requestInbox.js';
+import { useRequestForm } from './useRequestForm.js';
 import { plural, joined } from '@utils/format.js';
 import type { RequestAnswer } from './DialogController.js';
 
@@ -101,30 +102,18 @@ export interface FormRequestProps {
 
 export function FormRequest({ request: { schema, initialValues }, queueLength, armed = true, onAnswer }: FormRequestProps) {
   const [fields] = useState(() => fieldsOf(schema, initialValues));
-  const [draft, setDraft] = useState(() => startForm(fields));
   const width = Math.max(1, useContentWidth() - 2);
   const terminalRows = useTerminalRows();
-  // A click both changes and submits before the next render.
-  const latest = useRef(draft);
-  const write = (next: FormDraft) => {
-    latest.current = next;
-    setDraft(next);
-  };
-  const submit = () => {
-    const { draft: checked, ready } = proceed(fields, latest.current);
-    write(checked);
-    if (!ready) return;
-    const values = valuesOf(fields, checked);
-    onAnswer({ data: {
-      ...initialValues,
-      ...Object.fromEntries(schema.fields.filter(({ name }) => name in values).map(field => [field.name, answerOf(field, values[field.name]!)])),
-    } });
-  };
+  const cancel = () => onAnswer({ cancelled: true });
+  const { draft, change, submit, back, hasBack, leaving, stay } = useRequestForm(fields, values => onAnswer({ data: {
+    ...initialValues,
+    ...Object.fromEntries(schema.fields.filter(({ name }) => name in values).map(field => [field.name, answerOf(field, values[field.name]!)])),
+  } }), cancel);
   useKeys('request', action => {
     if (action !== 'cancel') return false;
-    onAnswer({ cancelled: true });
+    back();
     return true;
-  });
+  }, !leaving);
 
   const form = { fields, layout: 'steps' as const };
   const field = fields[draft.focus];
@@ -135,17 +124,18 @@ export function FormRequest({ request: { schema, initialValues }, queueLength, a
   // A long one is read by scrolling, so that the fields keep their place.
   const pinned = description.length <= Math.max(2, Math.floor(terminalRows / 4));
   const text = description.length > 0 && <Text>{description.join('\n')}</Text>;
+  if (leaving) return <DiscardQuestion effect="The agent gets no answer." verb="Discard" onStay={stay} onDiscard={cancel}/>;
   return (
     <InteractiveSurface
       title={schema.title}
       meta={joined(step, queueLabel(queueLength, fields.length > 1))}
       head={pinned && text}
       dimmed={!armed}
-      hints={formHints(form, draft, 'request', { submit: 'submit', leave: 'cancel' })}
+      hints={formHints(form, draft, 'request', { submit: 'submit', leave: hasBack ? 'back' : 'cancel' })}
     >
       {!pinned && <Box marginBottom={1}>{text}</Box>}
       <Fields {...form} title={schema.title} draft={draft} scope="request" active
-        onChange={change => write(change(latest.current))} onEnter={submit}/>
+        onChange={change} onEnter={submit}/>
     </InteractiveSurface>
   );
 }

@@ -73,7 +73,7 @@ it('sets up with long model names in a small terminal', async () => {
     const { press, see } = show({ kind: 'setup' }, {}, { columns: 40, rows: 12 }, { config_manager: { getConfig: () => config } });
     for (const [step, keys] of [
       ['1 of 6 · Provider', [KEY.enter]], ['2 of 6 · Server', [KEY.enter, KEY.enter]], ['3 of 6 · Model', [KEY.enter]],
-      ['4 of 6 · Context window', [KEY.enter]], ['5 of 6 · Permissions', [KEY.enter]], ['6 of 6 · Review', []],
+      ['4 of 6 · Context size', [KEY.enter]], ['5 of 6 · Permission mode', [KEY.enter]], ['6 of 6 · Review', []],
     ] as const) {
       await see(step);
       expect(press.frame()).toContain('enter');

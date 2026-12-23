@@ -50,7 +50,7 @@ describe('questions', () => {
     expect(press.frame()).toContain('Questions · 1 of 2 · Colour');
     expect(hints(press.frame())).toBe('↑↓ move · enter next · esc cancel');
     await press(KEY.tab, 'Fixture');
-    expect(hints(press.frame())).toBe('enter submit · shift+tab previous field · esc cancel');
+    expect(hints(press.frame())).toBe('enter submit · shift+tab previous field · esc back');
     expect(press.frame()).toContain('2 of 2 · Name');
     expect(press.frame()).toContain('It is shown in the list.');
     await press(KEY.shiftTab);
@@ -89,6 +89,32 @@ describe('questions', () => {
     expect(onAnswer).not.toHaveBeenCalled();
     expect(press.frame()).toContain('1 of 2 · Colour');
     expect(press.frame()).toContain('Choose one to continue');
+  });
+
+  it('send the words that were typed on an option, not the option', async () => {
+    const { press, onAnswer } = ask(questions([{ header: 'Colour', question: 'Which?', options: THREE }]));
+    await press('neither, use red', KEY.enter);
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ data: { Colour: 'neither, use red' } });
+  });
+
+  it('go back one step on Esc with everything kept, and leave at once only when nothing was entered', async () => {
+    const { press, onAnswer } = ask(questions([
+      { header: 'Colour', question: 'Which colour?', options: THREE },
+      { header: 'Checks', question: 'Which checks?', options: THREE, multiSelect: true },
+    ]));
+    await press(KEY.down, KEY.enter, ' ', KEY.escape);
+    expect(press.frame()).toContain('1 of 2 · Colour');
+    expect(press.frame()).toMatch(/> Green/);
+    await press(KEY.enter);
+    expect(press.frame()).toMatch(/☑ Blue/);
+    await press(KEY.escape, KEY.escape);
+    expect(press.frame()).toContain('Discard what you entered?');
+    await press(KEY.escape);
+    expect(press.frame()).toContain('1 of 2 · Colour');
+    expect(onAnswer).not.toHaveBeenCalled();
+    const fresh = ask(questions([{ header: 'Colour', question: 'Which?', options: THREE }]));
+    await fresh.press(KEY.down, KEY.escape);
+    expect(fresh.onAnswer).toHaveBeenCalledExactlyOnceWith({ cancelled: true });
   });
 
   it('take several options and a custom one together', async () => {
@@ -165,6 +191,11 @@ describe('fields of a tool', () => {
     expect(press.frame()).not.toContain('private');
     expect(hints(press.frame())).toBe('enter submit · esc cancel');
     await press(KEY.escape);
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(press.frame()).toContain('Discard what you entered?');
+    await press(KEY.enter);
+    expect(press.frame()).toContain('•••••••');
+    await press(KEY.escape, KEY.down, KEY.enter);
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ cancelled: true });
   });
 });

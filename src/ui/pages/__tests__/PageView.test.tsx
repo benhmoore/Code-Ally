@@ -270,7 +270,7 @@ describe('typing', () => {
     const submit = vi.fn(async (_: string): Promise<Next> => { throw new Error('Already taken'); });
     const { press, see } = show(page('name', () => form(submit)));
     await press(KEY.enter);
-    await see('Enter a value to continue');
+    await see('Enter the name');
     await press('mine ', KEY.enter);
     await see('Already taken');
     expect(submit).toHaveBeenCalledExactlyOnceWith('mine');
@@ -325,7 +325,7 @@ describe('typing', () => {
     expect(press.frame()).toContain('Rows');
     await press(KEY.escape);
     expect(press.frame()).toContain('Discard what you entered?');
-    expect(press.frame()).toContain('“Name” is not saved.');
+    expect(press.frame()).toContain('"Name" is not saved.');
     // Cancel is selected, and nothing is lost.
     await press(KEY.enter, KEY.enter);
     expect(press.frame()).toContain('half done');
@@ -444,4 +444,53 @@ it('uses the space of the terminal and no more', async () => {
   // A short list is as short as it can be.
   const few = show(page('models', () => list('Models', rows.slice(0, 2).map(({ id }) => ({ id, label: `Model ${id}` })))));
   expect(few.press.frame().split('\n').filter(line => line.trim())).toHaveLength(5);
+});
+
+describe('typing before the page is there', () => {
+  it('goes to the filter once the list has been read', async () => {
+    const { promise, resolve } = later<Page>();
+    const { press, see } = show(page('sessions', () => promise));
+    await press('log', 'inx', '\x7f');
+    resolve(list('Sessions', Array.from({ length: 12 }, (_, at) => ({ id: String(at), label: at === 7 ? 'Fix login' : `Row ${at}` }))));
+    await see('Filter login');
+    expect(press.frame()).toContain('> Fix login');
+  });
+
+  it('goes to the first field of a form', async () => {
+    const { promise, resolve } = later<Page>();
+    const { press, see } = show(page('form', () => promise));
+    await press('Notes');
+    resolve({ kind: 'form', title: 'Edit', layout: 'stack', fields: [{ kind: 'text', id: 'name', label: 'Name', initial: 'My ' }], submit: { label: 'save', run: async () => ({ to: 'close' }) } });
+    await see('My Notes');
+  });
+});
+
+it('shows what is said about each thing beside its name, below a heading', async () => {
+  const sections = [
+    { title: 'Writing a prompt', rows: [{ label: 'enter', value: 'Send the message. While Ally works it is queued.' }, { label: 'shift+tab', value: 'Mode' }] },
+    { title: 'Lists', rows: [{ label: 'esc', value: 'Back' }] },
+  ];
+  const { press } = show(page('keys', () => ({ kind: 'report', title: 'Keys', body: { sections } })), { columns: 44, rows: 24 });
+  await settle();
+  const lines = press.frame().split('\n').map(line => line.trimEnd());
+  const at = (text: string) => lines.findIndex(line => line.includes(text));
+  const column = lines[at('Send the')]!.indexOf('Send');
+  expect(lines[at('shift+tab')]!.indexOf('Mode')).toBe(column);
+  expect(lines[at('esc  ')]!.indexOf('Back')).toBe(column);
+  // What wraps stays in its column.
+  expect(lines[at('Send the') + 1]!.search(/\S/)).toBe(column);
+  expect(lines[at('Lists') - 1]).toBe('');
+});
+
+it('keeps the actions out of the count and in view, and says when there is nothing else', async () => {
+  const actions = [{ id: 'new', label: 'New prompt…' }];
+  const rows = Array.from({ length: 17 }, (_, at) => ({ id: String(at), label: `Prompt ${at}` }));
+  const { press } = show(page('prompts', () => list('Prompt library', rows, { actions, empty: 'No saved prompts yet.' })), { columns: 44, rows: 16 });
+  await settle();
+  expect(press.frame()).toContain('Prompt library · 1 of 17');
+  expect(press.frame()).toContain('New prompt…');
+  expect(press.frame()).not.toContain('No saved prompts');
+  const none = show(page('prompts', () => list('Prompt library', [], { actions, empty: 'No saved prompts yet.' })));
+  await settle();
+  expect(none.press.frame()).toMatch(/No saved prompts yet\.\n\n *> New prompt…/);
 });

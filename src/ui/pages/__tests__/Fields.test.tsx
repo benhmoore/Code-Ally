@@ -24,7 +24,7 @@ function show(fields: readonly Field[], { layout = 'stack' as FormPage['layout']
   return { press: mountSurface(<Harness/>, geometry), submit };
 }
 const PROMPT: readonly Field[] = [
-  { kind: 'text', id: 'title', label: 'Title', placeholder: 'Release notes' },
+  { kind: 'text', id: 'title', label: 'Title', example: 'Release notes' },
   { kind: 'text', id: 'content', label: 'Content', multiline: true },
   { kind: 'text', id: 'tags', label: 'Tags', optional: true, hint: 'Separated by commas' },
 ];
@@ -39,9 +39,9 @@ describe('text fields', () => {
   it('lead on with Enter, and from the last one back to the one that needs a value', async () => {
     const { press, submit } = show(PROMPT);
     await press('Notes', KEY.enter, KEY.tab, KEY.enter);
-    expect(press.frame()).toContain('Enter a value to continue');
+    expect(press.frame()).toContain('Enter the content');
     await press('Body');
-    expect(press.frame()).not.toContain('Enter a value to continue');
+    expect(press.frame()).not.toContain('Enter the content');
     await press(KEY.enter, KEY.enter);
     expect(submit).toHaveBeenCalledOnce();
   });
@@ -119,6 +119,12 @@ describe('choices', () => {
     expect(submit).toHaveBeenLastCalledWith({ colour: { chosen: ['red'] } });
   });
 
+  it.each([['single', false], ['several', true]] as const)('take what is typed on an option for an answer in words (%s)', async (_, many) => {
+    const { press, submit } = show([{ ...COLOUR, many }], { layout: 'steps' });
+    await press('neither, use teal', KEY.enter);
+    expect(submit).toHaveBeenCalledExactlyOnceWith({ colour: { chosen: [], custom: 'neither, use teal' } });
+  });
+
   it('show their answer while another field is in use', async () => {
     const { press } = show([COLOUR, PROMPT[0]!]);
     await press(KEY.down, KEY.tab);
@@ -135,6 +141,7 @@ describe('choices', () => {
     const start = startForm(fields);
     expect(start.fields.colour).toMatchObject({ option: 1 });
     expect(isChanged(fields, { ...start, focus: 0 })).toBe(false);
-    expect(isChanged(fields, { ...start, fields: { colour: { ...start.fields.colour!, chosen: ['blue'], option: 0 } } })).toBe(true);
+    expect(isChanged(fields, { ...start, fields: { colour: { ...start.fields.colour!, chosen: ['blue'], option: 0 } } })).toBe(false);
+    expect(isChanged(fields, { ...start, fields: { colour: { ...start.fields.colour!, answered: true, chosen: ['blue'], option: 0 } } })).toBe(true);
   });
 });

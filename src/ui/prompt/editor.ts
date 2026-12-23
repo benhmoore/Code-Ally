@@ -46,6 +46,9 @@ export const editableText = (input: string): string =>
     .replace(/\t/g, '    ')
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
 
+/** Text for a field of one line. A pasted line often brings its line break along. */
+export const onOneLine = (text: string): string => text.replace(/^\n+|\n+$/g, '').replace(/\n+/g, ' ');
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 const lineStart = (text: string, cursor: number): number => cursor > 0 ? text.lastIndexOf('\n', cursor - 1) + 1 : 0;

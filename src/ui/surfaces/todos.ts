@@ -18,7 +18,7 @@ export const todosPage = ({ registry }: SurfaceContext): PageSource => ({
     const completed = todos.filter(todo => todo.status === 'completed');
     const clear = (id: string, label: string, all?: string): Row =>
       ({ id, label, danger: true, run: { label: 'review', run: () => runCommand(registry, todoCommand, 'clear', { all }, 'root') } });
-    const rows: Row[] = [
+    const rows = [
       ...unfinished.map((todo, index): Row => ({
         id: `todo:${todo.id}`, label: `${GLYPHS.todo} ${index + 1}. ${todo.task}`,
         meta: todo.status === 'in_progress' ? 'in progress' : undefined,
@@ -29,12 +29,14 @@ export const todosPage = ({ registry }: SurfaceContext): PageSource => ({
         } },
       })),
       ...completed.map((todo): Row => ({ id: `todo:${todo.id}`, label: `${GLYPHS.todoDone} ${todo.task}`, unavailable: 'done' })),
-      { id: 'add', label: 'Add a todo…', open: { verb: 'write', page: question(
-        'Add a todo', { placeholder: 'What needs doing' }, { label: 'add', run: task => runCommand(registry, todoCommand, 'add', { task }, 'root') }) } },
     ];
-    if (completed.length) rows.push(clear('clear', 'Clear completed todos…'));
-    if (unfinished.length) rows.push(clear('all', 'Clear all todos…', 'all'));
+    const actions: Row[] = [
+      { id: 'add', label: 'Add a todo…', open: { verb: 'write', page: question(
+        'Add a todo', { label: 'Todo', example: 'Write the release notes' }, { label: 'add', run: task => runCommand(registry, todoCommand, 'add', { task }, 'root') }) } },
+    ];
+    if (completed.length) actions.push(clear('clear', 'Clear completed todos…'));
+    if (unfinished.length) actions.push(clear('all', 'Clear all todos…', 'all'));
     return { kind: 'list', title: 'Todos', meta: todos.length ? `${unfinished.length} open` : undefined,
-      text: todos.length ? undefined : 'No todos yet.', rows };
+      empty: 'No todos yet.', rows, actions };
   },
 });

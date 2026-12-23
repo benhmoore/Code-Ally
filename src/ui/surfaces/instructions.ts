@@ -4,6 +4,7 @@ import { instructionsCommand } from '@agent/commands/InstructionsCommand.js';
 import { projectCommand } from '@agent/commands/ProjectCommand.js';
 import { getActiveProfile, getProfileInstructionsFile, getProjectInstructionsFile } from '@config/paths.js';
 import { nested, page, type PageSource } from '../pages/page.js';
+import { readTextIfExists } from '@utils/fileUtils.js';
 import { displayPath } from '@utils/pathUtils.js';
 import { runCommand, type SurfaceContext } from './context.js';
 import { projectPage } from './project.js';
@@ -25,13 +26,14 @@ export const projectInstructionsPage = ({ registry }: Pick<SurfaceContext, 'regi
   };
 });
 
-export const profileInstructionsPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('profile instructions', () => ({
+export const profileInstructionsPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('profile instructions', async () => ({
   kind: 'list',
   title: 'Profile instructions',
   meta: getActiveProfile(),
   text: 'They apply to every project in this profile.',
   rows: [
-    { id: 'view', label: 'Read instructions', run: { label: 'read', run: () => runCommand(registry, instructionsCommand, 'view') } },
+    { id: 'view', label: 'Read instructions', unavailable: (await readTextIfExists(getProfileInstructionsFile()))?.trim() ? undefined : 'not written yet',
+      run: { label: 'read', run: () => runCommand(registry, instructionsCommand, 'view') } },
     { id: 'edit', label: 'Open instructions in the default app', detail: `${displayPath(getProfileInstructionsFile())} is created if needed.`,
       run: { label: 'open', run: () => runCommand(registry, instructionsCommand, 'edit') } },
   ],

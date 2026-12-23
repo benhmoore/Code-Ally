@@ -19,13 +19,18 @@ interface PageBase {
   /** Stays in view: safety and effects are written here. */
   text?: string;
   facts?: readonly Fact[];
+  /** The row to start on; the current one unless given, or else the first. */
+  selected?: string;
 }
 
 export interface ListPage extends PageBase {
   kind: 'list';
+  /** What there is. It is counted, and typing filters it. */
   rows: readonly Row[];
-  /** The row to start on; the first one unless given. */
-  selected?: string;
+  /** What else can be done here. They stay in view below the rows. */
+  actions?: readonly Row[];
+  /** What typing looks through, where that is not the rows. */
+  search?: readonly Row[];
   /** What to say when there are no rows. */
   empty?: string;
 }
@@ -62,7 +67,8 @@ export interface TextField extends FieldBase {
   kind: 'text';
   /** The value as it is stored, not as it is shown elsewhere. */
   initial?: string;
-  placeholder?: string;
+  /** Shown as an example while the field is empty. What can be used as it is belongs in `initial`. */
+  example?: string;
   multiline?: boolean;
   secret?: boolean;
   /** Why a value cannot be used. Not asked about an empty one. */
@@ -105,8 +111,8 @@ export interface PageSource {
 export interface Row {
   id: string;
   label: string;
-  /** Beside the label. */
-  meta?: string;
+  /** Beside the label. Of several facts, the most important comes first: the others go where there is no room. */
+  meta?: string | readonly (string | 0 | false | null | undefined)[];
   /** Below the list while the row is selected. */
   detail?: string;
   current?: boolean;
@@ -140,8 +146,8 @@ export type Next = {
   /** One page back, unless there were more steps to get here. */
   | { to: 'back'; steps?: number; select?: string }
   | { to: 'page'; page: PageSource; replace?: boolean }
-  /** Something to read. It joins the conversation when the page that asked is gone. */
-  | { to: 'report'; markdown: string; replace?: boolean }
+  /** Something to read, called after the row that led there unless it has a title. It joins the conversation when the page that asked is gone. */
+  | { to: 'report'; markdown: string; title?: string; replace?: boolean }
   | { to: 'surface'; surface: OpenRequest }
 );
 

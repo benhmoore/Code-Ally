@@ -16,8 +16,8 @@ describe('sessions', () => {
   it('lists what there is to know about each and marks the open one', async () => {
     const at = walk(sessionsPage(contextOf({ session_manager: manager(async () => [session('a'), session('b', { display_name: '', message_count: 3, lastUserMessage: '' })]) })));
     expect(await at.rows()).toMatchObject([
-      { id: 'a', label: 'Session a', meta: '1 message · just now', detail: 'Fix it', current: false },
-      { id: 'b', label: 'Untitled session', meta: '3 messages · just now', detail: 'No message preview', current: true },
+      { id: 'a', label: 'Session a', meta: 'just now · 1 message', detail: 'Fix it', current: false },
+      { id: 'b', label: 'Untitled session', meta: 'just now · 3 messages', detail: 'No message preview', current: true },
     ]);
   });
 
@@ -86,7 +86,7 @@ describe('prompts', () => {
     await at.choose('clear');
     expect(await at.title()).toBe('Remove all 2 saved prompts?');
     await at.choose('confirm');
-    expect(await at.page()).toMatchObject({ title: 'Prompt library', text: 'No saved prompts yet.' });
+    expect(await at.page()).toMatchObject({ title: 'Prompt library', empty: 'No saved prompts yet.', rows: [] });
   });
 
   it('goes back to the library with the prompt that was saved', async () => {
@@ -110,8 +110,10 @@ describe('prompts', () => {
     ] };
     const at = walk(newPromptPage(contextOf({}, { agent })));
     expect((await at.rows()).map(row => row.label)).toEqual([
-      'Write a new prompt', expect.stringContaining('· Second'), expect.stringContaining('· First'),
+      expect.stringContaining('· Second'), expect.stringContaining('· First'), 'Write a new prompt',
     ]);
+    // Enter still starts an empty one.
+    expect(await at.page()).toMatchObject({ selected: 'empty' });
     const start = async () => {
       const editor = await at.page();
       return editor.kind === 'form' && editor.fields.map(field => field.initial);

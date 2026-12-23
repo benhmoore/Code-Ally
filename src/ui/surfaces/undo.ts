@@ -3,7 +3,7 @@ import { UndoCoordinator, type UndoOutcome } from '@services/UndoCoordinator.js'
 import { confirmationPage } from '../pages/confirmation.js';
 import { page, type PageSource } from '../pages/page.js';
 import { displayPath } from '@utils/pathUtils.js';
-import { formatDisplayName, joined } from '@utils/format.js';
+import { formatDisplayName } from '@utils/format.js';
 import { formatDiffStats, undoneSummary } from '../utils/formatters.js';
 import { formatRelativeTime } from '@utils/time.js';
 import type { SurfaceContext } from './context.js';
@@ -24,7 +24,7 @@ export function undoPage(context: SurfaceContext): PageSource {
     rows: (await undo.recentChanges()).map(entry => ({
       id: String(entry.patch_number),
       label: displayPath(entry.file_path),
-      meta: joined(`${formatDisplayName(entry.operation_type)} ${formatDiffStats(entry.stats)}`, formatRelativeTime(entry.timestamp)),
+      meta: [`${formatDisplayName(entry.operation_type)} ${formatDiffStats(entry.stats)}`, formatRelativeTime(entry.timestamp)],
       open: { verb: 'review', page: changePage(undo, entry) },
     })),
   }));

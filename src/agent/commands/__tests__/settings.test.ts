@@ -51,8 +51,9 @@ describe('settings and models', () => {
     expect(detail).toContain('whole number');
     expect(detail).toContain('/config set context_size=');
     const secret = resultText(await run('/config show api_key'));
-    expect(secret).toContain('[REDACTED]');
+    expect(secret).toContain('Current: set');
     expect(secret).not.toContain('private-provider-secret');
+    expect(secret).not.toContain('/config set api_key');
   });
 
   it('validates numbers before saving and applies a small context once, with advice', async () => {
@@ -61,7 +62,7 @@ describe('settings and models', () => {
     expect(manager.getConfig().context_size).toBe(32768);
     expect(applied).not.toHaveBeenCalled();
     const changed = resultText(await run('/config set context_size=16384'));
-    expect(changed).toContain('Saved context_size');
+    expect(changed).toContain('Context size set to 16384');
     expect(changed).toContain('stress testing');
     expect(manager.getConfig().context_size).toBe(16384);
     expect(applied).toHaveBeenCalledExactlyOnceWith({ context_size: 16384 });
@@ -118,7 +119,7 @@ describe('settings and models', () => {
   it('applies the same value again when that failed the first time', async () => {
     applied.mockImplementationOnce(() => { throw new Error('first activation failed'); });
     await session.run('/config set context_size=65536');
-    expect(await session.run('/config set context_size=65536')).toEqual({ kind: 'notice', text: 'Saved context_size' });
+    expect(await session.run('/config set context_size=65536')).toEqual({ kind: 'notice', text: 'Context size set to 65536' });
     expect(applied).toHaveBeenCalledTimes(2);
     expect(applied).toHaveBeenLastCalledWith({ context_size: 65536 });
   });

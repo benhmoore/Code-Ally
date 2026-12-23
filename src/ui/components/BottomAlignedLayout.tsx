@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useMemo, useRef } from 'react';
 import { Box, useBoxMetrics, type DOMElement } from 'ink';
 import { useTerminalDimensions } from '../contexts/TerminalContext.js';
+import { useScrollFront } from '../keys/KeyRouter.js';
 import type { TerminalInputStream } from '@utils/terminalInput.js';
 import type { SelectionHandler } from '../hooks/useTranscriptSelection.js';
 import { LAYOUT } from '@config/constants.js';
@@ -32,7 +33,7 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
   children: React.ReactNode;
   footer: React.ReactNode;
   historyKey: string | number;
-  /** Present while the terminal reports the mouse. The wheel scrolls the transcript and a drag selects its text. */
+  /** Present while the terminal reports the mouse. The wheel scrolls what is under it, and a drag selects text of the transcript. */
   mouseInput?: TerminalInputStream;
   onSelect?: SelectionHandler;
 }) {
@@ -42,28 +43,34 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
   const { height: footerHeight } = useBoxMetrics(footerRef);
   const liveRows = Math.max(0, rows - footerHeight);
   const transcript = useRef<TranscriptControls | null>(null);
+  const scrollFront = useScrollFront();
+  // Read when the wheel turns, so that a change of the layout does not drop what is still to be scrolled.
+  const boundary = useRef(liveRows);
+  boundary.current = liveRows;
   React.useEffect(() => {
     if (!mouseInput) return;
     let pending = 0;
+    let below = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastScroll = 0;
     const unsubscribe = mouseInput.onMouse(event => {
       if (event.kind !== 'wheel') return;
       pending += event.wheel === 'up' ? -WHEEL_ROWS : WHEEL_ROWS;
+      below = event.row > boundary.current;
       // A trackpad reports far more often than Ink paints, so add up what arrives between frames.
       timer ??= setTimeout(() => {
         const delta = pending;
         timer = undefined;
         pending = 0;
         lastScroll = performance.now();
-        if (delta) transcript.current?.scroll(delta);
+        if (delta && !(below && scrollFront(delta))) transcript.current?.scroll(delta);
       }, Math.max(0, lastScroll + FRAME_MS - performance.now()));
     });
     return () => {
       clearTimeout(timer);
       unsubscribe();
     };
-  }, [mouseInput]);
+  }, [mouseInput, scrollFront]);
   const context = useMemo(() => ({ liveRows, transcript, mouseInput, onSelect }), [liveRows, mouseInput, onSelect]);
 
   return (

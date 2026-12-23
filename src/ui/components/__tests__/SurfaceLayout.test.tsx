@@ -69,6 +69,13 @@ describe('compact interactive surfaces', () => {
     expect(shown.join('\n')).toContain('Content');
   });
 
+  test('a long title takes a second row where there is room, and the metadata follows it', () => {
+    const shown = renderFrame(
+      <InteractiveSurface title='Install "release-notes" from ally-examples?' meta="2 of 20" hints={HINTS}><Text>Content</Text></InteractiveSurface>, 44, 24
+    ).map(line => line.trim());
+    expect(shown.join(' ')).toContain('Install "release-notes" from ally-examples? · 2 of 20');
+  });
+
   test('says where the reader is and which keys move, and takes them', async () => {
     const press = mountSurface(<InteractiveSurface title="Changes" hints={HINTS}>{lines(40)}</InteractiveSurface>, { columns: 100, rows: 24 });
     const position = () => /(\d+)–(\d+) of 40 · (.*)/.exec(press.frame())!.slice(1).map(value => value.trim());

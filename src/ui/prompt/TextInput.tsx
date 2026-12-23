@@ -10,7 +10,7 @@ import type { Style } from '@utils/terminalStyle.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { slideWindow } from '../utils/layout.js';
 import {
-  edit, editableText, layoutRows, nextBoundary, rowOf, verticalTarget, type EditAction, type EditorState, type Motion, type Span,
+  edit, editableText, layoutRows, nextBoundary, onOneLine, rowOf, verticalTarget, type EditAction, type EditorState, type Motion, type Span,
 } from './editor.js';
 import { joined } from '@utils/format.js';
 
@@ -88,8 +88,7 @@ export function TextInput({
   };
   const insert = (type: 'type' | 'insert', input: string): boolean => {
     const clean = editableText(input);
-    // A pasted line often brings its line break along, which one line has no place for.
-    const added = multiline ? clean : clean.replace(/^\n+|\n+$/g, '').replace(/\n+/g, ' ');
+    const added = multiline ? clean : onOneLine(clean);
     return !added || apply({ type, text: added });
   };
   const paste = (input: string): boolean => {

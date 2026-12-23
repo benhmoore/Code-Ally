@@ -2,22 +2,23 @@
 import { needsSetup } from '../../cli/validation.js';
 import { parseEndpoint } from '@config/endpoint.js';
 import { connections, credentials } from '@config/modelConnections.js';
+import { settingName } from '@config/metadata.js';
 import { getModelProvider, MODEL_PROVIDERS, type ModelProvider } from '@config/providers.js';
-import type { ProviderModel } from '@llm/ProviderAdapter.js';
 import { identityChangeBlock } from '@services/modelIdentity.js';
+import { doubtAbout, type Discovery } from '@services/modelCatalog.js';
 import { notifySelection } from '@services/ModelConnections.js';
 import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
 import { SetupWizard, type SetupConfig } from '@services/SetupWizard.js';
 import { formatError } from '@utils/errorUtils.js';
-import { PERMISSION_MODES, type PermissionMode } from '../../security/PermissionMode.js';
+import { PERMISSION_MODE_LABELS, PERMISSION_MODES, type PermissionMode } from '../../security/PermissionMode.js';
 import { textOf } from '../pages/formState.js';
 import { page, type Next, type PageSource, type Row, type Verb } from '../pages/page.js';
-import { permissionModeLabel } from '../utils/permissionPresentation.js';
 import { question, type SurfaceContext } from './context.js';
-import { CHECKING_MODEL, keyField, reach, validateEndpoint } from './endpoints.js';
-import { joined } from '@utils/format.js';
+import { CHECKING_MODEL, keyField, keyStatus, orAsk, PROVIDER_QUESTION, reach, validateEndpoint } from './endpoints.js';
+import { MODEL_EXAMPLE } from './model.js';
+import { joined, plural } from '@utils/format.js';
 
-const STEPS = ['Provider', 'Server', 'Model', 'Context window', 'Permissions', 'Review'] as const;
+const STEPS = ['Provider', 'Server', 'Model', 'Context size', 'Permission mode', 'Review'] as const;
 const PERMISSION_DETAILS: Record<PermissionMode, string> = {
   manual: 'Ally asks before protected operations.',
   auto: 'The primary model reviews actions, and Ally asks when it is not sure.',
@@ -70,22 +71,22 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
       kind: 'list', ...step('Review'),
       text: [note, follows && 'The background model will follow the primary model.'].filter(Boolean).join(' ') || undefined,
       facts: [
-        { label: 'Provider', value: getModelProvider(draft.provider).label },
-        { label: 'Base URL', value: draft.endpoint },
-        { label: 'API key', value: draft.api_key ? 'set' : draft.provider === 'anthropic' ? 'from ANTHROPIC_API_KEY' : 'none' },
-        { label: 'Model', value: draft.model },
-        { label: 'Context', value: `${draft.context_size.toLocaleString('en-US')} tokens` },
-        { label: 'Permissions', value: permissionModeLabel(draft.permission_mode) },
+        { label: settingName('provider'), value: getModelProvider(draft.provider).label },
+        { label: settingName('endpoint'), value: draft.endpoint },
+        { label: settingName('api_key'), value: keyStatus(draft) },
+        { label: settingName('model'), value: draft.model },
+        { label: settingName('context_size'), value: plural(draft.context_size, 'token') },
+        { label: settingName('permission_mode'), value: PERMISSION_MODE_LABELS[draft.permission_mode] },
       ],
       rows: [{ id: 'save', label: 'Save these settings', run: { label: 'save', run: save } }],
     };
   });
 
   const permissions = page('permissions', () => ({
-    kind: 'list', ...step('Permissions'),
+    kind: 'list', ...step('Permission mode'),
     selected: draft.permission_mode,
     rows: PERMISSION_MODES.map((mode): Row => ({
-      id: mode, label: permissionModeLabel(mode), detail: PERMISSION_DETAILS[mode], current: mode === config.permission_mode,
+      id: mode, label: PERMISSION_MODE_LABELS[mode], detail: PERMISSION_DETAILS[mode], current: mode === config.permission_mode,
       run: lead(async () => {
         draft.permission_mode = mode;
         return review;
@@ -93,8 +94,8 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
     })),
   }));
 
-  const contextWindow = page('context window', () => ({
-    kind: 'list', ...step('Context window'),
+  const contextSize = page('context sizes', () => ({
+    kind: 'list', ...step('Context size'),
     text: 'A larger window uses more memory. Match the setting of your server.',
     selected: String(draft.context_size),
     rows: wizard.getContextSizeOptions(config.context_size).map(({ value, label }): Row => ({
@@ -106,37 +107,33 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
     })),
   }));
 
-  const unverified = (doubt: string): PageSource => page('model', () => ({
-    kind: 'list', title: `Use ${draft.model}?`, text: doubt,
-    rows: [
-      { id: 'use', label: 'Use it anyway', open: { verb: 'continue', page: contextWindow } },
-      { id: 'back', label: 'Choose another model', run: { label: 'back', run: async () => ({ to: 'back' }) } },
-    ],
-  }));
-
   /** Go on with a model, unless it cannot do the work. */
-  const take = async (name: string, models: readonly ProviderModel[], signal: AbortSignal): Promise<PageSource> => {
-    const { tools, note: doubt } = await wizard.inspectModel({ ...draft, model: name }, models.find(item => item.name === name), signal);
-    signal.throwIfAborted();
-    if (tools === 'unsupported') throw new Error(`${name} does not support tools. Choose another model.`);
-    draft.model = name;
-    note = tools === 'unknown' ? doubt : undefined;
-    return note ? unverified(note) : contextWindow;
-  };
+  const take = (found: Discovery): Verb<string> => ({
+    label: 'continue', abortable: true, progress: CHECKING_MODEL,
+    run: async (name, signal) => {
+      const { tools, note: untold } = await wizard.inspectModel({ ...draft, model: name }, found.models.find(item => item.name === name), signal);
+      signal.throwIfAborted();
+      if (tools === 'unsupported') throw new Error(`${name} does not support tools. Choose another model.`);
+      const doubt = doubtAbout(found, name) ?? (tools === 'unknown' ? untold : undefined);
+      return orAsk(name, doubt, signal, async (_, asked) => {
+        draft.model = name;
+        note = doubt;
+        return { to: 'page', page: contextSize, replace: asked };
+      });
+    },
+  });
 
-  const model = (models: readonly ProviderModel[], listed: boolean): PageSource => page('models', () => ({
+  const model = (found: Discovery): PageSource => page('models', () => ({
     kind: 'list', ...step('Model'),
-    text: models.length ? undefined
-      : listed ? 'The server has no models yet. Install one and go back, or enter its name.' : 'The server does not list its models.',
+    text: found.models.length ? undefined
+      : found.supported ? 'The server has no models yet. Install one and go back, or enter its name.' : 'The server does not list its models.',
     selected: `model:${draft.model}`,
-    rows: [
-      ...models.map(({ name }): Row => ({
-        id: `model:${name}`, label: name, current: name === config.model, run: lead((_, signal) => take(name, models, signal), CHECKING_MODEL),
-      })),
-      { id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
-        'Model name', { placeholder: 'model-name', initial: models.length ? undefined : draft.model },
-        lead((name, signal) => take(name, models, signal), CHECKING_MODEL)) } },
-    ],
+    rows: found.models.map(({ name }): Row => {
+      const verb = take(found);
+      return { id: `model:${name}`, label: name, current: name === config.model, run: { ...verb, run: (_, signal) => verb.run(name, signal) } };
+    }),
+    actions: [{ id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
+      step('Model'), { label: 'Model name', example: MODEL_EXAMPLE, initial: found.models.length ? undefined : draft.model }, take(found)) } }],
   }));
 
   const server = (provider: ModelProvider): PageSource => {
@@ -146,7 +143,7 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
       kind: 'form', ...step('Server'), layout: 'stack',
       text: getModelProvider(provider).label,
       fields: [
-        { kind: 'text', id: 'endpoint', label: 'Base URL', initial: known?.endpoint || getModelProvider(provider).endpoint,
+        { kind: 'text', id: 'endpoint', label: settingName('endpoint'), initial: known?.endpoint || getModelProvider(provider).endpoint,
           validate: validateEndpoint },
         keyField(provider, !!known?.api_key),
       ],
@@ -155,7 +152,7 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
         const api_key = textOf(values, 'key') || (known?.endpoint === endpoint && known.api_key) || null;
         const found = await reach({ name: 'setup', provider, endpoint, api_key }, signal);
         Object.assign(draft, { provider, endpoint, api_key });
-        return model(found.models, found.supported);
+        return model(found);
       }, 'Connecting'),
     }));
   };
@@ -163,7 +160,7 @@ export function setupPage({ registry }: Pick<SurfaceContext, 'registry'>): PageS
   return {
     ...page('setup', () => ({
       kind: 'list', ...step('Provider'),
-      text: 'Which kind of server runs your models?',
+      text: PROVIDER_QUESTION,
       selected: draft.provider,
       rows: MODEL_PROVIDERS.map(({ value, label, endpoint }): Row => ({
         id: value, label, detail: value === usedProvider && config.endpoint || endpoint, current: value === usedProvider,

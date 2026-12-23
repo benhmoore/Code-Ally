@@ -24,8 +24,18 @@ interface Registration {
   handle: (press: KeyPress) => boolean;
 }
 
+interface WheelRegistration {
+  scope: Scope;
+  depth: number;
+  /** Scroll by rows, down when positive. Return true when there was something to scroll. */
+  scroll: (rows: number) => boolean;
+}
+
+const insideOut = (a: { depth: number }, b: { depth: number }): number => b.depth - a.depth;
+
 class Router {
   private readonly registrations = new Set<Registration>();
+  private readonly wheels = new Set<WheelRegistration>();
   private readonly observers = new Set<Observer>();
   private readonly listeners = new Set<() => void>();
 
@@ -42,6 +52,19 @@ class Router {
       this.listeners.forEach(listener => listener());
     };
   }
+
+  registerWheel(registration: WheelRegistration): () => void {
+    this.wheels.add(registration);
+    return () => this.wheels.delete(registration);
+  }
+
+  /** Scroll what covers the composer, as a key would. False when nothing does. */
+  readonly scrollFront = (rows: number): boolean => {
+    const front = this.modal();
+    if (!front) return false;
+    [...this.wheels].filter(({ scope }) => scope === front).sort(insideOut).some(({ scroll }) => scroll(rows));
+    return true;
+  };
 
   observe(observer: Observer): () => void {
     this.observers.add(observer);
@@ -70,11 +93,15 @@ class Router {
   }
 
   private in(scope: Scope): Registration[] {
-    return [...this.registrations].filter(item => item.scope === scope).sort((a, b) => b.depth - a.depth);
+    return [...this.registrations].filter(item => item.scope === scope).sort(insideOut);
+  }
+
+  private modal(): Scope | undefined {
+    return SCOPES.find(scope => MODAL_SCOPES.has(scope) && this.in(scope).length > 0);
   }
 
   private reachable(): readonly Scope[] {
-    const modal = SCOPES.find(scope => MODAL_SCOPES.has(scope) && this.in(scope).length > 0);
+    const modal = this.modal();
     return modal ? [modal, ...SCOPES.filter(scope => SCOPES_BEHIND_MODALS.has(scope))] : SCOPES;
   }
 }
@@ -187,6 +214,22 @@ export function useKeyObserver(observer: Observer): void {
   latest.current = observer;
   useLayoutEffect(() => router.observe(press => latest.current(press)), [router]);
 }
+
+/** Scroll with the wheel while the surrounding scope is in front. The innermost component is asked first. */
+export function useWheel(scroll: WheelRegistration['scroll'], active = true): void {
+  const router = useRouter();
+  const { scope, depth, active: inFront } = useContext(ScopeContext);
+  const latest = useRef(scroll);
+  latest.current = scroll;
+  const enabled = active && inFront;
+  useLayoutEffect(
+    () => enabled ? router.registerWheel({ scope, depth, scroll: rows => latest.current(rows) }) : undefined,
+    [router, scope, depth, enabled],
+  );
+}
+
+/** Turn the wheel over what covers the composer. */
+export const useScrollFront = (): Router['scrollFront'] => useRouter().scrollFront;
 
 /** The scope this component's keys belong to. */
 export const useKeyScope = (): Scope => useContext(ScopeContext).scope;

@@ -17,7 +17,7 @@ import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { hint, hintText, KeyHints } from '../keys/KeyHints.js';
 import { useKeyGuard } from '../keys/KeyRouter.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import { permissionModeLabel } from '../utils/permissionPresentation.js';
+import { PERMISSION_MODE_LABELS } from '../../security/PermissionMode.js';
 import { NoticeLine } from './NoticeLine.js';
 import type { Notice } from './notices.js';
 import { SEPARATOR } from '@utils/format.js';
@@ -64,8 +64,8 @@ export function Footer({ requestedMode, onModeCycle, exitArmed, notice, ...metri
         <Clickable onPress={onModeCycle} flexShrink={0} maxWidth={Math.max(1, width - 1)}>
           <Text wrap="truncate-end" {...(unrestricted && theme.danger)}>
             {planning && <Text {...theme.info} bold>Plan mode<Text {...theme.muted} bold={false}>{SEPARATOR}</Text></Text>}
-            <Text bold={unrestricted}>{permissionModeLabel(permission.requestedMode)}</Text>
-            {permission.requestedMode !== permission.effectiveMode && ` → ${permissionModeLabel(permission.effectiveMode)}`}
+            <Text bold={unrestricted}>{PERMISSION_MODE_LABELS[permission.requestedMode]}</Text>
+            {permission.requestedMode !== permission.effectiveMode && ` → ${PERMISSION_MODE_LABELS[permission.effectiveMode]}`}
             {width >= (planning ? 60 : 48) && <Text {...theme.muted}>{SEPARATOR}{MODE_HINT}</Text>}
           </Text>
         </Clickable>

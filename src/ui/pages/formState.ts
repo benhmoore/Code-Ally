@@ -1,12 +1,14 @@
 /** What is entered in a form so far, and what Enter does with it. How it is drawn is in `Fields`. */
-import { editorState, type EditorState } from '../prompt/editor.js';
-import type { ChoiceField, Field, Value, Values } from './page.js';
+import { edit, editorState, type EditorState } from '../prompt/editor.js';
+import type { ChoiceField, Field, FormPage, Value, Values } from './page.js';
 
 /** The text is the value of a text field, or the custom answer to a choice. */
 export interface FieldDraft extends EditorState {
   chosen: readonly string[];
   /** The option the arrows are on. The one after the last is the custom answer. */
   option: number;
+  /** Someone went on with this answer. Until then the arrows only look at the options. */
+  answered?: boolean;
   /** Shown until it is fixed, so from then on the value is checked while it changes. */
   error?: string;
 }
@@ -55,11 +57,16 @@ export const valuesOf = (fields: readonly Field[], draft: FormDraft): Values =>
 const isEmpty = (value: Value): boolean =>
   'text' in value ? !value.text.trim() : !value.chosen.length && !value.custom;
 
+const TYPE_ANSWER = 'Type your answer to continue';
+const isQuestion = ({ label }: Field): boolean => label.trim().endsWith('?');
+/** A label inside a sentence. An abbreviation keeps its capitals. */
+const inSentence = (label: string): string => /^.[A-Z]/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+
 function check(field: Field, draft: FieldDraft): string | undefined {
   if (!isEmpty(valueOf(field, draft))) return field.kind === 'text' ? field.validate?.(draft.text) : undefined;
   if (field.optional) return undefined;
-  if (field.kind === 'text') return 'Enter a value to continue';
-  if (!field.many && onCustom(field, draft)) return 'Type your answer to continue';
+  if (field.kind === 'text') return isQuestion(field) ? TYPE_ANSWER : `Enter the ${inSentence(field.label)}`;
+  if (!field.many && onCustom(field, draft)) return TYPE_ANSWER;
   return field.many ? 'Choose at least one to continue' : 'Choose one to continue';
 }
 
@@ -89,9 +96,35 @@ export function toggle(draft: FormDraft, field: ChoiceField): FormDraft {
   return enter(draft, field, { chosen: field.options.map(item => item.id).filter(item => now.has(item)) });
 }
 
+/** Leave the field in use for another one. */
+export function focusOn(fields: readonly Field[], draft: FormDraft, focus: number): FormDraft {
+  const field = fields[draft.focus];
+  return { ...(field ? put(draft, field.id, { ...draft.fields[field.id]!, answered: true }) : draft), focus };
+}
+
 /** The next or previous field, around the ends. */
 export const focusBy = (fields: readonly Field[], draft: FormDraft, step: 1 | -1): FormDraft =>
-  ({ ...draft, focus: (draft.focus + step + fields.length) % fields.length });
+  focusOn(fields, draft, (draft.focus + step + fields.length) % fields.length);
+
+/**
+ * Text for a field without its cursor in it. On an option it starts an answer
+ * in words: dropping it would leave the Enter that follows to give the very
+ * answer someone was objecting to.
+ */
+export function typeInto(draft: FormDraft, field: Field, text: string): FormDraft {
+  if (field.kind === 'choice' && !field.custom) return draft;
+  const there = field.kind === 'choice' ? moveTo(draft, field, field.options.length) : draft;
+  const entry = there.fields[field.id]!;
+  return enter(there, field, edit(edit(entry, { type: 'moveTo', cursor: entry.text.length }), { type: 'insert', text }));
+}
+
+/** One step back: from an answer in words to the options, and from one question to the one before. Nothing is lost. */
+export function stepBack({ fields, layout }: Pick<FormPage, 'fields' | 'layout'>, draft: FormDraft): FormDraft | undefined {
+  const field = fields[draft.focus];
+  const entry = field && draft.fields[field.id]!;
+  if (field?.kind === 'choice' && onCustom(field, entry!) && entry!.text.trim()) return moveTo(draft, field, field.options.length - 1);
+  return layout === 'steps' && draft.focus > 0 ? focusBy(fields, draft, -1) : undefined;
+}
 
 /** Enter leads to the next field. On the last one the form is ready, unless a field is not. */
 export function proceed(fields: readonly Field[], draft: FormDraft): { draft: FormDraft; ready: boolean } {
@@ -105,15 +138,20 @@ export function proceed(fields: readonly Field[], draft: FormDraft): { draft: Fo
   const answered = field.kind === 'choice' && !field.many ? moveTo(draft, field, draft.fields[field.id]!.option) : draft;
   const here = checked(answered, field);
   if (here.fields[field.id]!.error) return { draft: here, ready: false };
-  if (draft.focus < fields.length - 1) return { draft: { ...here, focus: draft.focus + 1 }, ready: false };
+  if (draft.focus < fields.length - 1) return { draft: focusBy(fields, here, 1), ready: false };
   const all = fields.reduce(checked, here);
   const wrong = fields.findIndex(({ id }) => all.fields[id]!.error);
   return wrong < 0 ? { draft: all, ready: true } : { draft: { ...all, focus: wrong }, ready: false };
 }
 
-/** Whether something was entered that would be lost. */
+/** Whether something was entered that would be lost, an answer that is not in use any more included. */
 export function isChanged(fields: readonly Field[], draft: FormDraft): boolean {
-  return JSON.stringify(valuesOf(fields, draft)) !== JSON.stringify(valuesOf(fields, startForm(fields)));
+  return fields.some(field => {
+    const now = draft.fields[field.id]!;
+    const before = startField(field);
+    const chose = field.kind === 'choice' && (field.many || now.answered);
+    return now.text.trim() !== before.text.trim() || (chose && JSON.stringify(now.chosen) !== JSON.stringify(before.chosen));
+  });
 }
 
 /** The text of a field, without the space around it. */

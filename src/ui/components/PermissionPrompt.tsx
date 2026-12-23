@@ -3,13 +3,14 @@ import React, { useMemo, useRef } from 'react';
 import { Box, Text } from 'ink';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
 import type { PermissionDecision, PermissionPhase } from '../../types/index.js';
-import type { PermissionMode } from '../../security/PermissionMode.js';
+import { PERMISSION_MODE_LABELS, type PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
 import { footerHints, hint } from '../keys/KeyHints.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { TextLines } from './TextLines.js';
+import { DiscardQuestion } from '../dialogs/DiscardQuestion.js';
 import { queueLabel } from '../dialogs/requestInbox.js';
 import { READABLE_ROWS, RequestChoices, shownChoices, useRequestChoices } from '../dialogs/RequestChoices.js';
 import { useKeys } from '../keys/KeyRouter.js';
@@ -17,7 +18,7 @@ import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useCommandExplanation } from '../hooks/useCommandExplanation.js';
 import { surfaceFrame } from '../utils/layout.js';
-import { commandSummary, permissionChoiceLabel, permissionChoiceVerb, permissionModeLabel, visiblePermissionText } from '../utils/permissionPresentation.js';
+import { commandSummary, permissionChoiceLabel, permissionChoiceVerb, visiblePermissionText } from '../utils/permissionPresentation.js';
 import { selectorText } from '../utils/formatters.js';
 import { stripAnsi, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 import { displayPath } from '@utils/pathUtils.js';
@@ -43,6 +44,8 @@ export interface PermissionRequest {
 
 export interface PermissionPromptProps {
   request: PermissionRequest;
+  /** The agent that asks, as it is called in the list of agents. Ally itself has no need to say so. */
+  asker?: string;
   modelClient?: ModelClient;
   /** False while another request is in front of this one. */
   visible?: boolean;
@@ -110,6 +113,7 @@ const Command = React.memo(function Command({ command, width }: { command: strin
 
 export function PermissionPrompt({
   request,
+  asker,
   modelClient,
   visible = true,
   armed = true,
@@ -120,12 +124,13 @@ export function PermissionPrompt({
   onAnswer,
 }: PermissionPromptProps) {
   const theme = useTheme();
+  const deny = () => onAnswer(PermissionChoice.DENY, '');
   const choices = useRequestChoices(request.options.map(id => ({
     id,
     label: permissionChoiceLabel(id, request.delegated),
     verb: permissionChoiceVerb(id),
     takesText: id === PermissionChoice.INSTRUCT,
-  })), onAnswer);
+  })), onAnswer, deny);
   const admission = useRef({ request, id: request.requestId, mode: requestedPermissionMode });
   if (request.requestId ? admission.current.id !== request.requestId : admission.current.request !== request) {
     admission.current = { request, id: request.requestId, mode: requestedPermissionMode };
@@ -180,15 +185,15 @@ export function PermissionPrompt({
   useKeys('request', (action, press) => {
     // As in the composer: there is no previous field to return to here.
     if (action === 'previous') onPermissionModeCycle?.();
-    else if (action === 'cancel') onAnswer(PermissionChoice.DENY, '');
     else return choices.handle(action, press);
     return true;
-  });
+  }, !choices.leaving);
+  if (choices.leaving) return <DiscardQuestion effect="The request is denied." verb="Deny" onStay={choices.stay} onDiscard={deny}/>;
   return (
     <InteractiveSurface
       title={joined('Permission', visiblePermissionText(request.toolName))}
       tone="warning"
-      meta={queueLabel(queueLength)}
+      meta={joined(asker && visiblePermissionText(asker), queueLabel(queueLength))}
       head={<>
         {target && <Text bold wrap="truncate-start">{targetLabel}</Text>}
         {showReason && <Text {...(command && theme.muted)} wrap="truncate-end">
@@ -214,8 +219,8 @@ export function PermissionPrompt({
         move: true,
         enter: choices.verb,
         // The mode has no other place on screen while this is open.
-        keys: [hint('request', 'previous', `mode (${permissionModeLabel(permissionMode)})`)],
-        leave: 'deny',
+        keys: [hint('request', 'previous', `mode (${PERMISSION_MODE_LABELS[permissionMode]})`)],
+        leave: choices.hasBack ? 'back' : 'deny',
       })}
     >
       {command !== undefined && <Command command={command} width={width}/>}

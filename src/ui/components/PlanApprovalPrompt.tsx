@@ -6,6 +6,7 @@ import type { PlanApprovalResponse } from '@services/PlanModeManager.js';
 import { footerHints } from '../keys/KeyHints.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { TextLines } from './TextLines.js';
+import { DiscardQuestion } from '../dialogs/DiscardQuestion.js';
 import { queueLabel } from '../dialogs/requestInbox.js';
 import { READABLE_ROWS, RequestChoices, shownChoices, useRequestChoices, type RequestChoice } from '../dialogs/RequestChoices.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
@@ -42,14 +43,12 @@ export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onA
   const width = Math.max(1, useContentWidth() - 2);
   const rows = surfaceFrame(useTerminalRows()).rows(true);
   const showPath = rows - shownChoices(CHOICES.length, rows) > READABLE_ROWS;
+  const reject = () => onAnswer({ choice: 'reject' });
   const choices = useRequestChoices(CHOICES, (choice, text) =>
-    onAnswer(choice === 'feedback' ? { choice, feedback: text } : { choice }));
-  useKeys('request', (action, press) => {
-    if (action !== 'cancel') return choices.handle(action, press);
-    onAnswer({ choice: 'reject' });
-    return true;
-  });
+    onAnswer(choice === 'feedback' ? { choice, feedback: text } : { choice }), reject);
+  useKeys('request', choices.handle, !choices.leaving);
 
+  if (choices.leaving) return <DiscardQuestion effect="The plan is rejected." verb="Reject" onStay={choices.stay} onDiscard={reject}/>;
   return (
     <InteractiveSurface
       title="Plan ready for review"
@@ -58,7 +57,7 @@ export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onA
       head={showPath && <Text {...theme.muted} wrap="truncate-end">{basename(request.planFilePath)}</Text>}
       choices={<RequestChoices state={choices} rows={rows - Number(showPath)}/>}
       dimmed={!armed}
-      hints={footerHints('request', { move: true, enter: choices.verb, leave: 'reject' })}
+      hints={footerHints('request', { move: true, enter: choices.verb, leave: choices.hasBack ? 'back' : 'reject' })}
     >
       <TextLines text={request.planContent} width={width} preserveWhitespace/>
     </InteractiveSurface>

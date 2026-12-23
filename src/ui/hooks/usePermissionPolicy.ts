@@ -3,9 +3,9 @@ import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { applyRuntimeConfigUpdates } from '@services/RuntimeConfigSync.js';
 import type { PermissionSnapshot } from '@services/PermissionPolicyService.js';
-import type { PermissionMode } from '../../security/PermissionMode.js';
+import { PERMISSION_MODE_LABELS, type PermissionMode } from '../../security/PermissionMode.js';
 import type { Config } from '@shared/index.js';
-import { nextPermissionMode, permissionModeLabel } from '../utils/permissionPresentation.js';
+import { nextPermissionMode } from '../utils/permissionPresentation.js';
 import type { AppActions } from '../contexts/AppContext.js';
 import type { Notify } from '../shell/notices.js';
 import { formatError } from '@utils/errorUtils.js';
@@ -56,7 +56,7 @@ export function usePermissionMode(config: Config, actions: Pick<AppActions, 'upd
     const current = () => manager.getConfig().permission_mode;
     const before = current();
     apply(nextPermissionMode(before));
-    if (announce) notify(`Permission mode: ${permissionModeLabel(current())}`);
+    if (announce) notify(`Permission mode: ${PERMISSION_MODE_LABELS[current()]}`);
     // The write under way takes the latest mode along.
     if (saved.current !== undefined) return;
     saved.current = before;

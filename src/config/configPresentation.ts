@@ -8,6 +8,8 @@ import {
   CONFIG_NUMBER_RULES,
   CONFIG_SUGGESTIONS,
   formatConfigValue,
+  INTERNAL_SETTINGS,
+  SECRET_CONFIG_KEYS,
 } from './metadata.js';
 import { joined } from '../utils/format.js';
 
@@ -19,7 +21,7 @@ const overviewCategories: Record<string, (keyof Config)[]> = {
 };
 
 function settingValue(config: Readonly<Config>, key: keyof Config): string {
-  if (key === 'model' && !config.model) return '(not selected)';
+  if (key === 'model' && !config.model) return 'not selected';
   if (key === 'service_model' && !config.service_model)
     return `follows primary model${config.model ? ` (${config.model})` : ''}`;
   return formatConfigValue(key, config[key]);
@@ -27,41 +29,45 @@ function settingValue(config: Readonly<Config>, key: keyof Config): string {
 
 export function configurationCategories(): Record<string, (keyof Config)[]> {
   const declared = new Set(Object.values(CONFIG_CATEGORIES).flat());
-  const other = (Object.keys(DEFAULT_CONFIG) as (keyof Config)[]).filter(key => !declared.has(key));
+  const other = (Object.keys(DEFAULT_CONFIG) as (keyof Config)[]).filter(key => !declared.has(key) && !INTERNAL_SETTINGS.has(key));
   return { ...CONFIG_CATEGORIES, ...(other.length ? { Other: other } : {}) };
 }
 
-/** Return an actionable setting description without exposing secret values. */
-export function settingDetails(config: Readonly<Config>, key: keyof Config): string {
-  if (key === 'model_connections') return 'Use /connections to manage model endpoints and backups.';
-  const value = settingValue(config, key);
-  const lines = [
-    CONFIG_DESCRIPTIONS[key] ?? 'Application setting.',
-    '',
-    `Current: ${value}`,
-    `Default: ${settingValue(DEFAULT_CONFIG, key)}`,
-  ];
-  const choices = CONFIG_CHOICES[key] ?? CONFIG_SUGGESTIONS[key];
-  if (choices) lines.push(`Suggested values: ${choices.map(value => value === null ? 'null' : formatConfigValue(key, value)).join(', ')}`);
+export const settingDescription = (key: keyof Config): string => CONFIG_DESCRIPTIONS[key] ?? 'Application setting.';
+
+/** What there is to know about a setting before it is changed. Secret values are not shown. */
+export function settingFacts(config: Readonly<Config>, key: keyof Config): { label: string; value: string }[] {
+  const suggested = CONFIG_SUGGESTIONS[key];
   const rule = CONFIG_NUMBER_RULES[key];
-  if (rule) {
-    const bounds = [
+  return [
+    { label: 'Current', value: settingValue(config, key) },
+    { label: 'Default', value: settingValue(DEFAULT_CONFIG, key) },
+    ...(suggested ? [{ label: 'Suggested', value: suggested.filter(value => value !== null).join(', ') }] : []),
+    ...(rule ? [{ label: 'Accepted', value: [
       rule.integer ? 'whole number' : 'number',
-      rule.minimum === undefined ? undefined : `at least ${rule.minimum}`,
-      rule.maximum === undefined ? undefined : `at most ${rule.maximum}`,
-    ].filter(Boolean);
-    lines.push(`Accepted: ${bounds.join(', ')}`);
-  }
-  return lines.join('\n');
+      rule.minimum !== undefined && `at least ${rule.minimum}`,
+      rule.maximum !== undefined && `at most ${rule.maximum}`,
+    ].filter(Boolean).join(', ') }] : []),
+  ];
 }
 
 function describeConfigSetting(config: Readonly<Config>, key: keyof Config): string {
-  if (key === 'model_connections') return settingDetails(config, key);
-  const lines = ['**' + key + '**', settingDetails(config, key)];
-  const choices = CONFIG_CHOICES[key] ?? CONFIG_SUGGESTIONS[key];
+  if (key === 'model_connections') return 'Use /connections to manage model endpoints and backups.';
+  const typed = CONFIG_CHOICES[key];
+  const lines = [
+    `**${key}**`, settingDescription(key), '',
+    ...settingFacts(config, key).map(({ label, value }) => `${label}: ${value}`),
+    ...(typed ? [`Values: ${typed.join(', ')}`] : []),
+  ];
+  const choices = typed ?? CONFIG_SUGGESTIONS[key];
   const example = choices?.find(value => value !== null) ?? DEFAULT_CONFIG[key];
   const exampleValue = example === undefined ? 'null' : JSON.stringify(example);
-  lines.push('', `Change: /config set ${key}=${exampleValue}`, `Reset: /config reset ${key}`);
+  lines.push(
+    '',
+    // A typed command stays in the terminal and the prompt history, so a secret is not offered one.
+    SECRET_CONFIG_KEYS.has(key) ? 'Change it in /config, which hides it while you type' : `Change: /config set ${key}=${exampleValue}`,
+    `Reset: /config reset ${key}`,
+  );
   if (key === 'model' || key === 'service_model')
     lines.push(`Pick a model: /model${key === 'service_model' ? ' background' : ''}`);
   if (['provider', 'endpoint', 'api_key'].includes(key)) lines.push('Guided connection setup: /config setup');

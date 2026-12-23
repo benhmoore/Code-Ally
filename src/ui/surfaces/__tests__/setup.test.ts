@@ -42,7 +42,7 @@ it('reviews what was chosen, and keeps the other settings and the key', async ()
   await upToReview(at, { context: '65536', permissions: 'allow-all' });
   const review = await at.page();
   expect(review).toMatchObject({ title: 'Setup', meta: '6 of 6 · Review', facts: expect.arrayContaining([
-    { label: 'API key', value: 'set' }, { label: 'Context', value: '65,536 tokens' },
+    { label: 'API key', value: 'set' }, { label: 'Context size', value: '65,536 tokens' },
   ]) });
   expect(JSON.stringify(review)).not.toContain('saved-secret');
   expect(setValues).not.toHaveBeenCalled();
@@ -91,9 +91,10 @@ it('refuses a model without tools, and asks about one that does not say', async 
   await at.choose('model:no-tools');
   expect(await at.problem()).toBe('no-tools does not support tools. Choose another model.');
   await at.choose('model:silent');
-  expect(await at.title()).toBe('Use silent?');
-  await at.choose('use');
-  expect(await at.page()).toMatchObject({ meta: '4 of 6 · Context window' });
+  expect(await at.title()).toBe('Use "silent" anyway?');
+  expect((await at.ids())[0]).toBe('cancel');
+  await at.choose('confirm');
+  expect(await at.page()).toMatchObject({ meta: '4 of 6 · Context size' });
 });
 
 it('takes a name when the server lists nothing', async () => {
@@ -101,8 +102,9 @@ it('takes a name when the server lists nothing', async () => {
   const { at } = setup();
   await connect(at);
   await at.choose('manual');
+  expect(await at.page()).toMatchObject({ title: 'Setup', meta: '3 of 6 · Model' });
   await at.type('typed-model');
-  expect(await at.title()).toBe('Use typed-model?');
+  expect(await at.title()).toBe('Use "typed-model" anyway?');
 });
 
 it('asks the server only once when Auto is chosen', async () => {
@@ -169,7 +171,7 @@ it('stops asking about a model that was typed on Esc', async () => {
   at.back();
   await asking;
   expect(signal!.aborted).toBe(true);
-  expect(await at.title()).toBe('Model name');
+  expect(await at.page()).toMatchObject({ kind: 'form', meta: '3 of 6 · Model' });
   expect(at.notices).toEqual([]);
 });
 

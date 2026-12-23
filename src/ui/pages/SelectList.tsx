@@ -1,45 +1,36 @@
 /** The one list. It fills the rows it is given, scrolls, filters and can be clicked. */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Box, Text } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
-import { visibleLength } from '@utils/terminalText.js';
+import { SEPARATOR } from '@utils/format.js';
+import { wrapAnsiText } from '@utils/terminalText.js';
 import { Clickable } from '../components/Clickable.js';
 import { useListWindow, WindowedList } from '../components/ListWindow.js';
 import { SelectionIndicator } from '../components/SelectionIndicator.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
-import { useKeys } from '../keys/KeyRouter.js';
-import type { KeyPress } from '../keys/keymap.js';
+import { useKeys, useWheel } from '../keys/KeyRouter.js';
+import { typedText } from '../prompt/typedText.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { selectorText } from '../utils/formatters.js';
 import type { Row } from './page.js';
-import { SEPARATOR, joined } from '@utils/format.js';
+import { rowLine, type RowsInView } from './rows.js';
 
-/** A list longer than this is worth filtering. */
-export const FILTER_FROM = 9;
 /** Rows kept for the list itself before the detail gets any. */
 const LIST_FIRST = 4;
+/** The most a detail takes. */
+const DETAIL_ROWS = 2;
+/** The marker of the selected row. What belongs to a row starts below its label. */
+const INDENT = 2;
 
 const clean = (text: string) => stripVTControlCharacters(text);
 
-/** What a press adds to a filter, if it is text at all. */
-function typedText({ input, key, pasted }: KeyPress): string {
-  if (key.ctrl || key.meta || key.super || key.return || key.escape || key.tab) return '';
-  const text = clean(input).replace(/\s+/g, ' ');
-  // Named keys, such as arrows, arrive without text of their own.
-  return pasted || Array.from(text).every(character => character >= ' ') ? text : '';
-}
-
 export interface SelectListProps {
-  /** Those that match the filter. */
-  rows: readonly Row[];
-  /** With those that do not. They set the height, so that filtering does not move what is around the list. */
-  every?: readonly Row[];
-  selected?: Row;
+  view: RowsInView;
   /** Terminal rows to fill. */
   height: number;
-  /** Give the text to let typing filter the list. */
+  /** What is typed so far, if the view can be filtered. */
   filter?: string;
-  /** False when something above the list has the page keys. */
+  /** False when something above the list has the page keys and the wheel. */
   paged?: boolean;
   /** Keys and clicks wait. */
   busy?: boolean;
@@ -48,37 +39,57 @@ export interface SelectListProps {
   onFilter?(text: string): void;
 }
 
-export function SelectList({ rows, every = rows, selected, height, filter, paged = true, busy = false, onSelect, onActivate, onFilter }: SelectListProps) {
+export function SelectList({ view, height, filter: typed = '', paged = true, busy = false, onSelect, onActivate, onFilter }: SelectListProps) {
   const theme = useTheme();
+  const { items, every, actions, selected, filterable } = view;
+  const filter = filterable ? typed : undefined;
   const width = Math.max(10, useContentWidth() - 5);
+  const rows = [...items, ...actions];
   const index = selected ? rows.indexOf(selected) : -1;
 
+  // Rows that a filter hides count too, so that nothing around the list moves while it is typed.
+  const most = Math.max(every.length, items.length);
+  // Below a long list the actions would be out of sight, and nobody would know that they are there.
+  const pinned = most > 0 && actions.length + Math.min(LIST_FIRST, most) <= height ? actions.length : 0;
+  const count = pinned ? most : most + actions.length;
   // The same for every row, so that the list does not move with the selection.
-  const longest = Math.max(0, ...every.map(row => visibleLength(clean(row.detail ?? ''))));
-  const filterRow = filter !== undefined && (height > LIST_FIRST || filter !== '') ? 1 : 0;
-  const detailRows = Math.max(0, Math.min(2, Math.ceil(longest / width), height - filterRow - Math.min(LIST_FIRST, every.length)));
-  const room = Math.max(1, height - filterRow - detailRows);
-  const view = useListWindow({ count: rows.length, room, selected: index });
-  const step = view.end - view.start;
+  const longest = useMemo(
+    () => Math.max(0, ...[...every, ...actions].map(({ detail }) => detail ? wrapAnsiText(clean(detail), width).length : 0)),
+    [every, actions, width],
+  );
+  const filterRow = filter !== undefined && (height > LIST_FIRST + pinned || filter !== '') ? 1 : 0;
+  const free = height - filterRow - pinned;
+  const detailRows = Math.max(0, Math.min(DETAIL_ROWS, longest, free - Math.min(LIST_FIRST, count)));
+  const room = Math.max(1, free - detailRows);
+  // Where everything fits, a blank row sets the parts apart.
+  const spare = room - count;
+  const actionGap = pinned && spare > 0 ? 1 : 0;
+  const detailGap = detailRows && spare > actionGap ? 1 : 0;
+  const listed = pinned ? items : rows;
+  const list = useListWindow({ count: listed.length, room, selected: Math.min(index, listed.length - 1) });
 
+  const usable = rows.flatMap((row, at) => row.unavailable ? [] : [at]);
+  const lastItem = usable.findLast(at => at < items.length) ?? -1;
+  const go = (at: number | undefined) => {
+    if (at !== undefined) onSelect(rows[at]!.id);
+    return true;
+  };
+  /** Further down the items come first: an action is not what someone pages through a list for. */
+  const end = index < lastItem ? lastItem : usable.at(-1);
+  const move = (by: number) => go(by > 0
+    ? usable.find(at => at >= Math.min(index + by, end ?? 0))
+    : usable.findLast(at => at <= index + by) ?? usable[0]);
+  useWheel(by => list.counted && move(by), paged && !busy);
   useKeys('surface', (action, press) => {
     if (busy) return false;
-    const usable = rows.flatMap((row, at) => row.unavailable ? [] : [at]);
-    const go = (at: number | undefined) => {
-      if (at !== undefined) onSelect(rows[at]!.id);
-      return true;
-    };
-    const page = (by: number) => {
-      const target = index + by;
-      return go(by > 0 ? usable.find(at => at >= target) ?? usable.at(-1) : usable.findLast(at => at <= target) ?? usable[0]);
-    };
+    const step = list.end - list.start;
     switch (action) {
       case 'up': return go(usable.findLast(at => at < index));
       case 'down': return go(usable.find(at => at > index));
-      case 'pageUp': return paged && page(-step);
-      case 'pageDown': return paged && page(step);
+      case 'pageUp': return paged && move(-step);
+      case 'pageDown': return paged && move(step);
       case 'first': return paged && go(usable[0]);
-      case 'last': return paged && go(usable.at(-1));
+      case 'last': return paged && go(end);
       case 'select':
         if (selected) onActivate(selected);
         return true;
@@ -95,6 +106,11 @@ export function SelectList({ rows, every = rows, selected, height, filter, paged
     return true;
   });
 
+  const line = (row: Row) => (
+    <Clickable key={row.id} onPress={row.unavailable || busy ? undefined : () => onActivate(row)}>
+      <SelectionIndicator isSelected={row === selected}><RowText row={row} width={width}/></SelectionIndicator>
+    </Clickable>
+  );
   return (
     <Box flexDirection="column" flexShrink={0}>
       {filterRow > 0 && (
@@ -105,18 +121,13 @@ export function SelectList({ rows, every = rows, selected, height, filter, paged
           </Box>
         ) : <Text {...theme.muted} wrap="truncate-end">Type to filter</Text>
       )}
-      <Box flexDirection="column" flexShrink={0} height={Math.max(1, Math.min(every.length, room))}>
-        {!rows.length && filter && <Text {...theme.muted} wrap="truncate-end">Nothing matches “{filter}”</Text>}
-        <WindowedList window={view}>
-          {rows.slice(view.start, view.end).map(row => (
-            <Clickable key={row.id} onPress={row.unavailable || busy ? undefined : () => onActivate(row)}>
-              <SelectionIndicator isSelected={row === selected}><RowText row={row} width={width}/></SelectionIndicator>
-            </Clickable>
-          ))}
-        </WindowedList>
+      <Box flexDirection="column" flexShrink={0} height={Math.max(1, Math.min(count, room))}>
+        {!items.length && filter && <Text {...theme.muted} wrap="truncate-end">Nothing matches "{filter}"</Text>}
+        <WindowedList window={list}>{listed.slice(list.start, list.end).map(line)}</WindowedList>
       </Box>
+      {pinned > 0 && <Box flexDirection="column" flexShrink={0} marginTop={actionGap}>{actions.map(line)}</Box>}
       {detailRows > 0 && (
-        <Box height={detailRows} overflow="hidden" flexShrink={0}>
+        <Box height={detailRows} marginTop={detailGap} marginLeft={INDENT} overflow="hidden" flexShrink={0}>
           <Text {...theme.muted}>{selectorText(clean(selected?.detail ?? ''), width, detailRows)}</Text>
         </Box>
       )}
@@ -124,18 +135,13 @@ export function SelectList({ rows, every = rows, selected, height, filter, paged
   );
 }
 
-/** The label says which row it is, so it gives way to what is beside it only down to two thirds of the row. */
 function RowText({ row, width }: { row: Row; width: number }) {
   const theme = useTheme();
-  const label = clean(row.label);
-  const meta = joined(row.current && 'current', row.meta, row.unavailable);
-  const labelWidth = Math.max(Math.ceil(width * 2 / 3), width - (meta ? visibleLength(meta) + SEPARATOR.length : 0));
-  const shown = selectorText(label, labelWidth);
-  const left = width - visibleLength(shown) - SEPARATOR.length;
+  const { label, facts } = rowLine(row, width);
   return (
     <Text {...(row.unavailable ? theme.muted : row.danger ? theme.danger : undefined)}>
-      {shown}
-      {meta && left > 2 && <Text {...theme.muted}>{SEPARATOR}{selectorText(clean(meta), left)}</Text>}
+      {label}
+      {facts && <Text {...theme.muted}>{SEPARATOR}{facts}</Text>}
     </Text>
   );
 }

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as paths from '@config/paths.js';
 import { MCPServerManager } from '@mcp/MCPServerManager.js';
+import { MCPServerStatus } from '@mcp/types.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { mcpPage } from '../mcp.js';
@@ -28,7 +29,7 @@ afterEach(async () => {
 
 it('adds a preset after a review, changes its startup, and removes it after asking', async () => {
   const at = open();
-  expect(await at.page()).toMatchObject({ text: expect.stringContaining('No servers yet') });
+  expect(await at.page()).toMatchObject({ empty: expect.stringContaining('No servers yet'), rows: [] });
   await at.choose('add', 'memory');
   expect(await at.page()).toMatchObject({ title: 'Add "memory"?', text: expect.stringContaining('trust') });
   expect((await at.ids())[0]).toBe('cancel');
@@ -41,7 +42,7 @@ it('adds a preset after a review, changes its startup, and removes it after aski
   await at.choose('remove', 'cancel');
   expect(Object.keys(await saved())).toEqual(['memory']);
   await at.choose('remove', 'confirm');
-  expect(await at.page()).toMatchObject({ title: 'MCP servers', text: expect.stringContaining('No servers yet') });
+  expect(await at.page()).toMatchObject({ title: 'MCP servers', empty: expect.stringContaining('No servers yet'), rows: [] });
   expect(await saved()).toEqual({});
 });
 
@@ -90,4 +91,41 @@ it('leaves plugin servers to their plugin, refuses duplicates and keeps an unrea
   await writeFile(file, '{"servers":{}}');
   await at.choose('save');
   expect(Object.keys(await saved())).toEqual(['one', 'two']);
+});
+
+it('takes the command that starts a server as it would be typed in a shell', async () => {
+  const at = open();
+  await at.choose('add', 'custom');
+  await at.type('mine');
+  await at.type('{"foo":1}');
+  expect((await at.draft())?.fields.value?.error).toBe('Enter a URL or the command that starts the server');
+  await at.type('TOKEN=x node /tmp/nothing.js --flag "a b"');
+  expect(await at.title()).toBe('Add "mine"?');
+  await at.choose('save');
+  expect(await saved()).toEqual({ mine: { transport: 'stdio', command: 'node', args: ['/tmp/nothing.js', '--flag', 'a b'], env: { TOKEN: 'x' } } });
+});
+
+it('says once why a server cannot be reached, and keeps what it printed', async () => {
+  await manager.addServerConfig('gone', { transport: 'stdio', command: 'node', args: ['/nonexistent/server.js'] });
+  const at = open();
+  await at.choose('server:gone', 'start');
+  expect(await at.page()).toMatchObject({ meta: 'error', text: 'The program "node" ended before it answered. Check its arguments and settings.' });
+  expect(await at.problem()).toBeUndefined();
+  expect(at.notices).toEqual(['Could not connect to gone']);
+  await at.choose('details');
+  expect(await at.page()).toMatchObject({ body: { text: expect.stringMatching(/Cannot find module[\s\S]*Version negotiation failed/) } });
+});
+
+it('shows what a tool does and takes in full', async () => {
+  const description = 'It does a rather long thing. '.repeat(20);
+  vi.spyOn(manager, 'getServerStatus').mockReturnValue({ status: MCPServerStatus.CONNECTED, toolCount: 1 });
+  vi.spyOn(manager, 'getDiscoveredTools').mockReturnValue([{ name: 'search', description, inputSchema: {
+    type: 'object', required: ['query'], properties: { query: { type: 'string', description: 'What to look for' }, limit: { type: 'number' }, order: { enum: ['new', 'old'] } },
+  } }]);
+  await manager.addServerConfig('tools', { transport: 'http', url: 'https://tools.test/mcp' });
+  const at = open();
+  await at.choose('server:tools', 'tools', 'search');
+  expect(await at.page()).toMatchObject({ kind: 'report', title: 'search', body: { markdown: [
+    description, '', '**Arguments**', '', '- **query** (string): What to look for', '- **limit** (number, optional)', '- **order** (one of new, old, optional)',
+  ].join('\n') } });
 });
