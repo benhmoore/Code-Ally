@@ -167,3 +167,46 @@ describe('transcript scrolling', () => {
     expect(view.screen.screen.join('\n')).toContain('pgup/pgdn');
   });
 });
+
+describe('finding text', () => {
+  const long = (needles: number[]): Entry => ({ key: 'long', lines: Array.from({ length: 90 }, (_, row) =>
+    needles.includes(row) ? `line ${row} has a Platypus here` : `line ${row}`) });
+
+  it('counts every occurrence and shows the exact row of each, newest first', async () => {
+    const view = await open([...history, long([12, 34, 80]), entry(200)]);
+    const shown = () => view.screen.screen.filter(line => line.includes('Platypus'));
+    view.keyboard.write('\x06');
+    await settle();
+    view.keyboard.write('platypus');
+    await settle(300);
+    expect(view.screen.screen.join('\n')).toContain('1/3');
+    expect(shown()).toEqual([expect.stringContaining('line 80 has')]);
+    for (const [row, count] of [[34, '2/3'], [12, '3/3'], [80, '1/3']] as const) {
+      view.keyboard.write('\r');
+      await settle(200);
+      expect(view.screen.screen.join('\n')).toContain(count);
+      expect(shown()).toEqual([expect.stringContaining(`line ${row} has`)]);
+    }
+    // Nothing found leaves the reader where they were.
+    view.keyboard.write('x');
+    await settle(300);
+    expect(view.screen.screen.join('\n')).toContain('0/0');
+    expect(view.screen.screen.join('\n')).toContain('entry-200-row-0');
+  });
+
+  it('stays on its match while the conversation grows', async () => {
+    const entries = [...history, long([12, 34])];
+    const view = await open(entries);
+    view.keyboard.write('\x06');
+    await settle();
+    view.keyboard.write('platypus');
+    await settle(300);
+    view.keyboard.write('\r');
+    await settle(200);
+    const before = view.screen.screen.findIndex(line => line.includes('line 12 has'));
+    view.update([...entries, { key: 'new', lines: ['Another Platypus'] }]);
+    await settle(300);
+    expect(view.screen.screen.join('\n')).toContain('3/3');
+    expect(view.screen.screen.findIndex(line => line.includes('line 12 has'))).toBe(before);
+  });
+});

@@ -1,9 +1,11 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
 import stringWidth from 'string-width';
 import { useBottomLayout } from './BottomAlignedLayout.js';
 import { FollowingLatest } from './CulledColumn.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
+import { useRenderedEntries } from '../hooks/useRenderedEntries.js';
+import { sameMatch, useTranscriptSearch, type Match } from '../hooks/useTranscriptSearch.js';
 import { useTranscriptSelection } from '../hooks/useTranscriptSelection.js';
 import { useKeyObserver, useKeyOwner, useKeys } from '../keys/KeyRouter.js';
 import { resolveAction } from '../keys/keymap.js';
@@ -13,6 +15,8 @@ import { stripAnsi } from '@utils/terminalText.js';
 import { AmbientHints, hint } from '../keys/KeyHints.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 
+/** Part of the window kept above a match, so that it can be read in its place. */
+const MATCH_CONTEXT = 1 / 3;
 const NEW_ACTIVITY = 'New activity below';
 const HINT_GAP = 2;
 const BROWSING_HINTS = [hint('transcript', ['pageUp', 'pageDown']), hint('browsing', 'latest')];
@@ -67,9 +71,14 @@ export function TranscriptViewport<T extends { key: string }>({
   // Selecting text holds the latest output still, without the row that browsing uses for its hint.
   const [held, setHeld] = useState(false);
   const height = Math.max(1, (layout?.liveRows ?? rows) - Number(!held));
-  const selection = useTranscriptSelection({ input: layout?.mouseInput, width, renderItem, onSelect: layout?.onSelect });
+  const textOf = useRenderedEntries(width, renderItem);
+  const selection = useTranscriptSelection({ input: layout?.mouseInput, width, textOf, onSelect: layout?.onSelect });
   const [query, setQuery] = useState<string | null>(null);
-  const [match, setMatch] = useState(0);
+  const matches = useTranscriptSearch(query, entries, searchableText, textOf, renderItem);
+  // The match itself rather than its number, which changes as more are found or written.
+  const [chosen, setChosen] = useState<Match>();
+  const matchIndex = Math.max(0, chosen ? matches.findIndex(match => sameMatch(match, chosen)) : 0);
+  const match = query ? matches[matchIndex] : undefined;
   const [, remeasured] = useState(0);
   // Written only after layout, so a render sees the previous frame's facts.
   const [memory] = useState(() => ({
@@ -81,19 +90,11 @@ export function TranscriptViewport<T extends { key: string }>({
     carry: 0,
     /** Follow the latest output again after a selection that did not scroll. */
     resume: false,
+    /** The match that was scrolled to last, and the place to go back to when nothing matches. */
+    shownMatch: undefined as Match | undefined,
+    beforeFind: null as Anchor | null,
   }));
-  const matches = useMemo(() => {
-    const needle = query?.toLowerCase();
-    if (!needle) return [];
-    return entries.flatMap(entry => {
-      const text = stripAnsi(searchableText(entry)).toLowerCase();
-      const index = text.indexOf(needle);
-      return index < 0 ? [] : [{ key: entry.key, fraction: index / text.length }];
-    }).reverse();
-  }, [entries, query, searchableText]);
-  const selected: Anchor | undefined = matches.length ? matches[match % matches.length] : undefined;
-  const wanted = selected ?? anchor;
-  const position = wanted && survivingAnchor(wanted, entries, memory.keys);
+  const position = anchor && survivingAnchor(anchor, entries, memory.keys);
   const index = position ? entries.findIndex(entry => entry.key === position.key) : -1;
   const browsing = index >= 0;
   const typing = useKeyOwner('enter') === 'search';
@@ -208,11 +209,23 @@ export function TranscriptViewport<T extends { key: string }>({
       return left;
     };
 
-    if (browsing) {
-      if (position !== wanted && !selected) setAnchor(position);
+    if (match !== memory.shownMatch && !(match && memory.shownMatch && sameMatch(match, memory.shownMatch))) {
+      memory.carry = match ? -Math.floor(height * MATCH_CONTEXT) : 0;
+      if (match) {
+        const { row } = match.spans[0]!;
+        setAnchor({ key: match.key, fraction: row / Math.max(1, match.rows), exact: { row, width } });
+      } else if (query !== null) setAnchor(memory.beforeFind);
+    } else if (browsing) {
+      if (position !== anchor) setAnchor(position);
       if (changed) remeasured(value => value + 1);
       if (memory.carry) memory.carry = scroll(memory.carry);
+      else if (end === entries.length) {
+        // A place close to the end leaves no rows empty below it.
+        const below = entries.slice(index).reduce((sum, entry) => sum + (knownRows(entry) ?? Infinity), active - row);
+        if (below < height && (index > 0 || row > 0)) memory.carry = scroll(below - height);
+      }
     } else memory.carry = 0;
+    memory.shownMatch = match;
 
     const followLatest = () => {
       memory.carry = 0;
@@ -269,12 +282,13 @@ export function TranscriptViewport<T extends { key: string }>({
   });
 
   const find = () => {
+    if (query === null) memory.beforeFind = anchor;
     setQuery('');
-    setMatch(0);
+    setChosen(undefined);
     return true;
   };
   const step = (by: 1 | -1) => {
-    if (matches.length) setMatch(value => (value + by + matches.length) % matches.length);
+    if (matches.length) setChosen(matches[(matchIndex + by + matches.length) % matches.length]);
     return true;
   };
   const follow = () => {
@@ -296,12 +310,12 @@ export function TranscriptViewport<T extends { key: string }>({
       case 'close': return follow();
       case 'erase':
         setQuery(value => Array.from(value ?? '').slice(0, -1).join(''));
-        setMatch(0);
+        setChosen(undefined);
         return true;
     }
     if (key.pageUp || key.pageDown || key.ctrl || key.meta || !(pasted || input)) return false;
     setQuery(value => ((value ?? '') + stripAnsi(input).replace(/\p{Cc}/gu, '')).slice(0, 256));
-    setMatch(0);
+    setChosen(undefined);
     return true;
   }, query !== null);
   useKeys('browsing', action => action === 'latest' && follow(), browsing);
@@ -313,8 +327,9 @@ export function TranscriptViewport<T extends { key: string }>({
     const above = browsing && start + offset < index;
     // Rows that can be on screen: from the anchor while browsing, the last ones otherwise.
     const firstRow = browsing ? (start + offset === index ? row : 0) : (knownRows(entry) ?? Infinity) - rows;
-    const spans = above ? undefined : selection.highlights.get(entry.key)
-      ?.filter(span => span.row >= firstRow && span.row < firstRow + rows);
+    const spans = above ? undefined : [
+      ...selection.highlights.get(entry.key) ?? [], ...(match?.key === entry.key ? match.spans : []),
+    ].filter(span => span.row >= firstRow && span.row < firstRow + rows);
     return (
       <Box key={entry.key} flexDirection="column" flexShrink={0} width={width}
         position={above ? 'absolute' : 'relative'} top={above ? OFF_SCREEN : 0}
@@ -325,7 +340,7 @@ export function TranscriptViewport<T extends { key: string }>({
           return () => { nodes.current.delete(entry.key); };
         }}>
         <EntryContent entry={entry} renderItem={renderItem}/>
-        {spans?.map(span => <Highlight key={span.row} span={span}/>)}
+        {spans?.map(span => <Highlight key={`${span.row}-${span.column}`} span={span}/>)}
       </Box>
     );
   });
@@ -348,7 +363,7 @@ export function TranscriptViewport<T extends { key: string }>({
         <Box flexShrink={1}>
           <Text wrap="truncate-start">Find {query}{typing && <Text {...theme.cursor}> </Text>}</Text>
         </Box>
-        <Box flexShrink={0}><Text {...theme.muted}>{matches.length ? (match % matches.length) + 1 : 0}/{matches.length}</Text></Box>
+        <Box flexShrink={0}><Text {...theme.muted}>{matches.length ? matchIndex + 1 : 0}/{matches.length}</Text></Box>
         <Box flexShrink={0}><AmbientHints hints={FIND_HINTS} width={Math.floor(width / 2)}/></Box>
       </Box>
     ) : browsing && !held && <Box columnGap={HINT_GAP} width={width} height={1}>
@@ -361,7 +376,7 @@ export function TranscriptViewport<T extends { key: string }>({
 /** Far enough above the viewport that no entry reaches it. */
 const OFF_SCREEN = -100_000;
 
-/** Selected text drawn over the entry it belongs to. */
+/** Selected or found text drawn over the entry it belongs to. */
 function Highlight({ span }: { span: Span }) {
   const text = span.text.replaceAll('\t', ' ');
   return <Box position="absolute" top={span.row} left={span.column} width={stringWidth(text)} flexShrink={0}>
