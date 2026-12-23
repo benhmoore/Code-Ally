@@ -23,7 +23,9 @@ import { sessionDiscussion } from './conversationBounds.js';
 import { logger } from './Logger.js';
 import { TEXT_LIMITS, BUFFER_SIZES } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
-import { migrateRecord, stampVersion, SchemaTooNewError } from '../utils/versionedStore.js';
+import { formatError } from '../utils/errorUtils.js';
+import { JsonFile } from '../utils/jsonFile.js';
+import { migrateRecord, stampVersion } from '../utils/versionedStore.js';
 import { SESSION_SCHEMA } from '../config/schemas.js';
 import type { ConversationCheckpointV1, ProviderCheckpointState } from '../agent/compaction/types.js';
 import { checkpointSourceDigest } from '../agent/compaction/CheckpointReducer.js';
@@ -479,13 +481,7 @@ export class SessionManager implements IService {
 
   /** Read a manifest without hydrating immutable transcript segments. */
   private async loadSessionManifest(sessionName: string): Promise<Session | null> {
-    try {
-      const raw = await fs.readFile(this.getSessionPath(sessionName), 'utf8');
-      return migrateRecord<Session>(JSON.parse(raw), SESSION_SCHEMA);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }
+    return await new JsonFile(this.getSessionPath(sessionName), contents => migrateRecord<Session>(contents, SESSION_SCHEMA)).read() ?? null;
   }
 
   /**
@@ -1005,19 +1001,15 @@ export class SessionManager implements IService {
     // Read only manifests plus a bounded recent page. Session selection must
     // not hydrate every immutable transcript segment in every session.
     const sessions = await Promise.all(
-      // A session written by a newer build cannot be summarized; it is skipped
-      // (and left untouched on disk) rather than failing the whole listing.
+      // One that is damaged or of a newer version is named as such, and does not keep the others from being listed.
       sessionNames.map(async name => {
         try {
           const session = await this.loadSessionManifest(name);
           const recent = session ? await this.getTranscriptPage(name, undefined, 20, 64 * 1024) : null;
           return session ? { session, recent } : null;
         } catch (error) {
-        if (error instanceof SchemaTooNewError) {
-          logger.warn(`Skipping session ${name} in listing: ${error.message}`);
-          return null;
-        }
-        throw error;
+          logger.warn(`[SESSION] Could not read ${name}:`, error);
+          return { name, unreadable: formatError(error) };
         }
       })
     );
@@ -1027,6 +1019,11 @@ export class SessionManager implements IService {
 
     for (const entry of sessions) {
       if (!entry) continue;
+      if (entry.unreadable !== undefined) {
+        const { name, unreadable } = entry;
+        infos.push({ session_id: name, display_name: name, last_modified_timestamp: 0, message_count: 0, working_dir: '', timestamp: 0, unreadable });
+        continue;
+      }
       const { session, recent } = entry;
 
       // Session lists describe what the user sees, not the compacted wire window.
@@ -1071,7 +1068,7 @@ export class SessionManager implements IService {
 
   /**
    * Get information about the sessions of a working directory that there is something to go back to in:
-   * those with messages, and the open one.
+   * those with messages, the open one, and those that cannot be read, whose directory nobody knows.
    *
    * @param workingDir - The working directory to filter by (defaults to current directory)
    * @returns Array of SessionInfo objects for sessions in the specified directory, sorted by modification time (newest first)
@@ -1079,8 +1076,8 @@ export class SessionManager implements IService {
   async getSessionsInfoByDirectory(workingDir?: string): Promise<SessionInfo[]> {
     const targetDir = workingDir ?? process.cwd();
     const allSessions = await this.getSessionsInfo();
-    return allSessions.filter(session => session.working_dir === targetDir
-      && (session.message_count > 0 || session.session_id === this.currentSession));
+    return allSessions.filter(session => session.unreadable || (session.working_dir === targetDir
+      && (session.message_count > 0 || session.session_id === this.currentSession)));
   }
 
   /**

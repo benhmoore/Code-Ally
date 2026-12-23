@@ -2,6 +2,9 @@
 import { TIME_UNITS } from '@config/constants.js';
 import { plural } from './format.js';
 
+/** One record without a date is no reason to show none of them. */
+const UNKNOWN_DATE = 'unknown date';
+
 /**
  * Format a duration in milliseconds to a human-readable string
  *
@@ -61,12 +64,8 @@ export function formatMinutesSeconds(minutes: number): string {
  * @returns Relative time string (e.g., "5d ago", "12m ago", "just now")
  */
 export function formatRelativeTime(timestamp: Date | string | number): string {
-  const date =
-    typeof timestamp === 'string'
-      ? new Date(timestamp)
-      : typeof timestamp === 'number'
-        ? new Date(timestamp)
-        : timestamp;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return UNKNOWN_DATE;
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const diffSeconds = Math.floor(diffMs / TIME_UNITS.MS_PER_SECOND);
@@ -107,7 +106,11 @@ export function formatMessageTime(timestamp?: number): string {
 }
 
 /** A date and time, wherever one is written out. With a time zone it is the time there, and says so. */
-export const formatDateTime = (at: Date | string | number, timeZone?: string): string => new Intl.DateTimeFormat('en-US', {
-  year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  ...(timeZone && { timeZone, timeZoneName: 'short' }),
-}).format(new Date(at));
+export function formatDateTime(at: Date | string | number, timeZone?: string): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return UNKNOWN_DATE;
+  return new Intl.DateTimeFormat('en-US', {
+    year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    ...(timeZone && { timeZone, timeZoneName: 'short' }),
+  }).format(date);
+}

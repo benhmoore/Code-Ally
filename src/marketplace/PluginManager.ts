@@ -31,8 +31,8 @@ import type { IService } from '../types/index.js';
 /** What a marketplace calls things becomes a path, in which files are deleted, and `plugin@marketplace` names a plugin. */
 const isFolderName = (name: string): boolean => /^(?!\.{1,2}$)[^/\\@\0]+$/.test(name);
 
-const installedFile = new JsonFile(INSTALLED_PLUGINS_FILE, objectWith<InstalledPluginsFile>('plugins'));
-const blocklistFile = new JsonFile(BLOCKLIST_FILE, objectWith<BlocklistFile>('plugins'));
+const installedFile = new JsonFile(INSTALLED_PLUGINS_FILE, objectWith<InstalledPluginsFile>({ plugins: 'map' }));
+const blocklistFile = new JsonFile(BLOCKLIST_FILE, objectWith<BlocklistFile>({ plugins: 'list' }));
 
 export class PluginManager implements IService {
   private installedPlugins: InstalledPluginsFile = { version: 2, plugins: {} };

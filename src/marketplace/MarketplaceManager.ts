@@ -13,7 +13,7 @@ import { promisify } from 'util';
 import { logger } from '../services/Logger.js';
 import { formatError } from '../utils/errorUtils.js';
 import { displayPath } from '../utils/pathUtils.js';
-import { JsonFile, objectWith } from '../utils/jsonFile.js';
+import { JsonFile, mapOf } from '../utils/jsonFile.js';
 import {
   KNOWN_MARKETPLACES_FILE,
   MARKETPLACE_DIR,
@@ -34,7 +34,7 @@ const execFileAsync = promisify(execFile);
 const noManifest = (location: string): Error =>
   new Error(`There is no valid .claude-plugin/marketplace.json in ${displayPath(location)}`);
 
-const knownFile = new JsonFile(KNOWN_MARKETPLACES_FILE, objectWith<KnownMarketplacesFile>());
+const knownFile = new JsonFile(KNOWN_MARKETPLACES_FILE, mapOf<KnownMarketplacesFile>);
 
 export class MarketplaceManager implements IService {
   private knownMarketplaces: KnownMarketplacesFile = {};

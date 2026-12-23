@@ -21,6 +21,11 @@ describe('sessions', () => {
     ]);
   });
 
+  it('names a session that cannot be read, which cannot be chosen', async () => {
+    const at = walk(sessionsPage(contextOf({ session_manager: manager(async () => [session('a'), session('b', { unreadable: 'b.json cannot be read' })]) })));
+    expect((await at.rows())[1]).toMatchObject({ label: 'Session b', unavailable: 'cannot be read', meta: undefined });
+  });
+
   it('closes once the session is there and says why when it is not', async () => {
     const context = contextOf({ session_manager: manager(async () => [session('a')]) });
     context.resume.mockRejectedValueOnce(new Error('The session file is damaged'));

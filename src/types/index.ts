@@ -733,6 +733,8 @@ export interface SessionInfo {
   message_count: number;
   working_dir: string;
   lastUserMessage?: string;
+  /** Why it cannot be read, if it cannot. There is only its id then. */
+  unreadable?: string;
 }
 
 export interface TranscriptPage {

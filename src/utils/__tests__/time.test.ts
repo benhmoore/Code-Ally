@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatDuration, formatElapsed, formatRelativeTime } from '../time.js';
+import { formatDateTime, formatDuration, formatElapsed, formatRelativeTime } from '../time.js';
 
 describe('time', () => {
   describe('formatDuration', () => {
@@ -111,5 +111,13 @@ describe('time', () => {
       const fiveMinutesAgo = now - 5 * 60 * 1000;
       expect(formatRelativeTime(fiveMinutesAgo)).toBe('5m ago');
     });
+  });
+
+  it('writes a date out, on the clock of a time zone if one is given', () => {
+    expect(formatDateTime('2026-12-24T09:05:00Z', 'UTC')).toBe('Dec 24, 2026, 09:05 UTC');
+  });
+
+  it.each([formatDateTime, formatRelativeTime])('says so when there is no date', format => {
+    expect(format('not a date')).toBe('unknown date');
   });
 });

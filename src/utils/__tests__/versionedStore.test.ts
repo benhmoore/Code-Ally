@@ -88,8 +88,8 @@ describe('versionedStore', () => {
     });
 
     it('rejects non-object payloads as corrupt rather than as a version problem', () => {
-      expect(() => migrateRecord(null, v1Schema)).toThrow(/not a JSON object/);
-      expect(() => migrateRecord([1, 2], v1Schema)).toThrow(/not a JSON object/);
+      expect(() => migrateRecord(null, v1Schema)).toThrow(/does not hold a JSON object/);
+      expect(() => migrateRecord([1, 2], v1Schema)).toThrow(/does not hold a JSON object/);
       expect(() => migrateRecord(null, v1Schema)).not.toThrow(SchemaTooNewError);
     });
 

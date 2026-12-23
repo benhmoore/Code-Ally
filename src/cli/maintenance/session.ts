@@ -7,8 +7,8 @@ import type { CLIOptions } from '../arguments.js';
 async function list(sessions: SessionManager): Promise<void> {
   const saved = await sessions.getSessionsInfo();
   if (!saved.length) console.log('No sessions in this project');
-  for (const { session_id, display_name, message_count, last_modified_timestamp } of saved) {
-    console.log(`${session_id}  ${display_name}  ${plural(message_count, 'message')}, ${formatRelativeTime(last_modified_timestamp)}`);
+  for (const { session_id, display_name, message_count, last_modified_timestamp, unreadable } of saved) {
+    console.log(unreadable ? `${session_id}  ${unreadable}` : `${session_id}  ${display_name}  ${plural(message_count, 'message')}, ${formatRelativeTime(last_modified_timestamp)}`);
   }
 }
 

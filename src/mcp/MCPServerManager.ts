@@ -40,7 +40,7 @@ const PRINTED_LIMIT = 4000;
 const MCP_PROTOCOL_VERSION = '2026-07-28';
 
 const configAt = (path: string) => new JsonFile(path, contents =>
-  objectWith<MCPConfig>('servers')({ servers: {}, ...objectWith()(contents) }));
+  objectWith<MCPConfig>({ servers: 'map' })({ servers: {}, ...objectWith()(contents) }));
 
 /**
  * The library tries out a server on a process of its own, whose output it

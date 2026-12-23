@@ -395,7 +395,7 @@ export function computeNextRunAt(schedule: ScheduledTaskSchedule, from: Date = n
 
 /** A file from before schema versioning, or with the older `version: 1`, is brought up to date with its tasks. */
 const tasksAt = <T extends { tasks: unknown[] }>(file: string): JsonFile<T> => new JsonFile(file, contents =>
-  objectWith<T>('tasks')(migrateRecord(contents, SCHEDULED_TASK_SCHEMA)));
+  objectWith<T>({ tasks: 'list' })(migrateRecord(contents, SCHEDULED_TASK_SCHEMA)));
 const storeAt = tasksAt<ScheduledTaskStore>;
 const indexAt = tasksAt<ScheduledTaskIndex>;
 

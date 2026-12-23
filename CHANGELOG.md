@@ -261,6 +261,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written over. Saved prompts, scheduled tasks, settings, plugins, MCP servers
   and the search key are left as they are, and Ally names the file and what is
   wrong with it. A damaged prompt history or undo list is kept under another name.
+  One damaged session no longer keeps `/resume` from listing the others.
 - The mouse wheel scrolls an open list or text, and a click goes to a text field.
 - Text typed while a list is still loading goes to its filter.
 - A connection in use says why it cannot be removed or disabled, instead of

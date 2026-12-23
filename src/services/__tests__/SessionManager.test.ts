@@ -454,6 +454,19 @@ describe('SessionManager', () => {
         .toMatchObject({ display_name: 'Review the code', lastUserMessage: 'Apply the fix' });
     });
 
+    it('names a session it cannot read and lists the others', async () => {
+      await sessionManager.createSession('good');
+      await sessionManager.saveSession('good', [{ role: 'user', content: 'Still here' }]);
+      const damaged = join(tempDir, 'damaged.json');
+      await fs.writeFile(damaged, '{"id":');
+
+      const infos = await sessionManager.getSessionsInfoByDirectory();
+      expect(infos.find(info => info.session_id === 'good')).toMatchObject({ display_name: 'Still here' });
+      expect(infos.find(info => info.session_id === 'damaged')?.unreadable).toContain('damaged.json cannot be read');
+      await expect(sessionManager.loadSession('damaged')).rejects.toThrow('damaged.json cannot be read');
+      expect(await fs.readFile(damaged, 'utf8')).toBe('{"id":');
+    });
+
     it('should use first message as display name when no title', async () => {
       await sessionManager.createSession('no-title-test');
       await sessionManager.saveSession('no-title-test', [

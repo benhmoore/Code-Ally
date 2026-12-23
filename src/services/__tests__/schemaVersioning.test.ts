@@ -103,7 +103,7 @@ describe('SessionManager schema versioning', () => {
     expect(session!.schema_version).toBe(SESSION_SCHEMA.current);
   });
 
-  it('skips a too-new session when listing rather than failing the whole listing', async () => {
+  it('says that a session is too new when listing rather than failing the whole listing', async () => {
     const manager = new SessionManager({ sessionsDir: dir });
     await manager.initialize();
     await manager.createSession('ok');
@@ -112,7 +112,10 @@ describe('SessionManager schema versioning', () => {
 
     const infos = await manager.getSessionsInfo();
 
-    expect(infos.map(info => info.session_id)).toEqual(['ok']);
+    expect(infos).toMatchObject([
+      { session_id: 'ok' },
+      { session_id: 'future', unreadable: expect.stringContaining('newer version') },
+    ]);
     expect(await snapshot(join(dir, 'future.json'))).toBe(futureRaw);
   });
 });

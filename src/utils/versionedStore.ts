@@ -109,7 +109,7 @@ export function migrateRecord<T>(parsed: unknown, schema: StoreSchema): T {
   assertSchema(schema);
 
   if (!isPlainObject(parsed)) {
-    throw new Error(`The ${schema.kind} file is not a JSON object and cannot be read.`);
+    throw new Error(`The ${schema.kind} file does not hold a JSON object`);
   }
 
   const found = readSchemaVersion(parsed);

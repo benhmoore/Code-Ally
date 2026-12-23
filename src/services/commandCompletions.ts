@@ -109,6 +109,7 @@ const COMPLETERS: Record<CompletionSource, Completer> = {
   'scheduled-task': async (typed, { registry }) => containing(typed, (await registry.get('scheduled_task_manager')?.listCurrentProject() ?? [])
     .map(({ id, title, enabled }) => ({ value: title, insertText: id, description: enabled ? 'enabled' : 'disabled' }))),
   session: async (typed, { registry }) => containing(typed, (await registry.get('session_manager')?.getSessionsInfoByDirectory() ?? [])
+    .filter(({ unreadable }) => !unreadable)
     .sort((a, b) => b.last_modified_timestamp - a.last_modified_timestamp)
     .map(({ session_id, display_name, last_modified_timestamp }) =>
       ({ value: display_name, insertText: session_id, description: formatRelativeTime(last_modified_timestamp) }))),

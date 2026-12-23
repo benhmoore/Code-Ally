@@ -19,9 +19,10 @@ export const sessionsPage = ({ registry, resume }: SurfaceContext): PageSource =
     rows: listed.sessions.map(session => ({
       id: session.session_id,
       label: session.display_name || 'Untitled session',
-      meta: [formatRelativeTime(session.last_modified_timestamp), plural(session.message_count, 'message')],
+      meta: session.unreadable ? undefined : [formatRelativeTime(session.last_modified_timestamp), plural(session.message_count, 'message')],
       detail: session.lastUserMessage || 'No message preview',
       current: session.session_id === open,
+      unavailable: session.unreadable && 'cannot be read',
       run: {
         label: 'resume',
         run: async () => {

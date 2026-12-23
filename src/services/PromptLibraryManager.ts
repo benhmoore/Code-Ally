@@ -60,7 +60,7 @@ export class PromptLibraryManager implements IService {
     // For testing: baseDir can override the default profile-specific directory
     this.promptsDir = baseDir ?? getPromptsDir();
     this.file = new JsonFile(join(this.promptsDir, 'library.json'), contents =>
-      objectWith<PromptLibraryData>('prompts')(migrateRecord(contents, PROMPT_LIBRARY_SCHEMA)));
+      objectWith<PromptLibraryData>({ prompts: 'list' })(migrateRecord(contents, PROMPT_LIBRARY_SCHEMA)));
   }
 
   /**

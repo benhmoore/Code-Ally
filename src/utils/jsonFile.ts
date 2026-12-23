@@ -61,14 +61,30 @@ export class JsonFile<T extends object> {
   }
 }
 
-/** For files without a version: an object is all that can be asked of them. */
-export function objectWith<T extends object>(...lists: (keyof T & string)[]): (contents: unknown) => T {
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function assertEntries(entries: object, where: string): void {
+  const odd = Object.entries(entries).find(([, entry]) => typeof entry !== 'object' || entry === null);
+  if (odd) throw new Error(`entry ${odd[0]} of ${where} is not an object`);
+}
+
+/** An object whose lists and maps hold objects, so that nobody stumbles over an entry later on. */
+export function objectWith<T extends object>(parts: Readonly<Record<string, 'list' | 'map'>> = {}): (contents: unknown) => T {
   return contents => {
-    if (!contents || typeof contents !== 'object' || Array.isArray(contents)) throw new Error('it does not hold an object');
-    for (const name of lists) {
-      const list = (contents as Record<string, unknown>)[name];
-      if (!list || typeof list !== 'object') throw new Error(`"${name}" is missing`);
+    if (!isObject(contents)) throw new Error('it does not hold an object');
+    for (const [name, kind] of Object.entries(parts)) {
+      const part = contents[name];
+      if (kind === 'list' ? !Array.isArray(part) : !isObject(part)) throw new Error(`"${name}" is not a ${kind}`);
+      assertEntries(part as object, `"${name}"`);
     }
     return contents as T;
   };
+}
+
+/** Objects by name. */
+export function mapOf<T extends Record<string, object>>(contents: unknown): T {
+  if (!isObject(contents)) throw new Error('it does not hold an object');
+  assertEntries(contents, 'the file');
+  return contents as T;
 }
