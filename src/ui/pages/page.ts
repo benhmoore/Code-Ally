@@ -5,8 +5,8 @@
 import type { Facts } from '@utils/format.js';
 import type { Question, ReportBody, SurfaceRequest } from '@shared/surface.js';
 
-/** What the terminal opens: a surface by name, or a question on its own. */
-export type OpenRequest = SurfaceRequest | { kind: 'confirm'; confirmation: Confirmation };
+/** What the terminal opens: a surface by name, or a page of its own, such as a question. */
+export type OpenRequest = SurfaceRequest | { kind: 'page'; page: PageSource };
 
 export interface Fact {
   label: string;

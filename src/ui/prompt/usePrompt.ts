@@ -6,12 +6,12 @@ import type { CommandHandler } from '@agent/CommandHandler.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import type { CommandHistory } from '@services/CommandHistory.js';
 import { childRoute, primaryRoute } from '@services/ConversationRoute.js';
-import { runningWork, type RunningWork } from '@services/runningWork.js';
+import { runningWork } from '@services/runningWork.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { ConversationArrival } from '@shared/index.js';
 import type { ParsedPrompt } from '@utils/parsePrompt.js';
-import type { Confirmation } from '../pages/page.js';
 import type { Notify } from '../shell/notices.js';
+import { exitPage } from '../surfaces/exit.js';
 import { Drafts, useIsEmpty } from './drafts.js';
 import { createSubmitter, type CommandTerminal, type SubmitIntent } from './submit.js';
 
@@ -40,17 +40,6 @@ export interface Prompt {
   wake: (text: string, work: readonly ConversationArrival[]) => void;
 }
 
-const exitQuestion = ({ summary, subjects }: RunningWork, exit: () => void): Confirmation => ({
-  question: `Exit and stop ${summary}?`,
-  effect: 'What runs in the background ends together with Ally.',
-  verb: 'Exit',
-  details: { text: subjects.join('\n') },
-  run: async () => {
-    exit();
-    return { to: 'close' };
-  },
-});
-
 export function usePrompt({
   conversationId, primaryAgent, foregroundAgent, foregroundAgentId, activityStream, commands, history, open, resume, notify,
 }: PromptOptions): Prompt {
@@ -64,8 +53,7 @@ export function usePrompt({
     terminal: {
       open, insert: text => drafts.insert(text), resume,
       exit: () => {
-        const work = runningWork(registry);
-        if (work) open({ kind: 'confirm', confirmation: exitQuestion(work, exit) });
+        if (runningWork(registry)) open({ kind: 'page', page: exitPage(registry, exit) });
         else exit();
       },
     },

@@ -243,7 +243,7 @@ describe('what a command did', () => {
     const opened = await run({ kind: 'open', surface: { kind: 'todos' } });
     expect(opened.terminal.open).toHaveBeenCalledExactlyOnceWith({ kind: 'todos' });
     const asked = await run({ kind: 'confirm', question, act });
-    expect(asked.terminal.open).toHaveBeenCalledExactlyOnceWith({ kind: 'confirm', confirmation: { ...question, run: expect.any(Function) } });
+    expect(asked.terminal.open).toHaveBeenCalledExactlyOnceWith({ kind: 'page', page: expect.objectContaining({ subject: 'confirmation' }) });
     expect(act).not.toHaveBeenCalled();
     const inserted = await run({ kind: 'insert', text: 'Write the notes' });
     expect(inserted.terminal.insert).toHaveBeenCalledExactlyOnceWith('Write the notes');

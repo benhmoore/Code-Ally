@@ -12,6 +12,7 @@
  */
 import type { CommandHandler } from '@agent/CommandHandler.js';
 import { confirmationOf } from '../pages/commandResult.js';
+import { confirm } from '../pages/confirmation.js';
 import { redactSensitiveConfigCommand, redactSensitiveConfigCommandsInText } from '@config/configCommandPrivacy.js';
 import { grantUserReferencedPaths } from '@security/UserReferencedPaths.js';
 import type { CommandHistory } from '@services/CommandHistory.js';
@@ -101,7 +102,7 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
         case 'report': answer(result.markdown, { isCommandResponse: true }); break;
         case 'error': answer([result.message, result.usage && `Usage: ${result.usage}`].filter(Boolean).join('\n'), { isError: true }); break;
         case 'open': terminal.open(result.surface); break;
-        case 'confirm': terminal.open({ kind: 'confirm', confirmation: confirmationOf(result, run, 'close') }); break;
+        case 'confirm': terminal.open({ kind: 'page', page: confirm(confirmationOf(result, run, 'close')) }); break;
         case 'insert': terminal.insert(result.text); break;
         case 'resume': await terminal.resume(result.sessionId); break;
         case 'exit': terminal.exit(); break;

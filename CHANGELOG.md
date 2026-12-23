@@ -315,6 +315,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read access to a path outside the project that you named in a message ends with
   the conversation. `/clear` takes it away, and after `/resume` or `/rewind` Ally
   can read what the messages now in the conversation name.
+- The question before exiting follows the work that runs. It named commands that had
+  ended while it was open.
 - On a narrow terminal the title of a request leaves out what does not fit instead
   of cutting it, and facts such as the settings of an MCP server wrap.
 - A page or a request is drawn once when it opens. Its first frame could be taller

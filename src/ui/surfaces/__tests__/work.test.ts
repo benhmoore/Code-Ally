@@ -9,7 +9,28 @@ import { processesPage } from '../processes.js';
 import { SchedulerInstaller } from '@services/SchedulerInstaller.js';
 import { schedulesPage } from '../schedules.js';
 import { todosPage } from '../todos.js';
-import { contextOf } from './context.js';
+import { exitPage } from '../exit.js';
+import { contextOf, registryOf } from './context.js';
+
+it('keeps the question before leaving true while work ends and starts', async () => {
+  vi.useFakeTimers();
+  try {
+    let programs = ['npm test', 'top'];
+    const exit = vi.fn();
+    const at = walk(exitPage(registryOf({ terminal_sessions: { running: () => programs } }), exit));
+    expect(await at.page()).toMatchObject({ title: 'Exit and stop 2 commands?', body: { text: 'npm test\ntop' } });
+    programs = ['top'];
+    vi.advanceTimersByTime(500);
+    expect(await at.page()).toMatchObject({ title: 'Exit and stop 1 command?', body: { text: 'top' } });
+    // Still a question: closing it would give the next Enter to the prompt.
+    programs = [];
+    vi.advanceTimersByTime(500);
+    expect(await at.page()).toMatchObject({ title: 'Exit Ally?', text: 'Nothing runs in the background any more.' });
+    expect(await at.ids()).toEqual(['cancel', 'confirm']);
+    await at.choose('confirm');
+    expect(exit).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
 
 describe('background commands', () => {
   const proc = { id: 'shell-1', command: 'npm test', startTime: Date.now(), status: 'running' };
