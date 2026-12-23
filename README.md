@@ -150,7 +150,7 @@ mouse only in dialogs and focused fleet lists.
 | `home/end` | Go to the first or last entry, or to the top or bottom of text. |
 | `enter` | Do what the hint says for the selected entry. |
 | `tab/shift+tab` | Go to the next or previous field, or the next waiting request. |
-| `esc` | Go back one step. Denies a permission request. |
+| `esc` | Go back one step. From the first step it closes a menu, and denies or cancels what an agent asks. |
 
 ### Color
 
@@ -169,7 +169,9 @@ sent to the model: Ally says so and names the closest one. A path such as
 
 Open a manager with the bare command, or enter a subcommand directly. In a
 manager, Esc goes back one level. Text longer than the window says which rows are
-in view and which keys scroll it.
+in view and which keys scroll it, and the mouse wheel scrolls what is under it.
+Type to filter a long list: in `/config` that finds single settings, and in
+`/help` single keys.
 
 `/help <command>` shows every form of a command. The most used ones are:
 
@@ -227,7 +229,7 @@ in view and which keys scroll it.
 | `/skill` | See the skills Ally can use |
 | `/marketplace` | Find, install and manage plugins |
 | `/mcp` | See and manage MCP servers and their tools |
-| `/mcp add [server]` | Add a server from a URL, a preset, `key=value` pairs or JSON |
+| `/mcp add [server]` | Add a server from a URL, the command that starts it, a preset or JSON |
 | `/mcp tools [name]` | List the tools of one server or of all |
 
 ## Input Modes
@@ -801,13 +803,13 @@ Add another compatible server by pasting the `mcpServers` block from its docs or
 
 ```
 /mcp import {"mcpServers": {"memory": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]}}}
-/mcp add my-server command=npx args=-y,@scope/server
+/mcp add my-server npx -y @scope/server
 /mcp add my-server {"command": "npx", "args": ["-y", "@scope/server"]}
 ```
 
-Use `/mcp` to see connection status and tool counts. Move with ↑/↓, press Enter to open or apply, and press Esc to go back. Select **+ Add server** to choose a preset, configure a custom server, or import JSON. Review the settings and choose **Save**. Select the saved server to connect now or enable auto-start for the next launch.
+Use `/mcp` to see connection status and tool counts. Move with ↑/↓, press Enter to open or apply, and press Esc to go back. Select **Add a server…** to choose a preset, enter a URL or the command that starts a server, or import JSON. Review the settings and choose **Add**. Select the saved server to connect now or enable auto-start for the next launch. When a server cannot be reached, its page says why, and **Error details** shows what it printed.
 
-Choose **Restart and refresh tools** to reconnect and discover changed tools. Browsing reads the tools discovered on connection. Profile servers support removal with confirmation in the panel. Manage project and plugin definitions at their source.
+Choose **Reconnect and refresh the tools** to discover changed tools. **Tools** lists them, and Enter shows the full description and arguments of one. Profile servers support removal with confirmation in the panel. Manage project and plugin definitions at their source.
 
 Other commands: `/mcp list`, `/mcp stop|restart <name>`, `/mcp remove <name>`.
 

@@ -143,7 +143,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Everything that opens over the prompt has one layout. Its last line says what
   Enter does with the selected row, and text that does not fit says which rows
   are in view and which keys scroll it.
-- A list keeps its height while you filter it.
+- A list keeps its height while you filter it, counts only what it lists, and
+  keeps its actions, such as **New prompt…**, in view below it.
+- Esc goes back one step in questions, permission requests and plans too: from
+  what you typed to the options, and from a question to the one before. Ally asks
+  before Esc would discard something you entered.
+- Type over any option to answer in your own words.
+- A permission request from an agent names the agent.
+- Filtering `/config` finds single settings, and filtering `/help` finds single
+  keys. A setting opens on the value in use.
+- `/config` changes the provider, base URL and API key on the page of their
+  connection. Changing the provider or base URL asks first, because the saved
+  key is deleted with it.
+- `/mcp add` and the form in `/mcp` take the command that starts a server, as you
+  would type it in a shell. A server that cannot be reached says why in plain
+  words, and its own output is one step away. Enter on a tool shows all of its
+  description and arguments.
+- `/config setup` asks about a model that the server does not list, as `/model`
+  does.
+- Settings, dates and providers are named the same everywhere.
 - Every error starts with `✕`, so it can be told apart without colors.
 - Esc stops the turn and keeps what was already written and what you queued.
   Ctrl+C clears the draft, then stops the turn, then exits on a second press.
@@ -243,6 +261,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written over. Saved prompts, scheduled tasks, settings, plugins, MCP servers
   and the search key are left as they are, and Ally names the file and what is
   wrong with it. A damaged prompt history or undo list is kept under another name.
+- The mouse wheel scrolls an open list or text, and a click goes to a text field.
+- Text typed while a list is still loading goes to its filter.
+- A connection in use says why it cannot be removed or disabled, instead of
+  refusing after you confirm, and a marketplace folder is checked before Ally
+  asks to add it.
+- The session kept by `/rewind` is named after its last message, and `/resume`
+  leaves out sessions without messages.
 - `ally --once scheduler` answers the message instead of starting the scheduler.
 - A marketplace added from a relative folder is found again after Ally is started
   in another one.
