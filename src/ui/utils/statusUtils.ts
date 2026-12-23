@@ -1,12 +1,7 @@
-/**
- * UI utilities for tool status display
- */
-
-import { UI_SYMBOLS } from '@config/uiSymbols.js';
-import { UI_COLORS } from '../constants/colors.js';
+/** How the state of a tool call and the severity of a notice read. */
 import type { NoticeSeverity, ToolCallState, ToolStatus } from '../../types/index.js';
-
-export type { ToolStatus };
+import { GLYPHS } from '../theme/glyphs.js';
+import type { Role } from '../theme/theme.js';
 
 /** Explain outcomes even when a collapsed call hides its details. */
 export function getOutcomeLabel({ status, error_type }: ToolCallState): string | undefined {
@@ -22,69 +17,21 @@ export function getOutcomeLabel({ status, error_type }: ToolCallState): string |
   }
 }
 
-export function getNoticeColor(severity: NoticeSeverity = 'info'): string {
-  if (severity === 'error') return UI_COLORS.ERROR;
-  if (severity === 'warning') return UI_COLORS.WARNING;
-  return UI_COLORS.TEXT_DIM;
-}
+export const getNoticeRole = (severity: NoticeSeverity = 'info'): Role =>
+  severity === 'error' ? 'danger' : severity === 'warning' ? 'warning' : 'muted';
 
-/**
- * Get the color for a tool status
- *
- * @param status - The tool status
- * @returns Color name for the status
- */
-export function getStatusColor(status: ToolStatus): string {
-  switch (status) {
-    case 'executing':
-    case 'pending':
-    case 'validating':
-    case 'scheduled':
-      return UI_COLORS.PRIMARY;
-    case 'awaiting_user':
-      return UI_COLORS.WARNING;
-    case 'success':
-      return UI_COLORS.TEXT_DEFAULT;
-    case 'cancelled':
-      return UI_COLORS.TEXT_DIM;
-    case 'denied':
-      return UI_COLORS.WARNING;
-    case 'error':
-      return UI_COLORS.ERROR;
-    default:
-      return UI_COLORS.TEXT_DEFAULT;
-  }
-}
+const STATUS: Record<ToolStatus, { glyph: string; /** Ordinary text unless given. */ role?: Role }> = {
+  pending: { glyph: GLYPHS.waiting, role: 'accent' },
+  validating: { glyph: GLYPHS.waiting, role: 'accent' },
+  scheduled: { glyph: GLYPHS.waiting, role: 'accent' },
+  // Drawn as a spinner where it can move.
+  executing: { glyph: GLYPHS.waiting, role: 'accent' },
+  awaiting_user: { glyph: GLYPHS.needsYou, role: 'warning' },
+  success: { glyph: GLYPHS.done },
+  error: { glyph: GLYPHS.failed, role: 'danger' },
+  denied: { glyph: GLYPHS.denied, role: 'warning' },
+  cancelled: { glyph: GLYPHS.canceled, role: 'muted' },
+};
 
-/**
- * Get the icon for a tool status
- *
- * Uses centralized UI_SYMBOLS as single source of truth for status icons.
- *
- * @param status - The tool status
- * @returns Icon character for the status
- */
-export function getStatusIcon(status: ToolStatus): string {
-  switch (status) {
-    case 'pending':
-      return UI_SYMBOLS.STATUS.PENDING;
-    case 'validating':
-      return UI_SYMBOLS.STATUS.VALIDATING;
-    case 'scheduled':
-      return UI_SYMBOLS.STATUS.SCHEDULED;
-    case 'executing':
-      return UI_SYMBOLS.STATUS.EXECUTING;
-    case 'success':
-      return UI_SYMBOLS.STATUS.SUCCESS;
-    case 'error':
-      return UI_SYMBOLS.STATUS.ERROR;
-    case 'cancelled':
-      return UI_SYMBOLS.STATUS.CANCELLED;
-    case 'denied':
-      return UI_SYMBOLS.STATUS.DENIED;
-    case 'awaiting_user':
-      return UI_SYMBOLS.STATUS.AWAITING_USER;
-    default:
-      return '?';
-  }
-}
+export const getStatusRole = (status: ToolStatus): Role | undefined => STATUS[status].role;
+export const getStatusGlyph = (status: ToolStatus): string => STATUS[status].glyph;

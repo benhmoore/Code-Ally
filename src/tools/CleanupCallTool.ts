@@ -12,7 +12,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import type { ToolRemovalResult } from '../agent/ConversationManager.js';
 import { formatError } from '../utils/errorUtils.js';
-import { UI_COLORS } from '../ui/constants/colors.js';
+import { plural } from '../ui/theme/format.js';
 
 /**
  * Tool for removing tool result messages from conversation history
@@ -33,9 +33,6 @@ export class CleanupCallTool extends BaseTool {
   readonly visibleInChat = true; // Show as a notice in chat
   readonly hideOutput = true; // Hide detailed output
 
-  // Custom display: meta tool notice with sparkle icon
-  readonly displayColor = UI_COLORS.META;
-  readonly displayIcon = '✦';
   readonly hideToolName = true; // Show only the subtext message
 
   /**
@@ -52,13 +49,13 @@ export class CleanupCallTool extends BaseTool {
    */
   formatSubtext(_args: Record<string, any>, result?: any): string | null {
     if (!result) {
-      return 'Cleaning up...';
+      return 'Cleaning up…';
     }
     const count = (result.immediate_count ?? 0) + (result.queued_count ?? 0);
     if (count === 0) {
       return null; // Don't show if nothing was cleaned
     }
-    return `Ally cleaned up ${count} tool call${count !== 1 ? 's' : ''}.`;
+    return `Ally cleaned up ${plural(count, 'tool call')}`;
   }
 
   /**
@@ -169,7 +166,7 @@ export class CleanupCallTool extends BaseTool {
       if (totalCleaned === 0) {
         message = 'No tool results were cleaned up. All provided IDs were not found in the conversation.';
       } else {
-        message = `Cleaned up ${totalCleaned} tool result(s):\n`;
+        message = `Cleaned up ${plural(totalCleaned, 'tool result')}:\n`;
         message += `  - ${immediateResult.removed_count} removed immediately (prior turns)\n`;
         message += `  - ${currentTurn.length} queued for end of turn (current turn)`;
 

@@ -5,9 +5,9 @@ import { AnimationTicker } from '@services/AnimationTicker.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
 import { UI_DELAYS } from '@config/constants.js';
-import { UI_SYMBOLS } from '@config/uiSymbols.js';
-import { UI_COLORS } from '../constants/colors.js';
-import { getStatusColor } from '../utils/statusUtils.js';
+import { SPINNERS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
+import { getStatusRole } from '../utils/statusUtils.js';
 import { formatDuration } from '../utils/timeUtils.js';
 import { batchCells, type ToolBatch } from '../utils/toolBatch.js';
 import { toolCallLabel } from './ToolCallDisplay.js';
@@ -20,6 +20,7 @@ interface ToolBatchProgressProps {
 }
 
 export const ToolBatchProgress: React.FC<ToolBatchProgressProps> = ({ batch, width, animated = true }) => {
+  const theme = useTheme();
   const cells = batchCells(batch.calls, width);
   const filled = cells.filter(call => isFinishedToolStatus(call.status)).length;
   const executing = cells.filter(call => call.status === 'executing').length;
@@ -47,13 +48,13 @@ export const ToolBatchProgress: React.FC<ToolBatchProgressProps> = ({ batch, wid
   return (
     <Box width={width} height={1} overflow="hidden">
       <Text wrap="truncate-end">
-        <Text color={UI_COLORS.PRIMARY}>{UI_SYMBOLS.NAVIGATION.ARROW_RIGHT} </Text>
+        <Text {...theme.accent}>{SPINNERS.arc[frame % SPINNERS.arc.length]} </Text>
         {cells.map((call, index) => {
           if (index < Math.min(shown, filled)) {
-            return <Text key={index} color={call.status === 'success' ? UI_COLORS.PRIMARY : getStatusColor(call.status)}>━</Text>;
+            return <Text key={index} {...theme[getStatusRole(call.status) ?? 'accent']}>━</Text>;
           }
           return index === highlight && index < filled + executing
-            ? <Text key={index} color={UI_COLORS.PRIMARY}>─</Text>
+            ? <Text key={index} {...theme.accent}>─</Text>
             : <Text key={index} dimColor>─</Text>;
         })}
         <Text dimColor> {done}/{batch.calls.length}</Text>

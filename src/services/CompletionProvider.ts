@@ -32,6 +32,7 @@ import type {
   SubcommandEntry,
 } from '../agent/commands/types.js';
 import { listProviderModels } from '../llm/ProviderAdapter.js';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 /**
  * Interface for ConfigManager methods used by CompletionProvider
@@ -441,15 +442,9 @@ export class CompletionProvider {
           ? proc.id.substring(6, 14)
           : proc.id;
 
-        // Truncate command if too long
-        const maxCommandLength = 40;
-        const displayCommand = proc.command.length > maxCommandLength
-          ? proc.command.substring(0, maxCommandLength) + '...'
-          : proc.command;
-
         return {
           value: shortId,
-          description: `${displayCommand} (${elapsed})`,
+          description: `${truncateAnsiToWidth(proc.command, 40)} · ${elapsed}`,
           type: 'option' as const,
           insertText: proc.id, // Insert full ID
         };

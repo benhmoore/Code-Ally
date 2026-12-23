@@ -43,22 +43,25 @@ import { useBackgroundProcesses } from './hooks/useBackgroundProcesses.js';
 import { useFleetNavigation } from './hooks/useFleetNavigation.js';
 import { useAgentDiagnostics } from './hooks/useAgentDiagnostics.js';
 import { useScheduledTaskCount } from './hooks/useScheduledTaskCount.js';
-import { useSelectionNotice } from './hooks/useSelectionNotice.js';
+import { useSelectionCopy } from './hooks/useSelectionCopy.js';
 import { useTaskWake } from './hooks/useTaskWake.js';
 import { useAgentRouting, type AgentRouting } from './hooks/useAgentRouting.js';
 import { useConversationSelector, selectThinking, selectActivity, shallowEqual } from './hooks/useConversationSelector.js';
 import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
 import { clearMarkdownCache } from './components/MarkdownText.js';
 import { getActiveProfile } from '../config/paths.js';
-import { UI_COLORS } from './constants/colors.js';
+import { hint, KeyHints } from './keys/KeyHints.js';
+import { useNotices } from './shell/notices.js';
+import { plural } from './theme/format.js';
+import { ThemeProvider, useTheme } from './theme/ThemeProvider.js';
 import { PointerProvider, shouldTrackPointer } from './contexts/PointerContext.js';
 import { TerminalImagesContext } from './contexts/TerminalImagesContext.js';
 import type { TerminalImages } from '../services/TerminalImages.js';
 import type { TerminalInputStream } from '@utils/terminalInput.js';
 
-/** Shown on the status row, longest first. Constant so the memoized status keeps its props. */
-const MAIN_STEERING_HINTS = ['Enter steers · Alt+Enter queues a follow-up', 'Enter steers · Alt+Enter queues', 'Enter steers'] as const;
-const CHILD_STEERING_HINTS = ['Enter steers this agent', 'Enter steers'] as const;
+/** Constant so the memoized status keeps its props. */
+const CHILD_STEERING_HINTS = [hint('composer', 'send', 'steer')];
+const MAIN_STEERING_HINTS = [...CHILD_STEERING_HINTS, hint('composer', 'queue')];
 
 /**
  * Props for the App component
@@ -87,6 +90,12 @@ export interface AppProps {
 
   /** Session to resume (session ID, 'interactive' for selector, or null) */
   resumeSession?: string | 'interactive' | null;
+
+  /** Profile color */
+  accent?: string;
+
+  /** False when the terminal or the user wants no color */
+  color?: boolean;
 
   /** Force show setup wizard (e.g., from --init flag) */
   showSetupWizard?: boolean;
@@ -124,7 +133,7 @@ export interface AppProps {
  * It subscribes to activity events and updates the app state accordingly.
  * Memoized to prevent unnecessary re-renders when children update.
  */
-type AppContentProps = Omit<AppProps, 'config' | 'activityStream' | 'agent'> & AgentRouting;
+type AppContentProps = Omit<AppProps, 'config' | 'activityStream' | 'agent' | 'accent' | 'color'> & AgentRouting;
 
 const AppContentComponent: React.FC<AppContentProps> = ({
   foregroundAgent,
@@ -148,6 +157,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 }) => {
   const { state, actions } = useAppContext();
   const activityStream = useActivityStreamContext();
+  const theme = useTheme();
   useProviderDiagnostics(validateProviderOnStartup === true, state.config, activityStream);
 
   // Initialize services (command history, completion provider, command handler)
@@ -164,9 +174,11 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const setInputDraft = React.useCallback((draft: PromptDraft) => {
     setDrafts(current => ({ ...current, [state.activeAgentId]: draft }));
   }, [state.activeAgentId]);
+  const foregroundStream = foregroundAgentId === 'main' ? activityStream : foregroundAgent.getActivityStream();
+  const { notice, notify } = useNotices(useMemo(() => [activityStream, foregroundStream], [activityStream, foregroundStream]));
   const fleet = useFleetNavigation({
     activeAgentId: state.activeAgentId, primaryAgent, foregroundAgent, foregroundAgentId,
-    selectForegroundConversation, returnToPrimaryConversation, actions,
+    selectForegroundConversation, returnToPrimaryConversation, actions, notify,
   });
   const { backgroundAgents, selectedTask, completedChild, isChildSelected, conversationSource, conversationControls,
     returnToMain, handleEnterFleet, handleFleetNavigate, handleExitFleet, handleEnterAgent,
@@ -182,7 +194,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const backgroundProcessCount = useBackgroundProcesses();
   const scheduledTaskCount = useScheduledTaskCount();
 
-  const permission = usePermissionMode(state.config, actions);
+  const permission = usePermissionMode(state.config, actions, notify);
 
   // Periodic cache maintenance — clear syntax highlighting and markdown parse caches
   // every 5 minutes to prevent unbounded memory growth in long sessions
@@ -232,16 +244,14 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     id: foregroundAgentId,
     kind: foregroundAgentId === 'main' ? 'primary' as const : 'child' as const,
     agent: foregroundAgent,
-    activityStream: foregroundAgentId === 'main'
-      ? activityStream
-      : foregroundAgent.getActivityStream(),
+    activityStream: foregroundStream,
     isAvailable: () => {
       if (foregroundAgentId === 'main') return true;
       return ServiceRegistry.getInstance()
         .get('background_agent_manager')
         ?.getTask(foregroundAgentId)?.status === 'running';
     },
-  }), [activityStream, foregroundAgent, foregroundAgentId]);
+  }), [foregroundStream, foregroundAgent, foregroundAgentId]);
 
   // Get input handler functions. The immutable route is captured per submit,
   // so navigation cannot redirect an already-running operation.
@@ -308,7 +318,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           models,
           currentModel: config.model,
           modelType: 'ally',
-          typeName: 'ally model',
+          typeName: 'primary model',
         },
       });
     }
@@ -368,7 +378,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // Without reporting, the terminal scrolls its own history over the prompt.
   const pointerTracking = shouldTrackPointer(effectiveConfig.mouse_support, dialogOpen || fleet.fleetFocused);
-  const { notice: selectionNotice, onSelect } = useSelectionNotice();
+  const onSelect = useSelectionCopy(notify);
 
   // Images belong to the alternate screen, which Ink leaves once the tree has unmounted.
   React.useEffect(() => () => terminalImages?.dispose(), [terminalImages]);
@@ -398,20 +408,25 @@ const AppContentComponent: React.FC<AppContentProps> = ({
       >
         {/* Bottom interaction region */}
         <Box flexDirection="column">
-      {completedChild && <Text dimColor wrap="truncate-end">Completed conversation · Esc returns to main · queued text can be recalled with Alt+↑</Text>}
+      {completedChild && (
+        <Box paddingLeft={1}>
+          <KeyHints inline dimmed hints={[...(pendingInput.length > 0 ? [hint('composer', 'recall')] : []), hint('composer', 'interrupt', 'back to main')]}/>
+        </Box>
+      )}
       {terminalRows >= 16 && pendingInput.length > 0 && (
         <Box flexDirection="column">
-          <Text dimColor wrap="truncate-end">Queued follow-ups ({pendingInput.length}) · Alt+↑ recalls the last message to edit or discard</Text>
+          <Box columnGap={2}>
+            <Text dimColor wrap="truncate-end">{plural(pendingInput.length, 'queued follow-up')}</Text>
+            {!completedChild && <KeyHints inline dimmed hints={[hint('composer', 'recall', 'edit or discard the last')]}/>}
+          </Box>
           {pendingInput.slice(terminalRows >= 30 ? -2 : -1).map(input => <Text key={input.id} dimColor wrap="truncate">{input.status === 'not_sent' ? 'Not sent (conversation closed): ' : ''}{input.text}</Text>)}
         </Box>
       )}
 
-          {!displayed.isThinking && !displayed.isCompacting && !displayed.isCancelling && (
-            <IdleStatus source={conversationSource} completed={!!completedChild}
-              agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined} compact={terminalRows < 14}/>
+          {terminalRows >= 14 && !displayed.isThinking && !displayed.isCompacting && !displayed.isCancelling && (
+            <IdleStatus completed={!!completedChild}
+              agentName={isChildSelected ? selectedTask ? agentFleetLabel(selectedTask) : displayedAgentName : undefined}/>
           )}
-
-          {terminalRows >= 16 && fleet.backgroundStatus && <Box paddingLeft={1}><Text dimColor wrap="truncate-end">{fleet.backgroundStatus}</Text></Box>}
 
           {/* Input Prompt */}
           <InputPrompt
@@ -461,28 +476,29 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           />
 
           <PermissionModeStatus requestedMode={state.config.permission_mode} onCycle={permission.cycle}>
-            {selectionNotice ? <Text color="cyan" wrap="truncate-end">{selectionNotice}</Text>
-              : terminalRows >= 9 && !exitArmed && (
+            {exitArmed ? <Box paddingRight={1}><KeyHints inline hints={[hint('app', 'interrupt', 'again to exit')]}/></Box>
+              : notice ? (
+              <Box flexShrink={1} paddingRight={1}>
+                <Text {...(notice.failed ? theme.danger : theme.info)} wrap="truncate-end">{notice.text}</Text>
+              </Box>
+            ) : terminalRows >= 9 && (
               <Box flexShrink={1} paddingRight={1}>
                 <Text dimColor wrap="truncate-end">
-                  {isDebugMode && <Text color={UI_COLORS.PRIMARY}>debug · </Text>}
+                  {isDebugMode && <Text {...theme.info}>debug · </Text>}
                   <ActiveModel source={conversationSource} model={displayedModel}/>
                   {terminalWidth >= 60 && <ConversationMetrics source={conversationSource} kind="rate"/>}
                   {isDebugMode && ` · ${debugStats.heapMB} MB · ${debugStats.tokensUsed.toLocaleString()}${debugStats.tokensTotal ? `/${debugStats.tokensTotal.toLocaleString()}` : ''} tokens`}
-                  {currentFocus && <> · focus <Text color="magenta">{currentFocus}</Text></>}
+                  {currentFocus && <> · focus {currentFocus}</>}
                   <ConversationMetrics source={conversationSource} kind="context"/>
                   {terminalWidth >= 60 && sessionUsage && <SessionCostMetric usage={sessionUsage}/>}
-                  {getActiveProfile() !== 'default' && <> · <Text color={UI_COLORS.PRIMARY}>{getActiveProfile()}</Text></>}
-                  {backgroundProcessCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{backgroundProcessCount} running</Text></>}
-                  {scheduledTaskCount > 0 && <> · <Text color={UI_COLORS.PRIMARY}>{scheduledTaskCount} scheduled</Text></>}
-                  {displayedAgentName !== 'ally' && <> · <Text color={UI_COLORS.PRIMARY}>{displayedAgentName}</Text></>}
+                  {getActiveProfile() !== 'default' && <> · <Text {...theme.accent}>{getActiveProfile()}</Text></>}
+                  {backgroundProcessCount > 0 && <> · <Text {...theme.accent}>{backgroundProcessCount} running</Text></>}
+                  {scheduledTaskCount > 0 && <> · {scheduledTaskCount} scheduled</>}
+                  {displayedAgentName !== 'ally' && <> · <Text {...theme.accent}>{displayedAgentName}</Text></>}
                 </Text>
               </Box>
             )}
           </PermissionModeStatus>
-          {exitArmed && <Box paddingLeft={1}>
-            <Text color={UI_COLORS.PRIMARY}>ctrl+c again to exit</Text>
-          </Box>}
         </Box>
       </DialogHost>
       </>
@@ -519,6 +535,11 @@ const AppContentComponent: React.FC<AppContentProps> = ({
  */
 const AppContent = React.memo(AppContentComponent);
 
+/** The colors follow the settings as they change. */
+function ConfiguredTheme(props: Omit<React.ComponentProps<typeof ThemeProvider>, 'setting'>) {
+  return <ThemeProvider setting={useAppContext().state.config.theme} {...props}/>;
+}
+
 /**
  * Root App Component
  *
@@ -534,7 +555,7 @@ const AppContent = React.memo(AppContentComponent);
  * const { unmount } = render(<App config={config} />);
  * ```
  */
-export const App: React.FC<AppProps> = ({ config, activityStream, agent, ...props }) => {
+export const App: React.FC<AppProps> = ({ config, activityStream, agent, accent, color, ...props }) => {
   const [stream] = useState(() => activityStream ?? new ActivityStream());
   const routing = useAgentRouting(agent);
   return (
@@ -542,7 +563,9 @@ export const App: React.FC<AppProps> = ({ config, activityStream, agent, ...prop
       <ActivityProvider activityStream={stream}>
         <AppProvider initialConfig={config} conversationStore={routing.primaryAgent.getSession()}>
           <KeyRouter>
-            <AppContent {...props} {...routing}/>
+            <ConfiguredTheme accent={accent} color={color} input={props.terminalInput}>
+              <AppContent {...props} {...routing}/>
+            </ConfiguredTheme>
           </KeyRouter>
         </AppProvider>
       </ActivityProvider>

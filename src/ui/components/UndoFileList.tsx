@@ -12,8 +12,8 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { KeyHints, listHints } from '../keys/KeyHints.js';
+import { displayPath } from '../theme/format.js';
 import { formatDiffStats } from '../utils/formatters.js';
 import { formatRelativeTime } from '../utils/timeUtils.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
@@ -50,7 +50,7 @@ export const UndoFileList: React.FC<UndoFileListProps> = ({
   const window = centeredWindow(fileList, selectedIndex, visibleCount);
 
   return (
-    <InteractiveSurface scrollable title="Undo operations" tone={UI_COLORS.PRIMARY} meta={`${fileList.length}`} footer={<KeyboardHintFooter action="select" />}>
+    <InteractiveSurface scrollable title="Undo operations" meta={`${fileList.length}`} footer={<KeyHints hints={listHints('select')}/>}>
       {window.above > 0 && <Text dimColor>  ↑ {window.above} more</Text>}
       {fileList.length > 0 ? (
         <Box flexDirection="column">
@@ -59,37 +59,26 @@ export const UndoFileList: React.FC<UndoFileListProps> = ({
             const isSelected = actualIndex === selectedIndex;
             const diffStats = formatDiffStats(fileEntry.stats);
             const timestamp = formatRelativeTime(fileEntry.timestamp);
-            const filePath = fileEntry.file_path;
 
             return (
               <Clickable key={fileEntry.file_path} flexDirection="column" onPress={onOptionPress && (() => onOptionPress(actualIndex))}>
                 <Box>
                   {/* Selection indicator */}
                   <SelectionIndicator isSelected={isSelected}>
-                    <Text color={isSelected ? 'white' : 'gray'}>{filePath}</Text>
+                    {displayPath(fileEntry.file_path)}
                   </SelectionIndicator>
                 </Box>
 
                 {/* File details: operation type, diff stats, timestamp */}
                 <Box marginLeft={3}>
-                  <Text dimColor>
-                    {fileEntry.operation_type}
-                  </Text>
-                  <Text dimColor> </Text>
-                  <Text color={fileEntry.stats.changes > 0 ? 'cyan' : 'gray'}>
-                    {diffStats}
-                  </Text>
-                  <Text dimColor> • </Text>
-                  <Text dimColor>
-                    {timestamp}
-                  </Text>
+                  <Text dimColor>{fileEntry.operation_type} {diffStats} · {timestamp}</Text>
                 </Box>
               </Clickable>
             );
           })}
         </Box>
       ) : (
-        <Text dimColor>No operations to undo.</Text>
+        <Text dimColor>No operations to undo</Text>
       )}
       {window.below > 0 && <Text dimColor>  ↓ {window.below} more</Text>}
     </InteractiveSurface>

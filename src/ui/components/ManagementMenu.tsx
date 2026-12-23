@@ -2,14 +2,15 @@ import React, { useRef, useState } from 'react';
 import { Text } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
 import { formatError } from '@utils/errorUtils.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, KeyHints, type Hint } from '../keys/KeyHints.js';
+import { useTheme } from '../theme/ThemeProvider.js';
+import { GLYPHS } from '../theme/glyphs.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { selectorText } from '../utils/formatters.js';
 import { centeredWindow, visibleItemBudget } from '../utils/layout.js';
 import { Clickable } from './Clickable.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { TextInput } from './TextInput.js';
 import { useSelectionKeys } from '../keys/useSelectionKeys.js';
@@ -57,6 +58,7 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
     const open = initialRow && root().rows.find(row => row.id === initialRow)?.open;
     return open ? [first, { page: open }] : [first];
   });
+  const theme = useTheme();
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -125,15 +127,12 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
     activate,
   });
   const selected = rows[index];
-  const hints = [];
-  if (!busy && !input && rows.length > 1) hints.push({ key: '↑↓', label: 'move' });
+  const hints: Hint[] = [];
+  if (!busy && !input && rows.length > 1) hints.push(hint('surface', ['up', 'down']));
   if (!busy && (input || selected?.open || selected?.run || selected?.report || selected?.back))
-    hints.push({
-      key: 'enter',
-      label: input ? 'continue' : selected?.back ? 'back' : selected?.run ? 'apply' : 'open',
-    });
-  if (!busy) hints.push({ key: 'esc', label: stack.length > 1 ? 'back' : 'close' });
-  else if (cancelRunning.current) hints.push({ key: 'esc', label: 'cancel' });
+    hints.push(hint('surface', 'select', input ? 'continue' : selected?.back ? 'back' : selected?.run ? 'apply' : 'open'));
+  if (!busy) hints.push(hint('surface', 'back', stack.length > 1 ? 'back' : 'close'));
+  else if (cancelRunning.current) hints.push(hint('surface', 'back', 'cancel'));
   return (
     <InteractiveSurface
       key={stack.length}
@@ -141,14 +140,14 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
       title={clean(page.title)}
       meta={page.meta && clean(page.meta)}
       description={page.description && clean(page.description)}
-      footer={hints.length > 0 ? <KeyboardHintFooter hints={hints} /> : undefined}
+      footer={hints.length > 0 ? <KeyHints hints={hints}/> : undefined}
     >
       {page.body && <Text>{stripVTControlCharacters(page.body)}</Text>}
       {visible.above > 0 && <Text dimColor> ↑ {visible.above} more</Text>}
       {visible.items.map((row, offset) => (
         <Clickable key={row.id} onPress={busy ? undefined : () => void activate(visible.start + offset)}>
           <SelectionIndicator isSelected={selected === row}>
-            <Text color={row.danger ? UI_COLORS.ERROR : undefined}>{clean(row.label)}</Text>
+            <Text {...(row.danger && theme.danger)}>{clean(row.label)}</Text>
           </SelectionIndicator>
         </Clickable>
       ))}
@@ -158,7 +157,7 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
         <TextInput
           value={level.value ?? input.initial ?? ''}
           cursorPosition={level.cursor ?? input.initial?.length ?? 0}
-          mask={input.secret ? '•' : undefined}
+          mask={input.secret ? GLYPHS.bullet : undefined}
           multiline={!input.secret}
           maxVisibleRows={4}
           placeholder={input.placeholder}
@@ -175,7 +174,7 @@ export function ManagementMenu({ root, initialRow, onClose }: ManagementMenuProp
           }}
         />
       )}
-      {notice && <Text color={notice.error ? UI_COLORS.ERROR : UI_COLORS.PRIMARY}>{detail(notice.text)}</Text>}
+      {notice && <Text {...(notice.error ? theme.danger : theme.info)}>{detail(notice.text)}</Text>}
     </InteractiveSurface>
   );
 }

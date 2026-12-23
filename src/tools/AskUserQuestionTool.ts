@@ -22,7 +22,6 @@ import { ToolResult, FunctionDefinition, FormSchema, FormField } from '../types/
 import { ActivityStream } from '../services/ActivityStream.js';
 import { formatError } from '../utils/errorUtils.js';
 import { TEXT_LIMITS } from '../config/constants.js';
-import { UI_COLORS } from '../ui/constants/colors.js';
 
 /**
  * Truncate text to a maximum number of words, adding ellipsis if truncated
@@ -32,7 +31,7 @@ function truncateWords(text: string, maxWords: number): string {
   if (words.length <= maxWords) {
     return text;
   }
-  return words.slice(0, maxWords).join(' ') + '...';
+  return words.slice(0, maxWords).join(' ') + '…';
 }
 
 /**
@@ -70,10 +69,6 @@ export class AskUserQuestionTool extends BaseTool {
   readonly capabilities = [] as const;
   readonly supportsInteractiveForm = true;
   readonly alwaysShowFullOutput = true;
-
-  // Custom display
-  readonly displayColor = UI_COLORS.META;
-  readonly displayIcon = '◇';
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
@@ -315,7 +310,7 @@ export class AskUserQuestionTool extends BaseTool {
     } catch (error: any) {
       if (error.name === 'FormCancelledError') {
         return this.formatErrorResponse(
-          'User cancelled the question dialog',
+          'User canceled the question dialog',
           'form_cancelled'
         );
       }

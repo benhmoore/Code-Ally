@@ -28,18 +28,20 @@ export interface Binding {
   keys: readonly string[];
   /** Lower-case verb for hints. */
   label: string;
+  /** What it does, for /help and the README. Neighbours that share it are one entry there. */
+  help?: string;
 }
 
 const LIST = {
-  up: { keys: ['up'], label: 'move' },
-  down: { keys: ['down'], label: 'move' },
-  pageUp: { keys: ['pageup'], label: 'page' },
-  pageDown: { keys: ['pagedown'], label: 'page' },
-  first: { keys: ['home', 'ctrl+a'], label: 'first' },
-  last: { keys: ['end', 'ctrl+e'], label: 'last' },
-  select: { keys: ['enter'], label: 'select' },
-  next: { keys: ['tab'], label: 'next' },
-  previous: { keys: ['shift+tab'], label: 'previous' },
+  up: { keys: ['up'], label: 'move', help: 'Move in a list.' },
+  down: { keys: ['down'], label: 'move', help: 'Move in a list.' },
+  pageUp: { keys: ['pageup'], label: 'scroll', help: 'Page through a list, or through text longer than the window.' },
+  pageDown: { keys: ['pagedown'], label: 'scroll', help: 'Page through a list, or through text longer than the window.' },
+  first: { keys: ['home', 'ctrl+a'], label: 'first/last', help: 'Go to the first or last entry.' },
+  last: { keys: ['end', 'ctrl+e'], label: 'first/last', help: 'Go to the first or last entry.' },
+  select: { keys: ['enter'], label: 'select', help: 'Do what the hint says for the selected entry.' },
+  next: { keys: ['tab'], label: 'next', help: 'Go to the next or previous field, or the next waiting request.' },
+  previous: { keys: ['shift+tab'], label: 'previous', help: 'Go to the next or previous field, or the next waiting request.' },
 } as const;
 
 export const KEYMAP = {
@@ -54,11 +56,11 @@ export const KEYMAP = {
     ...LIST,
     create: { keys: ['n'], label: 'new' },
     retry: { keys: ['r'], label: 'retry' },
-    back: { keys: ['esc'], label: 'back' },
+    back: { keys: ['esc'], label: 'back', help: 'Go back one step. Denies a permission request.' },
   },
   search: {
-    next: { keys: ['enter', 'up'], label: 'next' },
-    previous: { keys: ['shift+enter', 'down'], label: 'previous' },
+    next: { keys: ['enter', 'up'], label: 'next', help: 'While finding, go to the next match, newest first.' },
+    previous: { keys: ['shift+enter', 'down'], label: 'previous', help: 'While finding, go back to the previous match.' },
     restart: { keys: ['ctrl+f'], label: 'find' },
     erase: { keys: ['backspace'], label: 'erase' },
     close: { keys: ['esc', 'ctrl+c'], label: 'close' },
@@ -74,36 +76,36 @@ export const KEYMAP = {
   completion: {
     up: { keys: ['up'], label: 'move' },
     down: { keys: ['down'], label: 'move' },
-    pageUp: { keys: ['pageup'], label: 'page' },
-    pageDown: { keys: ['pagedown'], label: 'page' },
+    pageUp: { keys: ['pageup'], label: 'scroll' },
+    pageDown: { keys: ['pagedown'], label: 'scroll' },
     accept: { keys: ['enter'], label: 'accept' },
     complete: { keys: ['tab'], label: 'complete' },
     dismiss: { keys: ['esc'], label: 'dismiss' },
   },
   /** The transcript is scrolled back. */
   browsing: {
-    latest: { keys: ['esc'], label: 'latest' },
+    latest: { keys: ['esc'], label: 'latest', help: 'Return to the latest output with your draft intact. Sending a message also returns; typing does not.' },
   },
   composer: {
-    send: { keys: ['enter'], label: 'send' },
-    backgroundAndSend: { keys: ['ctrl+enter'], label: 'background and send' },
-    queue: { keys: ['alt+enter'], label: 'queue' },
-    recall: { keys: ['alt+up'], label: 'recall queued' },
-    up: { keys: ['up'], label: 'history' },
-    down: { keys: ['down'], label: 'history' },
-    complete: { keys: ['tab'], label: 'complete' },
-    mode: { keys: ['shift+tab'], label: 'permission mode' },
-    background: { keys: ['ctrl+b'], label: 'background' },
-    find: { keys: ['ctrl+f'], label: 'find' },
-    interrupt: { keys: ['esc'], label: 'interrupt' },
+    send: { keys: ['enter'], label: 'send', help: 'Send the message. While Ally works, it steers the current turn.' },
+    backgroundAndSend: { keys: ['ctrl+enter'], label: 'background and send', help: 'Move running commands to the background and send the message.' },
+    queue: { keys: ['alt+enter'], label: 'queue', help: 'Queue the message as a follow-up for when the turn ends.' },
+    recall: { keys: ['alt+up'], label: 'recall queued', help: 'Take back the last queued message to edit or discard it.' },
+    up: { keys: ['up'], label: 'history', help: 'Browse earlier prompts. Down from an empty prompt opens the list of agents.' },
+    down: { keys: ['down'], label: 'history', help: 'Browse earlier prompts. Down from an empty prompt opens the list of agents.' },
+    complete: { keys: ['tab'], label: 'complete', help: 'Complete a command, path or argument.' },
+    mode: { keys: ['shift+tab'], label: 'mode', help: 'Change the permission mode.' },
+    background: { keys: ['ctrl+b'], label: 'background', help: 'Move running commands to the background.' },
+    find: { keys: ['ctrl+f'], label: 'find', help: 'Find messages and tool results in the loaded conversation.' },
+    interrupt: { keys: ['esc'], label: 'interrupt', help: 'Stop the current turn.' },
   },
   transcript: {
-    pageUp: { keys: ['pageup'], label: 'history' },
-    pageDown: { keys: ['pagedown'], label: 'history' },
+    pageUp: { keys: ['pageup'], label: 'scroll', help: 'Browse the conversation. An open dialog or completion menu uses these keys for its own contents.' },
+    pageDown: { keys: ['pagedown'], label: 'scroll', help: 'Browse the conversation. An open dialog or completion menu uses these keys for its own contents.' },
   },
   app: {
-    interrupt: { keys: ['ctrl+c'], label: 'interrupt' },
-    details: { keys: ['ctrl+o'], label: 'details' },
+    interrupt: { keys: ['ctrl+c'], label: 'interrupt', help: 'Clear the draft, then stop the current turn, then exit on a second press. In a menu it goes back one step.' },
+    details: { keys: ['ctrl+o'], label: 'details', help: 'Show or hide tool output, grouped reads, loaded tools and file diffs.' },
   },
 } as const satisfies Record<Scope, Record<string, Binding>>;
 export type Action<S extends Scope> = keyof (typeof KEYMAP)[S];
@@ -161,3 +163,14 @@ export function resolveAction<S extends Scope>(scope: S, press: KeyPress): Actio
 /** Whether a scope gives a chord a meaning. */
 export const binds = (scope: Scope, name: string): boolean =>
   Object.values<Binding>(KEYMAP[scope]).some(binding => binding.keys.includes(name));
+
+const SHOWN: Readonly<Record<string, string>> = {
+  up: '↑', down: '↓', left: '←', right: '→', pageup: 'pgup', pagedown: 'pgdn',
+};
+const shownChord = (name: string): string => name.split('+').map(part => SHOWN[part] ?? part).join('+');
+
+/** The keys of one or more bindings as they are written on screen: `↑↓`, `pgup/pgdn`, `ctrl+o`. */
+export function keyNames(bindings: readonly Binding[]): string {
+  const names = bindings.map(binding => shownChord(binding.keys[0]!));
+  return names.join(names.every(name => Array.from(name).length === 1) ? '' : '/');
+}

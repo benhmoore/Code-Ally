@@ -6,7 +6,8 @@ import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import type { ToolExecutionContext, ToolResult, FunctionDefinition } from '../types/index.js';
 import type { ActivityStream } from '../services/ActivityStream.js';
-import { getDisplayPath, resolvePath } from '../utils/pathUtils.js';
+import { displayPath, plural } from '../ui/theme/format.js';
+import { resolvePath } from '../utils/pathUtils.js';
 import { validateIsFile } from '../utils/pathValidator.js';
 import { type AppliedModelPatch } from '../utils/patchApplier.js';
 import { checkFilesAfterModification } from '../utils/fileCheckUtils.js';
@@ -117,7 +118,7 @@ export abstract class PreparedTextEditTool extends BaseTool {
   }
 
   private combinedDiff(edits: readonly Readonly<PreparedTextEdit>[], diffs: readonly string[]): string {
-    return combineFileDiffs(edits.map((edit, index) => ({ label: getDisplayPath(edit.absolutePath), diff: diffs[index]! })));
+    return combineFileDiffs(edits.map((edit, index) => ({ label: displayPath(edit.absolutePath), diff: diffs[index]! })));
   }
 
   protected async executeImpl(
@@ -156,7 +157,7 @@ export abstract class PreparedTextEditTool extends BaseTool {
         diff: diffs[0],
       } : {
         content: `Updated ${prepared.length} files:\n`
-          + prepared.map(edit => `${edit.absolutePath} (${edit.hunkCount} hunk${edit.hunkCount === 1 ? '' : 's'})`).join('\n'),
+          + prepared.map(edit => `${edit.absolutePath} (${plural(edit.hunkCount, 'hunk')})`).join('\n'),
         diff: this.combinedDiff(prepared, diffs),
       });
       const patchNumbers = published.map(edit => edit.patchNumber).filter(number => number !== null);
@@ -259,7 +260,7 @@ export abstract class PreparedTextEditTool extends BaseTool {
       ).map(range => ({ ...range, absolutePath })));
       if (unread.length) {
         const ranges = unread.map(range =>
-          `${range.start}-${range.end}${prepared.length > 1 ? ` of ${getDisplayPath(range.absolutePath)}` : ''}`).join(', ');
+          `${range.start}-${range.end}${prepared.length > 1 ? ` of ${displayPath(range.absolutePath)}` : ''}`).join(', ');
         const reads = unread.map(range =>
           `read(file_path="${range.absolutePath}", offset=${range.start}, limit=${range.end - range.start + 1})`
         ).join(', ');

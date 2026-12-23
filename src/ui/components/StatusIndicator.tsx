@@ -9,7 +9,8 @@ import { FreshnessLabel } from './FreshnessLabel.js';
 import { formatElapsed } from '../utils/timeUtils.js';
 import { setTerminalProgress, clearTerminalProgress } from '@utils/terminal.js';
 import { UI_DELAYS } from '@config/constants.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { fitHints, hint, hintText, KeyHints, type Hint } from '../keys/KeyHints.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import type { ActivityStream } from '@services/ActivityStream.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
@@ -26,8 +27,8 @@ interface StatusIndicatorProps {
   hidden?: boolean;
   activityStream?: ActivityStream;
   hideTodos?: boolean;
-  /** Steering hints, longest first; the longest that fits is shown at the right edge. */
-  steeringHints?: readonly string[];
+  /** What typing does while the agent works, at the right edge as far as it fits. */
+  steeringHints?: readonly Hint[];
 }
 
 /**
@@ -75,6 +76,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   hideTodos = false,
   steeringHints,
 }) => {
+  const theme = useTheme();
   const { reviewing } = usePermissionSnapshot('manual');
   // Hints name only what the keys would do right now.
   const escOwner = useKeyOwner('esc');
@@ -238,29 +240,29 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
     ? 'Canceling'
     : isCompacting
       ? 'Compacting conversation'
-      : (reviewing ? 'Reviewing Operation' : activity ?? workLabel ?? 'Thinking');
+      : (reviewing ? 'Reviewing operation' : activity ?? workLabel ?? 'Thinking');
 
-  // A gray hollow circle flashing on and off while the request is out with
-  // nothing back; the yellow arc means output is actually arriving.
+  // A hollow circle flashing on and off while the request is out with nothing
+  // back; the arc means output is actually arriving.
   const showBlink = awaitingModel && !activity && !reviewing && !workLabel && !isCancelling && !isCompacting;
   const time = formatElapsed(elapsedSeconds);
   const showInterrupt = escOwner === 'composer' && !isCancelling && width >= 32;
   const suffix = [
     todoProgress,
     width >= 24 && time,
-    showInterrupt && 'esc interrupt',
+    showInterrupt && hintText(hint('composer', 'interrupt')),
   ].filter(Boolean).map(value => ' · ' + value).join('');
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.
   const labelWidth = Math.max(1, width - 3 - RIGHT_GUTTER - visibleLength(suffix));
-  const truncatedLabel = truncateAnsiToWidth(label.replace(/\s+/g, ' '), labelWidth, '…');
+  const truncatedLabel = truncateAnsiToWidth(label.replace(/\s+/g, ' '), labelWidth);
   const visibleLabel = suffix
     ? padAnsiToWidth(truncatedLabel, Math.min(LABEL_WIDTH, labelWidth))
     : truncatedLabel;
 
   const canSteer = isProcessing && !isCancelling && !isCompacting && enterOwner === 'composer';
   const hintWidth = labelWidth - visibleLength(visibleLabel) - HINT_GAP;
-  const steeringHint = canSteer ? steeringHints?.find(hint => visibleLength(hint) <= hintWidth) : undefined;
+  const steering = canSteer && steeringHints ? fitHints(steeringHints, hintWidth) : [];
 
   if (!active || hidden) return null;
 
@@ -269,17 +271,17 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
       <Box>
         <ProgressIndicator
           type={showBlink ? 'blink' : 'arc'}
-          color={isCancelling ? UI_COLORS.ERROR : showBlink ? UI_COLORS.TEXT_DIM : UI_COLORS.PRIMARY}
+          role={isCancelling ? 'danger' : showBlink ? 'muted' : 'accent'}
         />
         <FreshnessLabel
           text={visibleLabel}
           getSilenceMs={getSilenceMs}
-          color={isCancelling ? UI_COLORS.ERROR : undefined}
+          tone={isCancelling ? theme.danger : undefined}
           dimmed={showBlink}
         />
         <Text dimColor>{suffix}</Text>
       </Box>
-      {steeringHint && <Text dimColor wrap="truncate-end">{steeringHint}</Text>}
+      {steering.length > 0 && <KeyHints inline dimmed hints={steering} width={hintWidth}/>}
     </Box>
   );
 };

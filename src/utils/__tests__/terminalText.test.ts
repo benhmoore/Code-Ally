@@ -24,7 +24,7 @@ describe('terminalText', () => {
   it('truncates without cutting ANSI sequences', () => {
     const truncated = truncateAnsiToWidth('\x1b[32mconst value\x1b[39m', 8);
 
-    expect(stripAnsi(truncated)).toBe('const...');
+    expect(stripAnsi(truncated)).toBe('const v…');
     expect(visibleLength(truncated)).toBe(8);
     expect(truncated).toContain('\x1b[0m');
   });
@@ -108,7 +108,7 @@ describe('terminalText with OSC sequences', () => {
   it('closes a hyperlink that truncation cuts open', () => {
     const truncated = truncateAnsiToWidth(`\x1b]8;;file:///tmp/long-name.ts\x1b\\long-name.ts\x1b]8;;\x1b\\ tail`, 8);
 
-    expect(stripAnsi(truncated)).toBe('long-...');
-    expect(truncated).toMatch(/long-\x1b\]8;;\x1b\\\.\.\./);
+    expect(stripAnsi(truncated)).toBe('long-na…');
+    expect(truncated).toMatch(/long-na\x1b\]8;;\x1b\\…/);
   });
 });

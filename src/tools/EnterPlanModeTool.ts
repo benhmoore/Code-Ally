@@ -21,7 +21,6 @@ export class EnterPlanModeTool extends BaseTool {
   /** Flips an in-process mode flag; touches nothing requiring authorization. */
   readonly capabilities = [] as const;
   readonly hideOutput = true;
-  readonly displayIcon = '◈';
 
   readonly usageGuidance = `**When to use enter-plan-mode (DEFAULT for planning):**
 This is the primary way to plan. Use it when:

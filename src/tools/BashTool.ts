@@ -16,6 +16,7 @@ import { formatError } from '../utils/errorUtils.js';
 import { CircularBuffer } from '../services/BashProcessManager.js';
 import { spawnBashCommand, waitForBashClose, waitForBashSpawn } from '../utils/bashProcess.js';
 import { safeShellEnvironment } from '../utils/shellEnvironment.js';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 const MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_CHUNK_BYTES = 64 * 1024;
@@ -683,13 +684,10 @@ export class BashTool extends BaseTool {
     // Lead with the human-readable intent when the model supplied one; fall back
     // to the command itself (first 40 chars) when it didn't. The exact timeout is
     // mechanism, not intent — it lives in the verbose args preview, not here.
-    let label = description;
-    if (!label) {
-      label = command.length > 40 ? command.substring(0, 40) + '...' : command;
-    }
+    const label = description || truncateAnsiToWidth(command, 40);
 
     // Background is a mode the user should see; the timeout it would override isn't.
-    return runInBackground ? `${label} - background` : label;
+    return runInBackground ? `${label} · background` : label;
   }
 
   /**

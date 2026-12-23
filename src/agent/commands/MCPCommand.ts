@@ -19,6 +19,8 @@ import { deriveServerName, parseKeyValuePairs, parseImportPayload, parseServerOb
 import type { ImportResult } from '@mcp/MCPServerSpec.js';
 import { ActivityEventType } from '@shared/index.js';
 import { addAndConnectServer, runServerAction } from '@mcp/serverActions.js';
+import { plural } from '@ui/theme/format.js';
+import { GLYPHS, SPINNERS } from '@ui/theme/glyphs.js';
 
 export class MCPCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -32,7 +34,7 @@ export class MCPCommand extends Command {
       { name: 'stop', description: 'Disconnect server', args: '<name>' },
       { name: 'restart', description: 'Restart server and refresh tools', args: '<name>' },
       { name: 'add', description: 'Add a server (URL, preset, key=value, or pasted JSON)', args: '[url|name]' },
-      { name: 'import', description: 'Import server(s) from pasted MCP JSON', args: '<json>' },
+      { name: 'import', description: 'Import servers from pasted MCP JSON', args: '<json>' },
       { name: 'remove', destructive: true, description: 'Remove server and config', args: '<name>' },
       { name: 'tools', description: 'List discovered tools', args: '[name]' },
     ],
@@ -112,12 +114,12 @@ export class MCPCommand extends Command {
       const config = manager.getServerConfig(name);
       const defaults = config ? applyConfigDefaults(config) : null;
 
-      const statusIcon = this.statusIcon(status.status);
+      const statusGlyph = this.statusGlyph(status.status);
       const transport = config?.transport ?? '?';
       const toolCount = status.toolCount !== undefined ? String(status.toolCount) : '-';
       const autoStart = !defaults?.enabled ? 'disabled' : defaults.autoStart ? 'yes' : 'no';
 
-      output += `| ${statusIcon} ${status.status} | ${name} | ${transport} | ${toolCount} | ${autoStart} |\n`;
+      output += `| ${statusGlyph} ${status.status} | ${name} | ${transport} | ${toolCount} | ${autoStart} |\n`;
     }
 
     return { handled: true, response: output };
@@ -138,7 +140,7 @@ export class MCPCommand extends Command {
       const status = manager.getServerStatus(name);
       const config = manager.getServerConfig(name);
 
-      output += `**${name}** ${this.statusIcon(status.status)} ${status.status}\n`;
+      output += `**${name}** ${this.statusGlyph(status.status)} ${status.status}\n`;
 
       if (config) {
         if (config.transport === 'stdio' && config.command) {
@@ -189,7 +191,7 @@ export class MCPCommand extends Command {
       try {
         const { length } = await addAndConnectServer(serviceRegistry, serverName, parsed.config);
         return this.createConfirmation(
-          `Added and connected '${serverName}' — ${length} tool${length === 1 ? '' : 's'} discovered`
+          `Added and connected '${serverName}' — ${plural(length, 'tool')} discovered`
         );
       } catch (error) {
         return this.createError(`Could not add '${serverName}': ${formatError(error)}`);
@@ -313,7 +315,7 @@ export class MCPCommand extends Command {
 
     let output = '';
     if (added.length > 0) {
-      output += `Added ${added.length} MCP server(s): ${added.map(n => `**${n}**`).join(', ')}\n`;
+      output += `Added ${plural(added.length, 'MCP server')}: ${added.map(n => `**${n}**`).join(', ')}\n`;
       for (const serverName of added) {
         const warnings = result.warnings[serverName];
         if (warnings) for (const w of warnings) output += `  ⚠ ${serverName}: ${w}\n`;
@@ -324,7 +326,7 @@ export class MCPCommand extends Command {
     const failed = Object.keys(result.errors).filter(n => !added.includes(n));
     if (failed.length > 0) {
       output += output ? '\n' : '';
-      output += `Could not add ${failed.length} server(s):\n`;
+      output += `Could not add ${plural(failed.length, 'server')}:\n`;
       for (const serverName of failed) {
         const label = serverName === '_' ? '' : `${serverName}: `;
         for (const e of result.errors[serverName]!) {
@@ -405,12 +407,12 @@ export class MCPCommand extends Command {
     return { handled: true, response: output };
   }
 
-  private statusIcon(status: MCPServerStatus): string {
+  private statusGlyph(status: MCPServerStatus): string {
     switch (status) {
-      case MCPServerStatus.CONNECTED: return '●';
-      case MCPServerStatus.CONNECTING: return '◐';
-      case MCPServerStatus.ERROR: return '✗';
-      case MCPServerStatus.DISCONNECTED: return '○';
+      case MCPServerStatus.CONNECTED: return GLYPHS.done;
+      case MCPServerStatus.CONNECTING: return SPINNERS.arc[0];
+      case MCPServerStatus.ERROR: return GLYPHS.failed;
+      case MCPServerStatus.DISCONNECTED: return GLYPHS.waiting;
     }
   }
 

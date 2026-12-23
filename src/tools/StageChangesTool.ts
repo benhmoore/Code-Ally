@@ -4,7 +4,8 @@ import { ToolCapability } from './ToolCapability.js';
 import { stageRecordedEdits, type StagingResult } from '../services/SessionStaging.js';
 import type { FunctionDefinition, ToolResult } from '../types/index.js';
 import { formatError } from '../utils/errorUtils.js';
-import { getDisplayPath, resolvePath } from '../utils/pathUtils.js';
+import { displayPath, plural } from '../ui/theme/format.js';
+import { resolvePath } from '../utils/pathUtils.js';
 
 /** Lets the model commit its own work from a folder that others are changing too. */
 export class StageChangesTool extends BaseTool {
@@ -75,7 +76,7 @@ export class StageChangesTool extends BaseTool {
     const mixed = staged.filter(file => file.otherChanges).map(file => file.path);
     return this.formatSuccessResponse({
       content: [
-        staged.length ? `Staged this session's edits in ${staged.length} file${staged.length === 1 ? '' : 's'}:` : 'Nothing new to stage.',
+        staged.length ? `Staged this session's edits in ${plural(staged.length, 'file')}:` : 'Nothing new to stage.',
         ...staged.map(file => `- ${file.path} +${file.additions} -${file.deletions}`),
         ...(mixed.length ? [`Changes in the same files that this session did not record, left unstaged: ${mixed.join(', ')}`] : []),
         ...(upToDate.length ? [`Already staged, committed or ignored: ${upToDate.join(', ')}`] : []),
@@ -86,7 +87,7 @@ export class StageChangesTool extends BaseTool {
   }
 
   formatSubtext(args: Record<string, unknown>): string | null {
-    return Array.isArray(args.paths) ? args.paths.map(value => getDisplayPath(resolvePath(String(value)))).join(', ') : null;
+    return Array.isArray(args.paths) ? args.paths.map(value => displayPath(resolvePath(String(value)))).join(', ') : null;
   }
 
   getSubtextParameters(): string[] {

@@ -100,7 +100,7 @@ describe('daily selector interactions', () => {
 
   it('offers only usable shortcuts when lists are empty', async () => {
     const empty = mount(<MessageSelector messages={[]} selectedIndex={-1} />);
-    await vi.waitFor(() => expect(empty.frame()).toContain('No previous user messages'));
+    await vi.waitFor(() => expect(empty.frame()).toContain('No messages to start from'));
     expect(empty.frame()).toContain('n new');
     expect(empty.frame()).not.toContain('enter use');
     const rewind = mount(<RewindSelector messages={[]} selectedIndex={-1} />);

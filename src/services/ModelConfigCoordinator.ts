@@ -210,7 +210,7 @@ export class ModelConfigCoordinator {
         if (modelCommitQueues.get(configManager) === tail) modelCommitQueues.delete(configManager);
       }
 
-      const typeName = slot === 'service' ? 'Service model' : 'Model';
+      const typeName = slot === 'service' ? 'Background model' : 'Primary model';
       const capInfo = capabilities.fromCache ? ' (cached)' : '';
       const effortNote = choice?.effort ? ' · effort ' + (choice.effort === 'default' ? 'model default' : choice.effort) : '';
       const imageNote = capabilities.supportsImages ? '' : ' (no image support)';

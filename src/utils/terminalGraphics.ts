@@ -127,6 +127,7 @@ export function detectImageSupport(
         finish(graphics && (placeholders ?? isKnownPlaceholderTerminal(env)));
         return;
       }
+      if (report.kind !== 'graphics') return;
       const [control = '', message] = report.body.split(';');
       const keys = new Set(control.split(','));
       if (keys.has(`i=${SUPPORT_QUERY_ID}`)) graphics = message === 'OK';

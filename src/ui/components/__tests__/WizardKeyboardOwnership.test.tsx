@@ -46,7 +46,7 @@ it.each([{ columns: 40, rows: 12 }, { columns: 80, rows: 24 }])(
       onCancel={vi.fn()} onSubmit={vi.fn()} onFieldChange={vi.fn()} onFieldFocus={vi.fn()} />, geometry);
     await settle();
     expect(press.frame()).toContain('Edit prompt');
-    expect(press.frame()).toContain('Content:');
+    expect(press.frame()).toMatch(/^ *Content$/m);
     expect(press.frame()).toContain('INSPECT-15');
     expect(press.frame()).toContain('esc cancel');
     expect(press.frame().split('\n').length).toBeLessThanOrEqual(geometry.rows);

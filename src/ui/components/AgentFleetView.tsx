@@ -1,7 +1,7 @@
 /**
  * AgentFleetView - Live list of background agents below the prompt input
  *
- * Renders a 'main' row plus one row per background agent (status dot, name,
+ * Renders a 'main' row plus one row per background agent (state, name,
  * elapsed, model, tokens), à la Claude Code's fleet view. The selected agent
  * also shows its current activity or failure. The user reaches it with ↓
  * from the prompt, navigates with ↑/↓, presses Enter to enter an agent's
@@ -20,10 +20,13 @@ import { BackgroundAgentInfo } from '../hooks/useBackgroundAgents.js';
 import { BackgroundAgentStatus } from '@services/BackgroundAgentManager.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, hintText, KeyHints } from '../keys/KeyHints.js';
+import { plural } from '../theme/format.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
+import { ProgressIndicator } from './ProgressIndicator.js';
 import { formatElapsed } from '../utils/timeUtils.js';
 import { TEXT_LIMITS } from '@config/constants.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 
@@ -45,16 +48,11 @@ export interface AgentFleetViewProps {
   showDetails?: boolean;
 }
 
-const CURRENT_AGENT_DOT = '●';
-const INACTIVE_AGENT_DOT = '○';
-
-export function agentFleetDot(isCurrentAgent: boolean): string {
-  return isCurrentAgent ? CURRENT_AGENT_DOT : INACTIVE_AGENT_DOT;
-}
+const CURRENT = ' · current';
 
 function conciseTaskText(value: string): string {
   const text = stripAnsi(value).trim().replace(/\s+/g, ' ');
-  return truncateAnsiToWidth(text, TEXT_LIMITS.DESCRIPTION_MAX, '…');
+  return truncateAnsiToWidth(text, TEXT_LIMITS.DESCRIPTION_MAX);
 }
 
 /** Semantic fleet label, derived from explicit metadata before task content. */
@@ -77,18 +75,18 @@ export function agentFleetLabels(agents: BackgroundAgentInfo[]): string[] {
   });
 }
 
-function statusColor(status: BackgroundAgentStatus): string | undefined {
+function AgentState({ status }: { status: BackgroundAgentStatus }) {
+  const theme = useTheme();
   switch (status) {
-    case 'running': return UI_COLORS.PRIMARY;
-    case 'done': return UI_COLORS.SUCCESS;
-    case 'error': return UI_COLORS.ERROR;
-    case 'cancelled': return undefined; // dimmed
+    case 'running': return <ProgressIndicator/>;
+    case 'done': return <Text {...theme.success}>{GLYPHS.done}</Text>;
+    case 'error': return <Text {...theme.danger}>{GLYPHS.failed}</Text>;
+    case 'cancelled': return <Text {...theme.muted}>{GLYPHS.canceled}</Text>;
   }
 }
 
 function formatTokens(tokens: number): string {
-  if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}k tokens`;
-  return `${tokens} tokens`;
+  return tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k tokens` : plural(tokens, 'token');
 }
 
 const MIN_LABEL_WIDTH = 10;
@@ -134,15 +132,15 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
       failed && failed + ' failed',
       canceled && canceled + ' canceled',
     ].filter(Boolean).join(' · ') || 'done';
-    const head = `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} · ${summary}`;
-    const hint = ' · ↓ manage';
+    const head = `${plural(agents.length, 'agent')} · ${summary}`;
+    const manage = ` · ${hintText(hint('composer', 'down', 'manage'))}`;
     const models = [...new Set(runningAgents.flatMap(agent => agent.model ? [stripAnsi(agent.model)] : []))].join(', ');
-    const modelText = models && visibleLength(head + hint) + visibleLength(models) + 3 <= rowWidth
+    const modelText = models && visibleLength(head + manage) + visibleLength(models) + 3 <= rowWidth
       ? ' · ' + models : '';
     return (
       <Box paddingLeft={1}>
         <Text dimColor wrap="truncate-end">
-          {head}{modelText}{hint}
+          {head}{modelText}{manage}
         </Text>
       </Box>
     );
@@ -174,59 +172,55 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
       {/* main row (selectable index 0) */}
       <Clickable onPress={onOptionPress && (() => onOptionPress(0))}>
         <SelectionIndicator isSelected={focused && selectedIndex === 0}>
-          <Text color={activeAgentId === 'main' ? UI_COLORS.TEXT_DEFAULT : undefined} bold>
-            {agentFleetDot(activeAgentId === 'main')} main
-          </Text>
+          {'  '}main<Text dimColor>{activeAgentId === 'main' && CURRENT}</Text>
         </SelectionIndicator>
       </Clickable>
 
       {hasMoreAbove && (
-        <Text dimColor>  ↑ {startIdx} more…</Text>
+        <Text dimColor>  ↑ {startIdx} more</Text>
       )}
 
       {visibleAgents.map((agent, idx) => {
         const actualIndex = startIdx + idx + 1; // +1 for the main row
         const isSelected = focused && actualIndex === selectedIndex;
         const isViewed = activeAgentId === agent.id;
-        const dot = agentFleetDot(isViewed);
-        const color = statusColor(agent.status);
         const label = labels[startIdx + idx];
-        const suffix = agentFleetSuffix(agent, rowWidth, now);
+        const suffix = (isViewed ? CURRENT : '') + agentFleetSuffix(agent, rowWidth - (isViewed ? CURRENT.length : 0), now);
         const model = agent.model && stripAnsi(agent.model);
         const detail = isSelected && showDetails ? [
           model && !suffix.includes(model) && model, // The row had no room for it
           agent.status === 'error' ? agent.error : agent.stopping ? undefined : agent.activity,
         ].filter(Boolean).join(' · ') : '';
-        // Selection caret and viewed-state dot take four cells. Reserve the
+        // Selection and state take four cells. Reserve the
         // complete metadata suffix so the semantic label alone is shortened.
-        const visibleLabel = truncateAnsiToWidth(label ?? '', Math.max(1, rowWidth - 4 - visibleLength(suffix)), '…');
+        const visibleLabel = truncateAnsiToWidth(label ?? '', Math.max(1, rowWidth - 4 - visibleLength(suffix)));
 
         return (
           <React.Fragment key={agent.id}>
             <Clickable onPress={onOptionPress && (() => onOptionPress(actualIndex))}>
               <SelectionIndicator isSelected={isSelected}>
-                <Text color={color} dimColor={agent.status === 'cancelled'}>{dot} </Text>
-                <Text bold={isViewed}>{visibleLabel}</Text>
+                <AgentState status={agent.status}/> {visibleLabel}
                 <Text dimColor>{suffix}</Text>
               </SelectionIndicator>
             </Clickable>
             {detail && (
-              <Text dimColor>    {truncateAnsiToWidth(stripAnsi(detail).replace(/\s+/g, ' ').trim(), Math.max(1, rowWidth - 4), '…')}</Text>
+              <Text dimColor>    {truncateAnsiToWidth(stripAnsi(detail).replace(/\s+/g, ' ').trim(), Math.max(1, rowWidth - 4))}</Text>
             )}
           </React.Fragment>
         );
       })}
 
       {hasMoreBelow && (
-        <Text dimColor>  ↓ {total - endIdx} more…</Text>
+        <Text dimColor>  ↓ {total - endIdx} more</Text>
       )}
 
       {/* Contextual hint */}
-      <KeyboardHintFooter hints={focused ? [
-        { key: '↑↓', label: rowWidth < 40 ? '' : 'move' }, { key: 'enter', label: 'view' },
-        ...(selectedAgent?.status === 'running' && !selectedAgent.stopping ? [{ key: 'x', label: 'stop' }] : []),
-        { key: 'esc', label: 'back' },
-      ] : [{ key: '↓', label: 'manage agents' }, { key: 'ctrl+b', label: 'background' }]}/>
+      <KeyHints width={rowWidth} hints={focused ? [
+        hint('fleet', 'open', 'view'),
+        ...(selectedAgent?.status === 'running' && !selectedAgent.stopping ? [hint('fleet', 'stop')] : []),
+        hint('fleet', ['up', 'down']),
+        hint('fleet', 'leave'),
+      ] : [hint('composer', 'down', 'manage agents'), hint('composer', 'background')]}/>
     </Box>
   );
 };

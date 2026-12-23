@@ -154,7 +154,7 @@ describe('SessionTitleGenerator', () => {
 
       const title = await generator.generateTitle(messages);
       expect(title.length).toBeLessThanOrEqual(60);
-      expect(title).toContain('...');
+      expect(title.endsWith('…')).toBe(true);
     });
 
     it('should handle generation errors gracefully', async () => {

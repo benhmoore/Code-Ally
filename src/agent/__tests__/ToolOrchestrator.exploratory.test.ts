@@ -100,7 +100,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
         bash_timeout: 120000,
         permission_mode: 'manual',
         parallel_tools: false,
-        theme: 'default',
+        theme: 'auto',
         show_thinking_in_chat: false,
         show_full_tool_output: false,
         tool_call_retry_enabled: true,

@@ -6,6 +6,7 @@
  * that delegates to MCPServerManager.
  */
 
+import { plural } from '../ui/theme/format.js';
 import { presentMCPResult } from './presentation.js';
 import { BaseTool } from '@tools/BaseTool.js';
 import { normalizeToolSchema } from '@tools/jsonSchema.js';
@@ -134,7 +135,7 @@ export class MCPTool extends BaseTool {
       return this.formatSuccessResponse({
         _mcp: presentation,
         display_content: presentation.warning ?? presentation.summary,
-        content: contentText || structuredText || (images.length > 0 ? `Returned ${images.length} image attachment(s).` : 'Success'),
+        content: contentText || structuredText || (images.length > 0 ? `Returned ${plural(images.length, 'image attachment')}.` : 'Success'),
         ...(images.length > 0 && { images }),
       });
     } catch (error) {

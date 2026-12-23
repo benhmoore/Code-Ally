@@ -18,7 +18,9 @@ import { Box, Text } from 'ink';
 import { Message } from '@shared/index.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
+import { KeyHints, listHints } from '../keys/KeyHints.js';
+import { displayPath, plural } from '../theme/format.js';
+import { GLYPHS } from '../theme/glyphs.js';
 import type { UndoPreview } from '@services/PatchManager.js';
 import { calculateDiffStats } from '@utils/diffUtils.js';
 import { createTwoFilesPatch } from 'diff';
@@ -87,7 +89,7 @@ export function buildFileRestoreDisplays(
       path: file.path,
       operationLabel: file.operationTypes.length === 1
         ? file.operationTypes[0]!
-        : `${file.operationTypes.length} changes`,
+        : plural(file.operationTypes.length, 'change'),
       stats: calculateDiffStats(diff),
       timestamp: file.timestamp,
     };
@@ -135,7 +137,7 @@ export const RewindOptionsSelector: React.FC<RewindOptionsSelectorProps> = ({
     // Only include code changes option if files exist
     ...(hasFiles ? [{
       label: 'Rewind conversation and tracked edits',
-      description: `Also restore tracked edits in ${fileChanges.fileCount} file${fileChanges.fileCount === 1 ? '' : 's'}`,
+      description: `Also restore tracked edits in ${plural(fileChanges.fileCount, 'file')}`,
       choice: 'conversation-and-files' as RewindChoice,
     }] : []),
     {
@@ -175,11 +177,11 @@ export const RewindOptionsSelector: React.FC<RewindOptionsSelectorProps> = ({
       footer={<>
         {options.map((option, index) => <Clickable key={option.choice} onPress={() => onConfirm(option.choice)}>
           <SelectionIndicator isSelected={index === selectedOption}>
-            {option.choice === 'conversation-only' ? 'Conversation only (keep files)'
-              : option.choice === 'conversation-and-files' ? `Conversation + tracked files (${fileChanges.fileCount})` : 'Cancel'}
+            {option.choice === 'conversation-only' ? 'Conversation only'
+              : option.choice === 'conversation-and-files' ? `Conversation and ${plural(fileChanges.fileCount, 'tracked file')}` : 'Cancel'}
           </SelectionIndicator>
         </Clickable>)}
-        <KeyboardHintFooter action="select" />
+        <KeyHints hints={listHints('select')}/>
       </>}
     >
 
@@ -189,27 +191,20 @@ export const RewindOptionsSelector: React.FC<RewindOptionsSelectorProps> = ({
       {/* File changes preview with diff stats */}
       {fileChanges.fileCount > 0 && (
         <Box flexDirection="column">
-          <Text dimColor>Files to restore ({fileChanges.fileCount}):</Text>
+          <Text dimColor>{plural(fileChanges.fileCount, 'file')} to restore</Text>
           {fileDisplays ? (
             <>
               {fileDisplays.map((file, index) => {
-                const filePath = file.path;
                 const diffStats = formatDiffStats(file.stats);
                 const timestamp = formatRelativeTime(file.timestamp);
 
                 return (
                   <Box key={index} flexDirection="column" marginLeft={2}>
                     <Box>
-                      <Text>▸ {filePath}</Text>
+                      <Text>{GLYPHS.bullet} {displayPath(file.path)}</Text>
                     </Box>
                     <Box marginLeft={2}>
-                      <Text dimColor>{file.operationLabel}</Text>
-                      <Text dimColor> </Text>
-                      <Text color={file.stats.changes > 0 ? 'cyan' : 'gray'}>
-                        {diffStats}
-                      </Text>
-                      <Text dimColor> • </Text>
-                      <Text dimColor>{timestamp}</Text>
+                      <Text dimColor>{file.operationLabel} {diffStats} · {timestamp}</Text>
                     </Box>
                   </Box>
                 );
@@ -219,7 +214,7 @@ export const RewindOptionsSelector: React.FC<RewindOptionsSelectorProps> = ({
             <>
               {fileChanges.files.map((file, index) => (
                 <Box key={index} marginLeft={2}>
-                  <Text dimColor>▸ {file.path}</Text>
+                  <Text dimColor>{GLYPHS.bullet} {displayPath(file.path)}</Text>
                 </Box>
               ))}
             </>

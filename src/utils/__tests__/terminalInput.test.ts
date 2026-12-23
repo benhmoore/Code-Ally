@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { TerminalInputStream, parseCursorReport, parseSgrMouseReport } from '../terminalInput.js';
+import { TerminalInputStream, parseBackgroundReport, parseCursorReport, parseSgrMouseReport } from '../terminalInput.js';
 
 class FakeStdin extends EventEmitter {
   isTTY = true;
@@ -37,6 +37,16 @@ describe('parseCursorReport', () => {
   it('decodes the device status report', () => {
     expect(parseCursorReport('\x1b[24;80R')).toEqual({ row: 24, column: 80 });
     expect(parseCursorReport('\x1b[24;80~')).toBeNull();
+  });
+});
+
+describe('parseBackgroundReport', () => {
+  it('tells light from dark at every channel width', () => {
+    expect(parseBackgroundReport('rgb:1e1e/1e1e/2e2e')).toBe('dark');
+    expect(parseBackgroundReport('rgb:ffff/ffff/ffff')).toBe('light');
+    expect(parseBackgroundReport('rgb:f/f/e')).toBe('light');
+    expect(parseBackgroundReport('rgba:00/00/00/ff')).toBe('dark');
+    expect(parseBackgroundReport('?')).toBeUndefined();
   });
 });
 
@@ -124,6 +134,25 @@ describe('TerminalInputStream', () => {
     expect(write).toHaveBeenCalledWith('\x1b[6n');
     source.emit('data', '\x1b[30;1R');
     await expect(position).resolves.toEqual({ row: 30, column: 1 });
+  });
+
+  it('takes the background color out of the input, however it is split or ended', async () => {
+    const source = new FakeStdin();
+    const stream = new TerminalInputStream(source as unknown as NodeJS.ReadStream);
+    const chunks = collect(stream);
+    const reports: unknown[] = [];
+    stream.onReport(report => reports.push(report));
+    expect(stream.background).toBeUndefined();
+
+    source.emit('data', 'a\x1b]11;rgb:ffff/ff');
+    source.emit('data', 'ff/ffff\x1b\\b');
+    await flushed();
+    expect(stream.background).toBe('light');
+    source.emit('data', '\x1b]11;rgb:0000/0000/0000\x07c');
+    await flushed();
+    expect(stream.background).toBe('dark');
+    expect(reports).toEqual([{ kind: 'background', background: 'light' }, { kind: 'background', background: 'dark' }]);
+    expect(chunks.join('')).toBe('abc');
   });
 
   it('rejects an unanswered cursor position request', async () => {

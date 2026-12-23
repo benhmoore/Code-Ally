@@ -6,7 +6,7 @@ import { formatMessageTime } from '../utils/timeUtils.js';
 import { selectorText } from '../utils/formatters.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
+import { hint, KeyHints, listHints } from '../keys/KeyHints.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
@@ -33,23 +33,15 @@ export function MessageSelector({
   const selected = Math.max(0, Math.min(messages.length - 1, selectedIndex));
   const window = centeredWindow(messages, selected, visibleItemBudget(rows, { chromeRows: 9, maximum: maxVisible }));
   const hints = messages.length
-    ? [
-        { key: '↑↓', label: 'move' },
-        { key: 'enter', label: 'use' },
-        { key: 'n', label: 'new' },
-        { key: 'esc', label: 'cancel' },
-      ]
-    : [
-        { key: 'n', label: 'new' },
-        { key: 'esc', label: 'close' },
-      ];
+    ? [...listHints('use'), hint('surface', 'create')]
+    : [hint('surface', 'create'), hint('surface', 'back', 'close')];
   return (
     <InteractiveSurface
       title="Create prompt from message"
       meta={messages.length ? `${selected + 1} of ${messages.length}` : undefined}
-      footer={<KeyboardHintFooter hints={hints} />}
+      footer={<KeyHints hints={hints}/>}
     >
-      {!messages.length && <Text>No previous user messages. Press n to write a new prompt.</Text>}
+      {!messages.length && <Text>No messages to start from</Text>}
       {window.above > 0 && <Text dimColor>↑ {window.above} more</Text>}
       {window.items.map((message, index) => {
         const actualIndex = window.start + index;

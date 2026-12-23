@@ -466,8 +466,8 @@ describe('SessionManager', () => {
       const infos = await sessionManager.getSessionsInfo();
       const info = infos.find(i => i.session_id === 'long-msg-test');
 
-      expect(info?.display_name.length).toBeLessThanOrEqual(43); // 40 + '...'
-      expect(info?.display_name).toContain('...');
+      expect(info?.display_name.length).toBe(40);
+      expect(info?.display_name.endsWith('…')).toBe(true);
     });
 
     it('should prefer title over first message', async () => {

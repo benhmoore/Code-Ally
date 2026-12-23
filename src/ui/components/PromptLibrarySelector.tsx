@@ -6,7 +6,7 @@ import { formatRelativeTime } from '../utils/timeUtils.js';
 import { selectorText } from '../utils/formatters.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
+import { hint, KeyHints, listHints } from '../keys/KeyHints.js';
 import { SelectorLoadStatus, type SelectorLoadState } from './SelectorLoadStatus.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
@@ -40,10 +40,10 @@ export function PromptLibrarySelector({
     return (
       <InteractiveSurface
         title="Prompt library"
-        footer={<KeyboardHintFooter hints={[{ key: 'esc', label: 'close' }]} />}
+        footer={<KeyHints hints={[hint('surface', 'back', 'close')]}/>}
       >
-        <Text>No saved prompts.</Text>
-        <Text dimColor>Use /prompt add to create one.</Text>
+        <Text>No saved prompts</Text>
+        <Text dimColor>Create one with /prompt add</Text>
       </InteractiveSurface>
     );
   const selected = Math.max(0, Math.min(prompts.length - 1, selectedIndex));
@@ -56,7 +56,7 @@ export function PromptLibrarySelector({
     <InteractiveSurface
       title="Prompt library"
       meta={`${selected + 1} of ${prompts.length}`}
-      footer={<KeyboardHintFooter action="use" />}
+      footer={<KeyHints hints={listHints('use')}/>}
     >
       {window.above > 0 && <Text dimColor>↑ {window.above} more</Text>}
       {window.items.map((prompt, index) => {

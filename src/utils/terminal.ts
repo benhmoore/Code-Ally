@@ -25,8 +25,23 @@ export function nativeSelectionKey(env: NodeJS.ProcessEnv = process.env, platfor
   return 'Shift';
 }
 
+/** Back to plain text: no color, no attributes. */
+export const TEXT_STYLE_RESET = '\x1b[0m';
+
+/** Swap text and background whether or not the terminal has color. */
+export const inverseText = (text: string): string => `\x1b[7m${text}\x1b[27m`;
+
+/** Put a 24-bit background behind text that may bring its own resets. */
+export function onBackground(text: string, red: number, green: number, blue: number): string {
+  const open = `\x1b[48;2;${red};${green};${blue}m`;
+  return `${open}${text.replace(/\x1b\[(?:0|49)?m/g, reset => reset + open)}\x1b[49m`;
+}
+
 /** Device Status Report request; the terminal answers with `ESC [ row ; col R`. */
 export const CURSOR_POSITION_REQUEST = '\x1b[6n';
+
+/** Ask for the background color (OSC 11). */
+export const BACKGROUND_COLOR_REQUEST = '\x1b]11;?\x1b\\';
 
 /** Closes any open OSC 8 hyperlink. */
 export const HYPERLINK_CLOSE = '\x1b]8;;\x1b\\';

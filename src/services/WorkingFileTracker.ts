@@ -10,7 +10,8 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Message } from '../types/index.js';
 import { createSystemReminder } from '../utils/messageUtils.js';
-import { getDisplayPath, resolvePath } from '../utils/pathUtils.js';
+import { displayPath } from '../ui/theme/format.js';
+import { resolvePath } from '../utils/pathUtils.js';
 import { findRecordedEditors, type RecordedEditor } from './recordedEdits.js';
 
 const MAX_TRACKED_FILES = 300;
@@ -72,7 +73,7 @@ export class WorkingFileTracker {
     const names = [...changed.keys()].sort();
     const listed = names.slice(0, MAX_LISTED_FILES).map(file => {
       const editor = editors.get(file);
-      return `- ${plain(getDisplayPath(file))}${changed.get(file)!.deleted ? ' (no longer exists)' : editor ? EDITOR_LABELS[editor] : ''}`;
+      return `- ${plain(displayPath(file))}${changed.get(file)!.deleted ? ' (no longer exists)' : editor ? EDITOR_LABELS[editor] : ''}`;
     });
     const reminder = createSystemReminder([
       'Files you read or edited have since changed on disk, other than through your own edit tools:',

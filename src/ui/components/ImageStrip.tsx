@@ -3,6 +3,7 @@ import { Box, Text } from 'ink';
 import { IMAGE_PREVIEW } from '@config/constants.js';
 import type { TerminalImages } from '@services/TerminalImages.js';
 import { useTerminalImages, useThumbnail } from '../contexts/TerminalImagesContext.js';
+import { plural } from '../theme/format.js';
 
 const GAP = 1;
 /** Room for "+999 more" after the last preview. */
@@ -49,7 +50,7 @@ export const ImageStrip: React.FC<ImageStripProps> = ({ images, hidden = 0, widt
     <Box paddingLeft={paddingLeft} marginTop={marginTop} marginBottom={marginBottom} gap={GAP} alignItems="flex-end" flexShrink={0}>
       {shown.map((data, index) => <ImageTile key={index} images={terminalImages} data={data}/>)}
       {remaining > 0 && (
-        <Text dimColor>{shown.length ? `+${remaining} more` : `+${remaining} image${remaining === 1 ? '' : 's'}`}</Text>
+        <Text dimColor>{shown.length ? `+${remaining} more` : `+${plural(remaining, 'image')}`}</Text>
       )}
     </Box>
   );

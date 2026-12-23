@@ -11,8 +11,10 @@ import { createTwoFilesPatch } from 'diff';
 import { FORMATTING } from '@config/constants.js';
 import type { DiffLayout } from '@shared/index.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
-import { UI_COLORS } from '../constants/colors.js';
-import { getDisplayPath } from '@utils/pathUtils.js';
+import { displayPath, plural } from '../theme/format.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import type { Style, Theme } from '../theme/theme.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { stripAnsi, truncateAnsiToWidth } from '@utils/terminalText.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { fileHyperlink } from '../utils/fileLinks.js';
@@ -52,11 +54,11 @@ export interface DiffDisplayProps {
   maxHighlightBytes?: number;
   /** Columns consumed by parent indentation/padding outside this component */
   reservedColumns?: number;
-  /** Configured style for added lines, e.g. "green" or "on rgb(20,50,20)" */
+  /** Added lines: `auto` follows the theme; else a color, or "on <color>" for the background. */
   addedColor?: string;
-  /** Configured style for removed lines, e.g. "red" or "on rgb(50,20,20)" */
+  /** Removed lines, as above. */
   removedColor?: string;
-  /** Configured style for hunk headers, e.g. "yellow" or "on rgb(50,50,20)" */
+  /** Hunk headers, as above. */
   modifiedColor?: string;
   /** Render the file path as a clickable OSC 8 hyperlink. */
   hyperlinks?: boolean;
@@ -79,9 +81,11 @@ export interface DiffHunk {
 }
 
 interface DiffLineStyle {
-  gutterColor?: string;
-  contentColor?: string;
-  backgroundColor?: string;
+  /** The sign in front of the line. */
+  sign?: Style;
+  /** Line text, when highlighting has not colored it. */
+  content?: Style;
+  fill?: Style;
 }
 
 interface DiffStyles {
@@ -99,9 +103,7 @@ const LINE_NUMBER_COLUMN_WIDTH = FORMATTING.LINE_NUMBER_WIDTH + 3;
 const PREFIX_WIDTH = 2;
 const DEFAULT_CONTEXT_LINES = 3;
 const DEFAULT_MAX_HIGHLIGHT_BYTES = 200_000;
-const DEFAULT_ADDED_COLOR = 'on rgb(20,50,20)';
-const DEFAULT_REMOVED_COLOR = 'on rgb(50,20,20)';
-const DEFAULT_MODIFIED_COLOR = 'on rgb(50,50,20)';
+const FOLLOW_THEME = 'auto';
 const RENDER_SAFETY_COLUMNS = 1;
 /** Narrowest render width at which `auto` lays a diff out side by side. */
 const SIDE_BY_SIDE_MIN_WIDTH = 120;
@@ -161,11 +163,6 @@ export function pairDiffRows(lines: readonly DiffLine[]): DiffRow[] {
  * DiffDisplay Component
  *
  * Generates and displays a unified diff between old and new file content.
- * Uses color coding:
- * - Green: Added lines
- * - Red: Removed lines
- * - White: Context lines
- * - Cyan: Headers
  */
 export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   oldContent,
@@ -182,12 +179,13 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   syntaxTheme,
   maxHighlightBytes = DEFAULT_MAX_HIGHLIGHT_BYTES,
   reservedColumns = 0,
-  addedColor = DEFAULT_ADDED_COLOR,
-  removedColor = DEFAULT_REMOVED_COLOR,
-  modifiedColor = DEFAULT_MODIFIED_COLOR,
+  addedColor = FOLLOW_THEME,
+  removedColor = FOLLOW_THEME,
+  modifiedColor = FOLLOW_THEME,
   hyperlinks = false,
   layout,
 }) => {
+  const theme = useTheme();
   const contentWidth = useContentWidth();
   const renderWidth = Math.max(20, contentWidth - reservedColumns - RENDER_SAFETY_COLUMNS);
   const resolvedSyntaxTheme = syntaxTheme ?? resolveDiffSyntaxTheme(diffTheme);
@@ -208,8 +206,8 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   // Group lines into hunks
   const hunks = useMemo(() => groupIntoHunks(diffLines), [diffLines]);
   const styles = useMemo(
-    () => createDiffStyles(addedColor, removedColor, modifiedColor),
-    [addedColor, removedColor, modifiedColor]
+    () => createDiffStyles(theme, addedColor, removedColor, modifiedColor),
+    [theme, addedColor, removedColor, modifiedColor]
   );
 
   // Count total additions and deletions across all hunks
@@ -220,14 +218,14 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   // Build summary text
   const parts: string[] = [];
   if (editsCount && editsCount > 1) {
-    parts.push(`${editsCount} edits`);
+    parts.push(plural(editsCount, 'edit'));
   }
-  if (additions > 0) parts.push(`${additions} addition${additions !== 1 ? 's' : ''}`);
-  if (deletions > 0) parts.push(`${deletions} deletion${deletions !== 1 ? 's' : ''}`);
+  if (additions > 0) parts.push(plural(additions, 'addition'));
+  if (deletions > 0) parts.push(plural(deletions, 'deletion'));
   if (!tooLarge && !additions && !deletions) return null;
   const summary = tooLarge ? 'Diff too large to preview' : parts.join(' · ');
-  const displayPath = getDisplayPath(filePath);
-  const target = fileCount > 1 ? `${fileCount} files` : hyperlinks ? fileHyperlink(displayPath, filePath) : displayPath;
+  const shownPath = displayPath(filePath);
+  const target = fileCount > 1 ? plural(fileCount, 'file') : hyperlinks ? fileHyperlink(shownPath, filePath) : shownPath;
   return (
     <Box flexDirection="column">
       <Text dimColor wrap="truncate-end">
@@ -292,8 +290,7 @@ const DiffHunkDisplay: React.FC<{
       {truncated && (
         <Box>
           <Text dimColor>
-            {' '.repeat(FORMATTING.LINE_NUMBER_WIDTH)} │ ... {hiddenCount} more line{hiddenCount !== 1 ? 's' : ''} in
-            this region
+            {' '.repeat(FORMATTING.LINE_NUMBER_WIDTH)} │ … {plural(hiddenCount, 'more line')} in this region
           </Text>
         </Box>
       )}
@@ -364,22 +361,22 @@ const DiffCell: React.FC<{
   const rawContent = line.highlightedContent ?? line.content;
   const displayContent = truncateAnsiToWidth(rawContent, availableWidth);
   const hasSyntaxAnsi = rawContent !== stripAnsi(rawContent);
-  const contentColor = hasSyntaxAnsi ? undefined : style.contentColor;
+  const content = hasSyntaxAnsi ? undefined : style.content;
 
   return (
     <Box width={side === 'full' ? undefined : width}>
       {hasLineNumber && (
-        <Text dimColor color={style.gutterColor}>
+        <Text dimColor {...(style.sign?.color ? { color: style.sign.color } : undefined)}>
           {lineNumDisplay} │{' '}
         </Text>
       )}
       {prefix && (
-        <Text color={style.gutterColor} backgroundColor={style.backgroundColor}>
+        <Text {...style.sign} {...style.fill}>
           {prefix}
         </Text>
       )}
       <Box width={availableWidth}>
-        <Text color={contentColor} backgroundColor={style.backgroundColor} dimColor={isDimmed} wrap="truncate">
+        <Text {...content} {...style.fill} dimColor={isDimmed} wrap="truncate">
           {displayContent}
         </Text>
       </Box>
@@ -391,13 +388,14 @@ const DiffCell: React.FC<{
 export const EditCounts = React.memo(function EditCounts({ preview }: {
   preview: Pick<DiffDisplayProps, 'oldContent' | 'newContent' | 'patch' | 'tooLarge'>;
 }) {
+  const theme = useTheme();
   if (preview.tooLarge) return <Text dimColor> · Preview unavailable</Text>;
   const lines = preview.patch ? parseDiffLines(preview.patch)
     : generateDiffLines(preview.oldContent, preview.newContent, 'file', 0);
   const added = lines.filter(line => line.type === 'add').length;
   const removed = lines.filter(line => line.type === 'remove').length;
   if (!added && !removed) return null;
-  return <Text> · <Text color={UI_COLORS.SUCCESS}>+{added}</Text> <Text color={UI_COLORS.ERROR}>−{removed}</Text></Text>;
+  return <Text> · <Text {...theme.success}>{GLYPHS.added}{added}</Text> <Text {...theme.danger}>{GLYPHS.removed}{removed}</Text></Text>;
 });
 
 export function generateDiffLines(
@@ -617,53 +615,24 @@ function getOneBasedLine(lines: string[], lineNumber?: number): string | undefin
   return lines[lineNumber - 1];
 }
 
-function createDiffStyles(addedColor: string, removedColor: string, modifiedColor: string): DiffStyles {
+function createDiffStyles(theme: Theme, added: string, removed: string, modified: string): DiffStyles {
+  // Without a fill the text itself has to say which lines changed.
+  const changed = (role: Style, fill: Style): DiffLineStyle =>
+    ({ sign: role, content: fill.backgroundColor ? undefined : role, fill });
   return {
-    add: parseConfiguredDiffColor(addedColor, UI_COLORS.SUCCESS),
-    remove: parseConfiguredDiffColor(removedColor, UI_COLORS.ERROR),
+    add: configured(theme, added) ?? changed(theme.success, theme.addedFill),
+    remove: configured(theme, removed) ?? changed(theme.danger, theme.removedFill),
     context: {},
-    header: parseConfiguredDiffColor(modifiedColor, UI_COLORS.WARNING),
-    meta: { contentColor: UI_COLORS.TEXT_DIM, gutterColor: UI_COLORS.TEXT_DIM },
+    header: configured(theme, modified) ?? {},
+    meta: {},
     file: {},
   };
 }
 
-function parseConfiguredDiffColor(configuredColor: string | undefined, fallbackColor: string): DiffLineStyle {
-  const color = configuredColor?.trim();
-  if (!color) {
-    return { gutterColor: fallbackColor, contentColor: fallbackColor };
-  }
-
-  const backgroundMatch = color.match(/^on\s+(.+)$/i);
-  if (backgroundMatch?.[1]) {
-    return {
-      gutterColor: fallbackColor,
-      contentColor: undefined,
-      backgroundColor: backgroundMatch[1].trim(),
-    };
-  }
-
-  return {
-    gutterColor: color,
-    contentColor: color,
-  };
+/** The style a setting asks for. None when it follows the theme, or when nothing may be colored. */
+function configured(theme: Theme, setting: string): DiffLineStyle | undefined {
+  const value = setting.trim();
+  if (!value || value === FOLLOW_THEME || !theme.success.color) return undefined;
+  const background = /^on\s+(.+)$/i.exec(value)?.[1]?.trim();
+  return background ? { fill: { backgroundColor: background } } : { sign: { color: value }, content: { color: value } };
 }
-
-/**
- * Simple diff display for previewing changes inline
- */
-export const InlineDiff: React.FC<{ oldContent: string; newContent: string }> = ({ oldContent, newContent }) => {
-  const diffLines = generateDiffLines(oldContent, newContent, 'file');
-
-  // Count changes
-  const additions = diffLines.filter(l => l.type === 'add').length;
-  const deletions = diffLines.filter(l => l.type === 'remove').length;
-
-  return (
-    <Box flexDirection="column">
-      <Text dimColor>
-        Changes: <Text color={UI_COLORS.SUCCESS}>+{additions}</Text> <Text color={UI_COLORS.ERROR}>-{deletions}</Text>
-      </Text>
-    </Box>
-  );
-};

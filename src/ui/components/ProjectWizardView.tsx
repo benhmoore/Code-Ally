@@ -15,12 +15,14 @@ import { Box, Text } from 'ink';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { getProjectInstructionsFile } from '../../config/paths.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, KeyHints, listHints } from '../keys/KeyHints.js';
+import { displayPath } from '../theme/format.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { TextInput } from './TextInput.js';
-import { ChickAnimation } from './ChickAnimation.js';
 
 enum WizardStep {
   WELCOME,
@@ -69,6 +71,7 @@ export const ProjectWizardView: React.FC<ProjectWizardViewProps> = ({ onComplete
   const [linterBuffer, setLinterBuffer] = useState('');
   const [linterCursor, setLinterCursor] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const theme = useTheme();
 
   // Submit handlers for each step
   const handleProjectNameSubmit = (value: string) => {
@@ -201,55 +204,53 @@ This file provides project-specific guidance to Code Ally when working with this
     }
   };
 
+  // Commands are entered one at a time; an empty one moves on.
+  const entered = step === WizardStep.SETUP_COMMANDS ? setupCommandBuffer
+    : step === WizardStep.BUILD_COMMANDS ? buildCommandBuffer
+      : step === WizardStep.TEST_COMMANDS ? testCommandBuffer : '';
+  const hints = step === WizardStep.GENERATING ? []
+    : step === WizardStep.WELCOME ? listHints('select')
+      : step === WizardStep.COMPLETED ? [hint('surface', 'select', 'close')]
+        : [
+            hint('surface', 'select', entered.trim() ? 'add command' : step === WizardStep.LINTER ? 'create ALLY.md' : 'continue'),
+            hint('surface', 'back', 'cancel'),
+          ];
+
   return (
-    <InteractiveSurface scrollable title="Project Configuration" meta={WizardStep[step].toLowerCase().replaceAll('_', ' ')}
-      footer={<Text dimColor>enter continue · esc cancel</Text>}>
+    <InteractiveSurface scrollable title="Project setup" meta={WizardStep[step].toLowerCase().replaceAll('_', ' ')}
+      footer={<KeyHints hints={hints}/>}>
         <Box width="100%" flexDirection="column">
       {step === WizardStep.WELCOME && (
         <>
-          {/* Header with ChickAnimation */}
-
-
           {/* Main description */}
           <Box marginBottom={1}>
             <Text>
-              Quick setup wizard to create an ALLY.md configuration file for your project.
+              Create an ALLY.md file that tells Ally about your project.
             </Text>
           </Box>
 
           {/* Feature list header */}
           <Box marginBottom={1}>
             <Text dimColor>
-              You'll configure:
+              You can set:
             </Text>
           </Box>
 
           {/* Feature list */}
           <Box paddingLeft={2} marginBottom={1} flexDirection="column">
-            <Text dimColor>• Project name and description</Text>
-            <Text dimColor>• Primary programming language</Text>
-            <Text dimColor>• Setup, build, and test commands</Text>
-            <Text dimColor>• Code formatter and linter</Text>
+            <Text dimColor>{GLYPHS.bullet} Project name and description</Text>
+            <Text dimColor>{GLYPHS.bullet} Primary programming language</Text>
+            <Text dimColor>{GLYPHS.bullet} Setup, build, and test commands</Text>
+            <Text dimColor>{GLYPHS.bullet} Code formatter and linter</Text>
           </Box>
 
-          {/* Footer separator */}
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1} flexDirection="column" gap={1}>
-            <Text dimColor>Select an option:</Text>
-            <Box marginLeft={2} flexDirection="column">
-              <SelectionIndicator isSelected={welcomeChoiceIndex === 0}>
-                Continue
-              </SelectionIndicator>
-              <SelectionIndicator isSelected={welcomeChoiceIndex === 1}>
-                Skip
-              </SelectionIndicator>
-            </Box>
-          </Box>
+          <SelectionIndicator isSelected={welcomeChoiceIndex === 0}>Continue</SelectionIndicator>
+          <SelectionIndicator isSelected={welcomeChoiceIndex === 1}>Skip</SelectionIndicator>
         </>
       )}
 
       {step === WizardStep.PROJECT_NAME && (
         <>
-
           <Box marginBottom={1}>
             <Text>
               Enter a name for your project
@@ -257,7 +258,7 @@ This file provides project-specific guidance to Code Ally when working with this
           </Box>
           <Box marginBottom={1}>
             <TextInput
-              label="Project Name:"
+              label="Project name"
               value={projectNameBuffer}
               onValueChange={setProjectNameBuffer}
               cursorPosition={projectNameCursor}
@@ -268,15 +269,11 @@ This file provides project-specific guidance to Code Ally when working with this
               placeholder="my-project"
             />
           </Box>
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>Press Enter to continue</Text>
-          </Box>
         </>
       )}
 
       {step === WizardStep.DESCRIPTION && (
         <>
-
           <Box marginBottom={1}>
             <Text>
               Enter a brief project description (optional)
@@ -284,7 +281,7 @@ This file provides project-specific guidance to Code Ally when working with this
           </Box>
           <Box marginBottom={1}>
             <TextInput
-              label="Description:"
+              label="Description"
               value={descriptionBuffer}
               onValueChange={setDescriptionBuffer}
               cursorPosition={descriptionCursor}
@@ -295,15 +292,11 @@ This file provides project-specific guidance to Code Ally when working with this
               placeholder="A brief description"
             />
           </Box>
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>Press Enter to continue</Text>
-          </Box>
         </>
       )}
 
       {step === WizardStep.LANGUAGE && (
         <>
-
           <Box marginBottom={1}>
             <Text>
               Enter the primary programming language used in this project
@@ -311,7 +304,7 @@ This file provides project-specific guidance to Code Ally when working with this
           </Box>
           <Box marginBottom={1}>
             <TextInput
-              label="Language:"
+              label="Language"
               value={languageBuffer}
               onValueChange={setLanguageBuffer}
               cursorPosition={languageCursor}
@@ -322,15 +315,11 @@ This file provides project-specific guidance to Code Ally when working with this
               placeholder="TypeScript"
             />
           </Box>
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>Press Enter to continue</Text>
-          </Box>
         </>
       )}
 
       {step === WizardStep.SETUP_COMMANDS && (
         <>
-
           <Box marginBottom={1}>
             <Text>
               Add commands to set up the development environment (e.g., npm install, pip install -r requirements.txt)
@@ -340,7 +329,7 @@ This file provides project-specific guidance to Code Ally when working with this
             <Box flexDirection="column" marginBottom={1}>
               {setupCommands.map((cmd, i) => (
                 <Box key={i}>
-                  <Text color={UI_COLORS.PRIMARY}>✓ </Text>
+                  <Text dimColor>{GLYPHS.done} </Text>
                   <Text>{cmd}</Text>
                 </Box>
               ))}
@@ -348,7 +337,7 @@ This file provides project-specific guidance to Code Ally when working with this
           )}
           <Box marginBottom={1}>
             <TextInput
-              label="Command:"
+              label="Command"
               value={setupCommandBuffer}
               onValueChange={setSetupCommandBuffer}
               cursorPosition={setupCommandCursor}
@@ -359,15 +348,11 @@ This file provides project-specific guidance to Code Ally when working with this
               placeholder="npm install"
             />
           </Box>
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>Press Enter to add command, or Enter on empty line to continue</Text>
-          </Box>
         </>
       )}
 
       {step === WizardStep.BUILD_COMMANDS && (
         <>
-
           <Box marginBottom={1}>
             <Text>
               Add commands to build the project (e.g., npm run build, make)
@@ -377,7 +362,7 @@ This file provides project-specific guidance to Code Ally when working with this
             <Box flexDirection="column" marginBottom={1}>
               {buildCommands.map((cmd, i) => (
                 <Box key={i}>
-                  <Text color={UI_COLORS.PRIMARY}>✓ </Text>
+                  <Text dimColor>{GLYPHS.done} </Text>
                   <Text>{cmd}</Text>
                 </Box>
               ))}
@@ -385,7 +370,7 @@ This file provides project-specific guidance to Code Ally when working with this
           )}
           <Box marginBottom={1}>
             <TextInput
-              label="Command:"
+              label="Command"
               value={buildCommandBuffer}
               onValueChange={setBuildCommandBuffer}
               cursorPosition={buildCommandCursor}
@@ -396,15 +381,11 @@ This file provides project-specific guidance to Code Ally when working with this
               placeholder="npm run build"
             />
           </Box>
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>Press Enter to add command, or Enter on empty line to continue</Text>
-          </Box>
         </>
       )}
 
       {step === WizardStep.TEST_COMMANDS && (
         <>
-
           <Box marginBottom={1}>
             <Text>
               Add commands to run tests (e.g., npm test, pytest)
@@ -414,7 +395,7 @@ This file provides project-specific guidance to Code Ally when working with this
             <Box flexDirection="column" marginBottom={1}>
               {testCommands.map((cmd, i) => (
                 <Box key={i}>
-                  <Text color={UI_COLORS.PRIMARY}>✓ </Text>
+                  <Text dimColor>{GLYPHS.done} </Text>
                   <Text>{cmd}</Text>
                 </Box>
               ))}
@@ -422,7 +403,7 @@ This file provides project-specific guidance to Code Ally when working with this
           )}
           <Box marginBottom={1}>
             <TextInput
-              label="Command:"
+              label="Command"
               value={testCommandBuffer}
               onValueChange={setTestCommandBuffer}
               cursorPosition={testCommandCursor}
@@ -433,15 +414,11 @@ This file provides project-specific guidance to Code Ally when working with this
               placeholder="npm test"
             />
           </Box>
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>Press Enter to add command, or Enter on empty line to continue</Text>
-          </Box>
         </>
       )}
 
       {step === WizardStep.FORMATTER && (
         <>
-
           <Box marginBottom={1}>
             <Text>
               Enter the code formatter used in this project (e.g., prettier, black)
@@ -449,7 +426,7 @@ This file provides project-specific guidance to Code Ally when working with this
           </Box>
           <Box marginBottom={1}>
             <TextInput
-              label="Formatter:"
+              label="Formatter"
               value={formatterBuffer}
               onValueChange={setFormatterBuffer}
               cursorPosition={formatterCursor}
@@ -460,15 +437,11 @@ This file provides project-specific guidance to Code Ally when working with this
               placeholder="prettier"
             />
           </Box>
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>Press Enter to continue</Text>
-          </Box>
         </>
       )}
 
       {step === WizardStep.LINTER && (
         <>
-
           <Box marginBottom={1}>
             <Text>
               Enter the linter used in this project (e.g., eslint, ruff)
@@ -476,7 +449,7 @@ This file provides project-specific guidance to Code Ally when working with this
           </Box>
           <Box marginBottom={1}>
             <TextInput
-              label="Linter:"
+              label="Linter"
               value={linterBuffer}
               onValueChange={setLinterBuffer}
               cursorPosition={linterCursor}
@@ -487,17 +460,11 @@ This file provides project-specific guidance to Code Ally when working with this
               placeholder="eslint"
             />
           </Box>
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text dimColor>Press Enter to generate ALLY.md</Text>
-          </Box>
         </>
       )}
 
       {step === WizardStep.GENERATING && (
         <>
-          {/* Header with ChickAnimation */}
-
-
           {/* Status message */}
           <Box marginBottom={1}>
             <Text>
@@ -511,70 +478,37 @@ This file provides project-specific guidance to Code Ally when working with this
         <>
           {error ? (
             <>
-              {/* Error State */}
-              <Box marginBottom={1} flexDirection="row" gap={1}>
-                <Text bold>
-                  <ChickAnimation />
-                </Text>
-                <Text color={UI_COLORS.ERROR} bold>
-                  Error Creating ALLY.md
-                </Text>
-              </Box>
-              <Box marginBottom={1}>
-                <Text color={UI_COLORS.ERROR}>{error}</Text>
-              </Box>
+              <Text {...theme.danger} bold>Could not create ALLY.md</Text>
+              <Text {...theme.danger}>{error}</Text>
             </>
           ) : (
             <>
-              {/* Success State - Header */}
-              <Box marginBottom={1} flexDirection="row" gap={1}>
-                <Text bold>
-                  <ChickAnimation />
-                </Text>
-                <Text color={UI_COLORS.PRIMARY} bold>
-                  Project Configuration Complete
-                </Text>
-              </Box>
-
-              {/* Success message */}
-              <Box marginBottom={1}>
-                <Text>
-                  Generated ALLY.md successfully.
-                </Text>
-              </Box>
+              <Box marginBottom={1}><Text>{GLYPHS.done} Created {displayPath(getProjectInstructionsFile())}</Text></Box>
 
               {/* Configuration details */}
               <Box marginBottom={1} flexDirection="column">
-                <Text dimColor>File location: {process.cwd()}/ALLY.md</Text>
-                <Text dimColor>• Project: {projectName}</Text>
-                <Text dimColor>• Language: {language}</Text>
+                <Text dimColor>{GLYPHS.bullet} Project: {projectName}</Text>
+                <Text dimColor>{GLYPHS.bullet} Language: {language}</Text>
                 {setupCommands.length > 0 && (
-                  <Text dimColor>• Setup commands: {setupCommands.length}</Text>
+                  <Text dimColor>{GLYPHS.bullet} Setup commands: {setupCommands.length}</Text>
                 )}
                 {buildCommands.length > 0 && (
-                  <Text dimColor>• Build commands: {buildCommands.length}</Text>
+                  <Text dimColor>{GLYPHS.bullet} Build commands: {buildCommands.length}</Text>
                 )}
                 {testCommands.length > 0 && (
-                  <Text dimColor>• Test commands: {testCommands.length}</Text>
+                  <Text dimColor>{GLYPHS.bullet} Test commands: {testCommands.length}</Text>
                 )}
               </Box>
 
               {/* Next steps */}
               <Box marginBottom={1} flexDirection="column">
                 <Text dimColor>You can:</Text>
-                <Text dimColor>  • Edit ALLY.md manually for more details</Text>
-                <Text dimColor>  • Regenerate with /project init</Text>
-                <Text dimColor>  • View with /project view</Text>
+                <Text dimColor>{'  '}{GLYPHS.bullet} Edit ALLY.md manually for more details</Text>
+                <Text dimColor>{'  '}{GLYPHS.bullet} Regenerate with /project init</Text>
+                <Text dimColor>{'  '}{GLYPHS.bullet} View with /project view</Text>
               </Box>
             </>
           )}
-
-          {/* Footer separator */}
-          <Box marginTop={1} borderTop borderColor="gray" paddingTop={1}>
-            <Text>
-              Press <Text color={UI_COLORS.PRIMARY}>Enter</Text> to continue
-            </Text>
-          </Box>
         </>
       )}
         </Box>

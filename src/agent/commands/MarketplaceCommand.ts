@@ -13,6 +13,7 @@ import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import type { MCPServerConfig } from '@mcp/MCPConfig.js';
 import { toKebabCase } from '@utils/namingValidation.js';
+import { plural } from '@ui/theme/format.js';
 
 export class MarketplaceCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -23,7 +24,7 @@ export class MarketplaceCommand extends Command {
       { name: 'list', description: 'List known marketplaces and their plugins' },
       { name: 'add', description: 'Register a marketplace source', args: '<path-or-repo>' },
       { name: 'remove', destructive: true, description: 'Unregister a marketplace', args: '<name>' },
-      { name: 'sync', description: 'Refresh marketplace(s) from source', args: '[name]' },
+      { name: 'sync', description: 'Refresh marketplaces from source', args: '[name]' },
       { name: 'install', destructive: true, description: 'Install a plugin', args: '<name> or <marketplace/name>' },
       { name: 'uninstall', destructive: true, description: 'Uninstall a plugin', args: '<name>' },
       { name: 'update', destructive: true, description: 'Update one or all plugins', args: '[name]' },
@@ -98,7 +99,7 @@ export class MarketplaceCommand extends Command {
       '`/marketplace add <path>`          Register a local directory as a marketplace',
       '`/marketplace add github:<repo>`   Register a GitHub repo as a marketplace',
       '`/marketplace remove <name>`       Unregister a marketplace',
-      '`/marketplace sync [name]`         Refresh marketplace(s) from source',
+      '`/marketplace sync [name]`         Refresh marketplaces from source',
       '`/marketplace install <plugin>`    Install a plugin (or marketplace/plugin)',
       '`/marketplace uninstall <plugin>`  Uninstall a plugin',
       '`/marketplace update [plugin]`     Update a plugin (or all)',
@@ -281,7 +282,7 @@ export class MarketplaceCommand extends Command {
             if (toolManager && tools.length > 0) {
               toolManager.registerTools(tools);
             }
-            lines.push(`  MCP server '${serverKey}' started with ${tools.length} tool(s)`);
+            lines.push(`  MCP server '${serverKey}' started with ${plural(tools.length, 'tool')}`);
           } catch (error) {
             lines.push(`  MCP server '${serverKey}' failed to start: ${formatError(error)}`);
           }

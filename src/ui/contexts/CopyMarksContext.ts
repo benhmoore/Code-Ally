@@ -8,6 +8,7 @@
  */
 
 import { createContext, useContext } from 'react';
+import { onBackground } from '@utils/terminal.js';
 import { expandTabsAnsiAware, stripAnsi } from '@utils/terminalText.js';
 
 export interface CopyMarks {
@@ -43,12 +44,8 @@ const NO_MARKS: CopyMarks = {
 export const CopyMarksContext = createContext<CopyMarks>(NO_MARKS);
 export const useCopyMarks = (): CopyMarks => useContext(CopyMarksContext);
 
-function tag(text: string, kind: number, high: number, low: number): string {
-  if (!text) return text;
-  const open = `\x1b[48;2;${kind};${high};${low}m`;
-  // Text may bring its own resets.
-  return `${open}${text.replace(/\x1b\[(?:0|49)?m/g, reset => reset + open)}\x1b[49m`;
-}
+const tag = (text: string, kind: number, high: number, low: number): string =>
+  text ? onBackground(text, kind, high, low) : text;
 
 /** Marks for one off-screen render. */
 export function createCopyMarks(): CopyMarks {

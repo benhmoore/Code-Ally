@@ -1,5 +1,6 @@
 import type { ToolCallTreeNode } from '@shared/index.js';
 import { permissionDecisionText } from './permissionPresentation.js';
+import { truncateAnsiToWidth } from '@utils/terminalText.js';
 
 export interface ToolCallTimelineItem {
   type: 'toolCall';
@@ -342,11 +343,7 @@ function extractDescription(call: ToolCallTreeNode): string | null {
     return null;
   }
 
-  if (normalized.length <= MAX_DESCRIPTION_LENGTH) {
-    return normalized;
-  }
-
-  return `${normalized.slice(0, MAX_DESCRIPTION_LENGTH - 3).trimEnd()}...`;
+  return truncateAnsiToWidth(normalized, MAX_DESCRIPTION_LENGTH);
 }
 
 function buildSummaryText(

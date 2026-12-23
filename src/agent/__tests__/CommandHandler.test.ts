@@ -129,7 +129,7 @@ describe('CommandHandler', () => {
     it('should handle /model <name>', async () => {
       const result = await commandHandler.handleCommand('/model qwen2.5-coder', []);
       expect(result.handled).toBe(true);
-      expect(result.response).toContain('Model changed');
+      expect(result.response).toContain('Primary model changed');
     });
 
     it('should handle /debug', async () => {

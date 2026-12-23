@@ -109,7 +109,7 @@ export class MCPOAuthSession implements OAuthClientProvider {
       return await Promise.race([
         this.callback!,
         new Promise<never>((_, reject) => {
-          onAbort = () => reject(new MCPError('AUTH_REQUIRED', `Sign-in to '${this.name}' was cancelled`, this.name));
+          onAbort = () => reject(new MCPError('AUTH_REQUIRED', `Sign-in to '${this.name}' was canceled`, this.name));
           if (signal.aborted) onAbort();
           signal.addEventListener('abort', onAbort, { once: true });
           timer = setTimeout(

@@ -12,8 +12,8 @@
 
 import React from 'react';
 import { Box, Text } from 'ink';
-import { UI_COLORS } from '../constants/colors.js';
 import { logger } from '@services/Logger.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -27,6 +27,15 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   error: Error | null;
+}
+
+function RenderError({ label, message }: { label?: string; message: string }) {
+  const theme = useTheme();
+  return (
+    <Box paddingLeft={2}>
+      <Text {...theme.danger}>Could not draw {label ?? 'this part'}: {message}</Text>
+    </Box>
+  );
 }
 
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -55,13 +64,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
         return this.props.fallback(this.state.error);
       }
 
-      return (
-        <Box paddingLeft={2}>
-          <Text color={UI_COLORS.ERROR} dimColor>
-            [Render error{this.props.label ? ` in ${this.props.label}` : ''}: {this.state.error.message}]
-          </Text>
-        </Box>
-      );
+      return <RenderError label={this.props.label} message={this.state.error.message}/>;
     }
 
     return this.props.children;

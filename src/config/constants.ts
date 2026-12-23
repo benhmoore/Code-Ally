@@ -340,9 +340,6 @@ export const ANIMATION_TIMING = {
   /** Todo update animation interval (1 second) */
   TODO_UPDATE: 1000,
 
-  /** Chick mascot default animation speed (13 seconds) */
-  CHICK_ANIMATION_SPEED: 13000,
-
   /** Reasoning thought lifetime (5 seconds) */
   REASONING_THOUGHT_LIFETIME: 5000,
 

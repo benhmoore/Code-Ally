@@ -10,9 +10,8 @@
 import React, { useState } from 'react';
 import { Box } from 'ink';
 import { InteractiveSurface } from './InteractiveSurface.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { TextInput } from './TextInput.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, KeyHints } from '../keys/KeyHints.js';
 import { useKeys } from '../keys/KeyRouter.js';
 
 const FIELDS = ['title', 'content', 'tags'] as const;
@@ -83,8 +82,7 @@ export const PromptAddWizard: React.FC<PromptAddWizardProps> = ({
     return (
       <Box marginBottom={1}>
         <TextInput
-          label={`${label}:`}
-          labelColor={isFocused ? UI_COLORS.PRIMARY : UI_COLORS.TEXT_DEFAULT}
+          label={label}
           value={value}
           onValueChange={(newValue) => onFieldChange(fieldName, newValue)}
           cursorPosition={cursor}
@@ -105,7 +103,7 @@ export const PromptAddWizard: React.FC<PromptAddWizardProps> = ({
     <InteractiveSurface scrollable
       title={isEditMode ? 'Edit prompt' : 'Add prompt'}
       description={isEditMode ? 'Update the saved prompt.' : 'Create a reusable prompt.'}
-      footer={<KeyboardHintFooter hints={[{ key: 'tab', label: 'move' }, { key: 'enter', label: isValid ? 'save' : 'save (fields required)' }, { key: 'esc', label: 'cancel' }]} />}
+      footer={<KeyHints hints={[hint('surface', 'select', isValid ? 'save' : 'save (title and content required)'), hint('surface', 'next', 'next field'), hint('surface', 'back', 'cancel')]}/>}
     >
 
         {/* Form fields */}

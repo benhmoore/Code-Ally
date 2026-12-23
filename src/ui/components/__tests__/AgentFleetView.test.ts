@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentFleetDot, agentFleetLabel, agentFleetLabels, agentFleetSuffix } from '../AgentFleetView.js';
+import { agentFleetLabel, agentFleetLabels, agentFleetSuffix } from '../AgentFleetView.js';
 import { describeAgentActivity } from '../../hooks/useBackgroundAgents.js';
 import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 
@@ -36,11 +36,6 @@ describe('AgentFleetView', () => {
 
   it('keeps inter-agent messages out of the fleet label', () => {
     expect(agentFleetLabel(agent({ agentType: 'message', taskPrompt: 'Private report' }))).toBe('Agent message');
-  });
-
-  it('uses a filled dot only for the current agent', () => {
-    expect(agentFleetDot(true)).toBe('●');
-    expect(agentFleetDot(false)).toBe('○');
   });
 
   it('prefers an explicit model-supplied description', () => {

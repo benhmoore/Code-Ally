@@ -58,26 +58,39 @@ Resize the window at any point, including while editing a draft or reviewing an 
 
 | Key | Action |
 | --- | --- |
-| PgUp / PgDn | Browse the current conversation. An open dialog or completion menu uses these keys for its own contents. |
-| Mouse wheel | Browse the conversation, also while a dialog is open. The prompt stays in place. |
+| `pgup/pgdn` | Browse the conversation. An open dialog or completion menu uses these keys for its own contents. |
+| `ctrl+o` | Show or hide tool output, grouped reads, loaded tools and file diffs. |
+| `ctrl+f` | Find messages and tool results in the loaded conversation. |
+| `enter` | While finding, go to the next match, newest first. |
+| `shift+enter` | While finding, go back to the previous match. |
+| `esc` | Return to the latest output with your draft intact. Sending a message also returns; typing does not. |
+
+| Mouse | Action |
+| --- | --- |
+| Wheel | Browse the conversation, also while a dialog is open. The prompt stays in place. |
 | Drag | Select conversation text and copy it when you let go. Hold the pointer at the top edge or below the conversation to keep scrolling. |
 | Double-click / triple-click | Select and copy a word or path, or a whole line even if it wraps. |
-| Ctrl+O | Show or hide raw tool output, grouped reads, MCP results, loaded tools, and file diffs. Raw output is hidden by default. |
-| Ctrl+F | Find messages and tool results in the loaded conversation, newest first. |
-| Enter / Shift+Enter | Move to the next or previous matching entry while searching. |
-| Esc | Leave history or search and return to the latest output with your draft intact. Sending a message also returns; typing does not. |
 
 ### Writing a prompt
 
-| Input | Action |
+| Key | Action |
 | --- | --- |
-| Esc | Stop the current turn. |
-| Ctrl+C | Clear the draft, then stop the current turn, then exit on a second press. In a menu it goes back one step. |
-| Shift+Enter | Add a line. Needs a terminal that supports the kitty keyboard protocol, such as iTerm2, Ghostty, kitty or WezTerm. |
-| Ctrl+J | Add a line in any terminal. |
-| Drop an image | Attach it as `[Image #1]`. Delete the marker to remove the image. PNG, JPEG, GIF, WebP and SVG work. |
+| `enter` | Send the message. While Ally works, it steers the current turn. |
+| `ctrl+enter` | Move running commands to the background and send the message. |
+| `alt+enter` | Queue the message as a follow-up for when the turn ends. |
+| `alt+↑` | Take back the last queued message to edit or discard it. |
+| `↑↓` | Browse earlier prompts. Down from an empty prompt opens the list of agents. |
+| `tab` | Complete a command, path or argument. |
+| `shift+tab` | Change the permission mode. |
+| `ctrl+b` | Move running commands to the background. |
+| `esc` | Stop the current turn. |
+| `ctrl+c` | Clear the draft, then stop the current turn, then exit on a second press. In a menu it goes back one step. |
 
-An image is read when you drop it, so a macOS screenshot thumbnail can be dropped
+`shift+enter` adds a line in a terminal that supports the kitty keyboard protocol, such as iTerm2,
+Ghostty, kitty or WezTerm. `ctrl+j` adds one in any terminal.
+
+Drop an image to attach it as `[Image #1]`. Delete the marker to remove the image. PNG, JPEG, GIF,
+WebP and SVG work. An image is read when you drop it, so a macOS screenshot thumbnail can be dropped
 before it is saved. A message with images sent while Ally is working is queued as a follow-up.
 
 iTerm2 (3.7.10 or later), kitty and Ghostty show previews of attached images above
@@ -104,8 +117,25 @@ Outside the conversation, such as in the prompt, dialogs and running tools, use 
 selection by holding a modifier while dragging: Option in iTerm2, Fn in Terminal, Shift in most
 others. In VS Code on macOS, enable `terminal.integrated.macOptionClickForcesSelection` first.
 `/config set mouse_support=off` leaves the mouse to the terminal, but the wheel may then scroll
-its history over the prompt; use PgUp and PgDn instead. `mouse_support=dialogs` reports the
+its history over the prompt; use `pgup` and `pgdn` instead. `mouse_support=dialogs` reports the
 mouse only in dialogs and focused fleet lists.
+
+### Lists and dialogs
+
+| Key | Action |
+| --- | --- |
+| `↑↓` | Move in a list. |
+| `pgup/pgdn` | Page through a list, or through text longer than the window. |
+| `home/end` | Go to the first or last entry. |
+| `enter` | Do what the hint says for the selected entry. |
+| `tab/shift+tab` | Go to the next or previous field, or the next waiting request. |
+| `esc` | Go back one step. Denies a permission request. |
+
+### Color
+
+Ally asks the terminal for its background color and follows it. If it cannot tell, it draws no filled
+areas. Choose with `/config set theme=light` or `theme=dark`. `NO_COLOR=1` turns colors off, and
+`FORCE_COLOR` turns them on where Ally would not use them. Nothing on screen is shown by color alone.
 
 ## Commands
 
@@ -116,7 +146,7 @@ require confirmation in the interactive terminal. Enter on Cancel or press Esc
 to leave the action unchanged.
 
 Open a manager with the bare command, or enter a subcommand directly. In a
-manager, Esc goes back one level. PgUp and PgDn scroll longer reports.
+manager, Esc goes back one level. `pgup` and `pgdn` scroll longer reports.
 
 ### Core
 
@@ -462,7 +492,7 @@ to the original connection. Changing a destination clears its fallback approvals
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `theme` | `default` | UI theme |
+| `theme` | `auto` | Colors for a `dark` or `light` terminal; `auto` asks the terminal |
 | `show_thinking_in_chat` | `false` | Show full model reasoning text instead of only a thought indicator |
 | `enable_idle_messages` | `false` | Opt in to model-generated idle status messages |
 

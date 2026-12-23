@@ -61,11 +61,10 @@ describe('ToolCallDisplay expansion', () => {
   ] as const)('identifies %s %s even for collapsed custom tools', async (status, error_type, label) => {
     const row = mount(
       <ActivityProvider activityStream={new ActivityStream()}>
-        <ToolCallDisplay toolCall={quietRead({ status, error_type, collapsed: true, displayIcon: 'CUSTOM' })} />
+        <ToolCallDisplay toolCall={quietRead({ status, error_type, collapsed: true })} />
       </ActivityProvider>
     );
     await vi.waitFor(() => expect(row.frames.at(-1)).toContain(label));
-    expect(row.frames.at(-1)).not.toContain('CUSTOM');
   });
 
   it('keeps quiet output hidden until the call is opened', async () => {

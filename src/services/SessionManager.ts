@@ -29,6 +29,7 @@ import { checkpointSourceDigest } from '../agent/compaction/CheckpointReducer.js
 import { isPersistentMessage, persistentMessages } from '../utils/messagePersistence.js';
 import { SessionUsageLedger, normalizeUsage, trackModelUsage, type SessionUsageTotals } from './SessionUsage.js';
 import type { ActivityStream } from './ActivityStream.js';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 /**
  * Configuration for SessionManager
@@ -1033,10 +1034,7 @@ export class SessionManager implements IService {
         if (message && message.role === 'user' && message.content) {
           const content = message.content.trim();
           const cleanContent = content.replace(/\s+/g, ' ');
-          // Truncate to ~60 characters for preview
-          lastUserMessage = cleanContent.length > 60
-            ? cleanContent.slice(0, 60) + '...'
-            : cleanContent;
+          lastUserMessage = truncateAnsiToWidth(cleanContent, 60);
           break;
         }
       }
@@ -1048,9 +1046,7 @@ export class SessionManager implements IService {
         if (firstUserMessage) {
           const content = firstUserMessage.content.trim();
           const cleanContent = content.replace(/\s+/g, ' ');
-          displayName = cleanContent.length > TEXT_LIMITS.COMMAND_DISPLAY_MAX
-            ? cleanContent.slice(0, TEXT_LIMITS.COMMAND_DISPLAY_MAX) + '...'
-            : cleanContent;
+          displayName = truncateAnsiToWidth(cleanContent, TEXT_LIMITS.COMMAND_DISPLAY_MAX);
         } else {
           displayName = recent?.totalMessages ? '(conversation)' : '(no messages)';
         }

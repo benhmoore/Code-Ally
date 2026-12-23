@@ -62,7 +62,7 @@ export const DEFAULT_CONFIG: Config = {
   // ==========================================
   // UI PREFERENCES
   // ==========================================
-  theme: 'default', // UI theme name
+  theme: 'auto', // auto: ask the terminal for its background | dark | light
   show_thinking_in_chat: false, // Show model thinking content in chat conversation
   show_system_prompt_in_chat: false, // Show system prompts when agents are created
   show_full_tool_output: false, // Show full tool output without truncation in UI
@@ -101,9 +101,9 @@ export const DEFAULT_CONFIG: Config = {
   diff_display_context_lines: 3, // Context lines around changes
   diff_display_theme: 'auto', // Theme: auto, dark, light, minimal
   diff_display_layout: 'auto', // auto (side by side when wide enough) | unified | side-by-side
-  diff_display_color_removed: 'on rgb(50,20,20)', // Removed line color
-  diff_display_color_added: 'on rgb(20,50,20)', // Added line color
-  diff_display_color_modified: 'on rgb(50,50,20)', // Modified line color
+  diff_display_color_removed: 'auto', // auto: follow the theme | a color | on <color> for the background
+  diff_display_color_added: 'auto', // Added line color, as above
+  diff_display_color_modified: 'auto', // Line above each change, as above
 
   // ==========================================
   // TOOL RESULT TRUNCATION (CONTEXT-AWARE)

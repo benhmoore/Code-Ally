@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import chalk from 'chalk';
+import { createTheme } from '../../theme/theme.js';
 import {
   inlineMarkdownToSegments,
   parseMarkdownContent,
@@ -11,7 +13,13 @@ import { stripAnsi } from '@utils/terminalText.js';
 const segmentText = (segments: StyledSegment[] = []): string =>
   segments.map((segment) => segment.text).join('');
 
+const theme = createTheme();
+
 describe('MarkdownText', () => {
+  const level = chalk.level;
+  beforeAll(() => { chalk.level = 1; });
+  afterAll(() => { chalk.level = level; });
+
   it('parses inline markdown without retaining delimiter syntax', () => {
     const segments = inlineMarkdownToSegments('**Build Commands** and `npm run build` plus *note*');
 
@@ -47,16 +55,16 @@ describe('MarkdownText', () => {
     const segments = inlineMarkdownToSegments('<cyan>focus **now**</cyan><br>[docs](https://example.test)');
 
     expect(segmentText(segments)).toBe('focus now\ndocs');
-    expect(segments.find((segment) => segment.text === 'focus ')?.color).toBe('cyan');
+    expect(segments.find((segment) => segment.text === 'focus ')?.role).toBe('info');
     expect(segments.find((segment) => segment.text === 'now')?.bold).toBe(true);
-    expect(segments.find((segment) => segment.text === 'now')?.color).toBe('cyan');
+    expect(segments.find((segment) => segment.text === 'now')?.role).toBe('info');
     expect(segments.find((segment) => segment.text === 'docs')?.underline).toBe(true);
     expect(segments.find((segment) => segment.text === 'docs')?.href).toBe('https://example.test');
   });
 
   it('emits OSC 8 hyperlinks for links only when asked to', () => {
-    const plain = renderInlineMarkdownForTerminal('see [docs](https://example.test)');
-    const linked = renderInlineMarkdownForTerminal('see [docs](https://example.test)', { hyperlinks: true });
+    const plain = renderInlineMarkdownForTerminal('see [docs](https://example.test)', { theme });
+    const linked = renderInlineMarkdownForTerminal('see [docs](https://example.test)', { theme, hyperlinks: true });
 
     expect(plain).not.toContain('\x1b]8;;');
     expect(linked).toContain('\x1b]8;;https://example.test\x1b\\docs\x1b]8;;\x1b\\');
@@ -64,7 +72,7 @@ describe('MarkdownText', () => {
   });
 
   it('renders terminal lines without leaking ANSI state across hard breaks', () => {
-    const rendered = renderInlineMarkdownLinesForTerminal('<cyan>first<br>second</cyan>');
+    const rendered = renderInlineMarkdownLinesForTerminal('<cyan>first<br>second</cyan>', { theme });
 
     expect(rendered.map(stripAnsi)).toEqual(['first', 'second']);
     expect(rendered[0]).toMatch(/\x1b\[36mfirst\x1b\[39m/);
@@ -72,7 +80,7 @@ describe('MarkdownText', () => {
   });
 
   it('renders inline markdown to terminal text without raw markdown delimiters', () => {
-    const rendered = renderInlineMarkdownForTerminal('**Build** with `npm test`');
+    const rendered = renderInlineMarkdownForTerminal('**Build** with `npm test`', { theme });
 
     expect(stripAnsi(rendered)).toBe('Build with npm test');
     expect(stripAnsi(rendered)).not.toContain('**');
@@ -83,10 +91,9 @@ describe('MarkdownText', () => {
     const [table] = parseMarkdownContent('| Name | Command |\n| --- | --- |\n| **Build** | `npm run build` |');
 
     expect(table?.type).toBe('table');
-    expect(stripAnsi(table?.header?.[0] ?? '')).toBe('Name');
-    expect(stripAnsi(table?.rows?.[0]?.[0] ?? '')).toBe('Build');
-    expect(stripAnsi(table?.rows?.[0]?.[1] ?? '')).toBe('npm run build');
-    expect(stripAnsi(table?.rows?.[0]?.[0] ?? '')).not.toContain('**');
+    expect(segmentText(table?.header?.[0])).toBe('Name');
+    expect(segmentText(table?.rows?.[0]?.[0])).toBe('Build');
+    expect(segmentText(table?.rows?.[0]?.[1])).toBe('npm run build');
   });
 
   it('captures GitHub-style task list state', () => {

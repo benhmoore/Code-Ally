@@ -13,14 +13,14 @@ import {
 const overviewCategories: Record<string, (keyof Config)[]> = {
   Connection: ['provider', 'endpoint', 'model', 'service_model'],
   Generation: ['context_size', 'max_tokens', 'reasoning_effort', 'temperature'],
-  Interaction: ['permission_mode', 'parallel_tools', 'show_thinking_in_chat', 'mouse_support'],
+  Interaction: ['permission_mode', 'parallel_tools', 'show_thinking_in_chat', 'mouse_support', 'theme'],
   Search: ['search_provider'],
 };
 
 function settingValue(config: Readonly<Config>, key: keyof Config): string {
   if (key === 'model' && !config.model) return '(not selected)';
   if (key === 'service_model' && !config.service_model)
-    return `follows main model${config.model ? ` (${config.model})` : ''}`;
+    return `follows primary model${config.model ? ` (${config.model})` : ''}`;
   return formatConfigValue(key, config[key]);
 }
 

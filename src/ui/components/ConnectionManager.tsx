@@ -106,7 +106,7 @@ export function ConnectionManager({
     const current = modelEffort(config, target) ?? MODEL_DEFAULT_EFFORT;
     return [MODEL_DEFAULT_EFFORT, ...levels].map(value => ({
       id: 'effort:' + value,
-      label: effortLabel(value) + (value === current ? ' ✓' : ''),
+      label: effortLabel(value) + (value === current ? ' · current' : ''),
       detail: value === MODEL_DEFAULT_EFFORT ? 'Send no reasoning effort; the model decides' : undefined,
       after: { root: true },
       run: () => apply(value),
@@ -354,7 +354,7 @@ export function ConnectionManager({
         model +
         ' · ' +
         names.join(', ') +
-        (current.model === model && names.includes(current.preferred.name) ? ' ✓' : ''),
+        (current.model === model && names.includes(current.preferred.name) ? ' · current' : ''),
       open: () => choices(role, model, names),
     }));
     if (host)

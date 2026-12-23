@@ -16,7 +16,9 @@ import { isModelOnlyToolOutput } from '@utils/toolResultContent.js';
 import { LAYOUT } from '@config/constants.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { createDivider } from '../utils/uiHelpers.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { displayPath, homePath, plural, truncateMiddle } from '../theme/format.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { canGroupToolCall, failedCommandsText, findRecoveredFailures, groupToolCallTimeline } from '../utils/toolCallSummaries.js';
 import { isActualUserMessage } from '@utils/messagePersistence.js';
 import type {
@@ -24,7 +26,7 @@ import type {
   ToolCallSummaryTimelineItem,
   ToolCallTimelineItem,
 } from '../utils/toolCallSummaries.js';
-import { getNoticeColor, getStatusColor, getStatusIcon } from '../utils/statusUtils.js';
+import { getNoticeRole, getStatusGlyph } from '../utils/statusUtils.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
@@ -298,15 +300,16 @@ function timelineItemKey(item: CompletedTimelineItem): string {
  * styled like a completed tool call so the timeline reads consistently.
  */
 const ToolCallSummaryDisplay: React.FC<{ summary: ToolCallSummary }> = ({ summary }) => {
+  const theme = useTheme();
   const failed = failedCommandsText(summary.stats);
   const split = failed ? summary.text.indexOf(failed) : -1;
   return (
     <Box>
-      <Text color={getStatusColor('success')}>{getStatusIcon('success')} </Text>
+      <Text>{getStatusGlyph('success')} </Text>
       {split < 0 ? <Text dimColor wrap="truncate-end">{summary.text}</Text> : (
         <Text wrap="truncate-end">
           <Text dimColor>{summary.text.slice(0, split)}</Text>
-          <Text color={UI_COLORS.ERROR}>{failed}</Text>
+          <Text {...theme.danger}>{failed}</Text>
           <Text dimColor>{summary.text.slice(split + failed.length)}</Text>
         </Text>
       )}
@@ -395,7 +398,7 @@ export const ActiveContent = React.memo<{
       {measurement}
       {showHidden && (
         <Box paddingLeft={2} height={1} overflow="hidden">
-          <Text dimColor>({hiddenToolCount} more tool{hiddenToolCount !== 1 ? 's' : ''} running...)</Text>
+          <Text dimColor>{plural(hiddenToolCount, 'more tool')} running</Text>
         </Box>
       )}
 
@@ -433,6 +436,7 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
   onToggleToolCall,
 }) => {
   const terminalWidth = useContentWidth();
+  const theme = useTheme();
 
   const rows = useTerminalRows();
   // Run git only for the startup header, never while switching populated conversations.
@@ -624,8 +628,8 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
           <Box key={`compaction-${item.notice.id}`} flexDirection="column" {...spacing} paddingLeft={2}>
             <Box><Text dimColor>{divider}</Text></Box>
             <Box>
-              <Text color={UI_COLORS.TEXT_DEFAULT} bold>Conversation compacted</Text>
-              <Text dimColor> - Removed earlier messages to free context</Text>
+              <Text bold>Conversation compacted</Text>
+              <Text dimColor> · Removed earlier messages to free context</Text>
             </Box>
             <Box><Text dimColor>{divider}</Text></Box>
           </Box>
@@ -638,25 +642,25 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
           <Box key={`rewind-${item.notice.id}`} flexDirection="column" {...spacing} paddingLeft={2}>
             <Box><Text dimColor>{divider}</Text></Box>
             <Box>
-              <Text color={UI_COLORS.PRIMARY} bold>Conversation rewound</Text>
-              <Text dimColor> - Returned to message #{item.notice.targetMessageIndex + 1}</Text>
+              <Text bold>Conversation rewound</Text>
+              <Text dimColor> · Returned to message #{item.notice.targetMessageIndex + 1}</Text>
             </Box>
             {hasRestoredFiles && (
-              <Box marginLeft={2}>
-                <Text color={UI_COLORS.TEXT_DEFAULT}>Restored {item.notice.restoredFiles!.length} file{item.notice.restoredFiles!.length !== 1 ? 's' : ''}:</Text>
+              <Box marginLeft={2} flexDirection="column">
+                <Text>Restored {plural(item.notice.restoredFiles!.length, 'file')}</Text>
                 {item.notice.restoredFiles!.map((file, idx) => (
                   <Box key={`restored-${idx}`} marginLeft={2}>
-                    <Text dimColor>• {file}</Text>
+                    <Text dimColor>{GLYPHS.bullet} {displayPath(file)}</Text>
                   </Box>
                 ))}
               </Box>
             )}
             {hasFailedRestorations && (
-              <Box marginLeft={2}>
-                <Text color={UI_COLORS.ERROR}>Failed restorations:</Text>
+              <Box marginLeft={2} flexDirection="column">
+                <Text {...theme.danger}>Could not restore</Text>
                 {item.notice.failedRestorations!.map((failure, idx) => (
                   <Box key={`failed-${idx}`} marginLeft={2}>
-                    <Text dimColor>• {failure}</Text>
+                    <Text dimColor>{GLYPHS.bullet} {failure}</Text>
                   </Box>
                 ))}
               </Box>
@@ -667,12 +671,12 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
     } else if (item.type === 'statusMessage') {
         return (
           <Box key={`status-${item.statusMessage.id}`} {...spacing} paddingLeft={2}>
-            <Text color={getNoticeColor(item.statusMessage.severity)}>{item.statusMessage.message}</Text>
+            <Text {...theme[getNoticeRole(item.statusMessage.severity)]}>{item.statusMessage.message}</Text>
           </Box>
         );
     }
     return null;
-  }, [terminalWidth, config, currentAgent, compactionNotices, onToggleToolCall]);
+  }, [terminalWidth, config, currentAgent, compactionNotices, onToggleToolCall, theme]);
 
   return (
     <Box flexDirection="column">
@@ -680,12 +684,12 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
       {messages.length === 0 && (
         <Box flexDirection="column" paddingLeft={1} marginTop={rows >= 18 ? 1 : 0}>
           <Text wrap="truncate-end">
-            <Text color={UI_COLORS.PRIMARY} bold>( o)&gt;  Ally</Text>
+            <Text {...theme.accent} bold>( o)&gt;  Ally</Text>
             <Text dimColor> v{packageJson.version}   /   </Text>
             <Text bold>{basename(process.cwd()) || process.cwd()}</Text>
             {gitBranch && <Text dimColor> · {gitBranch}</Text>}
           </Text>
-          <Text dimColor wrap="truncate-start">{process.cwd()}</Text>
+          <Text dimColor>{truncateMiddle(homePath(process.cwd()), terminalWidth - 1)}</Text>
           {((totalPluginCount ?? 0) > 0 || (totalMcpCount ?? 0) > 0) && (
             <Text dimColor>
               {(totalPluginCount ?? 0) > 0 ? `${activePluginCount ?? 0}/${totalPluginCount} plugins` : ''}
@@ -696,9 +700,9 @@ const ConversationViewComponent: React.FC<ConversationViewProps> = ({
           {rows >= 18 && terminalWidth >= 56 && (
             <Box marginTop={1}>
               <Text wrap="truncate-end">
-                <Text color={UI_COLORS.PRIMARY}>/resume</Text><Text dimColor> open a session    </Text>
-                <Text color={UI_COLORS.PRIMARY}>/model</Text><Text dimColor> switch models    </Text>
-                <Text color={UI_COLORS.PRIMARY}>/help</Text>
+                <Text {...theme.accent}>/resume</Text><Text dimColor> open a session    </Text>
+                <Text {...theme.accent}>/model</Text><Text dimColor> switch models    </Text>
+                <Text {...theme.accent}>/help</Text>
               </Text>
             </Box>
           )}

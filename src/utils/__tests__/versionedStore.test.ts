@@ -163,6 +163,14 @@ describe('versionedStore', () => {
       }
     });
 
+    it('config v4 -> v5 keeps a theme that still exists and drops the rest', () => {
+      const theme = (value: string) => migrateRecord<Record<string, unknown>>(
+        { [SCHEMA_VERSION_KEY]: 4, model: 'kept', theme: value }, CONFIG_SCHEMA);
+      expect(theme('light')).toMatchObject({ model: 'kept', theme: 'light' });
+      expect(theme('default')).toMatchObject({ model: 'kept' });
+      expect(theme('default')).not.toHaveProperty('theme');
+    });
+
     it('scheduled-task v0 -> v1 replaces the legacy `version` field with schema_version', () => {
       const legacy = { version: 1, tasks: [{ id: 'one' }, { id: 'two' }] };
 

@@ -3,6 +3,7 @@
  */
 
 import { TIME_UNITS, THOROUGHNESS_MAX_TOKENS } from '@config/constants.js';
+import { plural } from '../theme/format.js';
 
 /**
  * Valid thoroughness levels for agent execution
@@ -103,14 +104,9 @@ export function formatMinutesSeconds(minutes: number): string {
   const mins = Math.floor(Math.abs(minutes));
   const secs = Math.round((Math.abs(minutes) - mins) * 60);
 
-  if (mins > 0) {
-    const minStr = `${mins} minute${mins !== 1 ? 's' : ''}`;
-    if (secs > 0) {
-      return `${minStr} ${secs} second${secs !== 1 ? 's' : ''}`;
-    }
-    return minStr;
-  }
-  return `${secs} second${secs !== 1 ? 's' : ''}`;
+  const seconds = plural(secs, 'second');
+  if (mins === 0) return seconds;
+  return secs > 0 ? `${plural(mins, 'minute')} ${seconds}` : plural(mins, 'minute');
 }
 
 /**

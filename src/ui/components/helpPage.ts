@@ -1,4 +1,5 @@
 import { CommandRegistry, type HelpEntry } from '@agent/commands/CommandRegistry.js';
+import { KEY_HELP } from '../keys/keyHelp.js';
 import type { MenuPage } from './ManagementMenu.js';
 
 /** Read-only discovery never executes a command or changes the draft. */
@@ -23,6 +24,17 @@ export function helpPage(child = false, registry = CommandRegistry): MenuPage {
             placeholder: 'Command or keyword',
             next: query => results('Search · ' + query, registry.searchHelp(query, child).flatMap(section => section.entries)),
           },
+        }),
+      },
+      {
+        id: 'keys', label: 'Keys', detail: KEY_HELP.map(section => section.title).join(' · '),
+        open: () => ({
+          title: 'Keys',
+          body: KEY_HELP.map(({ title, rows }) => [
+            title,
+            ...rows.map(({ keys, help }) => `${keys} · ${help}`),
+          ].join('\n')).join('\n\n'),
+          rows: [],
         }),
       },
       ...sections.map(({ name, entries }) => ({

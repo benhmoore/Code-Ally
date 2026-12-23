@@ -28,7 +28,6 @@ export class MemoryTool extends BaseTool {
   readonly description =
     'Persist or recall cross-session preferences, feedback, non-obvious constraints, and references. Do not save facts derivable from the repository or current-turn details.';
   readonly capabilities = [ToolCapability.AppStateWrite] as const;
-  readonly displayColor = 'cyan';
   // Hide the raw result preview; the one-line subtext carries the display.
   // The model still receives the full result content.
   readonly hideOutput = true;

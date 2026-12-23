@@ -5,6 +5,7 @@ import { logger } from '@services/Logger.js';
 import type { ActivitySubscriptionContext } from './ActivitySubscriptionContext.js';
 import { confirmActivity } from '@services/confirmActivity.js';
 import { useDomainActivityEvent } from './useDomainActivityEvent.js';
+import { plural } from '../../theme/format.js';
 
 export function useLibraryActivity({ activityStream, actions, modal, lifetime }: ActivitySubscriptionContext) {
   useDomainActivityEvent(
@@ -158,7 +159,7 @@ export function useLibraryActivity({ activityStream, actions, modal, lifetime }:
         const count = await promptLibraryManager.clearAllPrompts();
         if (!isCurrent()) return;
 
-        confirmActivity(activityStream, `Cleared ${count} saved prompt${count === 1 ? '' : 's'}`);
+        confirmActivity(activityStream, `Cleared ${plural(count, 'saved prompt')}`);
       } catch (error) {
         if (!isCurrent()) return;
         logger.error('Failed to clear prompts:', error);

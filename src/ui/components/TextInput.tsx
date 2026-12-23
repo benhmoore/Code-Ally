@@ -21,6 +21,8 @@ import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
 import { useSurfaceFocus, useSurfaceInputRows } from '../contexts/SurfaceViewportContext.js';
 import { useKeys, useKeyScope } from '../keys/KeyRouter.js';
 import type { KeyPress } from '../keys/keymap.js';
+import type { Style } from '../theme/theme.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { editableText } from '../utils/inputInteraction.js';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -72,14 +74,12 @@ export interface TextInputProps {
   placeholder?: string;
   /** Whether to render with border (default: false for clean inline) */
   bordered?: boolean;
-  /** Border color (hex or color name) - only used when bordered={true} */
-  borderColor?: string;
+  /** How the border and prompt read when the input means more than plain text. */
+  tone?: Style;
   /** Show the prompt prefix in an inline input. Bordered inputs always show it. */
   showPrompt?: boolean;
   /** Optional prompt prefix (e.g., "> " or "ally> ") */
   promptText?: string;
-  /** Prompt prefix color. */
-  promptColor?: string;
   /**
    * Mask character for hidden input (e.g., passwords).
    * When set, displays this character for each character in the value,
@@ -88,16 +88,11 @@ export interface TextInputProps {
    */
   mask?: string;
   /**
-   * Optional label displayed above the input.
+   * Optional label displayed above the input. It stands out while the input is active.
    * When provided, renders in a vertical layout with the label on its own line.
    * This ensures consistent layout regardless of terminal width.
    */
   label?: string;
-  /**
-   * Color for the label text.
-   * @default 'cyan' (UI_COLORS.PRIMARY)
-   */
-  labelColor?: string;
 }
 
 /** Single source of truth for the multiline submit contract. */
@@ -120,16 +115,15 @@ export const TextInput: React.FC<TextInputProps> = ({
   trailingTokenLength,
   isActive = true,
   multiline = false,
-  placeholder = 'Type here...',
+  placeholder = 'Type here…',
   bordered = false,
-  borderColor = 'gray',
+  tone,
   showPrompt = false,
   promptText = '> ',
-  promptColor = 'gray',
   mask,
   label,
-  labelColor = 'cyan',
 }) => {
+  const theme = useTheme();
   // Use refs to avoid stale closure issues with rapid input events
   const valueRef = useRef(value);
   const cursorRef = useRef(cursorPosition);
@@ -570,7 +564,7 @@ export const TextInput: React.FC<TextInputProps> = ({
       // Handle empty logical lines
       if (logicalLine.length === 0) {
         const isPlaceholder = isEmpty && isFirstLogicalLine;
-        const displayText = isPlaceholder ? truncateAnsiToWidth(placeholder, lineWidth, '…') : ' ';
+        const displayText = isPlaceholder ? truncateAnsiToWidth(placeholder, lineWidth) : ' ';
 
         result.push({
           text: displayText,
@@ -663,20 +657,17 @@ export const TextInput: React.FC<TextInputProps> = ({
       {visibleLines.map((visualLine, index) => {
         const { text, isFirstLogicalLine, hasCursor, cursorPos, isPlaceholder } = visualLine;
         const prompt = hasPrompt && isFirstLogicalLine ? promptText : '';
-        const textColor = isPlaceholder ? 'gray' : 'white';
 
         return (
           <Box key={`vline-${index}`}>
             {/* Prompt prefix - only show on the first visual line */}
             {hasPrompt && isFirstLogicalLine && (
-              <Text color={promptColor}>
-                {prompt}
-              </Text>
+              <Text {...(tone ?? (isActive ? theme.accent : theme.muted))}>{prompt}</Text>
             )}
 
             {/* Non-cursor line - simple rendering */}
             {!hasCursor && (
-              <Text color={textColor} dimColor={isPlaceholder}>
+              <Text dimColor={isPlaceholder}>
                 {text}
               </Text>
             )}
@@ -695,19 +686,17 @@ export const TextInput: React.FC<TextInputProps> = ({
                     <>
                       {/* Text before cursor */}
                       {before && (
-                        <Text color={textColor} dimColor={isPlaceholder}>
+                        <Text dimColor={isPlaceholder}>
                           {before}
                         </Text>
                       )}
 
-                      {/* Cursor (inverse color) */}
-                      <Text color="black" backgroundColor="white">
-                        {at}
-                      </Text>
+                      {/* Cursor */}
+                      <Text {...theme.cursor}>{at}</Text>
 
                       {/* Text after cursor */}
                       {after && (
-                        <Text color={textColor} dimColor={isPlaceholder}>
+                        <Text dimColor={isPlaceholder}>
                           {after}
                         </Text>
                       )}
@@ -725,7 +714,7 @@ export const TextInput: React.FC<TextInputProps> = ({
   // Render the input field (bordered or inline)
   const renderInput = () => (
     bordered ? (
-      <Box flexDirection="column" borderStyle="round" borderColor={borderColor} paddingX={1} width="100%">
+      <Box flexDirection="column" borderStyle="round" borderColor={tone?.color} borderDimColor={!tone} paddingX={1} width="100%">
         {renderContent()}
       </Box>
     ) : (
@@ -737,7 +726,7 @@ export const TextInput: React.FC<TextInputProps> = ({
 
   return (
     <Box ref={focusRef} flexDirection="column" width="100%">
-      {label && <Text color={labelColor}>{label}</Text>}
+      {label && <Text {...(isActive ? theme.focus : theme.muted)}>{label}</Text>}
       {renderInput()}
     </Box>
   );

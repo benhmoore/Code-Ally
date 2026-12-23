@@ -17,6 +17,7 @@ import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { BackgroundTask, MissingBackgroundTasksError } from '../services/BackgroundTaskRegistry.js';
 import { formatDuration } from '../ui/utils/timeUtils.js';
 import { describeInterruptionCause, getSignalInterruptionCause } from '../agent/InterruptionManager.js';
+import { plural } from '../ui/theme/format.js';
 
 const DEFAULT_TIMEOUT_SECONDS = 300; // 5 minutes
 const MAX_TIMEOUT_SECONDS = 30 * 24 * 60 * 60; // 30 days while this process owns the work
@@ -167,7 +168,7 @@ Returns results inline once they finish (or partial state on timeout).`;
     const prefix = interruption
       ? interruption
       : stillRunning > 0
-        ? `Timed out with ${stillRunning} task(s) still running.`
+        ? `Timed out with ${plural(stillRunning, 'task')} still running.`
         : 'All tasks completed.';
 
     return `${prefix}\n\n${lines.join('\n\n')}`;
@@ -175,7 +176,7 @@ Returns results inline once they finish (or partial state on timeout).`;
 
   formatSubtext(args: Record<string, any>): string | null {
     if (Array.isArray(args.task_ids) && args.task_ids.length) {
-      return `${args.task_ids.length} task(s)`;
+      return plural(args.task_ids.length, 'task');
     }
     return args.all ? 'all tasks' : null;
   }

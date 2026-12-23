@@ -4,20 +4,20 @@
  * Features:
  * - Keyboard navigation (up/down arrows)
  * - Visual selection indicator
- * - Type-specific icons
  * - Descriptions for each completion
  */
 
 import React from 'react';
 import { Box, Text } from 'ink';
 import { Completion } from '@services/CompletionProvider.js';
-import { UI_COLORS } from '../constants/colors.js';
-import { UI_SYMBOLS } from '@config/uiSymbols.js';
+import { hint, KeyHints } from '../keys/KeyHints.js';
+import { plural } from '../theme/format.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { centeredWindow, visibleItemBudget } from '../utils/layout.js';
 import { getCompletionAcceptDecision } from '../utils/inputInteraction.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 
 export interface CompletionDropdownProps {
   /** Available completions */
@@ -31,22 +31,6 @@ export interface CompletionDropdownProps {
 }
 
 /**
- * Get icon for completion type
- */
-function getCompletionIcon(type: Completion['type']): string {
-  switch (type) {
-    case 'file':
-      return 'f';
-    case 'directory':
-      return 'd';
-    case 'option':
-      return '*';
-    default:
-      return '•';
-  }
-}
-
-/**
  * CompletionDropdown Component
  */
 export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
@@ -55,6 +39,7 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
   maxHeight = 8,
   visible = true,
 }) => {
+  const theme = useTheme();
   const terminalRows = useTerminalRows();
   const width = useInnerWidth();
 
@@ -67,17 +52,22 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
     ? getCompletionAcceptDecision(selectedCompletion, 'enter')
     : null;
 
-  const enterLabel = enterDecision?.submit ? 'run' : 'accept';
+  const hints = [
+    hint('completion', 'accept', enterDecision?.submit ? 'run' : 'accept'),
+    hint('completion', 'complete'),
+    hint('completion', ['up', 'down']),
+    hint('completion', 'dismiss'),
+  ];
 
   // Keep the editor and selected completion together in short or narrow windows.
   if (selectedCompletion && (terminalRows < 18 || width < 54)) {
     return (
       <Box flexDirection="column" paddingLeft={1}>
-        <Text wrap="truncate-end" color={UI_COLORS.PRIMARY}>
-          {UI_SYMBOLS.NAVIGATION.CHEVRON_RIGHT} {selectedIndex + 1}/{completions.length} {selectedCompletion.value}
+        <Text wrap="truncate-end" {...theme.focus}>
+          {GLYPHS.selected} {selectedIndex + 1}/{completions.length} {selectedCompletion.value}
         </Text>
         {terminalRows >= 10 && (
-          <Text dimColor wrap="truncate-end">↑↓ · enter {enterLabel} · tab complete · esc</Text>
+          <KeyHints inline dimmed hints={hints} width={width - 1}/>
         )}
       </Box>
     );
@@ -94,7 +84,7 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
         {/* Header */}
         <Box marginBottom={0}>
           <Text dimColor>
-            {completions.length} {completions.length === 1 ? 'suggestion' : 'suggestions'}
+            {plural(completions.length, 'suggestion')}
           </Text>
         </Box>
 
@@ -113,20 +103,12 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
           return (
             <Box key={actualIndex} paddingLeft={1}>
               {/* Selection indicator */}
-              <Text color={isSelected ? UI_COLORS.PRIMARY : undefined} bold={isSelected}>
-                {isSelected ? `${UI_SYMBOLS.NAVIGATION.CHEVRON_RIGHT} ` : '  '}
-              </Text>
-
-              {completion.type !== 'command' && (
-                <Text color={isSelected ? UI_COLORS.PRIMARY : UI_COLORS.TEXT_DIM}>
-                  {getCompletionIcon(completion.type)}{' '}
-                </Text>
-              )}
+              <Text {...theme.focus}>{isSelected ? GLYPHS.selected : ' '} </Text>
 
               {/* Value */}
               <Box width="30%">
                 <Text
-                  color={completion.destructive ? UI_COLORS.WARNING : isSelected ? UI_COLORS.PRIMARY : undefined}
+                  {...(completion.destructive ? theme.danger : isSelected ? theme.focus : undefined)}
                   bold={isSelected}
                   wrap="truncate"
                 >
@@ -159,14 +141,7 @@ export const CompletionDropdown: React.FC<CompletionDropdownProps> = ({
         )}
 
         {/* Footer hint */}
-        <KeyboardHintFooter
-          hints={[
-            { key: '↑↓', label: 'move' },
-            { key: 'enter', label: enterLabel },
-            { key: 'tab', label: 'complete' },
-            { key: 'esc', label: 'dismiss' },
-          ]}
-        />
+        <KeyHints hints={hints} width={width - 1}/>
     </Box>
   );
 };

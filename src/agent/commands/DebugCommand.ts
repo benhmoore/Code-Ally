@@ -21,8 +21,9 @@ import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import { redactSensitiveText } from '../../utils/redaction.js';
 import { tokenCounter } from '../../services/TokenCounter.js';
-import { getOutcomeLabel, getStatusIcon } from '../../ui/utils/statusUtils.js';
+import { getOutcomeLabel, getStatusGlyph } from '../../ui/utils/statusUtils.js';
 import { getToolCallTiming } from '../../utils/toolTiming.js';
+import { plural } from '../../ui/theme/format.js';
 
 /**
  * Timeline entry types for unified chronological display
@@ -253,7 +254,7 @@ export class DebugCommand extends Command {
     const actualCount = calls.length;
 
     // Build output
-    let output = `Tool Call History (Last ${actualCount} call${actualCount !== 1 ? 's' : ''})\n`;
+    let output = `Tool Call History (Last ${plural(actualCount, 'call')})\n`;
     output += '━'.repeat(60) + '\n';
 
     // Format each call (in reverse order - most recent first)
@@ -314,7 +315,7 @@ export class DebugCommand extends Command {
     const actualCount = calls.length;
 
     // Build output
-    let output = `Failed Tool Calls (Last ${actualCount} error${actualCount !== 1 ? 's' : ''}`;
+    let output = `Failed Tool Calls (Last ${plural(actualCount, 'error')}`;
     if (totalErrorCount > actualCount) {
       output += ` of ${totalErrorCount} total`;
     }
@@ -482,7 +483,7 @@ export class DebugCommand extends Command {
         content += `Showing all ${timeline.length} timestamped entries\n`;
       }
       if (untimestampedMessages > 0) {
-        content += `${untimestampedMessages} untimestamped message${untimestampedMessages === 1 ? '' : 's'} summarized above cannot be placed on the timeline\n`;
+        content += `${plural(untimestampedMessages, 'untimestamped message')} summarized above cannot be placed on the timeline\n`;
       }
       content += '\n';
 
@@ -576,7 +577,7 @@ export class DebugCommand extends Command {
       content += '='.repeat(80) + '\n';
       content += 'CodeAlly Agent Debug Export\n';
       content += `Generated: ${now.toLocaleString()}\n`;
-      content += `Showing last ${actualCount} agent call${actualCount !== 1 ? 's' : ''}`;
+      content += `Showing last ${plural(actualCount, 'agent call')}`;
       if (agentCalls.length > actualCount) {
         content += ` of ${agentCalls.length} total`;
       }
@@ -597,7 +598,7 @@ export class DebugCommand extends Command {
 
       return {
         handled: true,
-        response: `Agent debug export written to: ${filepath}\n\nContains ${actualCount} agent call${actualCount !== 1 ? 's' : ''}${agentCalls.length > actualCount ? ` (of ${agentCalls.length} total in history)` : ''}.`,
+        response: `Agent debug export written to: ${filepath}\n\nContains ${plural(actualCount, 'agent call')}${agentCalls.length > actualCount ? ` (of ${agentCalls.length} total in history)` : ''}.`,
       };
     } catch (error) {
       return this.createError(
@@ -615,10 +616,10 @@ export class DebugCommand extends Command {
     // Header
     const timeAgo = this.formatTimeAgo(call.endTime || call.startTime);
     const agentType = call.toolName;
-    const statusIcon = getStatusIcon(call.status);
+    const glyph = getStatusGlyph(call.status);
 
     output += '━'.repeat(80) + '\n';
-    output += `AGENT #${callNumber} - ${agentType} (${timeAgo}) ${statusIcon}\n`;
+    output += `AGENT #${callNumber} - ${agentType} (${timeAgo}) ${glyph}\n`;
     output += '━'.repeat(80) + '\n';
 
     // Metadata
@@ -865,13 +866,13 @@ export class DebugCommand extends Command {
     // ISO timestamp is always 24 chars, plus "[" and "] " = 27 chars total
     const indent = ' '.repeat(27);
 
-    const statusIcon = getStatusIcon(call.status);
+    const glyph = getStatusGlyph(call.status);
     const timing = getToolCallTiming(call);
     const duration = call.endTime
       ? `${timing.executionMs}ms execution${timing.preExecutionMs > 0 ? `; ${timing.preExecutionMs}ms pre-execution wait` : ''}`
       : 'running';
 
-    output += `[${isoTime}] ┌─ TOOL CALL: ${call.toolName} ${statusIcon} (${duration})\n`;
+    output += `[${isoTime}] ┌─ TOOL CALL: ${call.toolName} ${glyph} (${duration})\n`;
 
     // Show arguments
     const argsStr = this.formatJSON(call.arguments);
@@ -1041,13 +1042,13 @@ export class DebugCommand extends Command {
     const days = Math.floor(hours / 24);
 
     if (days > 0) {
-      return `${days} day${days !== 1 ? 's' : ''} ago`;
+      return `${plural(days, 'day')} ago`;
     } else if (hours > 0) {
-      return `${hours} hour${hours !== 1 ? 's' : ''} ago`;
+      return `${plural(hours, 'hour')} ago`;
     } else if (minutes > 0) {
-      return `${minutes} minute${minutes !== 1 ? 's' : ''} ago`;
+      return `${plural(minutes, 'minute')} ago`;
     } else if (seconds > 0) {
-      return `${seconds} second${seconds !== 1 ? 's' : ''} ago`;
+      return `${plural(seconds, 'second')} ago`;
     } else {
       return 'just now';
     }

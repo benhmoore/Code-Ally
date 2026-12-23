@@ -229,7 +229,6 @@ export class ScheduledTasksTool extends BaseTool {
    */
   readonly capabilities = [ToolCapability.AppStateWrite, ToolCapability.ShellExec] as const;
   readonly mainAgentOnly = true;
-  readonly displayColor = 'cyan';
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);

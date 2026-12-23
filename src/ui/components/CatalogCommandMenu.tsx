@@ -11,6 +11,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { SkillInfo } from '@services/SkillManager.js';
 import { formatError } from '@utils/errorUtils.js';
 import { ManagementMenu, type MenuPage } from './ManagementMenu.js';
+import { plural } from '../theme/format.js';
 
 const commands = {
   skill: SkillCommand,
@@ -133,7 +134,7 @@ function marketplacePage(sources: MarketplaceInfo[], registry: ServiceRegistry, 
         ],
       }) },
       ...sources.map(source => ({
-        id: 'source-' + source.name, label: source.name + ' · ' + source.plugins.length + (source.plugins.length === 1 ? ' plugin' : ' plugins'),
+        id: 'source-' + source.name, label: source.name + ' · ' + plural(source.plugins.length, 'plugin'),
         detail: source.source.type === 'directory' ? source.source.path : 'github:' + source.source.repo,
         open: () => sourcePage(source),
       })),

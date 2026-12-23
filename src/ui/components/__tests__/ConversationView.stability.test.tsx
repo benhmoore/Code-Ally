@@ -141,11 +141,11 @@ describe('ConversationView terminal stability', () => {
       stdout: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
     const frame = () => (stdout.frames.at(-1) ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-    await vi.waitFor(() => expect(frame()).toMatch(/→ ─{12} 0\/4 {2}Bash · Step a/));
+    await vi.waitFor(() => expect(frame()).toMatch(/[◜◠◝◞◡◟] ─{12} 0\/4 {2}Bash · Step a/));
     expect(frame().match(/Bash/g)).toHaveLength(1);
 
     instance.rerender(view(['success', 'success', 'executing', 'pending']));
-    await vi.waitFor(() => expect(frame()).toMatch(/→ ━{6}─{6} 2\/4 {2}Bash · Step c/), { timeout: 3000 });
+    await vi.waitFor(() => expect(frame()).toMatch(/[◜◠◝◞◡◟] ━{6}─{6} 2\/4 {2}Bash · Step c/), { timeout: 3000 });
     expect(frame()).not.toContain('Ran 2 commands');
 
     // Failures keep their own row while the rest of the batch continues.
@@ -204,7 +204,7 @@ describe('ConversationView terminal stability', () => {
       { id: 'history', toolName: 'read-history', status: 'success', startTime: 5, arguments: {}, output: 'internal receipt' },
       { id: 'checkpoint', toolName: 'read-checkpoint', status: 'success', startTime: 5, arguments: {}, output: 'internal snapshot' },
       { id: 'search', toolName: 'tool-search', status: 'success', startTime: 7, arguments: {},
-        output: 'Loaded 2 tool(s): custom-first, custom-second. They are callable now.' },
+        output: 'Loaded 2 tools: custom-first, custom-second. They are callable now.' },
     ];
     const view = (expandTools: boolean) => <ConversationView messages={messages} activeToolCalls={calls}
       staticRemountKey={0} isThinking expandTools={expandTools}/>;
@@ -267,8 +267,8 @@ describe('ConversationView terminal stability', () => {
     mounted.push(instance);
     await waitForInk();
     const initial = stdout.frames.at(-1) ?? '';
-    expect(initial.match(/Read-only Task/g)).toHaveLength(2);
-    expect(initial.match(/Task/g)).toHaveLength(3);
+    expect(initial.match(/Read-only agent/g)).toHaveLength(2);
+    expect(initial.match(/agent/gi)).toHaveLength(3);
     instance.rerender(
       view(
         calls.map((call, index) =>
@@ -278,8 +278,8 @@ describe('ConversationView terminal stability', () => {
     );
     await waitForInk();
     const settled = stdout.frames.at(-1) ?? '';
-    expect(settled.match(/Read-only Task/g)).toHaveLength(2);
-    expect(settled.match(/Task/g)).toHaveLength(3);
+    expect(settled.match(/Read-only agent/g)).toHaveLength(2);
+    expect(settled.match(/agent/gi)).toHaveLength(3);
   });
 
   test.each(['user', 'assistant'] as const)(

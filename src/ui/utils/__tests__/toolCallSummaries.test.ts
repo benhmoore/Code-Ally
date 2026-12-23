@@ -200,7 +200,7 @@ describe('toolCallSummaries', () => {
       ]);
 
       expect(summary.descriptions).toHaveLength(4);
-      expect(summary.descriptions[3]?.endsWith('...')).toBe(true);
+      expect(summary.descriptions[3]?.endsWith('…')).toBe(true);
       expect(summary.text).toBe(
         'Find context tools; Read summarizer implementation; Read conversation integration; and 1 more context step (searched for 2 patterns, read 3 files).'
       );
@@ -270,7 +270,7 @@ describe('toolCallSummaries', () => {
         toolItem(createToolCall(id, label, { mcp: { label, summary: 'done', warning } }));
       const warned = mcp('mcp-5', 'Roughform / Set Material', 'Partial');
       const grouped = groupToolCallTimeline([
-        toolItem(createToolCall('search-1', 'tool-search', { output: 'Loaded 10 tool(s)' })),
+        toolItem(createToolCall('search-1', 'tool-search', { output: 'Loaded 10 tools' })),
         mcp('mcp-2', 'Roughform / Begin Task'), mcp('mcp-3', 'Roughform / Create Collection'),
         mcp('mcp-4', 'Linear / Search'), warned,
         mcp('mcp-6', 'Roughform / Search Catalog'), mcp('mcp-7', 'Roughform / Search Catalog'),

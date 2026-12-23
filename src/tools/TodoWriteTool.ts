@@ -10,6 +10,7 @@
  * the todo list. No incremental operations, no state tracking complexity.
  */
 
+import { plural } from '../ui/theme/format.js';
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition } from '../types/index.js';
@@ -18,7 +19,6 @@ import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { TodoManager, TodoStatus } from '../services/TodoManager.js';
 import { formatError } from '../utils/errorUtils.js';
 import { autoSaveTodos } from '../utils/todoUtils.js';
-import { UI_COLORS } from '../ui/constants/colors.js';
 
 /**
  * Todo item as provided by the agent (without ID)
@@ -36,10 +36,7 @@ export class TodoWriteTool extends BaseTool {
   readonly visibleInChat = false; // Todos shown in status bar, not as tool call entries
   readonly hideOutput = true; // Todo updates shown in status bar, not chat
 
-  // Custom display
   readonly displayName = 'Update Todos';
-  readonly displayColor = UI_COLORS.META;
-  readonly displayIcon = '✎';
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
@@ -216,7 +213,7 @@ export class TodoWriteTool extends BaseTool {
     const totalCount = todoItems.length;
     const incompleteCount = pendingCount + inProgressCount;
 
-    let message = `Set ${totalCount} todo(s): ${pendingCount} pending, ${inProgressCount} in progress, ${completedCount} completed.`;
+    let message = `Set ${plural(totalCount, 'todo')}: ${pendingCount} pending, ${inProgressCount} in progress, ${completedCount} completed.`;
 
     if (incompleteCount === 0 && totalCount > 0) {
       message +=
@@ -266,7 +263,7 @@ export class TodoWriteTool extends BaseTool {
     const message =
       clearedCount === 0
         ? 'Todo list is already empty.'
-        : `Cleared ${clearedCount} todo(s). List is now empty.`;
+        : `Cleared ${plural(clearedCount, 'todo')}. List is now empty.`;
 
     return this.formatSuccessResponse({
       content: message,

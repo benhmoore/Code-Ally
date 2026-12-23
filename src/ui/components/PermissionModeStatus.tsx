@@ -6,7 +6,8 @@ import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { permissionModeLabel } from '../utils/permissionPresentation.js';
 import { Clickable } from './Clickable.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, hintText } from '../keys/KeyHints.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 
 export function PermissionModeStatus({
   requestedMode,
@@ -18,15 +19,17 @@ export function PermissionModeStatus({
   children?: React.ReactNode;
 }) {
   const width = useInnerWidth();
+  const theme = useTheme();
   const snapshot = usePermissionSnapshot(requestedMode);
+  const unrestricted = snapshot.effectiveMode === 'allow-all';
   return (
     <Box flexDirection="column" paddingLeft={1}>
       <Box justifyContent="space-between" columnGap={2}>
         <Clickable onPress={onCycle} flexShrink={0} maxWidth={Math.max(1, width - 1)}>
-          <Text wrap="truncate-end" color={snapshot.effectiveMode === 'allow-all' ? UI_COLORS.ERROR : undefined}>
-            <Text bold={snapshot.effectiveMode === 'allow-all'}>{permissionModeLabel(snapshot.requestedMode)}</Text>
-            {snapshot.requestedMode !== snapshot.effectiveMode && " → " + permissionModeLabel(snapshot.effectiveMode)}
-            {width >= 48 && <Text dimColor> · shift+tab</Text>}
+          <Text wrap="truncate-end" {...(unrestricted && theme.danger)}>
+            <Text bold={unrestricted}>{permissionModeLabel(snapshot.requestedMode)}</Text>
+            {snapshot.requestedMode !== snapshot.effectiveMode && ' → ' + permissionModeLabel(snapshot.effectiveMode)}
+            {width >= 48 && <Text dimColor> · {hintText(hint('composer', 'mode'))}</Text>}
           </Text>
         </Clickable>
         {children}

@@ -93,7 +93,7 @@ it('cancels a connection that is waiting on the user', async () => {
     expect(press.frame()).toContain('connecting');
     expect(press.frame()).toMatch(/esc.*cancel/i);
     await press(esc);
-    await vi.waitFor(() => expect(press.frame()).toContain('was cancelled'));
+    await vi.waitFor(() => expect(press.frame()).toContain('was canceled'));
     expect(manager.getServerStatus('slow').status).toBe('disconnected');
   } finally {
     vi.unstubAllGlobals();

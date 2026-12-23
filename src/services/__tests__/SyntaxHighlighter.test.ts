@@ -88,4 +88,14 @@ describe('SyntaxHighlighter', () => {
     expect(highlighter.isLanguageSupported('javascript')).toBe(true);
     expect(highlighter.isLanguageSupported('unknown')).toBe(false);
   });
+
+  it('returns code as it is when colors are off', () => {
+    const code = 'const x = 5;';
+    SyntaxHighlighter.setColorEnabled(false);
+    try {
+      expect(highlighter.highlight(code, { language: 'typescript' })).toBe(code);
+    } finally {
+      SyntaxHighlighter.setColorEnabled(true);
+    }
+  });
 });

@@ -12,6 +12,7 @@ import { ActivityStream } from '../services/ActivityStream.js';
 import { TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 const DEFAULT_MAX_LENGTH = 50000;
 const FETCH_TIMEOUT_MS = 30000;
@@ -425,9 +426,7 @@ export class WebFetchTool extends BaseTool {
     try {
       const parsed = new URL(url);
       const host = parsed.hostname;
-      const path = parsed.pathname.length > 30
-        ? parsed.pathname.substring(0, 27) + '...'
-        : parsed.pathname;
+      const path = truncateAnsiToWidth(parsed.pathname, 30);
 
       const urlInfo = path === '/' ? host : `${host}${path}`;
 

@@ -45,7 +45,7 @@ export const SESSION_SCHEMA: StoreSchema = defineStoreSchema({
 /** ~/.ally/profiles/<profile>/config.json */
 export const CONFIG_SCHEMA: StoreSchema = defineStoreSchema({
   kind: 'config',
-  current: 4,
+  current: 5,
   migrations: [
     identity,
     (data: StoreRecord): StoreRecord => {
@@ -55,6 +55,11 @@ export const CONFIG_SCHEMA: StoreSchema = defineStoreSchema({
     // v3 adds the optional `hooks` key. Absence is valid, so nothing to move.
     identity,
     normalizePermissionConfig,
+    // Up to v4 `theme` had no effect and allowed names that no longer exist.
+    (data: StoreRecord): StoreRecord => {
+      const { theme, ...rest } = data;
+      return theme === 'dark' || theme === 'light' ? data : rest;
+    },
   ],
 });
 

@@ -12,6 +12,7 @@ import { sessionDiscussion } from './conversationBounds.js';
 import { logger } from './Logger.js';
 import { TEXT_LIMITS } from '../config/constants.js';
 import type { SessionManager } from './SessionManager.js';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 /**
  * Configuration for SessionTitleGenerator
@@ -78,9 +79,7 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
     const content = lastUserMessage.content.trim();
     const cleanContent = content.replace(/\s+/g, ' ');
 
-    return cleanContent.length > TEXT_LIMITS.SESSION_TITLE_MAX
-      ? cleanContent.slice(0, TEXT_LIMITS.SESSION_TITLE_MAX) + '...'
-      : cleanContent;
+    return truncateAnsiToWidth(cleanContent, TEXT_LIMITS.SESSION_TITLE_MAX);
   }
 
   /**
@@ -141,10 +140,7 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
       const title = response.content.trim();
 
       // Clean up title - remove quotes, limit length
-      let cleanTitle = title.replace(/^["']|["']$/g, '').trim();
-      if (cleanTitle.length > TEXT_LIMITS.SESSION_TITLE_MAX) {
-        cleanTitle = cleanTitle.slice(0, TEXT_LIMITS.SESSION_TITLE_MAX - 3) + '...';
-      }
+      const cleanTitle = truncateAnsiToWidth(title.replace(/^["']|["']$/g, '').trim(), TEXT_LIMITS.SESSION_TITLE_MAX);
 
       return cleanTitle || 'New Session';
     } catch (error) {
@@ -351,10 +347,7 @@ export class SessionTitleGenerator implements CancellableService, BackgroundTask
       const title = response.content.trim();
 
       // Clean up title - remove quotes, limit length
-      let cleanTitle = title.replace(/^["']|["']$/g, '').trim();
-      if (cleanTitle.length > TEXT_LIMITS.SESSION_TITLE_MAX) {
-        cleanTitle = cleanTitle.slice(0, TEXT_LIMITS.SESSION_TITLE_MAX - 3) + '...';
-      }
+      const cleanTitle = truncateAnsiToWidth(title.replace(/^["']|["']$/g, '').trim(), TEXT_LIMITS.SESSION_TITLE_MAX);
 
       return cleanTitle || 'New Session';
     } catch (error) {

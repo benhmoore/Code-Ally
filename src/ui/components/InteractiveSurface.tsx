@@ -2,7 +2,9 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from '
 import { Box, Text, measureElement, type DOMElement } from 'ink';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { SurfaceViewportContext } from '../contexts/SurfaceViewportContext.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, KeyHints } from '../keys/KeyHints.js';
+import type { Role } from '../theme/theme.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { createDivider } from '../utils/uiHelpers.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { KeyScope, useKeyObserver, useKeys, useKeyScope } from '../keys/KeyRouter.js';
@@ -13,7 +15,8 @@ export interface InteractiveSurfaceProps {
   description?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  tone?: string;
+  /** How the title reads, when it says more than what the surface is. */
+  tone?: Role;
   /** Extra text shown on the title row, aligned after the title. */
   meta?: React.ReactNode;
   /** Keep wizard editors and choices visible within the terminal height. */
@@ -21,6 +24,8 @@ export interface InteractiveSurfaceProps {
   /** Omit the decorative divider on very short surfaces. */
   hideDivider?: boolean;
 }
+
+const SCROLL_HINTS = [hint('surface', ['pageUp', 'pageDown'])];
 
 /**
  * The single visual shell for modal and selector states.
@@ -37,12 +42,14 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   description,
   children,
   footer,
-  tone = UI_COLORS.TEXT_DEFAULT,
+  tone,
   meta,
   scrollable = false,
   hideDivider = false,
 }) => {
   const width = useContentWidth();
+  const theme = useTheme();
+  const titleStyle = { ...(tone && theme[tone]), bold: true };
   const rows = Math.max(4, useTerminalRows() - 2);
   const heading = useRef<DOMElement>(null);
   const ending = useRef<DOMElement>(null);
@@ -93,7 +100,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   if (!scrollable) return (
     <Box flexDirection="column" paddingX={1}>
       {!hideDivider && <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>}
-      {title && <Text wrap="truncate-end"><Text color={tone} bold>{title}</Text>{meta && <Text dimColor> · {meta}</Text>}</Text>}
+      {title && <Text wrap="truncate-end"><Text {...titleStyle}>{title}</Text>{meta && <Text dimColor> · {meta}</Text>}</Text>}
       {description && <Text dimColor>{description}</Text>}
       <Box flexDirection="column" marginTop={description ? 1 : 0}><KeyScope>{children}</KeyScope></Box>
       {footer}
@@ -105,7 +112,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
       {!hideDivider && <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>}
       {title && (
         <Text wrap="truncate-end">
-          <Text color={tone} bold>{title}</Text>
+          <Text {...titleStyle}>{title}</Text>
           {meta && <Text dimColor> · {meta}</Text>}
         </Text>
       )}
@@ -119,7 +126,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
         </Box>
       </SurfaceViewportContext.Provider>
       <Box ref={ending} flexDirection="column" flexShrink={0}>
-        {layout.content > layout.height && <Text dimColor>pgup/pgdn inspect</Text>}
+        {layout.content > layout.height && <KeyHints inline dimmed hints={SCROLL_HINTS}/>}
         {footer}
       </Box>
     </Box>

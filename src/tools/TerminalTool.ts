@@ -5,6 +5,7 @@ import { KEY_HELP } from '../services/terminalKeys.js';
 import type { TerminalFrame, TerminalSessions } from '../services/TerminalSessions.js';
 import type { FunctionDefinition, ToolResult } from '../types/index.js';
 import { formatError } from '../utils/errorUtils.js';
+import { plural } from '../ui/theme/format.js';
 
 const ACTIONS = ['start', 'send', 'screen', 'resize', 'stop'] as const;
 type Action = typeof ACTIONS[number];
@@ -210,7 +211,7 @@ function renderFrames(frames: readonly TerminalFrame[], dropped: number, limit: 
   const chosen = count < 2 ? frames.slice(0, count)
     : Array.from({ length: count }, (_, index) => frames[Math.round(index * (frames.length - 1) / (count - 1))]!);
   return [
-    `${total} different screen${total === 1 ? '' : 's'} recorded${chosen.length < total ? `, ${chosen.length} shown` : ''}:`,
+    `${plural(total, 'different screen')} recorded${chosen.length < total ? `, ${chosen.length} shown` : ''}:`,
     ...chosen.map(frame => `[${frame.at} ms]\n${frame.text || '(blank)'}`),
   ].join('\n');
 }

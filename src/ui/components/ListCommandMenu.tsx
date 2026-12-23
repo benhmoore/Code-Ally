@@ -8,6 +8,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { formatError } from '@utils/errorUtils.js';
 import { formatDuration } from '../utils/timeUtils.js';
 import { ManagementMenu, type MenuPage, type MenuRow } from './ManagementMenu.js';
+import { GLYPHS } from '../theme/glyphs.js';
 
 const titles = { run: 'Resumable objectives', task: 'Background tasks', todo: 'Todos', memory: 'Project memory', schedule: 'Scheduled tasks' };
 
@@ -133,7 +134,7 @@ async function loadPage({ menu, registry }: Pick<Props, 'menu' | 'registry'>, re
     const completed = todos.filter(todo => todo.status === 'completed');
     for (const todo of completed) {
       rows.push({
-        id: 'todo:' + todo.id, label: '✓ ' + todo.task,
+        id: 'todo:' + todo.id, label: GLYPHS.todoDone + ' ' + todo.task,
         open: () => ({ title: 'Completed', body: todo.task, rows: [] }),
       });
     }

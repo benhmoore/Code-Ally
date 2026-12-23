@@ -6,16 +6,17 @@ import type { PermissionDecision, PermissionPhase } from '../../types/index.js';
 import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { ModelClient } from '../../llm/ModelClient.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, hintText, KeyHints } from '../keys/KeyHints.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { RequestChoices, useRequestChoices } from '../dialogs/RequestChoices.js';
 import { useKeys } from '../keys/KeyRouter.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useCommandExplanation } from '../hooks/useCommandExplanation.js';
-import { commandSummary, permissionChoiceLabel, visiblePermissionText } from '../utils/permissionPresentation.js';
+import { commandSummary, permissionChoiceLabel, permissionModeLabel, visiblePermissionText } from '../utils/permissionPresentation.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
+import { displayPath } from '../theme/format.js';
 
 export interface PermissionRequest {
   requestId?: string;
@@ -50,9 +51,12 @@ export interface PermissionPromptProps {
 }
 
 const PHASE_NOTES: Partial<Record<PermissionPhase, string>> = {
-  reconsidering: 'Ally is looking for another way.',
+  reconsidering: 'Ally is looking for another way',
 };
 const CHANGE_WARNING = 'May make changes';
+const ANSWER_HINTS = [hint('request', ['up', 'down']), hint('request', 'select', 'confirm')];
+const SCROLL_HINT = hint('request', ['pageUp', 'pageDown']);
+const DENY_HINT = hint('request', 'cancel', 'deny');
 
 function operationDetails(request: PermissionRequest, hasCommand: boolean): { settings: string; details: string } {
   const args = request.arguments ?? {};
@@ -96,6 +100,7 @@ export function PermissionPrompt({
   queueLength,
   onAnswer,
 }: PermissionPromptProps) {
+  const theme = useTheme();
   const choices = useRequestChoices(request.options.map(id => ({
     id,
     label: permissionChoiceLabel(id, request.agentName),
@@ -123,7 +128,7 @@ export function PermissionPrompt({
     () => command ? wrapAnsiText(visiblePermissionText(command), commandWidth, { preserveWhitespace: true }) : [],
     [command, commandWidth]
   );
-  const target = request.path && visiblePermissionText(request.path).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
+  const target = request.path && visiblePermissionText(displayPath(request.path)).replace(/\n/g, '\\n').replace(/\t/g, '\\t');
   // The pinned suffix identifies long paths at a glance. Keep the full path
   // inspectable before the arguments when it doesn't fit on a single line.
   const inspectTarget = Boolean(target && visibleLength(target) > width);
@@ -175,7 +180,7 @@ export function PermissionPrompt({
   const explanationBody = explanationLines.slice(0, explanationBodyRows);
   if (explanationLines.length > explanationBodyRows) {
     const last = explanationBodyRows - 1;
-    explanationBody[last] = truncateAnsiToWidth(`${explanationBody[last]}…`, explanationWidth, '…');
+    explanationBody[last] = truncateAnsiToWidth(`${explanationBody[last]}…`, explanationWidth);
   }
   const pagedExplanation = canExplain && !pinExplanation
     ? wrapAnsiText(`${mayMakeChanges ? CHANGE_WARNING : 'Likely effect'} · ${explanationText}`, width, { preserveWhitespace: true })
@@ -226,24 +231,26 @@ export function PermissionPrompt({
     <InteractiveSurface
       hideDivider={hideDivider}
       title={`Permission · ${visiblePermissionText(request.toolName)}`}
-      tone={UI_COLORS.PRIMARY}
-      meta={queueLength && queueLength > 1 ? `${queueLength} pending · tab${compact ? '' : ' next'}` : undefined}
-      footer={showHints && (compact
-        ? <Text dimColor={!armed} wrap="truncate-end">↑↓ <Text dimColor>move · </Text>enter <Text dimColor>confirm · </Text>esc <Text dimColor>deny</Text></Text>
-        : <KeyboardHintFooter action="confirm" cancelText="deny" permissionMode={permissionMode} dimmed={!armed}/>)}
+      tone="warning"
+      meta={queueLength && queueLength > 1 ? `${queueLength} pending · ${hintText(hint('request', 'next'))}` : undefined}
+      footer={showHints && <KeyHints inline={compact} dimmed={!armed} hints={[
+        ...ANSWER_HINTS,
+        // As in the composer. The mode has no other place on screen while this is open.
+        ...(compact ? [] : [hint('request', 'previous', `mode (${permissionModeLabel(permissionMode)})`)]),
+        DENY_HINT,
+      ]}/>}
     >
       {target && <Text bold wrap="truncate-start">{targetLabel}</Text>}
       {showReason && <Text dimColor={Boolean(command)} wrap="truncate-end">
         {visiblePermissionText(request.decisionReason ?? '').replace(/\s+/g, ' ')}
       </Text>}
-      {showPhase && <Text color={UI_COLORS.WARNING} wrap="truncate-end">{phaseNote}</Text>}
+      {showPhase && <Text {...theme.warning} wrap="truncate-end">{phaseNote}</Text>}
       {showMode && <Text dimColor>{modeNote}</Text>}
       <Box flexDirection="column" marginTop={sectionGap}>
         {showHeading && (command || maximum > 0) && (
           <Text wrap="truncate-end">
-            {maximum > 0 && <Text dimColor>PgUp/PgDn · </Text>}
             <Text bold>{command && start > 0 ? commandLines[0] : command ? 'Command' : 'Details'}</Text>
-            {maximum > 0 && <Text dimColor> · {start + 1}–{Math.min(lines.length, start + previewRows)}/{lines.length}</Text>}
+            {maximum > 0 && <Text dimColor> · {start + 1}–{Math.min(lines.length, start + previewRows)}/{lines.length} · {hintText(SCROLL_HINT)}</Text>}
           </Text>
         )}
         <Box flexDirection="column" height={canExplain && !pinExplanation ? previewRows : undefined}>
@@ -264,7 +271,7 @@ export function PermissionPrompt({
             return (
               <Text key={lineIndex} dimColor={lineIndex >= explanationStart && !explanationReady}>
                 {lineIndex === explanationStart && mayMakeChanges && line.startsWith(CHANGE_WARNING)
-                  ? <><Text bold color={UI_COLORS.WARNING}>{CHANGE_WARNING}</Text>{line.slice(CHANGE_WARNING.length)}</>
+                  ? <><Text {...theme.warning} bold>{CHANGE_WARNING}</Text>{line.slice(CHANGE_WARNING.length)}</>
                   : line}
               </Text>
             );
@@ -275,7 +282,7 @@ export function PermissionPrompt({
         <Box flexDirection="column" marginTop={sectionGap}>
           <Text wrap="truncate-end">
             <Text bold>Likely effect</Text>
-            {mayMakeChanges && <Text bold color={UI_COLORS.WARNING}> · {CHANGE_WARNING}</Text>}
+            {mayMakeChanges && <Text {...theme.warning} bold> · {CHANGE_WARNING}</Text>}
           </Text>
           <Box height={explanationBodyRows} flexDirection="column">
             <Text dimColor={!explanationReady}>{explanationBody.join('\n')}</Text>

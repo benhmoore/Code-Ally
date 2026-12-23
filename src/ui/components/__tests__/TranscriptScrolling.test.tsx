@@ -131,7 +131,7 @@ describe('transcript scrolling', () => {
     view.wheel(up);
     await settle();
     expect(view.screen.screen.join('\n')).toContain('live-0');
-    expect(view.screen.screen.join('\n')).toContain('PgUp/PgDn');
+    expect(view.screen.screen.join('\n')).toContain('pgup/pgdn');
   });
 
   it('holds its place while drafting, says when there is new activity, and returns on send', async () => {
@@ -164,6 +164,6 @@ describe('transcript scrolling', () => {
     expect(view.first()).toContain(`entry-${id - 1}-row-0`);
     view.wheel(down);
     await settle();
-    expect(view.screen.screen.join('\n')).toContain('PgUp/PgDn');
+    expect(view.screen.screen.join('\n')).toContain('pgup/pgdn');
   });
 });

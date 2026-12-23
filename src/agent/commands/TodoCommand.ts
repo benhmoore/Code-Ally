@@ -12,6 +12,8 @@ import type { CommandResult } from '../CommandHandler.js';
 import type { TodoManager } from '@services/TodoManager.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import { plural } from '@ui/theme/format.js';
+import { GLYPHS, SPINNERS } from '@ui/theme/glyphs.js';
 
 export class TodoCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -109,16 +111,16 @@ export class TodoCommand extends Command {
     // Use the same ordering as completeTodoByIndex, including in-progress items.
     const unfinished = todos.filter(todo => todo.status !== 'completed');
     const completed = todoManager.getCompletedTodos();
-    let output = '**Todo List**\n\n';
+    let output = '**Todos**\n\n';
     unfinished.forEach((todo, index) => {
-      output += "`" + index + "` " + (todo.status === 'in_progress' ? '→ ' : '☐ ') + todo.task + '\n';
+      output += "`" + index + "` " + (todo.status === 'in_progress' ? SPINNERS.arc[0] : GLYPHS.todo) + ' ' + todo.task + '\n';
     });
 
     // Show completed tasks
     if (completed.length > 0) {
       output += '**Completed**\n';
       completed.forEach(todo => {
-        output += `☑ ${todo.task}\n`;
+        output += `${GLYPHS.todoDone} ${todo.task}\n`;
       });
     }
 
@@ -184,6 +186,6 @@ export class TodoCommand extends Command {
       return this.createConfirmation(clearAll ? 'No todos to clear.' : 'No completed todos to clear.');
     }
 
-    return this.createConfirmation(`Cleared ${cleared} todo(s).`);
+    return this.createConfirmation(`Cleared ${plural(cleared, 'todo')}`);
   }
 }

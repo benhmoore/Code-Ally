@@ -7,8 +7,8 @@
  * - Inline code with backtick formatting
  * - Bold/italic text
  * - Lists (bullet and numbered)
- * - Headers with color coding
- * - Links (dimmed display)
+ * - Headings
+ * - Links
  * - Tables with bordered formatting
  */
 
@@ -20,8 +20,9 @@ import { FORMATTING } from '@config/constants.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { padAnsiToWidth, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 import { hyperlink } from '@utils/terminal.js';
-import { UI_SYMBOLS } from '@config/uiSymbols.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { GLYPHS, RULE } from '../theme/glyphs.js';
+import { paint, type Role, type Theme } from '../theme/theme.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { CulledColumn, culledPrefix, useCullingDistance } from './CulledColumn.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { logger } from '@services/Logger.js';
@@ -91,8 +92,6 @@ export function getMarkdownCacheStats(): { size: number; capacity: number } {
 export interface MarkdownTextProps {
   /** Markdown content to render */
   content: string;
-  /** Optional syntax highlighting theme */
-  theme?: string;
   /**
    * Available content width in columns. Provided by the layout owner (which
    * knows its own padding) so wrapping math matches what is actually drawn.
@@ -106,11 +105,12 @@ export interface MarkdownTextProps {
 }
 
 /**
- * Styled segment - represents text with formatting (color, italic, strikethrough, bold, code)
+ * Styled segment - represents text with formatting. It names a role rather than
+ * a color, so parsed content can be cached whatever the theme.
  */
 export interface StyledSegment {
   text: string;
-  color?: string;
+  role?: Role;
   italic?: boolean;
   strikethrough?: boolean;
   bold?: boolean;
@@ -122,6 +122,7 @@ export interface StyledSegment {
 
 /** How segments are serialised for the terminal. */
 export interface TerminalRenderOptions {
+  theme: Theme;
   /** Emit OSC 8 hyperlinks for segments that carry an href. */
   hyperlinks?: boolean;
 }
@@ -137,8 +138,8 @@ export interface ParsedNode {
   checked?: boolean;
   children?: ParsedNode[];
   // Table-specific fields
-  header?: string[];
-  rows?: string[][];
+  header?: StyledSegment[][];
+  rows?: StyledSegment[][][];
   align?: ('left' | 'right' | 'center' | null)[];
 }
 
@@ -148,9 +149,8 @@ export interface ParsedNode {
  * Parses markdown and renders it with appropriate terminal styling.
  * Uses marked for parsing and cli-highlight for syntax highlighting.
  */
-export const MarkdownText: React.FC<MarkdownTextProps> = ({ content, theme, width, hyperlinks = false, streaming = false }) => {
-  // Use singleton instance for better performance (avoids creating new instances)
-  const highlighter = useMemo(() => SyntaxHighlighter.getInstance(theme), [theme]);
+export const MarkdownText: React.FC<MarkdownTextProps> = ({ content, width, hyperlinks = false, streaming = false }) => {
+  const highlighter = SyntaxHighlighter.getInstance();
   // Width flows from the layout owner; fall back to the conversation content width.
   const fallbackWidth = useContentWidth();
   const contentWidth = width ?? fallbackWidth;
@@ -234,14 +234,10 @@ function parseTokens(tokens: any[]): ParsedNode[] {
       });
     } else if (token.type === 'table') {
       // Extract header
-      const header = token.header.map((cell: any) =>
-        cellToAnsi(cell)
-      );
+      const header = token.header.map(cellToSegments);
 
       // Extract rows
-      const rows = token.rows.map((row: any) =>
-        row.map((cell: any) => cellToAnsi(cell))
-      );
+      const rows = token.rows.map((row: any[]) => row.map(cellToSegments));
 
       nodes.push({
         type: 'table',
@@ -326,7 +322,8 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
   hyperlinks,
   streaming,
 }) {
-  const renderOptions: TerminalRenderOptions = { hyperlinks };
+  const theme = useTheme();
+  const renderOptions: TerminalRenderOptions = { theme, hyperlinks };
   const marks = useCopyMarks();
   if (node.type === 'code') {
     return <CodeBlockRenderer content={node.content || ''} language={node.language} highlighter={highlighter} width={width} streaming={streaming} />;
@@ -335,7 +332,7 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
   if (node.type === 'heading') {
     return (
       <Box>
-        <Text bold color={UI_COLORS.TEXT_DEFAULT}>
+        <Text bold>
           {marks.line(renderSegmentsForTerminal(node.segments ?? plainTextToSegments(node.content || ''), renderOptions))}
         </Text>
       </Box>
@@ -411,7 +408,7 @@ const RenderNode: React.FC<RenderNodeProps> = React.memo(function RenderNode({
   if (node.type === 'hr') {
     return (
       <Box>
-        <Text dimColor>{'─'.repeat(40)}</Text>
+        <Text dimColor>{RULE.repeat(Math.min(40, width))}</Text>
       </Box>
     );
   }
@@ -490,17 +487,16 @@ const CodeBlockRenderer: React.FC<{
   }), distance);
   // Keep the language in the top rule.
   const label = truncateAnsiToWidth(language || 'code', Math.max(1, width - 6));
-  const rule = UI_SYMBOLS.BORDER.HORIZONTAL;
   return (
     <Box flexDirection="column" width={width}>
       {framed && (
-        <Text dimColor>{marks.rule(`┌─ ${label} ${rule.repeat(width - 5 - visibleLength(label))}┐`)}</Text>
+        <Text dimColor>{marks.rule(`┌─ ${label} ${RULE.repeat(width - 5 - visibleLength(label))}┐`)}</Text>
       )}
       {culled.count > 0 && <Box height={culled.rows} flexShrink={0} />}
       {lines.slice(culled.count).map((line, offset) => (
         <CodeLine key={culled.count + offset} line={line} availableWidth={availableWidth} framed={framed} />
       ))}
-      {framed && <Text dimColor>{marks.rule(`└${rule.repeat(width - 2)}┘`)}</Text>}
+      {framed && <Text dimColor>{marks.rule(`└${RULE.repeat(width - 2)}┘`)}</Text>}
     </Box>
   );
 };
@@ -526,7 +522,15 @@ const CodeLine = React.memo(function CodeLine({ line, availableWidth, framed }: 
  * Renders markdown tables with borders and proper column width calculation
  * Automatically adjusts column widths to fit terminal width
  */
-const TableRenderer: React.FC<{ header: string[]; rows: string[][]; width: number }> = ({ header, rows, width }) => {
+const TableRenderer: React.FC<{ header: StyledSegment[][]; rows: StyledSegment[][][]; width: number }> = ({
+  header: headerSegments, rows: rowSegments, width,
+}) => {
+  const theme = useTheme();
+  // Measured and wrapped as they will be drawn.
+  const [header, rows] = useMemo(() => {
+    const cells = (row: StyledSegment[][]) => row.map(cell => renderSegmentsForTerminal(cell, { theme }));
+    return [cells(headerSegments), rowSegments.map(cells)];
+  }, [headerSegments, rowSegments, theme]);
   // Filter rows with mismatched column counts
   const expectedCols = header.length;
   const validRows = useMemo(() => {
@@ -597,38 +601,22 @@ const TableRenderer: React.FC<{ header: string[]; rows: string[][]; width: numbe
     return <Text dimColor>Empty table</Text>;
   }
 
-  // Cells are normalized to ANSI strings during parsing so column measurement
-  // and wrapping use the exact text that will be drawn.
-  const processCellMarkdown = (text: string): string => text;
-
   // Wrap and pad cell content using the shared, ANSI/wide-char-aware engine.
   const wrapCell = (text: string, cellWidth: number): string[] => wrapAnsiText(text, cellWidth);
   const padCell = (text: string, cellWidth: number): string => padAnsiToWidth(text, cellWidth);
 
-  // Create horizontal separator lines with proper connectors
-  const createTopBorder = (): string => {
-    return UI_SYMBOLS.BORDER.TOP_LEFT + UI_SYMBOLS.BORDER.HORIZONTAL + columnWidths.map((w) => UI_SYMBOLS.BORDER.HORIZONTAL.repeat(w)).join(UI_SYMBOLS.BORDER.HORIZONTAL + UI_SYMBOLS.BORDER.T_DOWN + UI_SYMBOLS.BORDER.HORIZONTAL) + UI_SYMBOLS.BORDER.HORIZONTAL + UI_SYMBOLS.BORDER.TOP_RIGHT;
-  };
-
-  const createMiddleSeparator = (): string => {
-    return UI_SYMBOLS.BORDER.T_RIGHT + UI_SYMBOLS.BORDER.HORIZONTAL + columnWidths.map((w) => UI_SYMBOLS.BORDER.HORIZONTAL.repeat(w)).join(UI_SYMBOLS.BORDER.HORIZONTAL + UI_SYMBOLS.BORDER.CROSS + UI_SYMBOLS.BORDER.HORIZONTAL) + UI_SYMBOLS.BORDER.HORIZONTAL + UI_SYMBOLS.BORDER.T_LEFT;
-  };
-
-  const createBottomBorder = (): string => {
-    return UI_SYMBOLS.BORDER.BOTTOM_LEFT + UI_SYMBOLS.BORDER.HORIZONTAL + columnWidths.map((w) => UI_SYMBOLS.BORDER.HORIZONTAL.repeat(w)).join(UI_SYMBOLS.BORDER.HORIZONTAL + UI_SYMBOLS.BORDER.T_UP + UI_SYMBOLS.BORDER.HORIZONTAL) + UI_SYMBOLS.BORDER.HORIZONTAL + UI_SYMBOLS.BORDER.BOTTOM_RIGHT;
-  };
+  const border = (left: string, junction: string, right: string): string =>
+    left + RULE + columnWidths.map(w => RULE.repeat(w)).join(RULE + junction + RULE) + RULE + right;
+  const separator = border('├', '┼', '┤');
 
   return (
     <Box flexDirection="column">
       {/* Top border */}
-      <Text dimColor>{createTopBorder()}</Text>
+      <Text dimColor>{border('┌', '┬', '┐')}</Text>
 
       {/* Header row */}
       {(() => {
-        const headerLines = header.map((h, idx) => {
-          const formatted = processCellMarkdown(h);
-          return wrapCell(formatted, columnWidths[idx] || 0);
-        });
+        const headerLines = header.map((h, idx) => wrapCell(h, columnWidths[idx] || 0));
         const maxHeaderLines = Math.max(...headerLines.map(lines => lines.length));
 
         return (
@@ -649,15 +637,11 @@ const TableRenderer: React.FC<{ header: string[]; rows: string[][]; width: numbe
       })()}
 
       {/* Header separator */}
-      <Text dimColor>{createMiddleSeparator()}</Text>
+      <Text dimColor>{separator}</Text>
 
       {/* Data rows */}
       {validRows.map((row, rowIdx) => {
-        // Process and wrap each cell in the row
-        const wrappedCells = row.map((cell, colIdx) => {
-          const formatted = processCellMarkdown(cell);
-          return wrapCell(formatted, columnWidths[colIdx] || 0);
-        });
+        const wrappedCells = row.map((cell, colIdx) => wrapCell(cell, columnWidths[colIdx] || 0));
         const maxLines = Math.max(...wrappedCells.map(lines => lines.length));
         const isLastRow = rowIdx === validRows.length - 1;
 
@@ -675,13 +659,13 @@ const TableRenderer: React.FC<{ header: string[]; rows: string[][]; width: numbe
               </Box>
             ))}
             {/* Row separator (except after last row) */}
-            {!isLastRow && <Text dimColor>{createMiddleSeparator()}</Text>}
+            {!isLastRow && <Text dimColor>{separator}</Text>}
           </React.Fragment>
         );
       })}
 
       {/* Bottom border */}
-      <Text dimColor>{createBottomBorder()}</Text>
+      <Text dimColor>{border('└', '┴', '┘')}</Text>
     </Box>
   );
 };
@@ -760,7 +744,7 @@ function inlineTokensToSegments(tokens: any[], baseStyle: SegmentStyle = {}): St
       appendTextSegment(segments, decodeCodeSpanText(token.text ?? ''), {
         ...currentStyle,
         code: true,
-        color: currentStyle.color ?? UI_COLORS.PRIMARY,
+        role: currentStyle.role ?? 'accent',
       });
       continue;
     }
@@ -792,7 +776,7 @@ function inlineTokensToSegments(tokens: any[], baseStyle: SegmentStyle = {}): St
     if (type === 'link') {
       segments.push(...inlineTokensToSegments(token.tokens ?? [{ type: 'text', text: token.text ?? token.href ?? '' }], {
         ...currentStyle,
-        color: currentStyle.color ?? UI_COLORS.PRIMARY,
+        role: currentStyle.role ?? 'info',
         underline: true,
         href: typeof token.href === 'string' && token.href ? token.href : currentStyle.href,
       }));
@@ -801,7 +785,7 @@ function inlineTokensToSegments(tokens: any[], baseStyle: SegmentStyle = {}): St
 
     if (type === 'image') {
       const label = token.text ? `Image: ${token.text}` : token.href ?? 'Image';
-      appendTextSegment(segments, label, { ...currentStyle, color: UI_COLORS.TEXT_DIM, italic: true });
+      appendTextSegment(segments, label, { ...currentStyle, role: 'muted', italic: true });
       continue;
     }
 
@@ -832,19 +816,19 @@ function appendTextSegment(segments: StyledSegment[], text: string, style: Segme
   });
 }
 
-function renderSegmentsForTerminal(segments: StyledSegment[], options: TerminalRenderOptions = {}): string {
+function renderSegmentsForTerminal(segments: StyledSegment[], options: TerminalRenderOptions): string {
   return segmentsToAnsiString(mergeSegments(segments), options);
 }
 
-export function renderInlineMarkdownForTerminal(text: string, options: TerminalRenderOptions = {}): string {
+export function renderInlineMarkdownForTerminal(text: string, options: TerminalRenderOptions): string {
   return renderSegmentsForTerminal(inlineMarkdownToSegments(text), options);
 }
 
-export function renderInlineMarkdownLinesForTerminal(text: string, options: TerminalRenderOptions = {}): string[] {
+export function renderInlineMarkdownLinesForTerminal(text: string, options: TerminalRenderOptions): string[] {
   return renderSegmentLinesForTerminal(inlineMarkdownToSegments(text), options);
 }
 
-function renderSegmentLinesForTerminal(segments: StyledSegment[], options: TerminalRenderOptions = {}): string[] {
+function renderSegmentLinesForTerminal(segments: StyledSegment[], options: TerminalRenderOptions): string[] {
   return splitSegmentsOnNewlines(segments).map((line) => renderSegmentsForTerminal(line, options));
 }
 
@@ -871,11 +855,8 @@ function segmentsToPlainText(segments: StyledSegment[]): string {
   return segments.map((segment) => segment.text).join('');
 }
 
-function cellToAnsi(cell: any): string {
-  const segments = cell?.tokens
-    ? inlineTokensToSegments(cell.tokens)
-    : inlineMarkdownToSegments(cell?.text ?? '');
-  return renderSegmentsForTerminal(segments);
+function cellToSegments(cell: any): StyledSegment[] {
+  return cell?.tokens ? inlineTokensToSegments(cell.tokens) : inlineMarkdownToSegments(cell?.text ?? '');
 }
 
 function parseListItem(item: any): ParsedNode {
@@ -935,10 +916,10 @@ function parseListItem(item: any): ParsedNode {
 
 function getListBullet(ordered: boolean | undefined, index: number, item: ParsedNode): string {
   if (item.task) {
-    return `${item.checked ? UI_SYMBOLS.TODO.CHECKED : UI_SYMBOLS.TODO.UNCHECKED} `;
+    return `${item.checked ? GLYPHS.todoDone : GLYPHS.todo} `;
   }
 
-  return ordered ? `${index + 1}. ` : `${UI_SYMBOLS.LIST.BULLET} `;
+  return ordered ? `${index + 1}. ` : `${GLYPHS.bullet} `;
 }
 
 type InlineHtmlDirective =
@@ -946,6 +927,16 @@ type InlineHtmlDirective =
   | { kind: 'push-style'; style: SegmentStyle }
   | { kind: 'pop-style' }
   | { kind: 'literal' };
+
+/** What a color tag stands for here. A reply cannot pick a color of its own. */
+const TAG_ROLES: Readonly<Record<string, Role>> = {
+  red: 'danger', orange: 'warning', green: 'success', yellow: 'accent',
+  cyan: 'info', blue: 'info', gray: 'muted', grey: 'muted',
+};
+const tagStyle = (color: string): SegmentStyle => {
+  const role = TAG_ROLES[color.toLowerCase()];
+  return role ? { role } : {};
+};
 
 function parseInlineHtmlDirective(rawHtml: string): InlineHtmlDirective {
   const html = rawHtml.trim();
@@ -956,12 +947,12 @@ function parseInlineHtmlDirective(rawHtml: string): InlineHtmlDirective {
 
   const namedOpen = html.match(/^<(red|green|yellow|cyan|blue|magenta|white|gray|grey|orange)>$/i);
   if (namedOpen?.[1]) {
-    return { kind: 'push-style', style: { color: normalizeColor(namedOpen[1]) } };
+    return { kind: 'push-style', style: tagStyle(namedOpen[1]) };
   }
 
   const spanOpen = html.match(/^<span\s+color=["']?(red|green|yellow|cyan|blue|magenta|white|gray|grey|orange|#[0-9a-f]{6})["']?\s*>$/i);
   if (spanOpen?.[1]) {
-    return { kind: 'push-style', style: { color: normalizeColor(spanOpen[1]) } };
+    return { kind: 'push-style', style: tagStyle(spanOpen[1]) };
   }
 
   if (/^<\/(red|green|yellow|cyan|blue|magenta|white|gray|grey|orange|span)>$/i.test(html)) {
@@ -969,17 +960,6 @@ function parseInlineHtmlDirective(rawHtml: string): InlineHtmlDirective {
   }
 
   return { kind: 'literal' };
-}
-
-function normalizeColor(color: string): string {
-  const normalized = color.toLowerCase();
-  if (normalized === 'orange') {
-    return UI_COLORS.WARNING;
-  }
-  if (normalized === 'grey') {
-    return 'gray';
-  }
-  return normalized;
 }
 
 function decodeCodeSpanText(text: string): string {
@@ -998,71 +978,10 @@ function decodeCodeSpanText(text: string): string {
  * Convert styled segments to a single string with ANSI escape codes. This avoids
  * Ink's Text wrapping issues by pre-rendering styles into a single text node.
  */
-function segmentsToAnsiString(segments: StyledSegment[], options: TerminalRenderOptions = {}): string {
-  let result = '';
-
-  for (const segment of segments) {
-    let text = segment.text;
-
-    if (options.hyperlinks && segment.href) {
-      text = hyperlink(text, segment.href);
-    }
-
-    if (segment.color) {
-      const colorCode = getAnsiColorCode(segment.color);
-      if (colorCode) {
-        text = `\x1b[${colorCode}m${text}\x1b[39m`;
-      }
-    }
-
-    if (segment.bold) {
-      text = `\x1b[1m${text}\x1b[22m`;
-    }
-
-    if (segment.italic) {
-      text = `\x1b[3m${text}\x1b[23m`;
-    }
-
-    if (segment.strikethrough) {
-      text = `\x1b[9m${text}\x1b[29m`;
-    }
-
-    if (segment.underline) {
-      text = `\x1b[4m${text}\x1b[24m`;
-    }
-
-    result += text;
-  }
-
-  return result;
-}
-
-function getAnsiColorCode(color: string): string | null {
-  const colorMap: Record<string, string> = {
-    red: '31',
-    green: '32',
-    yellow: '33',
-    blue: '34',
-    magenta: '35',
-    cyan: '36',
-    white: '37',
-    gray: '90',
-    grey: '90',
-  };
-
-  if (colorMap[color]) {
-    return colorMap[color];
-  }
-
-  const hex = color.match(/^#([0-9a-f]{6})$/i);
-  if (!hex?.[1]) {
-    return null;
-  }
-
-  const red = Number.parseInt(hex[1].slice(0, 2), 16);
-  const green = Number.parseInt(hex[1].slice(2, 4), 16);
-  const blue = Number.parseInt(hex[1].slice(4, 6), 16);
-  return `38;2;${red};${green};${blue}`;
+function segmentsToAnsiString(segments: StyledSegment[], { theme, hyperlinks }: TerminalRenderOptions): string {
+  return segments.map(({ text, role, bold, italic, strikethrough, underline, href }) =>
+    paint(hyperlinks && href ? hyperlink(text, href) : text,
+      { ...(role && theme[role]), ...(bold && { bold }), italic, strikethrough, underline })).join('');
 }
 
 function mergeSegments(segments: StyledSegment[]): StyledSegment[] {
@@ -1078,7 +997,7 @@ function mergeSegments(segments: StyledSegment[]): StyledSegment[] {
 
     if (
       current &&
-      current.color === segment.color &&
+      current.role === segment.role &&
       current.bold === segment.bold &&
       current.italic === segment.italic &&
       current.strikethrough === segment.strikethrough &&
@@ -1212,7 +1131,7 @@ function nodeToPlainText(nodes: ParsedNode[]): string {
     } else if (node.type === 'list') {
       // Lists - render with appropriate bullets
       const items = node.children?.map((item, idx) => {
-        const bullet = node.ordered ? `${idx + 1}. ` : `  ${UI_SYMBOLS.LIST.BULLET} `;
+        const bullet = node.ordered ? `${idx + 1}. ` : `  ${GLYPHS.bullet} `;
         return bullet + (item.segments ? segmentsToPlainText(item.segments) : stripInlineMarkdown(item.content || ''));
       }) || [];
       parts.push(items.join('\n'));
@@ -1224,7 +1143,7 @@ function nodeToPlainText(nodes: ParsedNode[]): string {
       parts.push('[Table content omitted in blockquote]');
     } else if (node.type === 'hr') {
       // Horizontal rules
-      parts.push('─'.repeat(40));
+      parts.push(RULE.repeat(40));
     } else if (node.type === 'blockquote') {
       // Nested blockquotes - recursively flatten
       if (node.children) {

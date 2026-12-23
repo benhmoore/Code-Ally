@@ -407,8 +407,6 @@ export interface ToolCallStartActivityData {
   hideOutput?: boolean;
   alwaysShowFullOutput?: boolean;
   isLinkedPlugin?: boolean;
-  displayColor?: string;
-  displayIcon?: string;
   hideToolName?: boolean;
 }
 
@@ -557,10 +555,6 @@ export interface ToolCallState {
     operationType: string;
     editsCount?: number;
   };
-  /** Custom display color (overrides status-based color) */
-  displayColor?: string;
-  /** Custom display icon (replaces status icon) */
-  displayIcon?: string;
   /** Hide tool name, show only subtext */
   hideToolName?: boolean;
 }
@@ -585,6 +579,8 @@ export interface ToolCallTreeNode extends ToolCallState {
 export const MOUSE_SUPPORT_VALUES = ['off', 'dialogs', 'always'] as const;
 
 /** How a diff is laid out: side by side when the terminal is wide enough (auto), or forced either way. */
+export const THEME_VALUES = ['auto', 'dark', 'light'] as const;
+export type ThemeSetting = (typeof THEME_VALUES)[number];
 export const DIFF_LAYOUT_VALUES = ['auto', 'unified', 'side-by-side'] as const;
 export type DiffLayout = (typeof DIFF_LAYOUT_VALUES)[number];
 export type MouseSupport = (typeof MOUSE_SUPPORT_VALUES)[number];
@@ -626,7 +622,7 @@ export interface Config {
   prompt_stability: 'auto' | 'stable' | 'adaptive'; // Tool schemas and system prompt: stable (held fixed per cache epoch), adaptive (recomputed every request), auto (by provider)
 
   // UI Preferences
-  theme: string;
+  theme: ThemeSetting; // Which background the colors are made for
   show_thinking_in_chat: boolean;
   show_system_prompt_in_chat: boolean;
   show_full_tool_output: boolean;

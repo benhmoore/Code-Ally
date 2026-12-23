@@ -2,7 +2,7 @@
 import React from 'react';
 import { Text } from 'ink';
 import { InteractiveSurface } from './InteractiveSurface.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
+import { hint, KeyHints } from '../keys/KeyHints.js';
 import { selectorText } from '../utils/formatters.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { Clickable } from './Clickable.js';
@@ -24,23 +24,14 @@ export function SelectorLoadStatus({
     <InteractiveSurface
       title={title}
       footer={
-        <KeyboardHintFooter
-          hints={
-            retry
-              ? [
-                  { key: 'r', label: 'retry' },
-                  { key: 'esc', label: 'close' },
-                ]
-              : [{ key: 'esc', label: 'close' }]
-          }
-        />
+        <KeyHints hints={[...(retry ? [hint('surface', 'retry')] : []), hint('surface', 'back', 'close')]}/>
       }
     >
       {state.kind === 'loading' ? (
         <Text dimColor>Loading…</Text>
       ) : (
         <>
-          <Text>Unable to load this list.</Text>
+          <Text>Could not load this list</Text>
           <Text dimColor wrap="truncate-end">
             {selectorText(state.message, width)}
           </Text>

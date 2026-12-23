@@ -22,7 +22,7 @@ const config = {
   bash_timeout: 120000,
   permission_mode: 'allow-all',
   parallel_tools: false,
-  theme: 'default',
+  theme: 'auto',
   stream_responses: false,
   setup_completed: true,
 } as unknown as Config;

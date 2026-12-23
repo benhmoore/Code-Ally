@@ -19,6 +19,7 @@ import { useEffect, useRef } from 'react';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { useActivityStreamContext } from '../contexts/ActivityContext.js';
 import { ActivityEventType, ActivityEvent } from '@shared/index.js';
+import { plural } from '../theme/format.js';
 
 export interface UseTaskWakeParams {
   /** True while the main agent is processing a turn. */
@@ -68,9 +69,8 @@ export function useTaskWake({ isThinking, activeAgentId, submit }: UseTaskWakePa
     if (sections.length === 0) return;
 
     wakingRef.current = true;
-    const noun = tasks.length === 1 ? 'task' : 'tasks';
     submit(
-      `[Background watch] ${tasks.length} ${noun} you were watching completed:\n\n` +
+      `[Background watch] ${plural(tasks.length, 'task')} you were watching completed:\n\n` +
       `${sections.join('\n\n')}\n\nReview the result(s) and continue as appropriate.`
     );
     taskRegistry.acknowledgeResults(tasks);

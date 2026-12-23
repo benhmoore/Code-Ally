@@ -8,8 +8,8 @@ import React from 'react';
 import { Text } from 'ink';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, KeyHints, listHints } from '../keys/KeyHints.js';
+import { ProgressIndicator } from './ProgressIndicator.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { selectorText } from '../utils/formatters.js';
@@ -29,7 +29,7 @@ export interface ModelSelectorProps {
   selectedIndex: number;
   /** Current model name */
   currentModel?: string;
-  /** Display name for model type (e.g., "ally model", "service model") */
+  /** Display name for model type (e.g., "primary model", "background model") */
   typeName?: string;
   /** Whether the prompt is visible */
   visible?: boolean;
@@ -66,9 +66,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     return (
       <InteractiveSurface
         title={`Select ${typeName || 'model'}`}
-        footer={<KeyboardHintFooter hints={[{ key: 'esc', label: 'cancel' }]} />}
+        footer={<KeyHints hints={[hint('surface', 'back', 'cancel')]}/>}
       >
-        <Text color={UI_COLORS.PRIMARY}>Checking {selectorText(selectedModel?.name || 'model', width - 10)}…</Text>
+        <Text><ProgressIndicator/> Checking {selectorText(selectedModel?.name || 'model', width - 12)}…</Text>
         <Text dimColor>The selection is saved after its checks pass.</Text>
       </InteractiveSurface>
     );
@@ -78,7 +78,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     return (
       <InteractiveSurface
         title={`Select ${typeName || 'model'}`}
-        footer={<KeyboardHintFooter hints={[{ key: 'esc', label: 'close' }]} />}
+        footer={<KeyHints hints={[hint('surface', 'back', 'close')]}/>}
       >
         <Text>No models available from this provider.</Text>
         <Text dimColor>Check /config setup or use /model with an exact model name.</Text>
@@ -90,14 +90,14 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     <InteractiveSurface
       title={`Select ${typeName || 'model'}`}
       meta={`${Math.min(models.length, Math.max(1, selectedIndex + 1))} of ${models.length}`}
-      footer={<KeyboardHintFooter action="select" />}
+      footer={<KeyHints hints={listHints('select')}/>}
     >
       {window.above > 0 && <Text dimColor> ↑ {window.above} more</Text>}
       {window.items.map((model, idx) => {
         const actualIndex = window.start + idx;
         const isSelected = actualIndex === selectedIndex;
         const isCurrent = model.name === currentModel;
-        const suffix = `${isCurrent ? ' (current)' : ''}${model.size && width > 30 ? ` · ${model.size}` : ''}`;
+        const suffix = `${isCurrent ? ' · current' : ''}${model.size && width > 30 ? ` · ${model.size}` : ''}`;
         const name = selectorText(model.name, Math.max(1, width - 2 - suffix.length));
 
         return (

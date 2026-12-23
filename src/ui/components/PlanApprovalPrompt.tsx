@@ -3,9 +3,8 @@ import { basename } from 'node:path';
 import React, { useMemo, useState } from 'react';
 import { Box, Text } from 'ink';
 import type { PlanApprovalResponse } from '@services/PlanModeManager.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { wrapAnsiText, truncateAnsiToWidth } from '@utils/terminalText.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, hintText, KeyHints, listHints } from '../keys/KeyHints.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { RequestChoices, useRequestChoices, type RequestChoice } from '../dialogs/RequestChoices.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
@@ -30,16 +29,18 @@ export interface PlanApprovalPromptProps {
 
 const CHOICES: readonly RequestChoice<PlanApprovalResponse['choice']>[] = [
   { id: 'approve', label: 'Approve' },
-  { id: 'approve_clear_context', label: 'Approve + compact context' },
+  { id: 'approve_clear_context', label: 'Approve and compact context' },
   { id: 'reject', label: 'Reject' },
   { id: 'feedback', label: 'Tell Ally what to change…', takesText: true },
 ];
+
+const SCROLL_HINTS = [hint('request', ['pageUp', 'pageDown']), hint('request', ['first', 'last'])];
 
 export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onAnswer }: PlanApprovalPromptProps) {
   const terminalRows = useTerminalRows();
   const contentWidth = useContentWidth();
   const compact = terminalRows <= 16 || contentWidth < 60;
-  const planLabel = truncateAnsiToWidth(basename(request.planFilePath), Math.max(1, contentWidth - 2), '…');
+  const planLabel = truncateAnsiToWidth(basename(request.planFilePath), Math.max(1, contentWidth - 2));
   const [offset, setOffset] = useState(0);
   const width = Math.max(1, contentWidth - 2);
   // Feedback keystrokes and scrolling must not rewrap the entire plan.
@@ -53,6 +54,7 @@ export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onA
   const maximum = Math.max(0, planLines.length - previewLines);
   const start = Math.min(offset, maximum);
   const displayContent = planLines.slice(start, start + previewLines).join('\n');
+  const position = `Lines ${start + 1}–${Math.min(start + previewLines, planLines.length)} of ${planLines.length}`;
   const choices = useRequestChoices(CHOICES, (choice, text) =>
     onAnswer(choice === 'feedback' ? { choice, feedback: text } : { choice }));
   const scrollTo = (target: (current: number) => number) => {
@@ -73,16 +75,19 @@ export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onA
   return (
     <InteractiveSurface
       title="Plan ready for review"
-      tone={UI_COLORS.PRIMARY}
-      meta={queueLength > 1 ? `${queueLength} pending · tab next` : undefined}
+      tone="accent"
+      meta={queueLength > 1 ? `${queueLength} pending · ${hintText(hint('request', 'next'))}` : undefined}
       description={showPath ? planLabel : undefined}
-      footer={<KeyboardHintFooter action="confirm" cancelText="reject" dimmed={!armed}/>}
+      footer={<KeyHints hints={listHints('confirm', 'reject', 'request')} dimmed={!armed}/>}
     >
       <Box flexDirection="column">
         <Text>{displayContent}</Text>
-        <Text dimColor>{compact
-          ? `Lines ${start + 1}–${Math.min(start + previewLines, planLines.length)}/${planLines.length} · PgUp/PgDn inspect`
-          : `Lines ${start + 1}–${Math.min(start + previewLines, planLines.length)} of ${planLines.length} · PgUp/PgDn to scroll · Ctrl+A/E first/last`}</Text>
+        {maximum > 0 && (
+          <Box columnGap={2}>
+            <Text dimColor>{position}</Text>
+            <KeyHints inline dimmed hints={SCROLL_HINTS} width={width - position.length - 2}/>
+          </Box>
+        )}
       </Box>
       <Box flexDirection="column" marginTop={compact ? 0 : 1}>
         <RequestChoices state={choices} width={width} selectedOnly={selectedOnly}/>

@@ -30,7 +30,7 @@ import { logger } from '@services/Logger.js';
 import { attachDroppedImages, trailingImageTokenLength } from '@services/ImageAttachments.js';
 import { Agent } from '@agent/Agent.js';
 import { IMAGE_PREVIEW, UI_DELAYS } from '@config/constants.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { useKeyGuard, useKeys } from '../keys/KeyRouter.js';
 import { interruptTurn } from '../utils/interruptTurn.js';
 import { classifyPaths } from '@utils/pathUtils.js';
@@ -127,7 +127,7 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
   onExitAgent,
   onBackgroundCommand,
   onKillAgent,
-  placeholder = 'Type a message...',
+  placeholder = 'Type a message…',
   commandHistory,
   completionProvider,
   onPermissionModeCycle,
@@ -658,29 +658,11 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     }
   }, !fleetFocused);
 
-  // Determine prompt style based on first character
-  const isCommandMode = buffer.startsWith('/');
-  const isBashMode = buffer.startsWith('!');
-  const isMemoryMode = buffer.startsWith('#');
-
-  const promptText = '> ';
-  let borderColor: string = prominent ? UI_COLORS.PRIMARY : UI_COLORS.TEXT_DIM;
-
-  if (isCommandMode || isBashMode) {
-    borderColor = UI_COLORS.TEXT_DIM;
-  } else if (isMemoryMode) {
-    borderColor = UI_COLORS.MEMORY;
-  }
-
-  // Keep unrestricted approval visible even while editing a command.
-  if (permissionMode === 'allow-all') {
-    borderColor = UI_COLORS.ERROR;
-  }
-
-  // Override border color when prompt is prefilled from library (primary color)
-  if (promptPrefilled && permissionMode !== 'allow-all') {
-    borderColor = UI_COLORS.PRIMARY;
-  }
+  const theme = useTheme();
+  // Unrestricted approval stays visible whatever is being typed.
+  const tone = permissionMode === 'allow-all' ? theme.danger
+    : promptPrefilled ? theme.accent
+      : buffer.startsWith('#') ? theme.info : undefined;
 
   const attachedImages = useAttachedImages(buffer);
   const { innerWidth } = useTerminalDimensions();
@@ -704,12 +686,9 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
         multiline={true}
         placeholder={placeholder}
         bordered={prominent && terminalRows >= 14}
-        borderColor={permissionMode === 'allow-all' || promptPrefilled || isMemoryMode
-          ? borderColor : UI_COLORS.TEXT_DIM}
+        tone={tone}
         maxVisibleRows={prominent ? Math.max(1, Math.min(5, Math.floor(terminalRows / 6))) : undefined}
         showPrompt={true}
-        promptText={promptText}
-        promptColor={borderColor}
       />
 
       {/* Completion dropdown */}

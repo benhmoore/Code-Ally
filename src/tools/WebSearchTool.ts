@@ -14,6 +14,7 @@ import { SerperProvider, BraveProvider } from '../services/providers/index.js';
 import { SearchResult, ISearchProvider } from '../types/integration.js';
 import { TOOL_OUTPUT_ESTIMATES } from '../config/toolDefaults.js';
 import { logger } from '../services/Logger.js';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 const DEFAULT_NUM_RESULTS = 5;
 const MAX_NUM_RESULTS = 10;
@@ -210,9 +211,7 @@ export class WebSearchTool extends BaseTool {
 
     if (!query) return description || null;
 
-    const truncatedQuery = query.length > 50
-      ? query.substring(0, 47) + '...'
-      : query;
+    const truncatedQuery = truncateAnsiToWidth(query, 50);
 
     if (description) {
       return `${description} ("${truncatedQuery}")`;

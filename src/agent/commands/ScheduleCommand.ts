@@ -11,6 +11,7 @@ import type { CommandExecutionContext, CommandMetadata } from './types.js';
 import type { ScheduledTaskManager, ScheduledTask } from '@services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from '@services/SchedulerInstaller.js';
 import { spawn } from 'child_process';
+import { plural } from '@ui/theme/format.js';
 
 const SCHEDULED_SESSION_HINT =
   'No active scheduled tasks. Completed one-off runs are saved in session history as `scheduled_<task-id>_<timestamp>` sessions.';
@@ -157,7 +158,7 @@ export class ScheduleCommand extends Command {
     const enabled = (await manager.listCurrentProject()).filter((task) => task.enabled).length;
     return this.createResponse(
       `Scheduler ${status.installed ? 'installed' : 'not installed'} (${status.platform}): ${status.detail}\n` +
-      `${enabled} enabled scheduled task${enabled === 1 ? '' : 's'} in this project.`
+      `${plural(enabled, 'enabled scheduled task')} in this project.`
     );
   }
 
@@ -192,6 +193,6 @@ export class ScheduleCommand extends Command {
   private async handleDeleteAll(manager: ScheduledTaskManager): Promise<CommandResult> {
     const count = await manager.deleteAllCurrentProject();
     const cleanupMessage = await uninstallSchedulerIfIdle(manager);
-    return this.createResponse(`Deleted ${count} scheduled task${count === 1 ? '' : 's'} from this project.${cleanupMessage}`);
+    return this.createResponse(`Deleted ${plural(count, 'scheduled task')} from this project.${cleanupMessage}`);
   }
 }

@@ -3,6 +3,7 @@ import { MCPTool } from './MCPTool.js';
 import type { MCPServerConfig } from './MCPConfig.js';
 import type { MCPServerSecrets } from './MCPCredentialStore.js';
 import { MCPServerStatus } from './types.js';
+import { plural } from '../ui/theme/format.js';
 
 export type ServerAction = 'start' | 'stop' | 'restart' | 'remove';
 
@@ -38,7 +39,7 @@ export async function runServerAction(registry: ServiceRegistry, action: ServerA
   if (status === MCPServerStatus.CONNECTING) {
     if (action !== 'stop') throw new Error(`Already connecting to '${name}'`);
     manager.cancelConnect(name);
-    return `Cancelled connection to '${name}'`;
+    return `Canceled connection to '${name}'`;
   }
 
   if (action === 'remove') await manager.removeServerConfig(name);
@@ -58,5 +59,5 @@ export async function runServerAction(registry: ServiceRegistry, action: ServerA
   const discovered = await manager.startServer(name, { interactive: canSignIn(registry) });
   for (const tool of discovered) tools?.registerTool(tool);
   const verb = action === 'restart' ? 'Restarted' : 'Connected to';
-  return `${verb} '${name}' — ${discovered.length} tool${discovered.length === 1 ? '' : 's'} discovered`;
+  return `${verb} '${name}' — ${plural(discovered.length, 'tool')} discovered`;
 }

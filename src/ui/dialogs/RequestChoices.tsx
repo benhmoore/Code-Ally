@@ -1,11 +1,11 @@
 /** The rows a permission or plan request is answered with. A row may take the text that goes with its answer. */
 import React, { useState } from 'react';
-import { UI_SYMBOLS } from '@config/uiSymbols.js';
 import { truncateAnsiToWidth } from '@utils/terminalText.js';
 import { Clickable } from '../components/Clickable.js';
 import { SelectionIndicator } from '../components/SelectionIndicator.js';
 import { TextInput } from '../components/TextInput.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import type { Action, KeyPress } from '../keys/keymap.js';
 import { editableText } from '../utils/inputInteraction.js';
 
@@ -77,6 +77,7 @@ export function RequestChoices<Id extends string>({ state, width, selectedOnly =
   /** Too short for the list: show only the row Enter would take. */
   selectedOnly?: boolean;
 }) {
+  const theme = useTheme();
   return state.choices.map((choice, index) => (!selectedOnly || index === state.selected) && (
     <Clickable key={choice.id} flexDirection="row" onPress={() => state.press(index)}>
       {choice.takesText && index === state.selected ? (
@@ -89,13 +90,13 @@ export function RequestChoices<Id extends string>({ state, width, selectedOnly =
           maxVisibleRows={1}
           availableWidth={width}
           showPrompt
-          promptText={`${UI_SYMBOLS.NAVIGATION.CHEVRON_RIGHT} `}
-          promptColor={UI_COLORS.PRIMARY}
+          promptText={`${GLYPHS.selected} `}
+          tone={theme.focus}
           placeholder={choice.label}
         />
       ) : (
         <SelectionIndicator isSelected={index === state.selected}>
-          {truncateAnsiToWidth(choice.label, Math.max(1, width - 2), '…')}
+          {truncateAnsiToWidth(choice.label, Math.max(1, width - 2))}
         </SelectionIndicator>
       )}
     </Clickable>

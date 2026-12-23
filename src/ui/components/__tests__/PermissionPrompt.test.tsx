@@ -106,7 +106,7 @@ describe('permission operation inspection', () => {
   it('anchors a paged command to the inspected text when its preceding lines rewrap', async () => {
     const request = { ...base, requestId: 'inspect', command: 'x'.repeat(55) + '\ninspect-here\n' + 'tail\n'.repeat(20) };
     const f = mount(request);
-    await vi.waitFor(() => expect(f.frame()).toContain('PgUp/PgDn'));
+    await vi.waitFor(() => expect(f.frame()).toContain('pgup/pgdn'));
     f.stdin.write('\x1b[6~');
     await vi.waitFor(() => expect(f.frame()).toContain('inspect-here'));
     const before = f.frame();
@@ -209,7 +209,7 @@ describe('permission operation inspection', () => {
       expect(frame).toContain('npm test');
       expect(frame).toContain('Allow');
       expect(frame).toContain('Deny');
-      expect(frame).toContain('PgUp/PgDn');
+      expect(frame).toContain('pgup/pgdn');
     });
     stdin.write('\x1b[6~');
     await vi.waitFor(() => {

@@ -221,6 +221,7 @@ class HighlightCache {
 
 export class SyntaxHighlighter {
   private static instance: SyntaxHighlighter | undefined;
+  private static colorEnabled = true;
   private defaultTheme: string;
   private cache: HighlightCache;
 
@@ -248,6 +249,11 @@ export class SyntaxHighlighter {
     return SyntaxHighlighter.instance;
   }
 
+  /** Without color, highlighting returns code as it is. Decided once, at startup. */
+  static setColorEnabled(enabled: boolean): void {
+    SyntaxHighlighter.colorEnabled = enabled;
+  }
+
   /**
    * Clear the highlighting cache.
    * Called periodically to prevent unbounded memory growth in long sessions.
@@ -265,6 +271,7 @@ export class SyntaxHighlighter {
    * @returns Highlighted code string
    */
   highlight(code: string, options: HighlightOptions = {}): string {
+    if (!SyntaxHighlighter.colorEnabled) return code;
     const language = options.language || this.detectLanguage(code, options.filePath);
     const theme = options.theme || this.defaultTheme;
 

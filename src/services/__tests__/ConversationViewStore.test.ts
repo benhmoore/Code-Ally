@@ -183,7 +183,7 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
 
   it('keeps cumulative tool output, display flags and diffs through durable completion', () => {
     const { store, messages, emit } = setup(parent);
-    emit(E.TOOL_CALL_START, { toolName: 'read', displayIcon: 'x', arguments: {} }, 'tool');
+    emit(E.TOOL_CALL_START, { toolName: 'read', arguments: {} }, 'tool');
     emit(E.TOOL_EXECUTION_START, {}, 'tool');
     emit(E.TOOL_OUTPUT_CHUNK, { chunk: 'first' }, 'tool');
     emit(E.TOOL_OUTPUT_CHUNK, { chunk: ' second' }, 'tool');
@@ -192,7 +192,7 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     messages.push({ role: 'assistant', content: '', tool_calls: [{ id: 'tool', type: 'function', function: { name: 'read', arguments: '{}' } }] });
     messages.push({ role: 'tool', tool_call_id: 'tool', content: 'wire content', timestamp: 20, metadata: { tool_result: { tool: { success: true, content: 'finished' } } } });
     emit(E.CONVERSATION_MESSAGE_ADDED, { message: messages.at(-1) });
-    expect(store.getSnapshot().activeToolCalls[0]).toMatchObject({ status: 'success', output: 'finished', displayIcon: 'x', diffPreview: { newContent: 'new' } });
+    expect(store.getSnapshot().activeToolCalls[0]).toMatchObject({ status: 'success', output: 'finished', diffPreview: { newContent: 'new' } });
     emit(E.AGENT_END, { isDelegatedAgent: !!parent });
     expect(store.getSnapshot().activeToolCalls[0]?.status).toBe('success');
   });
@@ -243,46 +243,31 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
   });
 
   it('announces route transitions once and clears the active fallback after the turn', () => {
-    vi.useFakeTimers();
-    const { store, emit } = setup(parent);
+    const { stream, store, emit } = setup(parent);
+    const notices: string[] = [];
+    stream.subscribe(E.STATUS_MESSAGE, ({ data }) => { if (data.transient === true) notices.push(data.message); });
     emit(E.AGENT_START);
     const backup = { connection: 'backup', model: 'test', fallback: true };
     const primary = { connection: 'preferred', model: 'test', fallback: false };
     emit(E.STATUS_MESSAGE, { route: primary, message: 'Primary' });
-    expect(store.getSnapshot().confirmation).toBeUndefined();
+    expect(notices).toEqual([]);
     emit(E.STATUS_MESSAGE, { route: backup, message: 'Backup' });
-    expect(store.getSnapshot().confirmation).toBe('Backup');
-    vi.advanceTimersByTime(4100);
     emit(E.STATUS_MESSAGE, { route: backup, message: 'Backup' });
     expect(store.getSnapshot().fallback?.connection).toBe('backup');
-    expect(store.getSnapshot().confirmation).toBeUndefined();
+    expect(notices).toEqual(['Backup']);
     emit(E.STATUS_MESSAGE, { route: primary, message: 'Primary' });
     expect(store.getSnapshot().fallback).toBeUndefined();
-    expect(store.getSnapshot().confirmation).toBe('Primary');
+    expect(notices).toEqual(['Backup', 'Primary']);
     emit(E.STATUS_MESSAGE, { route: backup, message: 'Backup' });
     emit(E.AGENT_END);
     expect(store.getSnapshot().fallback).toBeUndefined();
     expect(store.getSnapshot().statusMessages).toEqual([]);
   });
 
-  it('restarts the confirmation timeout and clears it across session changes', () => {
-    vi.useFakeTimers();
+  it('leaves confirmations to the footer', () => {
     const { store, emit } = setup(parent);
-    const confirm = (message: string) => emit(E.STATUS_MESSAGE, { message, transient: true });
-    confirm('Saved');
-    vi.advanceTimersByTime(3000);
-    confirm('Updated');
-    vi.advanceTimersByTime(1500);
-    expect(store.getSnapshot().confirmation).toBe('Updated');
-    vi.advanceTimersByTime(3000);
-    expect(store.getSnapshot().confirmation).toBeUndefined();
-    confirm('Saved');
-    store.refresh(true);
-    expect(store.getSnapshot().confirmation).toBeUndefined();
-    expect(vi.getTimerCount()).toBe(0);
-    confirm('Saved');
-    store.close();
-    expect(vi.getTimerCount()).toBe(0);
+    emit(E.STATUS_MESSAGE, { message: 'Saved', transient: true });
+    expect(store.getSnapshot().statusMessages).toEqual([]);
   });
 
   it('owns status, token usage, and compaction transitions without a frontend reducer', () => {

@@ -6,7 +6,9 @@ import { formatRelativeTime } from '../utils/timeUtils.js';
 import { selectorText } from '../utils/formatters.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
+import { hint, KeyHints, listHints } from '../keys/KeyHints.js';
+import { homePath, plural, truncateMiddle } from '../theme/format.js';
+import { visibleLength } from '@utils/terminalText.js';
 import { SelectorLoadStatus, type SelectorLoadState } from './SelectorLoadStatus.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
@@ -21,11 +23,6 @@ export interface SessionSelectorProps {
   visible?: boolean;
   maxVisible?: number;
   onOptionPress?: (index: number) => void;
-}
-
-function shortenPath(path: string): string {
-  const home = process.env.HOME || process.env.USERPROFILE;
-  return home && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
 }
 
 export function SessionSelector({
@@ -45,10 +42,10 @@ export function SessionSelector({
     return (
       <InteractiveSurface
         title="Resume session"
-        footer={<KeyboardHintFooter hints={[{ key: 'esc', label: 'close' }]} />}
+        footer={<KeyHints hints={[hint('surface', 'back', 'close')]}/>}
       >
-        <Text>No saved sessions in this project.</Text>
-        <Text dimColor>Start a conversation to create one.</Text>
+        <Text>No saved sessions in this project</Text>
+        <Text dimColor>A conversation is saved as soon as you send a message</Text>
       </InteractiveSurface>
     );
   const window = centeredWindow(
@@ -61,11 +58,12 @@ export function SessionSelector({
     <InteractiveSurface
       title="Resume session"
       meta={`${selected + 1} of ${sessions.length}`}
-      footer={<KeyboardHintFooter action="resume" />}
+      footer={<KeyHints hints={listHints('resume')}/>}
     >
       {window.above > 0 && <Text dimColor>↑ {window.above} more</Text>}
       {window.items.map((session, index) => {
         const actualIndex = window.start + index;
+        const facts = `${plural(session.message_count, 'message')} · ${formatRelativeTime(session.last_modified_timestamp)} · `;
         return (
           <Clickable
             key={session.session_id}
@@ -78,10 +76,7 @@ export function SessionSelector({
             <Box paddingLeft={2} flexDirection="column">
               <Text wrap="truncate-end">{selectorText(session.lastUserMessage || 'No message preview', width)}</Text>
               <Text dimColor wrap="truncate-end">
-                {selectorText(
-                  `${session.message_count} messages · ${formatRelativeTime(session.last_modified_timestamp)} · ${shortenPath(session.working_dir)}`,
-                  width
-                )}
+                {facts}{truncateMiddle(homePath(session.working_dir), width - visibleLength(facts))}
               </Text>
             </Box>
           </Clickable>

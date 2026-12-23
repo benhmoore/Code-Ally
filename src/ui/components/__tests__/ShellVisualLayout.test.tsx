@@ -9,6 +9,7 @@ import { StatusIndicator } from '../StatusIndicator.js';
 import { AgentFleetView } from '../AgentFleetView.js';
 import { ToolCallDisplay } from '../ToolCallDisplay.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
+import { hint } from '../../keys/KeyHints.js';
 import type { Scope } from '../../keys/keymap.js';
 import type { BackgroundAgentInfo } from '../../hooks/useBackgroundAgents.js';
 
@@ -52,13 +53,14 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
       status: 'done', startTime: Date.now() - 12000, endTime: Date.now(), tokens: 8400,
     }] as BackgroundAgentInfo[];
     const lines = frame(<AgentFleetView agents={agents} focused selectedIndex={1} activeAgentId="agent-one" maxVisible={1}/>, columns, rows);
-    const toolRow = lines.find(line => line.includes('8.4k tokens'));
+    const toolRow = lines.find(line => line.includes('12s'));
     expect(toolRow).toBeDefined();
-    expect(toolRow).toContain('12s');
+    expect(toolRow).toContain('current');
+    expect(toolRow!.includes('8.4k tokens')).toBe(columns === 80);
     expect(toolRow).toContain('(done)');
     expect(toolRow).toContain('…');
     expect(visibleLength(toolRow!)).toBeLessThanOrEqual(columns);
-    expect(lines.filter(line => line.includes('8.4k tokens'))).toHaveLength(1);
+    expect(lines.filter(line => line.includes('12s'))).toHaveLength(1);
     expect(lines.join('\n')).toContain('enter view');
     expect(lines.join('\n')).toContain('esc back');
     expect(lines.join('\n')).not.toContain('to kill');
@@ -92,16 +94,16 @@ describe.each([[80, 24], [40, 12]])('shell visual geometry %ix%i', (columns, row
 describe('terminal presentation', () => {
   it('promises Esc and Enter only while they go to the composer', () => {
     for (const scope of ['request', 'surface', 'search', 'fleet', 'completion'] as const) {
-      const lines = frame(<><Owner scope="composer"/><StatusIndicator isProcessing steeringHints={['Enter steers']}/></>, 80, 24, scope);
+      const lines = frame(<><Owner scope="composer"/><StatusIndicator isProcessing steeringHints={[hint('composer', 'send', 'steer')]}/></>, 80, 24, scope);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain('Thinking');
       expect(lines[0]).not.toContain('esc interrupt');
-      expect(lines[0]).not.toContain('Enter steers');
+      expect(lines[0]).not.toContain('enter steer');
     }
     // Scrolled back, Esc returns to the latest output but Enter still sends.
-    const browsing = frame(<><Owner scope="composer"/><StatusIndicator isProcessing steeringHints={['Enter steers']}/></>, 80, 24, 'browsing');
+    const browsing = frame(<><Owner scope="composer"/><StatusIndicator isProcessing steeringHints={[hint('composer', 'send', 'steer')]}/></>, 80, 24, 'browsing');
     expect(browsing[0]).not.toContain('esc interrupt');
-    expect(browsing[0]).toContain('Enter steers');
+    expect(browsing[0]).toContain('enter steer');
   });
 
   it('leaves the status to a request in front', () => {
@@ -130,7 +132,7 @@ describe('terminal presentation', () => {
 });
 
 describe('status row steering hint', () => {
-  const HINTS = ['Enter steers · Alt+Enter queues a follow-up', 'Enter steers · Alt+Enter queues', 'Enter steers'] as const;
+  const HINTS = [hint('composer', 'send', 'steer'), hint('composer', 'queue'), hint('composer', 'recall')];
   const frameAt = (columns: number, element: React.ReactNode) => frame(element, columns, 24);
 
   it('holds the interrupt column still while the label alternates between work states', () => {
@@ -142,22 +144,26 @@ describe('status row steering hint', () => {
     expect(idle.indexOf('esc interrupt')).toBe(working.indexOf('esc interrupt'));
   });
 
-  it('shows the longest hint that fits without adding a row', () => {
+  it('shows as many hints as fit without adding a row', () => {
     const wide = frameAt(100, <StatusIndicator isProcessing steeringHints={HINTS} />);
     expect(wide).toHaveLength(1);
-    expect(wide[0]).toContain('Enter steers · Alt+Enter queues a follow-up');
+    expect(wide[0]).toContain('enter steer · alt+enter queue · alt+↑ recall queued');
     expect(wide[0]).toContain('esc interrupt');
+
+    const middle = frameAt(74, <StatusIndicator isProcessing steeringHints={HINTS} />);
+    expect(middle[0]).toContain('enter steer · alt+enter queue');
+    expect(middle[0]).not.toContain('recall');
 
     const narrow = frameAt(40, <StatusIndicator isProcessing steeringHints={HINTS} />);
     expect(narrow).toHaveLength(1);
     expect(visibleLength(narrow[0]!)).toBeLessThanOrEqual(40);
     expect(narrow[0]).toContain('esc interrupt');
-    expect(narrow[0]).not.toContain('Enter steers');
+    expect(narrow[0]).not.toContain('enter steer');
   });
 
   it('drops the hint while the turn is being cancelled', () => {
     const lines = frameAt(100, <StatusIndicator isProcessing isCancelling steeringHints={HINTS} />);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).not.toContain('Enter steers');
+    expect(lines[0]).not.toContain('enter steer');
   });
 });

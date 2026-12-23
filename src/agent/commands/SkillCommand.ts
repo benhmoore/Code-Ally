@@ -13,6 +13,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import { plural } from '@ui/theme/format.js';
 
 export class SkillCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -153,6 +154,6 @@ export class SkillCommand extends Command {
     await skillManager.reload();
     const count = skillManager.getSkillCount();
 
-    return this.createConfirmation(`Reloaded ${count} skill(s) from disk.`);
+    return this.createConfirmation(`Reloaded ${plural(count, 'skill')} from disk`);
   }
 }

@@ -70,13 +70,13 @@ describe('permission mode ownership', () => {
         { stdout, debug: true, patchConsole: false, exitOnCtrlC: false }
       )
     );
-    const row = (frame: string) => frame.split('\n').findIndex(line => /Thinking|Reviewing Operation/.test(line));
+    const row = (frame: string) => frame.split('\n').findIndex(line => /Thinking|Reviewing operation/.test(line));
     await vi.waitFor(() => expect(row(stdout.frames.at(-1) ?? '')).toBeGreaterThan(0));
     const initial = row(stdout.frames.at(-1)!);
     const start = stdout.frames.length;
     for (const reviewing of [true, false, true, false]) {
       source.publish({ reviewing });
-      await vi.waitFor(() => expect(stdout.frames.at(-1)?.includes('Reviewing Operation')).toBe(reviewing));
+      await vi.waitFor(() => expect(stdout.frames.at(-1)?.includes('Reviewing operation')).toBe(reviewing));
       expect(stdout.frames.at(-1)?.includes('Thinking')).toBe(!reviewing);
     }
     for (const frame of stdout.frames.slice(start).filter(frame => frame.includes('Prompt'))) {
@@ -96,12 +96,12 @@ describe('permission mode ownership', () => {
     });
     registry.registerInstance('config_manager', { setValue } as never);
     const updateConfig = vi.fn();
-    const addMessage = vi.fn();
+    const notify = vi.fn();
     let controls!: ReturnType<typeof usePermissionMode>;
     let renders = 0;
     function Editor() {
       renders++;
-      controls = usePermissionMode(DEFAULT_CONFIG, { updateConfig, addMessage });
+      controls = usePermissionMode(DEFAULT_CONFIG, { updateConfig }, notify);
       return <Text>{controls.effectiveMode}</Text>;
     }
     const stdout = new Output();
@@ -121,18 +121,18 @@ describe('permission mode ownership', () => {
     await vi.waitFor(() => expect(controls).toBeDefined());
     const before = renders;
     source.publish({ reviewing: true });
-    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain(' Reviewing Operation'));
+    await vi.waitFor(() => expect(stdout.frames.at(-1)).toContain(' Reviewing operation'));
     expect(renders).toBe(before);
     expect(stdout.frames.at(-1)).toContain(' Manual · shift+tab');
     expect(stdout.frames.at(-1)).not.toContain('Mode:');
     const lines = stdout.frames.at(-1)!.split('\n');
     expect(lines.find(line => line.includes('Manual · shift+tab'))?.indexOf('Manual')).toBe(1);
-    expect(lines.find(line => line.includes('Manual · shift+tab'))).not.toContain('Reviewing Operation');
+    expect(lines.find(line => line.includes('Manual · shift+tab'))).not.toContain('Reviewing operation');
     expect(lines.find(line => line.includes('model metadata'))?.indexOf('model')).toBe(1);
     source.publish({
       reviewing: false,
     });
-    await vi.waitFor(() => expect(stdout.frames.at(-1)).not.toContain('Reviewing Operation'));
+    await vi.waitFor(() => expect(stdout.frames.at(-1)).not.toContain('Reviewing operation'));
     expect(stdout.frames.at(-1)).not.toContain('Within task');
     expect(stdout.frames.at(-1)).not.toContain('read');
     expect(renders).toBe(before);
@@ -142,7 +142,7 @@ describe('permission mode ownership', () => {
       expect(setValue).toHaveBeenLastCalledWith('permission_mode', mode);
       expect(applyRuntimeConfigUpdates).toHaveBeenLastCalledWith(registry, { permission_mode: mode });
     }
-    expect(addMessage).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('keeps Auto fallback explicit and leaves mode unchanged on persistence failure', async () => {
@@ -158,10 +158,10 @@ describe('permission mode ownership', () => {
       setValue: vi.fn().mockRejectedValue(new Error('Read-only config')),
     } as never);
     const updateConfig = vi.fn();
-    const addMessage = vi.fn();
+    const notify = vi.fn();
     let controls!: ReturnType<typeof usePermissionMode>;
     function Harness() {
-      controls = usePermissionMode(DEFAULT_CONFIG, { updateConfig, addMessage });
+      controls = usePermissionMode(DEFAULT_CONFIG, { updateConfig }, notify);
       return <PermissionModeStatus requestedMode="auto" onCycle={controls.cycle} />;
     }
     const stdout = new Output();
@@ -169,7 +169,7 @@ describe('permission mode ownership', () => {
     await vi.waitFor(() => expect(stdout.frames.join('')).toContain('Reviewer offline'));
     expect(stdout.frames.join('')).toContain('Auto → Manual');
     controls.cycle();
-    await vi.waitFor(() => expect(addMessage).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith('Permission mode not changed: Read-only config', { failed: true }));
     expect(updateConfig).not.toHaveBeenCalled();
     expect(controls.effectiveMode).toBe('manual');
   });

@@ -89,7 +89,7 @@ export function padAnsiToWidth(text: string, width: number, tabWidth: number = 4
 /**
  * Truncate a styled string to a visible width without cutting ANSI sequences.
  */
-export function truncateAnsiToWidth(text: string, width: number, ellipsis: string = '...'): string {
+export function truncateAnsiToWidth(text: string, width: number, ellipsis: string = '…'): string {
   if (width <= 0) {
     return '';
   }

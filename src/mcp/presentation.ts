@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 import type { MCPPresentation } from '../types/index.js';
+import { plural } from '../ui/theme/format.js';
 
 function compact(value: string): string {
   const text = stripVTControlCharacters(value.slice(0, 4096)).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
@@ -12,10 +13,6 @@ function looksLikeJson(text: string): boolean {
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function count(n: number, noun: string) {
-  return n + ' ' + noun + (n === 1 ? '' : 's');
 }
 
 // Some servers return JSON only as a text block. Never parse unbounded text,
@@ -56,9 +53,9 @@ export function presentMCPResult(label: string, content: string,
   if (Array.isArray(list)) {
     const total = object.total;
     const known = typeof total === 'number' && Number.isSafeInteger(total) && total >= list.length;
-    parts.push(known && total > list.length ? list.length + ' of ' + count(total, 'result') : count(list.length, 'result'));
+    parts.push(known && total > list.length ? list.length + ' of ' + plural(total, 'result') : plural(list.length, 'result'));
   }
-  if (images) parts.push(count(images, 'image'));
+  if (images) parts.push(plural(images, 'image'));
   if (!parts.length && typeof object.message === 'string' && !looksLikeJson(object.message.trimStart())) {
     parts.push(compact(object.message));
   }

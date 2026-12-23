@@ -4,12 +4,13 @@ import { Owner, render, renderToString } from './helpers/keys.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ActiveModel, ConversationStatus, IdleStatus } from '../ConversationStatus.js';
 import { EMPTY_CONVERSATION, frozenConversation } from '../../hooks/useConversationSelector.js';
+import { deriveWidths, TerminalContext } from '../../contexts/TerminalContext.js';
 import type { ToolCallState } from '@shared/index.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ActivityEventType } from '@shared/index.js';
-import { UI_SYMBOLS } from '@config/uiSymbols.js';
+import { SPINNERS } from '../../theme/glyphs.js';
 
 class FakeStdout extends EventEmitter {
   public frames: string[] = [];
@@ -39,10 +40,12 @@ describe('StatusIndicator layout invariant', () => {
     expect(renderFrames(false)).toHaveLength(0);
   });
 
-  test('compact idle feedback only reserves a row while a confirmation is visible', () => {
-    const source = frozenConversation({ ...EMPTY_CONVERSATION, confirmation: 'Settings saved' });
-    expect(renderToString(<IdleStatus source={frozenConversation()} compact />)).toBe('');
-    expect(renderToString(<IdleStatus source={source} compact />).trim()).toBe('Settings saved');
+  test('the idle row names the agent and what the keys do, the state first', () => {
+    const idle = (columns: number, props = {}) => renderToString(
+      <TerminalContext.Provider value={deriveWidths(columns, 30)}><IdleStatus {...props}/></TerminalContext.Provider>, { columns });
+    expect(idle(100)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find · ctrl\+o details$/);
+    expect(idle(100, { completed: true, agentName: 'review' })).toContain('✓ Completed · review');
+    expect(idle(44)).toMatch(/^ ○ Ready +pgup history · ctrl\+f find$/);
   });
 
   test('the footer identifies the active connection during failover', () => {
@@ -59,8 +62,8 @@ describe('StatusIndicator layout invariant', () => {
   });
 });
 
-const BLINK_GLYPHS = UI_SYMBOLS.SPINNER.BLINK;
-const ARC_GLYPHS = UI_SYMBOLS.SPINNER.ARC;
+const BLINK_GLYPHS = SPINNERS.blink;
+const ARC_GLYPHS = SPINNERS.arc;
 // The indicator sits at a fixed column (the row has one space of padding).
 // Trimming would lose it entirely on the blink's blank frames, and matching
 // anywhere in the row would be meaningless: '·' is also the row's separator.

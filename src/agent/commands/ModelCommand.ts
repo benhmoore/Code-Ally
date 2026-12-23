@@ -7,10 +7,10 @@ import type { Config } from '@shared/index.js';
 /**
  * ModelCommand - Change AI model
  *
- * Handles model selection for both ally and service models.
+ * Handles model selection for the primary and background models.
  * - No args: Shows interactive model selector UI
- * - "service <name>": Sets service model
- * - "<name>": Sets ally model
+ * - "service <name>": Sets the background model
+ * - "<name>": Sets the primary model
  */
 
 import { Command } from './Command.js';
@@ -196,7 +196,7 @@ export class ModelCommand extends Command {
       const activityStream = serviceRegistry.get('activity_stream');
       if (activityStream) {
         const requestId = `model_select_${Date.now()}`;
-        const typeName = modelType === 'service' ? 'service model' : 'ally model';
+        const typeName = modelType === 'service' ? 'background model' : 'primary model';
 
         activityStream.emit({
           id: requestId,
@@ -215,7 +215,7 @@ export class ModelCommand extends Command {
       }
 
       // Fallback: show list
-      const typeName = modelType === 'service' ? 'service model' : 'model';
+      const typeName = modelType === 'service' ? 'background model' : 'primary model';
       let output = `Current ${typeName}: ${currentModel || 'not set'}\n\nAvailable models:\n`;
       models.forEach(m => {
         output += `  - ${m.name}${m.size ? ` (${m.size})` : ''}\n`;

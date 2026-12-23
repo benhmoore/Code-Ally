@@ -6,6 +6,7 @@ import { parseImportPayload, parseKeyValuePairs, parseServerObject } from '@mcp/
 import { runServerAction, type ServerAction } from '@mcp/serverActions.js';
 import { MCPServerStatus } from '@mcp/types.js';
 import { ManagementMenu, type MenuPage, type MenuRow } from './ManagementMenu.js';
+import { plural } from '../theme/format.js';
 
 function field(title: string, placeholder: string, next: (value: string) => MenuPage): MenuPage {
   return { title, rows: [], input: { placeholder, next } };
@@ -169,7 +170,7 @@ export function mcpMenu(registry: ServiceRegistry): MenuPage {
     rows: [
       ...names.map(name => {
         const { status, toolCount, error } = manager.getServerStatus(name);
-        const count = toolCount === undefined ? '' : ` · ${toolCount} tool${toolCount === 1 ? '' : 's'}`;
+        const count = toolCount === undefined ? '' : ` · ${plural(toolCount, 'tool')}`;
         return {
           id: 'server:' + name,
           label: `${status} · ${name}${count}`,

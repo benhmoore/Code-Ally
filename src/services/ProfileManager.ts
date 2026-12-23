@@ -18,7 +18,7 @@ import type { Profile, ProfileInfo, CreateProfileOptions, ProfileStats } from '.
 import { logger } from './Logger.js';
 import { FORMATTING } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
-import { PROFILE_COLOR_PALETTE } from '../ui/constants/colors.js';
+import { DEFAULT_PROFILE_COLOR, PROFILE_COLORS, profileColor } from '../ui/theme/theme.js';
 
 /**
  * ProfileManager handles all profile operations
@@ -61,17 +61,17 @@ export class ProfileManager implements IService {
       await this.ensureProfileDirectories('default');
       const now = new Date().toISOString();
       await this.saveProfile({ name: 'default', description: 'Default profile',
-        created_at: now, updated_at: now, metadata: { color: 'yellow' } });
+        created_at: now, updated_at: now, metadata: { color: DEFAULT_PROFILE_COLOR } });
       logger.info('[PROFILE] Created default profile');
     } else {
-      // Ensure existing default profile has yellow color set
+      // Ensure existing default profile has its color set
       try {
         const defaultProfile = await this.loadProfile('default');
         if (!defaultProfile.metadata?.color) {
           defaultProfile.metadata = defaultProfile.metadata || {};
-          defaultProfile.metadata.color = 'yellow';
+          defaultProfile.metadata.color = DEFAULT_PROFILE_COLOR;
           await this.saveProfile(defaultProfile);
-          logger.debug('[PROFILE] Migrated default profile to use yellow color');
+          logger.debug('[PROFILE] Gave the default profile its color');
         }
       } catch (error) {
         logger.warn('[PROFILE] Could not migrate default profile color:', error);
@@ -304,7 +304,7 @@ export class ProfileManager implements IService {
    * then returns the first unused color. If all colors are in use, returns
    * colors in round-robin fashion (based on number of profiles % palette size).
    *
-   * @returns Color string from PROFILE_COLOR_PALETTE
+   * @returns Color string from PROFILE_COLORS
    */
   async getNextAvailableColor(): Promise<string> {
     try {
@@ -322,10 +322,7 @@ export class ProfileManager implements IService {
         try {
           const profile = await this.loadProfile(entry.name);
 
-          // Check if profile has a color assigned
-          if (profile.metadata?.color && typeof profile.metadata.color === 'string') {
-            usedColors.add(profile.metadata.color);
-          }
+          if (profile.metadata?.color) usedColors.add(profileColor(profile.metadata.color));
         } catch (error) {
           // Skip profiles that can't be loaded
           logger.debug(`[PROFILE] Could not load profile ${entry.name} for color scan:`, error);
@@ -333,7 +330,7 @@ export class ProfileManager implements IService {
       }
 
       // Find first unused color
-      for (const color of PROFILE_COLOR_PALETTE) {
+      for (const color of PROFILE_COLORS) {
         if (!usedColors.has(color)) {
           return color;
         }
@@ -342,51 +339,41 @@ export class ProfileManager implements IService {
       // All colors used, return round-robin
       // Count existing profiles + 1 for the profile being created
       const profileCount = entries.filter(e => e.isDirectory() && !e.name.startsWith('.')).length + 1;
-      const colorIndex = profileCount % PROFILE_COLOR_PALETTE.length;
+      const colorIndex = profileCount % PROFILE_COLORS.length;
       // Modulo guarantees valid index, so we can safely assert non-null
-      return PROFILE_COLOR_PALETTE[colorIndex]!;
+      return PROFILE_COLORS[colorIndex]!;
     } catch (error) {
-      // If we can't read profiles directory, return default color (yellow)
+      // If we can't read profiles directory, return the default color
       logger.error('[PROFILE] Error scanning profiles for color allocation:', error);
-      return PROFILE_COLOR_PALETTE[0]!;
+      return DEFAULT_PROFILE_COLOR;
     }
   }
 
   /**
    * Get the color assigned to a profile
    *
-   * Returns the color from profile.metadata.color, with special handling for
-   * the 'default' profile and backward compatibility for profiles without colors.
+   * The default profile keeps the default color. A stored color that is no
+   * longer offered reads as its nearest replacement.
    *
    * @param profileName - Profile name
-   * @returns Color string from PROFILE_COLOR_PALETTE
+   * @returns Color string from PROFILE_COLORS
    * @throws Error if profile doesn't exist
    */
   async getProfileColor(profileName: string): Promise<string> {
-    // Default profile always returns yellow
-    if (profileName === 'default') {
-      return 'yellow';
-    }
+    if (profileName === 'default') return DEFAULT_PROFILE_COLOR;
 
     try {
       const profile = await this.loadProfile(profileName);
-
-      // Check if profile has a color assigned
-      if (profile.metadata?.color && typeof profile.metadata.color === 'string') {
-        return profile.metadata.color;
-      }
-
-      // Backward compatibility: profiles without color get yellow
-      return 'yellow';
+      return profileColor(profile.metadata?.color);
     } catch (error) {
       // Re-throw profile not found errors
       if ((error as Error).message.includes('does not exist')) {
         throw error;
       }
 
-      // For other errors (corrupted metadata, etc.), default to yellow
+      // Corrupted metadata must not keep the profile from opening
       logger.error(`[PROFILE] Error loading color for profile ${profileName}:`, error);
-      return 'yellow';
+      return DEFAULT_PROFILE_COLOR;
     }
   }
 
@@ -432,14 +419,7 @@ export class ProfileManager implements IService {
     }
 
     // Determine color for the profile
-    let profileColor: string;
-    if (name === 'default') {
-      // Default profile always gets yellow
-      profileColor = 'yellow';
-    } else {
-      // All other profiles get the next available color
-      profileColor = await this.getNextAvailableColor();
-    }
+    const color = name === 'default' ? DEFAULT_PROFILE_COLOR : await this.getNextAvailableColor();
 
     // Create profile metadata
     const profile: Profile = {
@@ -448,9 +428,7 @@ export class ProfileManager implements IService {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       tags: options.tags,
-      metadata: {
-        color: profileColor,
-      },
+      metadata: { color },
     };
 
     await this.saveProfile(profile);

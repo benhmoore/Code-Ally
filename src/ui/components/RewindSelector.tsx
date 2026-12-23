@@ -7,7 +7,8 @@ import { selectorText } from '../utils/formatters.js';
 import { formatMessageTime } from '../utils/timeUtils.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
+import { hint, KeyHints, listHints } from '../keys/KeyHints.js';
+import { displayPath, plural } from '../theme/format.js';
 import type { SelectorLoadState } from './SelectorLoadStatus.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
@@ -62,16 +63,16 @@ export function RewindSelector({
     return (
       <InteractiveSurface
         title="Rewind conversation"
-        footer={<KeyboardHintFooter hints={[{ key: 'esc', label: 'close' }]} />}
+        footer={<KeyHints hints={[hint('surface', 'back', 'close')]}/>}
       >
-        <Text>No user messages to rewind to.</Text>
+        <Text>No messages to rewind to</Text>
       </InteractiveSurface>
     );
   return (
     <InteractiveSurface
       title="Rewind conversation"
       meta={`${selected + 1} of ${messages.length}`}
-      footer={<KeyboardHintFooter action="review" />}
+      footer={<KeyHints hints={listHints('review')}/>}
     >
       {window.above > 0 && <Text dimColor>↑ {window.above} more</Text>}
       {window.items.map((message, index) => {
@@ -81,14 +82,14 @@ export function RewindSelector({
           patchesLoadState?.kind === 'loading'
             ? 'Checking file changes…'
             : patchesLoadState?.kind === 'error'
-              ? 'File changes unavailable · enter to retry review'
+              ? 'File changes unavailable'
               : message.timestamp === undefined
                 ? 'File changes unavailable for this timestamp'
                 : paths.length === 0
                   ? 'No file changes to restore'
                   : paths.length === 1
-                    ? `Review ${paths[0]}`
-                    : `${paths.length} files to review`;
+                    ? `Review ${displayPath(paths[0]!)}`
+                    : `${plural(paths.length, 'file')} to review`;
         return (
           <Clickable
             key={message.id ?? actualIndex}

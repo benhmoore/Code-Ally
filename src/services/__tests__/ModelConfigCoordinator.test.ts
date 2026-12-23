@@ -126,7 +126,7 @@ describe('ModelConfigCoordinator', () => {
       expect(outcome.messages.join(' ')).toContain('Model saved, but could not be applied');
     });
 
-    it('probes, persists and syncs the ally model', async () => {
+    it('probes, persists and syncs the primary model', async () => {
       const configManager = makeConfigManager();
       const probe = vi.fn(async () => makeCapabilities());
       const { coordinator, applyRuntimeConfig } = makeCoordinator(configManager, probe);
@@ -139,8 +139,8 @@ describe('ModelConfigCoordinator', () => {
       expect(outcome).toEqual({
         status: 'switched',
         configUpdate: { model: 'llama3' },
-        confirmation: 'Model set to llama3',
-        messages: ['Model changed to: llama3\nSaved to profile and applied to subsequent requests.'],
+        confirmation: 'Primary model set to llama3',
+        messages: ['Primary model changed to: llama3\nSaved to profile and applied to subsequent requests.'],
       });
     });
 
@@ -162,7 +162,7 @@ describe('ModelConfigCoordinator', () => {
       expect(configManager.setValue).toHaveBeenCalledWith('service_model', 'small');
       expect(applyRuntimeConfig).toHaveBeenCalledWith({ service_model: 'small' });
       expect(outcome.messages).toEqual([
-        'Service model changed to: small\nSaved to profile and applied to subsequent requests.',
+        'Background model changed to: small\nSaved to profile and applied to subsequent requests.',
       ]);
     });
 
@@ -192,7 +192,7 @@ describe('ModelConfigCoordinator', () => {
       const outcome = await coordinator.switchModel('llama3', 'ally');
 
       expect(outcome.messages).toEqual([
-        'Model changed to: llama3 (cached) (no image support)\nSaved to profile and applied to subsequent requests.',
+        'Primary model changed to: llama3 (cached) (no image support)\nSaved to profile and applied to subsequent requests.',
       ]);
     });
 

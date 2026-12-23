@@ -7,6 +7,7 @@ import { resolveDisplayContent } from '../utils/toolResultContent.js';
 import { generateMessageId } from '../utils/id.js';
 import { isFinishedToolStatus, toolEndStatus } from '../utils/toolStatus.js';
 import { mergeToolAnnotations } from './conversationTools.js';
+import { confirmActivity } from './confirmActivity.js';
 
 export interface ConversationViewSnapshot {
   messages: Message[];
@@ -20,7 +21,6 @@ export interface ConversationViewSnapshot {
   isCompacting: boolean;
   contextUsage: number;
   generationRate?: number;
-  confirmation?: string;
   progress?: { kind: 'retry' | 'vision'; message: string };
   fallback?: { connection: string; model: string };
   statusMessages: Array<{ id: string; timestamp: number; message: string; severity?: NoticeSeverity }>;
@@ -39,7 +39,6 @@ export class ConversationViewStore {
   private readonly messageIds = new Set<string>();
   private streamCount = 0;
   private notificationTimer?: ReturnType<typeof setTimeout>;
-  private confirmationTimer?: ReturnType<typeof setTimeout>;
   private closed = false;
   private readonly generationRate = new GenerationRate();
   private readonly thinkingClock = new ThinkingClock();
@@ -74,16 +73,6 @@ export class ConversationViewStore {
     }
   }
 
-  private confirm(message: string): void {
-    clearTimeout(this.confirmationTimer);
-    this.confirmationTimer = setTimeout(() => {
-      this.confirmationTimer = undefined;
-      this.publish({ confirmation: undefined });
-    }, 4000);
-    this.confirmationTimer.unref?.();
-    this.publish({ confirmation: message.replace(/\s+/g, ' ').trim() });
-  }
-
   private notify(): void {
     for (const listener of this.listeners) listener();
   }
@@ -116,7 +105,7 @@ export class ConversationViewStore {
   /** Replace views only when history changes; compaction retains the visible transcript. */
   refresh = (replace = false): void => {
     if (this.closed) return;
-    if (replace) { clearTimeout(this.confirmationTimer); this.displayMessages = []; this.generationRate.clear(); }
+    if (replace) { this.displayMessages = []; this.generationRate.clear(); }
     const transcript = [...this.readMessages()];
     this.messageIds.clear();
     for (const message of transcript) {
@@ -147,7 +136,7 @@ export class ConversationViewStore {
     this.publish({ messages: boundVisibleMessages(messages.map(message =>
       message.role === 'assistant' && message.content && this.displayMessages.some(display => display.thinking === message.thinking && display.thinking)
         ? { ...message, thinking: undefined } : message)), activeToolCalls: boundToolCalls([...calls.values()]),
-      ...(replace ? { confirmation: undefined, progress: undefined, fallback: undefined, generationRate: undefined, streamingContent: undefined, streamedKeys: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
+      ...(replace ? { progress: undefined, fallback: undefined, generationRate: undefined, streamingContent: undefined, streamedKeys: undefined, isCompacting: false, statusMessages: [], compactionNotices: [] } : {}) });
   };
 
   private appendMessage(message: Message): void {
@@ -236,11 +225,10 @@ export class ConversationViewStore {
         if (data.message) this.addDisplayMessage(data.message);
         break;
       case ActivityEventType.CONVERSATION_CLEAR:
-        clearTimeout(this.confirmationTimer);
-        this.displayMessages = [];
+            this.displayMessages = [];
         this.messageIds.clear();
         this.generationRate.clear();
-        this.publish({ confirmation: undefined, progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, streamedKeys: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined });
+        this.publish({ progress: undefined, fallback: undefined, messages: [], activeToolCalls: [], streamingContent: undefined, streamedKeys: undefined, isThinking: false, isCompacting: false, statusMessages: [], compactionNotices: [], contextUsage: 0, generationRate: undefined });
         break;
       case ActivityEventType.THOUGHT_CHUNK: {
         const key = event.parentId || 'root';
@@ -327,7 +315,7 @@ export class ConversationViewStore {
           const current = this.snapshot.fallback;
           if (fallback ? current?.connection !== connection || current?.model !== model : !!current) {
             this.publish({ fallback: fallback ? { connection, model } : undefined, progress: undefined });
-            this.confirm(data.message);
+            confirmActivity(this.stream, data.message);
           }
           break;
         }
@@ -335,10 +323,8 @@ export class ConversationViewStore {
           if (this.snapshot.isThinking) this.publish({ progress: { kind: data.transient, message: data.message } });
           break;
         }
-        if (data.transient === true) {
-          this.confirm(data.message);
-          break;
-        }
+        // Confirmations are the footer's; they leave no trace in the conversation.
+        if (data.transient === true) break;
         this.publish({ statusMessages: [
           ...this.snapshot.statusMessages.filter(message => message.id !== event.id),
           { id: event.id, timestamp: event.timestamp, message: data.message, severity: data.severity },
@@ -425,8 +411,7 @@ export class ConversationViewStore {
 
   /** Retain the final snapshot for inspection; release event and timer ownership. */
   close(): void {
-    clearTimeout(this.confirmationTimer);
-    this.snapshot = { ...this.snapshot, confirmation: undefined, progress: undefined, fallback: undefined };
+    this.snapshot = { ...this.snapshot, progress: undefined, fallback: undefined };
     this.closed = true;
     this.unsubscribe();
     if (this.notificationTimer) clearTimeout(this.notificationTimer);

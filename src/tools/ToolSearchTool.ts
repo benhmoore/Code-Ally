@@ -7,6 +7,7 @@
  * their native schemas, without duplicating those schemas in conversation text.
  */
 
+import { plural } from '../ui/theme/format.js';
 import { BaseTool } from './BaseTool.js';
 import { ToolExecutionContext, ToolResult, FunctionDefinition, ErrorType } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
@@ -104,7 +105,7 @@ export class ToolSearchTool extends BaseTool {
     // The full definitions are transmitted natively on the next model request.
     // Repeating them in conversation content pays for every schema twice and
     // can make the activation result itself larger than the remaining context.
-    const content = `Loaded ${activated.length} tool(s): ${activated.join(', ')}. They are callable now.`;
+    const content = `Loaded ${plural(activated.length, 'tool')}: ${activated.join(', ')}. They are callable now.`;
 
     return {
       success: true,

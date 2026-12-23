@@ -5,7 +5,8 @@ import { MarkdownText } from './MarkdownText.js';
 import { ImageStrip } from './ImageStrip.js';
 import { TEXT_LIMITS } from '@config/constants.js';
 import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { formatDuration } from '../utils/timeUtils.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
@@ -32,12 +33,6 @@ interface MessageDisplayProps {
  *
  * Renders individual messages with role-appropriate styling.
  *
- * Message Types:
- * - User: Bold text with "> " prefix on a full-width background fill
- * - Assistant: Green markdown-style content (simplified for now)
- * - System: Dim gray text
- * - Tool: Cyan text with indentation
- *
  * Performance:
  * - Memoized to prevent re-renders (messages never change)
  * - Critical for smooth performance with long conversations
@@ -59,18 +54,19 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
   const fallbackWidth = useContentWidth();
   const contentWidth = width ?? fallbackWidth;
   const marks = useCopyMarks();
+  const theme = useTheme();
 
   // User messages - bold with prompt prefix on a filled block
   if (role === 'user') {
     if (!isActualUserMessage(message)) {
-      return <Box flexDirection="column"><Text dimColor>{marks.line(`↳ ${content}`)}</Text></Box>;
+      return <Box flexDirection="column"><Text dimColor>{marks.line(`${GLYPHS.child} ${content}`)}</Text></Box>;
     }
     return (
-      <Box width={contentWidth} paddingY={1} flexDirection="column" backgroundColor={UI_COLORS.USER_PROMPT_BACKGROUND}>
+      <Box width={contentWidth} paddingY={1} flexDirection="column" {...theme.userFill}>
         {message.images && <ImageStrip images={message.images} width={contentWidth} paddingLeft={2} marginBottom={1}/>}
         <Box>
-          <Box flexShrink={0}><Text color={UI_COLORS.PRIMARY} bold>{marks.decoration('> ')}</Text></Box>
-          <Box flexShrink={1}><Text color={UI_COLORS.USER_PROMPT_TEXT} bold>{marks.line(content)}</Text></Box>
+          <Box flexShrink={0}><Text {...theme.accent} bold>{marks.decoration(`${GLYPHS.selected} `)}</Text></Box>
+          <Box flexShrink={1}><Text bold>{marks.line(content)}</Text></Box>
         </Box>
       </Box>
     );
@@ -86,9 +82,8 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
     // Trim all leading/trailing whitespace for clean display
     const thinking = message.thinking?.trim() || null;
 
-    // Check if this is a command response that should be styled in yellow
+    // Command output is text, not markdown
     const isCommandResponse = message.metadata?.isCommandResponse === true;
-    // Check if this is an error message that should be styled in red
     const isError = message.metadata?.isError === true;
 
     // Get agent name from metadata (persisted) or fallback to current agent prop (live)
@@ -96,7 +91,7 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
 
     // Show agent name prefix for non-ally agents
     const showAgentPrefix = messageAgentName && messageAgentName !== 'ally';
-    const agentPrefix = showAgentPrefix ? `${formatAgentName(messageAgentName)} > ` : '';
+    const agentPrefix = showAgentPrefix ? `${formatAgentName(messageAgentName)}: ` : '';
 
     return (
       <Box flexDirection="column">
@@ -104,18 +99,18 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
           <Box width={contentWidth}>
             <Text dimColor italic wrap="wrap">
               {marks.line(showThinking
-                ? `∴ ${thinking}`
-                : `∴ Thought for ${formatDuration(message.thinkingEndTime! - message.thinkingStartTime!)}`)}
+                ? `${GLYPHS.thought} ${thinking}`
+                : `${GLYPHS.thought} Thought for ${formatDuration(message.thinkingEndTime! - message.thinkingStartTime!)}`)}
             </Text>
           </Box>
         ) : null}
         {safeContent && (
           isError ? (
-            <Text color={UI_COLORS.ERROR}>
+            <Text {...theme.danger}>
               {marks.line(agentPrefix + safeContent)}
             </Text>
           ) : isCommandResponse ? (
-            <Text color={UI_COLORS.PRIMARY}>
+            <Text>
               {marks.line(agentPrefix + safeContent)}
             </Text>
           ) : (
@@ -132,33 +127,31 @@ const MessageDisplayComponent: React.FC<MessageDisplayProps> = ({ message, confi
     );
   }
 
-  // System messages - dim gray
   if (role === 'system') {
     return (
       <Box>
-        <Text dimColor color={UI_COLORS.TEXT_DIM}>
+        <Text dimColor>
           {marks.line(content)}
         </Text>
       </Box>
     );
   }
 
-  // Tool response messages - cyan with indentation
   if (role === 'tool') {
     // Format tool name if provided
     const toolName = name ? `[${name}]` : '[Tool]';
 
     // Truncate long content for display
     const displayContent = content.length > TEXT_LIMITS.CONTENT_PREVIEW_MAX
-      ? `${content.slice(0, TEXT_LIMITS.CONTENT_PREVIEW_MAX - 3)}...`
+      ? `${content.slice(0, TEXT_LIMITS.CONTENT_PREVIEW_MAX - 1)}…`
       : content;
 
     return (
       <Box flexDirection="column" paddingLeft={2}>
-        <Text color={UI_COLORS.TEXT_DIM} dimColor>
+        <Text dimColor>
           {toolName}
         </Text>
-        <Text color="white" dimColor>
+        <Text dimColor>
           {displayContent}
         </Text>
       </Box>

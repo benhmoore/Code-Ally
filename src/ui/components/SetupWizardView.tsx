@@ -11,8 +11,9 @@ import { MODEL_PROVIDERS } from '@config/providers.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { TextInput } from './TextInput.js';
-import { UI_COLORS } from '../constants/colors.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
+import { hint, KeyHints } from '../keys/KeyHints.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useKeys } from '../keys/KeyRouter.js';
@@ -74,6 +75,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
   const persistedDraft = useRef<string | undefined>(undefined);
   const completed = useRef(false);
   const activated = useRef(false);
+  const theme = useTheme();
   const terminalRows = useTerminalRows();
   const contentWidth = Math.max(8, useContentWidth() - 4);
   const connectionProvider = useRef(initial.provider ?? 'ollama');
@@ -331,14 +333,13 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
     step === 'saving'
       ? []
       : step === 'complete'
-        ? [{ key: 'enter', label: 'start' }]
+        ? [hint('surface', 'select', 'start')]
         : step === 'discovering' || step === 'checking'
-          ? [
-              { key: 'esc', label: 'stop check' },
-            ]
+          ? [hint('surface', 'back', 'stop check')]
           : [
-              { key: 'enter', label: step === 'review' ? (error ? 'retry save' : 'save') : 'continue' },
-              { key: 'esc', label: step === 'provider' ? 'close' : 'back' },
+              hint('surface', 'select', step === 'review' ? (error ? 'retry save' : 'save') : 'continue'),
+              ...(textStep || step === 'review' ? [] : [hint('surface', ['up', 'down'])]),
+              hint('surface', 'back', step === 'provider' ? 'close' : 'back'),
             ];
   return (
     <InteractiveSurface
@@ -346,7 +347,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
       title="Setup"
       meta={titles[step]}
       footer={
-        step === 'saving' ? <Text dimColor>Saving your configuration</Text> : <KeyboardHintFooter hints={hints} />
+        step === 'saving' ? <Text dimColor>Saving your configuration</Text> : <KeyHints hints={hints}/>
       }
     >
       {step === 'provider' && (
@@ -360,7 +361,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
         </>
       )}
       {error && (
-        <Text color={UI_COLORS.ERROR} wrap="truncate-end">
+        <Text {...theme.danger} wrap="truncate-end">
           {error}
         </Text>
       )}
@@ -385,7 +386,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
             cursorPosition={cursor}
             onCursorChange={setCursor}
             onSubmit={submitText}
-            mask={step === 'credentials' ? '*' : undefined}
+            mask={step === 'credentials' ? GLYPHS.bullet : undefined}
             multiline={false}
             maxVisibleRows={1}
           />
@@ -408,7 +409,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
           <SelectionIndicator isSelected={modelIndex === models.length}>Enter another model name</SelectionIndicator>
           {models.length > modelRows && (
             <Text dimColor>
-              {Math.min(modelIndex + 1, models.length)} / {models.length} models · ↑↓ to browse
+              {Math.min(modelIndex + 1, models.length)} of {models.length} models
             </Text>
           )}
         </>
@@ -470,7 +471,7 @@ export const SetupWizardView: React.FC<Props> = ({ onComplete, onSkip }) => {
       )}
       {step === 'complete' && (
         <>
-          <Text color={UI_COLORS.PRIMARY}>Settings saved.</Text>
+          <Text>{GLYPHS.done} Settings saved</Text>
           <Text dimColor>
             Change settings with /config. Add search with /config set search_provider=… and connect tools with /mcp add.
           </Text>

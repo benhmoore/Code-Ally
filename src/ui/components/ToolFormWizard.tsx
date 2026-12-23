@@ -12,13 +12,13 @@
 import React, { useState, useEffect } from 'react';
 import { Box, Text } from 'ink';
 import { FormRequest, FormField, FormValue, FormValues } from '../../types/index.js';
-import { ChickAnimation } from './ChickAnimation.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
-import { KeyboardHintFooter } from './KeyboardHintFooter.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { TextInput } from './TextInput.js';
-import { useContentWidth } from '../hooks/useContentWidth.js';
-import { UI_COLORS } from '../constants/colors.js';
+import { hint, KeyHints } from '../keys/KeyHints.js';
+import { plural } from '../theme/format.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTheme } from '../theme/ThemeProvider.js';
 import { useKeyGuard, useKeys } from '../keys/KeyRouter.js';
 
 interface ToolFormWizardProps {
@@ -50,7 +50,7 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
     setError(field, null);
   };
   const { schema } = request;
-  const compactFooter = useContentWidth() < 60;
+  const theme = useTheme();
   const fields = schema.fields;
   const currentField = fields[fieldIndex];
 
@@ -165,10 +165,10 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
     if (field.type === 'string' || field.type === 'textarea') {
       const strValue = String(value);
       if (field.validation?.minLength !== undefined && strValue.length < field.validation.minLength) {
-        return `Must be at least ${field.validation.minLength} characters`;
+        return `Must be at least ${plural(field.validation.minLength, 'character')}`;
       }
       if (field.validation?.maxLength !== undefined && strValue.length > field.validation.maxLength) {
-        return `Must be at most ${field.validation.maxLength} characters`;
+        return `Must be at most ${plural(field.validation.maxLength, 'character')}`;
       }
       if (field.validation?.pattern) {
         try {
@@ -332,7 +332,6 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
 
     return (
       <Box marginBottom={1} flexDirection="row" flexWrap="wrap">
-        <Text color={tabBarFocused ? UI_COLORS.PRIMARY : undefined} dimColor={!tabBarFocused}>← </Text>
         {fields.map((field, index) => {
           const isActive = index === fieldIndex;
           const hasValue = fieldHasValue(field);
@@ -342,19 +341,16 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
           return (
             <Box key={field.name} marginRight={1}>
               <Text
-                color={isActive ? UI_COLORS.PRIMARY : undefined}
+                {...(isActive && theme.focus)}
                 inverse={isActive && tabBarFocused}
-                bold={isActive && !tabBarFocused}
                 dimColor={!isActive && !hasValue}
               >
-                {/* Label fields show bullet instead of checkbox */}
-                {' '}{isLabel ? '•' : (hasValue ? '✓' : '□')} {field.label || field.name}{' '}
+                {' '}{isLabel ? GLYPHS.bullet : hasValue ? GLYPHS.done : GLYPHS.waiting} {field.label || field.name}{' '}
               </Text>
               {!isLast && <Text dimColor> </Text>}
             </Box>
           );
         })}
-        <Text color={tabBarFocused ? UI_COLORS.PRIMARY : undefined} dimColor={!tabBarFocused}>→</Text>
       </Box>
     );
   };
@@ -364,7 +360,7 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
     if (!currentField) {
       return (
         <Box>
-          <Text color="red">Invalid form configuration</Text>
+          <Text {...theme.danger}>This form has no fields</Text>
         </Box>
       );
     }
@@ -385,9 +381,6 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
             <Box marginBottom={1}>
               <Text>{currentField.description || currentField.default || ''}</Text>
             </Box>
-            <Box marginTop={1}>
-              <Text dimColor italic>Press Enter to continue</Text>
-            </Box>
           </>
         ) : currentField.type === 'choice' ? (
           /* Choice field: show description as question */
@@ -402,7 +395,7 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
             {(fields.length !== 1 || (currentField.label || currentField.name) !== schema.title) && (
               <Box marginBottom={1}>
                 <Text bold>{currentField.label || currentField.name}</Text>
-                {currentField.required && <Text color="red"> *</Text>}
+                {currentField.required && <Text dimColor> · required</Text>}
               </Box>
             )}
             {currentField.description && (
@@ -416,7 +409,7 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
         {/* Field error (not shown for label fields) */}
         {fieldError && currentField.type !== 'label' && (
           <Box marginBottom={1}>
-            <Text color="red">{fieldError}</Text>
+            <Text {...theme.danger}>{fieldError}</Text>
           </Box>
         )}
 
@@ -443,38 +436,20 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
                   <Box>
                     {/* Inline TextInput for "Other" when cursor is on it */}
                     {isOtherOption && isCursor ? (
-                      <>
-                        <Text color={UI_COLORS.PRIMARY}>{'\u203A'} </Text>
-                        <TextInput
-                          value={otherInputBuffer}
-                          onValueChange={setOtherInputBuffer}
-                          cursorPosition={otherInputCursor}
-                          onCursorChange={setOtherInputCursor}
-                          onSubmit={submitChoice}
-                          bordered={false}
-                          placeholder="Type something..."
-                        />
-                      </>
-                    ) : isOtherOption && otherInputBuffer ? (
-                      /* Show typed value when not focused */
-                      isMultiSelect ? (
-                        <Text dimColor>  [{'\u2713'}] {index + 1}. {otherInputBuffer}</Text>
-                      ) : (
-                        <SelectionIndicator isSelected={false}>
-                          {index + 1}. {otherInputBuffer}
-                        </SelectionIndicator>
-                      )
-                    ) : isMultiSelect ? (
-                      /* Multi-select: show checkbox */
-                      <Box>
-                        <Text color={isCursor ? UI_COLORS.PRIMARY : undefined}>
-                          {isCursor ? '\u203A' : ' '} {isChecked ? '[\u2713]' : '[ ]'} {choice.label}
-                        </Text>
-                      </Box>
+                      <TextInput
+                        value={otherInputBuffer}
+                        onValueChange={setOtherInputBuffer}
+                        cursorPosition={otherInputCursor}
+                        onCursorChange={setOtherInputCursor}
+                        onSubmit={submitChoice}
+                        showPrompt
+                        tone={theme.focus}
+                        placeholder="Type your own answer…"
+                      />
                     ) : (
-                      /* Single select: use standard indicator */
                       <SelectionIndicator isSelected={isCursor}>
-                        {choice.label}
+                        {isMultiSelect && `${isChecked ? GLYPHS.todoDone : GLYPHS.todo} `}
+                        {isOtherOption && otherInputBuffer ? otherInputBuffer : choice.label}
                       </SelectionIndicator>
                     )}
                   </Box>
@@ -496,7 +471,7 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
               onCursorChange={setInputCursor}
               onSubmit={handleFieldSubmit}
               multiline={currentField.type === 'textarea'}
-              mask={currentField.secret ? '*' : undefined}
+              mask={currentField.secret ? GLYPHS.bullet : undefined}
               placeholder={currentField.default !== undefined ? String(currentField.default) : ''}
             />
           </Box>
@@ -508,27 +483,27 @@ export const ToolFormWizard: React.FC<ToolFormWizardProps> = ({
   const multiSelect = currentField?.type === 'choice' && currentField.multiSelect;
   const listed = currentField?.type === 'boolean' || currentField?.type === 'choice';
   const hints = [
-    ...(multiSelect ? [{ key: 'space', label: 'toggle' }] : listed && !compactFooter ? [{ key: '↑↓', label: 'move' }] : []),
-    { key: 'enter', label: listed ? multiSelect ? 'confirm' : 'select' : 'continue' },
-    ...(fields.length > 1 ? [{ key: 'tab', label: 'next field' }] : queueLength > 1 ? [{ key: 'tab', label: compactFooter ? 'next' : 'next request' }] : []),
-    { key: 'esc', label: 'cancel' },
+    hint('request', 'select', listed && !tabBarFocused ? multiSelect ? 'confirm' : 'select' : 'continue'),
+    ...(multiSelect ? [hint('request', 'toggle')] : []),
+    ...(tabBarFocused ? [hint('request', ['left', 'right'], 'move')]
+      : fields.length > 1 ? [hint('request', 'next', 'next field')]
+        : queueLength > 1 ? [hint('request', 'next', 'next request')] : []),
+    ...(listed && !tabBarFocused ? [hint('request', ['up', 'down'])] : []),
+    hint('request', 'cancel'),
   ];
-  const queueIndicator = queueLength > 1 ? ` (${queueLength} pending)` : '';
 
   return (
-    <InteractiveSurface scrollable footer={<KeyboardHintFooter hints={hints} dimmed={!armed}/>}>
+    <InteractiveSurface scrollable footer={<KeyHints hints={hints} dimmed={!armed}/>}>
         <Box width="100%" flexDirection="column">
           {/* Tab bar for multi-field forms */}
           {renderTabBar()}
 
           {/* Header (only show if single field or has explicit title) */}
           {(fields.length === 1 || schema.title !== 'Questions') && (
-            <Box marginBottom={1} flexDirection="row" gap={1}>
-              <Text bold>
-                <ChickAnimation />
-              </Text>
-              <Text color={UI_COLORS.TEXT_DEFAULT} bold>
-                {schema.title}{queueIndicator}
+            <Box marginBottom={1}>
+              <Text wrap="truncate-end">
+                <Text bold>{schema.title}</Text>
+                {queueLength > 1 && <Text dimColor> · {queueLength} pending</Text>}
               </Text>
             </Box>
           )}

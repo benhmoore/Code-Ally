@@ -11,6 +11,7 @@ import { realpath, access, stat } from 'fs/promises';
 import { constants } from 'fs';
 import { homedir } from 'os';
 import { formatError } from '../utils/errorUtils.js';
+import { homePath } from '../ui/theme/format.js';
 
 export interface DirectoryResult {
   success: boolean;
@@ -127,7 +128,7 @@ export class AdditionalDirectoriesManager {
       // Add the directory
       this.additionalDirectories.add(absolutePath);
 
-      const displayPath = this.getDisplayPath(absolutePath);
+      const displayPath = homePath(absolutePath);
       return {
         success: true,
         message: `Added directory: ${displayPath}`,
@@ -176,7 +177,7 @@ export class AdditionalDirectoriesManager {
       // Check exact match first
       if (this.additionalDirectories.has(absolutePath)) {
         this.additionalDirectories.delete(absolutePath);
-        const displayPath = this.getDisplayPath(absolutePath);
+        const displayPath = homePath(absolutePath);
         return {
           success: true,
           message: `Removed directory: ${displayPath}`,
@@ -189,7 +190,7 @@ export class AdditionalDirectoriesManager {
       for (const dir of this.additionalDirectories) {
         if (dir === absolutePath) {
           this.additionalDirectories.delete(dir);
-          const displayPath = this.getDisplayPath(dir);
+          const displayPath = homePath(dir);
           return {
             success: true,
             message: `Removed directory: ${displayPath}`,
@@ -198,7 +199,7 @@ export class AdditionalDirectoriesManager {
         }
       }
 
-      const displayPath = this.getDisplayPath(absolutePath);
+      const displayPath = homePath(absolutePath);
       return createDirectoryError(
         `Directory not found in additional directories: ${displayPath}`,
         absolutePath
@@ -263,25 +264,6 @@ export class AdditionalDirectoriesManager {
    * @returns Array of display-friendly paths
    */
   getDisplayPaths(): string[] {
-    return Array.from(this.additionalDirectories).map(path =>
-      this.getDisplayPath(path)
-    );
-  }
-
-  /**
-   * Convert an absolute path to a display-friendly version
-   *
-   * @param absolutePath - Absolute path to convert
-   * @returns Display-friendly path with ~ for home directory
-   */
-  private getDisplayPath(absolutePath: string): string {
-    const home = homedir();
-    if (absolutePath === home) {
-      return '~';
-    }
-    if (absolutePath.startsWith(home + sep)) {
-      return '~' + absolutePath.slice(home.length);
-    }
-    return absolutePath;
+    return Array.from(this.additionalDirectories, path => homePath(path));
   }
 }

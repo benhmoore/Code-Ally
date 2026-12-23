@@ -156,8 +156,6 @@ export class ToolOrchestrator {
       shouldCollapse: boolean;
       hideOutput: boolean;
       alwaysShowFullOutput: boolean;
-      displayColor?: string;
-      displayIcon?: string;
       hideToolName?: boolean;
     }
   >();
@@ -219,8 +217,6 @@ export class ToolOrchestrator {
     shouldCollapse: boolean;
     hideOutput: boolean;
     alwaysShowFullOutput: boolean;
-    displayColor?: string;
-    displayIcon?: string;
     hideToolName?: boolean;
   } {
     let props = this.toolPropsCache.get(toolName);
@@ -230,8 +226,6 @@ export class ToolOrchestrator {
         shouldCollapse: (tool as any)?.shouldCollapse || false,
         hideOutput: (tool as any)?.hideOutput || false,
         alwaysShowFullOutput: (tool as any)?.alwaysShowFullOutput || false,
-        displayColor: (tool as any)?.displayColor,
-        displayIcon: (tool as any)?.displayIcon,
         hideToolName: (tool as any)?.hideToolName || false,
       };
       this.toolPropsCache.set(toolName, props);
@@ -437,8 +431,6 @@ export class ToolOrchestrator {
           hideOutput,
           alwaysShowFullOutput,
           isLinkedPlugin: tool?.isLinkedPlugin || false,
-          displayColor: this.getToolDisplayProps(toolCall.function.name).displayColor,
-          displayIcon: this.getToolDisplayProps(toolCall.function.name).displayIcon,
           hideToolName: this.getToolDisplayProps(toolCall.function.name).hideToolName,
         },
       });
@@ -930,8 +922,6 @@ export class ToolOrchestrator {
           hideOutput, // Never show output for mutations already represented by a diff
           alwaysShowFullOutput, // Always show full output without truncation
           isLinkedPlugin: tool?.isLinkedPlugin || false,
-          displayColor: tool?.displayColor,
-          displayIcon: tool?.displayIcon,
           hideToolName: tool?.hideToolName || false,
         },
       });
@@ -1045,7 +1035,7 @@ export class ToolOrchestrator {
           args = { ...args, ...formData };
         } catch (error) {
           if (error instanceof FormCancelledError) {
-            const cancelledResult = createStructuredError('Form cancelled by user', 'form_cancelled', toolName, args);
+            const cancelledResult = createStructuredError('Form canceled by user', 'form_cancelled', toolName, args);
             this.emitEvent({
               id,
               type: ActivityEventType.TOOL_CALL_END,

@@ -1,4 +1,4 @@
-import { DIFF_LAYOUT_VALUES, MOUSE_SUPPORT_VALUES, type Config } from '../types/index.js';
+import { DIFF_LAYOUT_VALUES, MOUSE_SUPPORT_VALUES, THEME_VALUES, type Config } from '../types/index.js';
 import { MODEL_PROVIDERS } from './providers.js';
 import { CONTEXT_SIZES, REASONING_EFFORT_API_VALUES } from './constants.js';
 import { PERMISSION_MODES } from '../security/PermissionMode.js';
@@ -28,7 +28,7 @@ export const CONFIG_CHOICES: Partial<Record<keyof Config, readonly string[]>> = 
   reasoning_effort: REASONING_EFFORT_API_VALUES,
   reviewer_effort: ['inherit', ...REASONING_EFFORT_API_VALUES],
   search_provider: ['none', 'brave', 'serper'],
-  theme: ['default', 'dark', 'light', 'minimal'],
+  theme: THEME_VALUES,
   diff_display_theme: ['auto', 'dark', 'light', 'minimal'],
   diff_display_layout: DIFF_LAYOUT_VALUES,
   mouse_support: MOUSE_SUPPORT_VALUES,
@@ -165,7 +165,7 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   refresh_model_prices: 'Download public list prices daily for the session cost; only while an Anthropic or OpenAI Responses connection is enabled',
 
   // UI Preferences
-  theme: 'UI theme name',
+  theme: 'Terminal background: auto asks the terminal; dark or light says which colors to use',
   show_thinking_in_chat: 'Show model thinking in chat',
   show_system_prompt_in_chat: 'Show system prompts in chat',
   show_full_tool_output: 'Show full tool output without truncation',
@@ -196,9 +196,9 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   diff_display_context_lines: 'Diff context lines',
   diff_display_theme: 'Diff theme',
   diff_display_layout: 'Diff layout: auto, unified or side-by-side',
-  diff_display_color_removed: 'Removed line color',
-  diff_display_color_added: 'Added line color',
-  diff_display_color_modified: 'Modified line color',
+  diff_display_color_removed: 'Removed line color, or auto to follow the theme',
+  diff_display_color_added: 'Added line color, or auto to follow the theme',
+  diff_display_color_modified: 'Color of the line above each change, or auto to follow the theme',
 
   // Tool Result Truncation
   tool_result_max_context_percent: 'Max context % per tool result',

@@ -11,6 +11,7 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatDuration } from '../ui/utils/timeUtils.js';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 export class KillShellTool extends BaseTool {
   readonly name = 'kill-shell';
@@ -125,12 +126,10 @@ export class KillShellTool extends BaseTool {
 
     // The model keeps the shell id (to correlate with its earlier launch); the
     // user sees the command that was running instead of the internal id.
-    const commandLabel = processInfo.command.length > 40
-      ? processInfo.command.substring(0, 40) + '...'
-      : processInfo.command;
+    const commandLabel = truncateAnsiToWidth(processInfo.command, 40);
     return this.formatSuccessResponse({
       content: `Killed background shell ${shellId} (${signal})`,
-      display_content: `Killed background shell: ${commandLabel} (${signal})`,
+      display_content: `Stopped background command ${commandLabel} (${signal})`,
       shell_id: shellId,
       pid: processInfo.pid,
       command: processInfo.command,

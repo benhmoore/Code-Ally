@@ -74,5 +74,24 @@ export default [
       ],
     },
   },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/ui/theme/**', 'src/utils/terminal*.ts', '**/__tests__/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: ['JSXAttribute[name.name=', 'Property[key.name=']
+            .map(owner => owner + '/^(color|backgroundColor|borderColor)$/] Literal[raw=/^["\']/]').join(', '),
+          message: 'Colors follow the terminal and can be off. Use a role from useTheme() in src/ui/theme.',
+        },
+        {
+          selector: ['Literal[value=', 'TemplateElement[value.cooked=']
+            .map(text => text + '/\\x1b\\[[0-9;]*m/]').join(', '),
+          message: 'Text styles belong to src/ui/theme and src/utils/terminal.ts, which know when colors are off.',
+        },
+      ],
+    },
+  },
   prettier,
 ];

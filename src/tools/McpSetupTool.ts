@@ -15,6 +15,7 @@ import { deriveServerName, isSecureOrLoopback, parseServerObject } from '../mcp/
 import { addAndConnectServer } from '../mcp/serverActions.js';
 import { formatError } from '../utils/errorUtils.js';
 import { InteractionUnavailableError } from '../services/RunPolicyManager.js';
+import { plural } from '../ui/theme/format.js';
 
 const MAX_LISTED_TOOLS = 40;
 const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
@@ -173,9 +174,9 @@ export class McpSetupTool extends BaseTool {
       const listed = tools.slice(0, MAX_LISTED_TOOLS);
       const omitted = tools.length - listed.length;
       return this.formatSuccessResponse({
-        display_content: `Connected '${name}' · ${tools.length} tool${tools.length === 1 ? '' : 's'}`,
+        display_content: `Connected '${name}' · ${plural(tools.length, 'tool')}`,
         content: [
-          `Connected '${name}' and saved it to the user's profile. ${tools.length} tool(s) are available from the next step:`,
+          `Connected '${name}' and saved it to the user's profile. ${plural(tools.length, 'tool')} available from the next step:`,
           ...listed.map(tool => `- ${tool}`),
           ...(omitted > 0 ? [`- ...and ${omitted} more`] : []),
           'If a tool definition is not loaded, load it with tool-search. Tool calls ask for confirmation.',
@@ -186,7 +187,7 @@ export class McpSetupTool extends BaseTool {
       });
     } catch (error) {
       if (error instanceof FormCancelledError) {
-        return this.formatErrorResponse('The user cancelled setup. Nothing was saved.', 'form_cancelled');
+        return this.formatErrorResponse('The user canceled setup. Nothing was saved.', 'form_cancelled');
       }
       if (error instanceof InteractionUnavailableError) {
         return this.formatErrorResponse(

@@ -335,7 +335,7 @@ describe('MCP setup', () => {
     expect((await forged!).status).toBe(404);
     expect(server.tokenRequests).toEqual([]);
     await runServerAction(registry, 'stop', 'demo');
-    expect((await pending).error).toContain('cancelled');
+    expect((await pending).error).toContain('canceled');
     expect(manager.getConfiguredServers()).toEqual([]);
   });
 

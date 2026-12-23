@@ -22,6 +22,7 @@ import * as fs from 'fs/promises';
 import { createReadStream } from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
+import { plural } from '../ui/theme/format.js';
 
 export class ReadTool extends BaseTool {
   readonly name = 'read';
@@ -384,7 +385,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     if (omitted > 0 || offset !== 0 || (limit > 0 && endLine < totalLines)) {
       header += `\n[Showing lines ${startLine + 1}-${Math.min(endLine, totalLines)} of ${totalLines} total lines]`;
     } else {
-      header += `\n[${totalLines} line${totalLines !== 1 ? 's' : ''}]`;
+      header += `\n[${plural(totalLines, 'line')}]`;
     }
     if (omitted > 0) {
       header += `\n[Stopped at this call's output allowance with ${omitted} requested lines left. Grep for what you need, or continue with offset=${endLine + 1}${limit > 0 ? `, limit=${omitted}` : ''}]`;
@@ -695,7 +696,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
         const lastPageStart = Math.max(1, totalLines - (limit || 50));
         return {
           content: `=== ${absolutePath} ===\n` +
-            `[Cannot read from offset ${offset}: file only has ${totalLines} line${totalLines !== 1 ? 's' : ''}. ` +
+            `[Cannot read from offset ${offset}: file only has ${plural(totalLines, 'line')}. ` +
             `Try reading from the beginning (offset=1)` +
             (limit ? `, or offset=${lastPageStart} to read the last ${Math.min(limit, totalLines)} lines.` : '.') +
             `]`,
@@ -739,18 +740,8 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       return null;
     }
 
-    const parts = filePath.split('/');
-    const filename = parts[parts.length - 1] || filePath;
-
-    // Build line count info
-    let lineCountInfo = '';
-    if (result?.total_lines !== undefined) {
-      // Use actual line count from result
-      const count = result.total_lines;
-      lineCountInfo = ` - ${count} line${count !== 1 ? 's' : ''}`;
-    }
-
-    const filenameText = `(${filename}${lineCountInfo})`;
+    const filename = path.basename(filePath) || filePath;
+    const filenameText = `(${filename}${result?.total_lines === undefined ? '' : ` · ${plural(result.total_lines, 'line')}`})`;
 
     // If description exists, show it first
     if (description) {

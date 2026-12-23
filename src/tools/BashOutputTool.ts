@@ -10,6 +10,7 @@ import { ToolResult, FunctionDefinition } from '../types/index.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
 import { formatError } from '../utils/errorUtils.js';
+import { truncateAnsiToWidth } from '../utils/terminalText.js';
 
 export class BashOutputTool extends BaseTool {
   readonly name = 'bash-output';
@@ -152,12 +153,12 @@ export class BashOutputTool extends BaseTool {
     const processManager = ServiceRegistry.getInstance().get('bash_process_manager');
     const command = processManager?.getProcess(shellId)?.command;
     if (command) {
-      label = command.length > 40 ? command.substring(0, 40) + '...' : command;
+      label = truncateAnsiToWidth(command, 40);
     } else {
       label = shellId.startsWith('shell-') ? shellId.substring(6, 14) : shellId;
     }
 
-    return filter ? `${label} - filter: ${filter}` : label;
+    return filter ? `${label} · filter ${filter}` : label;
   }
 
   /**

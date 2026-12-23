@@ -8,7 +8,15 @@ import { useTranscriptSelection } from '../hooks/useTranscriptSelection.js';
 import { useKeyObserver, useKeys } from '../keys/KeyRouter.js';
 import { resolveAction } from '../keys/keymap.js';
 import type { Span } from '../utils/textSelection.js';
+import { inverseText } from '@utils/terminal.js';
 import { stripAnsi } from '@utils/terminalText.js';
+import { hint, KeyHints } from '../keys/KeyHints.js';
+import { useTheme } from '../theme/ThemeProvider.js';
+
+const NEW_ACTIVITY = 'New activity below';
+const HINT_GAP = 2;
+const BROWSING_HINTS = [hint('transcript', ['pageUp', 'pageDown']), hint('browsing', 'latest')];
+const FIND_HINTS = [hint('search', 'next'), hint('search', 'close')];
 
 interface Anchor {
   key: string;
@@ -53,6 +61,7 @@ export function TranscriptViewport<T extends { key: string }>({
   entries, width, renderItem, searchableText, children,
 }: Props<T>) {
   const layout = useBottomLayout();
+  const theme = useTheme();
   const rows = useTerminalRows();
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   // Selecting text holds the latest output still, without the row that browsing uses for its hint.
@@ -334,23 +343,28 @@ export function TranscriptViewport<T extends { key: string }>({
       </Box>
     </FollowingLatest.Provider>
     {query !== null ? (
-      <Text wrap="truncate-end" color="cyan">
-        Find {query}▏ · {matches.length ? (match % matches.length) + 1 : 0}/{matches.length} · Enter next · Esc close
-      </Text>
-    ) : browsing && !held && <Text dimColor wrap="truncate-end">
-      {hasNewer && <Text color="cyan">New activity below · </Text>}PgUp/PgDn · Esc latest
-    </Text>}
+      <Box columnGap={HINT_GAP} width={width}>
+        <Box flexShrink={1}>
+          <Text wrap="truncate-start">Find {query}<Text {...theme.cursor}> </Text></Text>
+        </Box>
+        <Box flexShrink={0}><Text dimColor>{matches.length ? (match % matches.length) + 1 : 0}/{matches.length}</Text></Box>
+        <Box flexShrink={0}><KeyHints inline dimmed hints={FIND_HINTS} width={Math.floor(width / 2)}/></Box>
+      </Box>
+    ) : browsing && !held && <Box columnGap={HINT_GAP} width={width}>
+      {hasNewer && <Box flexShrink={1}><Text {...theme.info} wrap="truncate-end">{NEW_ACTIVITY}</Text></Box>}
+      <KeyHints inline dimmed hints={BROWSING_HINTS} width={width - (hasNewer ? NEW_ACTIVITY.length + HINT_GAP : 0)}/>
+    </Box>}
   </Box>;
 }
 
 /** Far enough above the viewport that no entry reaches it. */
 const OFF_SCREEN = -100_000;
 
-/** Selected text drawn over the entry it belongs to. Inverse is written directly because it has to show without color too. */
+/** Selected text drawn over the entry it belongs to. */
 function Highlight({ span }: { span: Span }) {
   const text = span.text.replaceAll('\t', ' ');
   return <Box position="absolute" top={span.row} left={span.column} width={stringWidth(text)} flexShrink={0}>
-    <Text>{`\x1b[7m${text}\x1b[27m`}</Text>
+    <Text>{inverseText(text)}</Text>
   </Box>;
 }
 

@@ -274,7 +274,7 @@ export class MCPServerManager implements IService {
       // Clean up partial connection
       await this.cleanupServer(name);
 
-      if (signal.aborted) throw new MCPError('CONNECTION_FAILED', `Connection to '${name}' was cancelled`, name);
+      if (signal.aborted) throw new MCPError('CONNECTION_FAILED', `Connection to '${name}' was canceled`, name);
       if (error instanceof MCPError) throw error;
       throw new MCPError('CONNECTION_FAILED', `Failed to connect to '${name}': ${message}`, name);
     } finally {
@@ -372,7 +372,7 @@ export class MCPServerManager implements IService {
       return await Promise.race([
         operation,
         new Promise<never>((_, reject) => {
-          onAbort = () => reject(new MCPError('CONNECTION_FAILED', `Connection to '${name}' was cancelled`, name));
+          onAbort = () => reject(new MCPError('CONNECTION_FAILED', `Connection to '${name}' was canceled`, name));
           if (signal.aborted) onAbort();
           signal.addEventListener('abort', onAbort, { once: true });
           timer = setTimeout(

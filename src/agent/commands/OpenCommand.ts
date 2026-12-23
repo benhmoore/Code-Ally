@@ -14,6 +14,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { CommandResult } from '../CommandHandler.js';
 import { CommandRegistry } from './CommandRegistry.js';
 import type { CommandMetadata } from './types.js';
+import { displayPath } from '@ui/theme/format.js';
 
 export class OpenCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -63,14 +64,13 @@ export class OpenCommand extends Command {
 
     // Validate: URLs pass through, files must exist
     if (!this.isUrl(resolvedTarget) && !existsSync(resolvedTarget)) {
-      return this.createError(`File not found: ${resolvedTarget}`);
+      return this.createError(`File not found: ${displayPath(resolvedTarget)}`);
     }
 
     // Launch in system application
     try {
       await openExternal(resolvedTarget);
-      const displayPath = this.formatDisplayPath(resolvedTarget);
-      return this.createConfirmation(`Opened: ${displayPath}`);
+      return this.createConfirmation(`Opened ${this.isUrl(resolvedTarget) ? resolvedTarget : displayPath(resolvedTarget)}`);
     } catch (error) {
       return this.createError(
         `Failed to open: ${error instanceof Error ? error.message : String(error)}`
@@ -93,19 +93,5 @@ export class OpenCommand extends Command {
    */
   private isUrl(target: string): boolean {
     return target.startsWith('http://') || target.startsWith('https://');
-  }
-
-  /**
-   * Format path for display (use relative if within cwd)
-   */
-  private formatDisplayPath(target: string): string {
-    if (this.isUrl(target)) {
-      return target;
-    }
-    const cwd = process.cwd();
-    if (target.startsWith(cwd + path.sep)) {
-      return path.relative(cwd, target);
-    }
-    return target;
   }
 }

@@ -127,7 +127,7 @@ export class PermissionPolicyService {
       return result;
     };
     const stale = () => generation !== this.generation || this.closed || input.signal?.aborted;
-    if (stale()) return finish('ask', 'Permission review was cancelled.');
+    if (stale()) return finish('ask', 'Permission review was canceled.');
     const mode = this.snapshot.requestedMode;
     const shell = input.toolName === 'bash' && input.reviewShell === true;
     const shadow = this.shadow;
@@ -171,7 +171,7 @@ export class PermissionPolicyService {
     this.publish({ reviewing: true });
     try {
       const answer = await reviewAction(input.reviewModel, messages, signal, this.reviewerEffort);
-      if (stale()) return finish('ask', 'Automatic review was cancelled.', 'policy', 'unavailable');
+      if (stale()) return finish('ask', 'Automatic review was canceled.', 'policy', 'unavailable');
       if (deadline.aborted)
         return finish('ask', 'Automatic review timed out after ' + API_TIMEOUTS.PERMISSION_REVIEW_TIMEOUT / 1000 + ' seconds.', 'policy', 'unavailable');
       if ('failure' in answer) return finish('ask', answer.failure, 'policy', 'unavailable');

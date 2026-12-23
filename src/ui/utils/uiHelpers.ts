@@ -4,33 +4,11 @@
  * Common UI patterns and utilities for consistent rendering across components.
  */
 
-import { isAgentDelegationTool } from '@config/constants.js';
-import { UI_SYMBOLS } from '@config/uiSymbols.js';
+import { RULE } from '../theme/glyphs.js';
 
 /** Fill the caller's available content width; padding belongs to the layout. */
 export function createDivider(availableWidth: number): string {
-  return UI_SYMBOLS.BORDER.HORIZONTAL.repeat(Math.max(1, Math.floor(availableWidth)));
-}
-
-/**
- * Checks if a tool name represents an agent delegation tool
- *
- * Agent delegation tools (like 'agent', 'sessions') are special
- * tools that delegate work to sub-agents and require different UI treatment,
- * such as nested display and specialized status indicators.
- *
- * @param toolName - The name of the tool to check
- * @returns True if the tool is an agent delegation tool, false otherwise
- *
- * @example
- * ```typescript
- * isAgentDelegation('agent');    // Returns: true
- * isAgentDelegation('sessions');  // Returns: true
- * isAgentDelegation('Read');     // Returns: false
- * ```
- */
-export function isAgentDelegation(toolName: string): boolean {
-  return isAgentDelegationTool(toolName);
+  return RULE.repeat(Math.max(1, Math.floor(availableWidth)));
 }
 
 /**

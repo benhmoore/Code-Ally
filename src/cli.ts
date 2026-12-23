@@ -39,8 +39,11 @@ import { AGENT_CONFIG } from './config/constants.js';
 import { needsSetup } from './cli/validation.js';
 import { ProfileManager } from './services/ProfileManager.js';
 import { setActiveProfile } from './config/paths.js';
-import { initializePrimaryColor } from './ui/constants/colors.js';
-import { MOUSE_TRACKING_DISABLE } from './utils/terminal.js';
+import { createTheme, paint } from './ui/theme/theme.js';
+import { plural } from './ui/theme/format.js';
+import { resolveColorSupport } from './cli/colorSupport.js';
+import { SyntaxHighlighter } from './services/SyntaxHighlighter.js';
+import { BACKGROUND_COLOR_REQUEST, MOUSE_TRACKING_DISABLE, TEXT_STYLE_RESET } from './utils/terminal.js';
 import { TerminalInputStream } from './utils/terminalInput.js';
 import { detectImageSupport } from './utils/terminalGraphics.js';
 import { TerminalImages } from './services/TerminalImages.js';
@@ -56,6 +59,10 @@ import {
   openHeadlessSession,
   resolveStructuredOutputSchema,
 } from './headless/index.js';
+
+const colorSupport = resolveColorSupport(process.env, chalk.level, process.stdout.isTTY === true);
+chalk.level = colorSupport.level;
+SyntaxHighlighter.setColorEnabled(colorSupport.color);
 
 let terminalOutputAvailable = true;
 
@@ -103,9 +110,8 @@ function resetTerminalState(): void {
   writeTerminal(
     '\x1b]8;;\x1b\\'    // Close any open hyperlinks (OSC 8)
     + '\x1b]9;4;0;\x07'    // Clear terminal tab progress bar (OSC 9;4)
-    + '\x1b[0m'            // Reset all text formatting (SGR 0)
+    + TEXT_STYLE_RESET
     + '\x1b[?25h'          // Show cursor
-    + '\x1b[39m\x1b[49m'  // Reset foreground/background colors
     + '\x1b[<u'            // Pop the kitty keyboard mode (kept per screen, so before leaving this one)
     + '\x1b[?1049l'        // Exit alternate screen buffer
     + '\x1b[?2004l'        // Reset bracketed paste mode
@@ -122,9 +128,8 @@ function resetTerminalState(): void {
 function reassertTerminalState(): void {
   if (!process.stdout.isTTY) return;
   writeTerminal(
-    '\x1b[0m'           // Reset all text formatting
+    TEXT_STYLE_RESET
     + '\x1b[?25h'       // Show cursor
-    + '\x1b[39m\x1b[49m' // Reset fg/bg colors
     + '\x1b]8;;\x1b\\'  // Close any open hyperlinks
     + '\x1b[?2004h'     // Keep pastes and dropped files bracketed
     + MOUSE_TRACKING_DISABLE
@@ -732,7 +737,7 @@ async function handleSchedulerCli(args: string[], argv: string[] = process.argv)
       const result = await installer.status();
       const enabled = (await manager.listAll()).filter((task) => task.enabled).length;
       console.log(`Scheduler ${result.installed ? 'installed' : 'not installed'} (${result.platform}): ${result.detail}`);
-      console.log(`${enabled} enabled scheduled task${enabled === 1 ? '' : 's'}`);
+      console.log(plural(enabled, 'enabled scheduled task'));
       return;
     }
 
@@ -792,25 +797,6 @@ async function handleSchedulerCli(args: string[], argv: string[] = process.argv)
 let inkUIStarted = false;
 
 /**
- * Apply color to text using chalk
- * Handles both named colors and hex colors
- *
- * @param text - Text to colorize
- * @param color - Color name (e.g., 'yellow', 'cyan') or hex color (e.g., '#50fa7b')
- * @returns Colored text
- */
-function colorize(text: string, color: string): string {
-  // If it's a hex color (starts with #), use chalk.hex()
-  if (color.startsWith('#')) {
-    return chalk.hex(color)(text);
-  }
-
-  // Otherwise, use named color
-  // chalk supports: yellow, cyan, magenta, etc.
-  return (chalk as any)[color]?.(text) ?? text;
-}
-
-/**
  * Handle --profiles command (show cheatsheet)
  */
 function handleProfilesCheatsheet(): void {
@@ -853,19 +839,13 @@ async function handleProfileList(profileManager: ProfileManager): Promise<void> 
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
 
   for (const profile of profiles) {
-    // Get profile color
-    let profileColor = 'yellow';
-    try {
-      profileColor = await profileManager.getProfileColor(profile.name);
-    } catch (error) {
-      // If we can't get the color, default to yellow
-    }
+    const color = await profileManager.getProfileColor(profile.name);
 
     console.log(`  ${profile.name}`);
     if (profile.description) {
       console.log(`    ${profile.description}`);
     }
-    console.log(`    Color: ${colorize(profileColor, profileColor)}`);
+    console.log(`    Color: ${paint(color, createTheme({ accent: color, color: colorSupport.color }).accent)}`);
     console.log(`    Created: ${formatRelativeTime(new Date(profile.created_at))}`);
     console.log(`    Plugins: ${profile.plugin_count} | Prompts: ${profile.prompt_count}\n`);
   }
@@ -882,13 +862,7 @@ async function handleProfileInfo(profileManager: ProfileManager, profileName: st
     const profile = await profileManager.loadProfile(profileName);
     const stats = await profileManager.getProfileStats(profileName);
 
-    // Get profile color
-    let profileColor = 'yellow';
-    try {
-      profileColor = await profileManager.getProfileColor(profileName);
-    } catch (error) {
-      // If we can't get the color, default to yellow
-    }
+    const color = await profileManager.getProfileColor(profileName);
 
     console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     console.log(`  Profile: ${profile.name}`);
@@ -898,7 +872,7 @@ async function handleProfileInfo(profileManager: ProfileManager, profileName: st
       console.log(`  Description: ${profile.description}`);
     }
 
-    console.log(`  Color: ${colorize(profileColor, profileColor)}`);
+    console.log(`  Color: ${paint(color, createTheme({ accent: color, color: colorSupport.color }).accent)}`);
     console.log(`  Created: ${formatRelativeTime(new Date(profile.created_at))}`);
     console.log(`  Updated: ${formatRelativeTime(new Date(profile.updated_at))}\n`);
 
@@ -1028,16 +1002,7 @@ async function main() {
     // Set active profile in path system (CRITICAL - do this before creating any services)
     setActiveProfile(activeProfile);
 
-    // Initialize profile color (CRITICAL - must happen before any UI components are created)
-    try {
-      const profileColor = await profileManager.getProfileColor(activeProfile);
-      initializePrimaryColor(profileColor);
-      logger.debug(`[CLI] Initialized PRIMARY color to '${profileColor}' for profile '${activeProfile}'`);
-    } catch (error) {
-      // If we can't get the profile color, default to yellow and continue
-      logger.warn(`[CLI] Failed to load profile color for '${activeProfile}', defaulting to yellow:`, error);
-      initializePrimaryColor('yellow');
-    }
+    const accent = await profileManager.getProfileColor(activeProfile);
 
     // Initialize config manager (now uses profile-specific paths)
     const configManager = new ConfigManager();
@@ -1665,6 +1630,8 @@ async function main() {
     const images = new TerminalImages(writeTerminal);
     terminalImages = images;
     if (terminalInput.isTTY && process.stdout.isTTY) {
+      // The Linux console would print the question.
+      if (colorSupport.color && process.env.TERM !== 'linux') writeTerminal(BACKGROUND_COLOR_REQUEST);
       void detectImageSupport(terminalInput, writeTerminal).then(supported => { if (supported) images.enable(); });
     }
 
@@ -1675,6 +1642,8 @@ async function main() {
         agent,
         terminalInput,
         terminalImages: images,
+        accent,
+        color: colorSupport.color,
         resumeSession,
         showSetupWizard: options.init || forceSetup, // Show setup wizard if --init flag or missing critical config
         validateProviderOnStartup: !forceSetup && !options.init,

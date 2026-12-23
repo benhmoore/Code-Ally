@@ -3,7 +3,11 @@ import type { Agent } from '@agent/Agent.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { AppActions } from '../contexts/AppContext.js';
 import { useBackgroundAgents } from './useBackgroundAgents.js';
+import type { Notify } from '../shell/notices.js';
+import { plural } from '../theme/format.js';
 import { frozenConversation } from './useConversationSelector.js';
+
+const NOTHING_TO_BACKGROUND = 'No command is running';
 
 interface FleetNavigationOptions {
   activeAgentId: string;
@@ -13,6 +17,7 @@ interface FleetNavigationOptions {
   selectForegroundConversation: (agent: Agent, id: string) => void;
   returnToPrimaryConversation: () => void;
   actions: Pick<AppActions, 'setActiveAgentId' | 'repaintConversationSurface'>;
+  notify: Notify;
 }
 
 /** Own fleet focus, navigation and the selected conversation's isolated source. */
@@ -25,6 +30,7 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     selectForegroundConversation,
     returnToPrimaryConversation,
     actions,
+    notify,
   } = options;
   const backgroundAgents = useBackgroundAgents();
   const selectedTask = backgroundAgents.find(task => task.id === activeAgentId);
@@ -84,16 +90,15 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     },
     [backgroundAgents, isChildSelected, returnToMain, selectForegroundConversation, actions]
   );
-  const [backgroundStatus, setBackgroundStatus] = useState<string>();
   const handleBackgroundCommand = useCallback(() => {
     if (completedChild || (isChildSelected && foregroundAgentId !== activeAgentId)) {
-      setBackgroundStatus('No running foreground command.');
+      notify(NOTHING_TO_BACKGROUND);
       return;
     }
     const owner = isChildSelected ? foregroundAgent : primaryAgent;
     const count = ServiceRegistry.getInstance().get('bash_process_manager')?.backgroundForeground(owner.getInstanceId()) ?? 0;
-    setBackgroundStatus(count > 0 ? `Backgrounded ${count} command${count === 1 ? '' : 's'}.` : 'No running foreground command.');
-  }, [completedChild, isChildSelected, foregroundAgentId, activeAgentId, foregroundAgent, primaryAgent]);
+    notify(count > 0 ? `Moved ${plural(count, 'command')} to the background` : NOTHING_TO_BACKGROUND);
+  }, [notify, completedChild, isChildSelected, foregroundAgentId, activeAgentId, foregroundAgent, primaryAgent]);
   const handleKillAgent = useCallback(
     (index: number) => {
       const target = index > 0 ? backgroundAgents[index - 1] : undefined;
@@ -117,7 +122,6 @@ export function useFleetNavigation(options: FleetNavigationOptions) {
     conversationControls,
     fleetFocused,
     fleetSelectedIndex,
-    backgroundStatus,
     returnToMain,
     handleEnterFleet,
     handleFleetNavigate,

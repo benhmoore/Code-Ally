@@ -7,6 +7,8 @@ import type { PermissionMode } from '../../security/PermissionMode.js';
 import type { Config } from '@shared/index.js';
 import { nextPermissionMode } from '../utils/permissionPresentation.js';
 import type { AppActions } from '../contexts/AppContext.js';
+import type { Notify } from '../shell/notices.js';
+import { formatError } from '@utils/errorUtils.js';
 
 const noSubscribe = () => () => {};
 
@@ -31,7 +33,7 @@ export function usePermissionSnapshot(requestedMode: PermissionMode): Permission
   return useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
 }
 
-export function usePermissionMode(config: Config, actions: Pick<AppActions, 'updateConfig' | 'addMessage'>) {
+export function usePermissionMode(config: Config, actions: Pick<AppActions, 'updateConfig'>, notify: Notify) {
   const { subscribe, getSnapshot } = usePolicySource(config.permission_mode);
   const getMode = useCallback(() => getSnapshot().effectiveMode, [getSnapshot]);
   const effectiveMode = useSyncExternalStore(subscribe, getMode, getMode);
@@ -43,11 +45,7 @@ export function usePermissionMode(config: Config, actions: Pick<AppActions, 'upd
     const registry = ServiceRegistry.getInstance();
     const manager = registry.get('config_manager');
     if (!manager) {
-      actions.addMessage({
-        role: 'assistant',
-        content: 'Permission mode could not be changed: configuration is unavailable.',
-        metadata: { isError: true },
-      });
+      notify('Permission mode not changed: settings are unavailable', { failed: true });
       return;
     }
     changing.current = true;
@@ -57,16 +55,10 @@ export function usePermissionMode(config: Config, actions: Pick<AppActions, 'upd
         applyRuntimeConfigUpdates(registry, { permission_mode: next });
         actions.updateConfig({ permission_mode: next });
       })
-      .catch(error => {
-        actions.addMessage({
-          role: 'assistant',
-          content: `Permission mode could not be changed: ${String(error)}`,
-          metadata: { isError: true },
-        });
-      })
+      .catch(error => notify(`Permission mode not changed: ${formatError(error)}`, { failed: true }))
       .finally(() => {
         changing.current = false;
       });
-  }, [getSnapshot, actions]);
+  }, [getSnapshot, actions, notify]);
   return { effectiveMode, cycle };
 }

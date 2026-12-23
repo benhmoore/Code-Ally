@@ -133,7 +133,7 @@ it('shows the image destination before pinning and can switch back to native ima
   }
 });
 
-it('asks for reasoning effort only when the model offers levels, with model default first and the current level checked', async () => {
+it('asks for reasoning effort only when the model offers levels, with model default first and the current level marked', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ally-effort-menu-'));
   const manager = new ConfigManager(join(dir, 'config.json'));
   const registry = ServiceRegistry.getInstance();
@@ -158,8 +158,8 @@ it('asks for reasoning effort only when the model offers levels, with model defa
     await vi.waitFor(() => expect(press.frame()).toContain('Model default'));
     const frame = press.frame();
     expect(frame.indexOf('Model default')).toBeLessThan(frame.indexOf('low'));
-    expect(frame).toMatch(/high ✓/);
-    expect(frame).not.toMatch(/medium ✓/);
+    expect(frame).toMatch(/high · current/);
+    expect(frame).not.toMatch(/medium · current/);
     await press(down);
     await press(down);
     await press(enter);

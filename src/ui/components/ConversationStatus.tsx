@@ -1,13 +1,16 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { useTerminalWidth } from '../hooks/useTerminalWidth.js';
+import { visibleLength } from '@utils/terminalText.js';
+import { useInnerWidth } from '../hooks/useInnerWidth.js';
+import { hint, KeyHints } from '../keys/KeyHints.js';
+import { GLYPHS } from '../theme/glyphs.js';
 import type { ConversationViewSnapshot } from '@services/ConversationViewStore.js';
 import { StatusIndicator } from './StatusIndicator.js';
 import { useConversationSelector, selectActivity, shallowEqual, type ConversationSnapshot, type ConversationSource } from '../hooks/useConversationSelector.js';
 
 const selectStatus = (view: ConversationSnapshot) => {
   const { isThinking: isProcessing, ...activity } = selectActivity(view);
-  return { ...activity, isProcessing, activity: view.progress?.message ?? view.confirmation, activeToolCalls: view.activeToolCalls };
+  return { ...activity, isProcessing, activity: view.progress?.message, activeToolCalls: view.activeToolCalls };
 };
 type Props = Omit<React.ComponentProps<typeof StatusIndicator>, keyof ReturnType<typeof selectStatus>> & {
   source: ConversationSource;
@@ -19,23 +22,19 @@ export const ConversationStatus = React.memo(function ConversationStatus({ sourc
   return <StatusIndicator key={ownerId} {...props} {...status}/>;
 });
 
-const selectConfirmation = (view: ConversationViewSnapshot) => view.confirmation;
 const selectFallback = (view: ConversationViewSnapshot) => view.fallback;
 
-export function IdleStatus({ source, agentName, completed, compact }: {
-  source: ConversationSource; agentName?: string; completed?: boolean; compact?: boolean;
-}) {
-  const confirmation = useConversationSelector(source, selectConfirmation);
-  const width = useTerminalWidth();
-  if (compact && !confirmation) return null;
+const IDLE_HINTS = [hint('transcript', 'pageUp', 'history'), hint('composer', 'find'), hint('app', 'details')];
+/** Between the state and the hints. */
+const GAP = 2;
+
+export function IdleStatus({ agentName, completed }: { agentName?: string; completed?: boolean }) {
+  const width = useInnerWidth() - 1;
+  const state = `${completed ? `${GLYPHS.done} Completed` : `${GLYPHS.waiting} Ready`}${agentName ? ` · ${agentName}` : ''}`;
   return (
-    <Box paddingX={1} justifyContent="space-between">
-      {confirmation ? <Text wrap="truncate-end">{confirmation}</Text> : (
-        <>
-          <Text dimColor wrap="truncate-end">○ {completed ? 'Completed' : 'Ready'}{agentName && ' · ' + agentName}</Text>
-          {width >= 55 && <Text dimColor>PgUp history · Ctrl+F find{width >= 78 && ' · Ctrl+O details'}</Text>}
-        </>
-      )}
+    <Box paddingX={1} columnGap={GAP} justifyContent="space-between">
+      <Text dimColor wrap="truncate-end">{state}</Text>
+      <KeyHints inline dimmed hints={IDLE_HINTS} width={width - visibleLength(state) - GAP}/>
     </Box>
   );
 }
