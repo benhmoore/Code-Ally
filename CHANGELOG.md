@@ -275,9 +275,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--permission-mode allow-all` or `manual`, and the setting `permission_mode`.
 - `/focus` and `/defocus`, which limited file access to one folder.
 - Plugins and `/marketplace`. Skills, hooks and MCP servers of your own work as
-  before. To keep what a plugin gave you, copy its skills to `~/.ally/skills`, add its
-  servers with `/mcp add` and put its hooks under `hooks` in `config.json`. Installed
-  plugins stay in `~/.ally/plugins` but are no longer loaded.
+  before. Installed plugins stay in `~/.ally/plugins` but are no longer loaded.
 - Scheduled tasks: `/schedule`, `ally scheduler` and the `scheduled-tasks` tool.
   Let the scheduler of your system run `ally --once` instead. Saved tasks stay
   where they are but no longer run. If you installed the scheduler, its job now
