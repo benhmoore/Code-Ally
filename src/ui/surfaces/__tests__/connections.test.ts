@@ -212,7 +212,7 @@ describe('the models of a single endpoint', () => {
     const at = walk(modelPage({ registry }, 'ally'));
     expect(await at.page()).toMatchObject({ title: 'Primary model', selected: 'model:zeta' });
     expect((await at.rows()).slice(0, 2)).toMatchObject([
-      { id: 'model:alpha', current: false }, { id: 'model:zeta', current: true, meta: '4.0 KB' },
+      { id: 'model:alpha', current: false }, { id: 'model:zeta', current: true, meta: '4 KB' },
     ]);
     await at.choose('model:alpha');
     expect(manager.getConfig().model).toBe('alpha');

@@ -21,16 +21,16 @@ def menus(ally):
 
 def settings(ally):
     ally.send("/config set context_size=8192")
-    ally.see("Context size set to 8192")
+    ally.see("Context size set to 8,192 tokens")
     for change, problem in [("context_size=-1", "must be at least 1"), ("temperature=warm", "✕ Temperature"), ("madeup=1", "✕ No setting")]:
         ally.send(f"/config set {change}")
         ally.see(problem)
     ally.send("/config show context_size")
-    ally.see("Current: 8192")
+    ally.see("Current: 8,192 tokens")
     ally.send("/config reset context_size")
     ally.see("> Cancel")
     ally.press("Down", "Enter")
-    ally.see("32768")
+    ally.see("32,768 tokens")
 
 
 def questions(ally):

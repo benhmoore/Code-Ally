@@ -78,17 +78,9 @@ export class ToolResultManager {
     this.toolManager = toolManager;
 
     // Load configurable limits from config
-    if (configManager) {
-      this.maxContextPercent =
-        (configManager.getValue('tool_result_max_context_percent') as number) ||
-        DEFAULT_CONFIG.tool_result_max_context_percent;
-      this.minTokens =
-        (configManager.getValue('tool_result_min_tokens') as number) ||
-        DEFAULT_CONFIG.tool_result_min_tokens;
-    } else {
-      this.maxContextPercent = DEFAULT_CONFIG.tool_result_max_context_percent;
-      this.minTokens = DEFAULT_CONFIG.tool_result_min_tokens;
-    }
+    const limits = configManager?.getConfig() ?? DEFAULT_CONFIG;
+    this.maxContextPercent = limits.tool_result_max_context_percent;
+    this.minTokens = limits.tool_result_min_tokens;
   }
 
   /**
@@ -146,7 +138,7 @@ export class ToolResultManager {
 
     // Calculate dynamic max tokens based on remaining context
     const remainingTokens = this.getRemainingContextBudget();
-    const dynamicMaxTokens = Math.floor(remainingTokens * this.maxContextPercent);
+    const dynamicMaxTokens = Math.floor(remainingTokens * this.maxContextPercent / 100);
     const contextAwareMaxTokens = Math.max(dynamicMaxTokens, this.minTokens);
     const maxTokens = options.maxTokens === undefined
       ? contextAwareMaxTokens

@@ -93,7 +93,7 @@ export const DEFAULT_CONFIG: Config = {
   // ==========================================
   // TOOL RESULT TRUNCATION (CONTEXT-AWARE)
   // ==========================================
-  tool_result_max_context_percent: 0.2, // Maximum percentage of remaining context per tool result (20%)
+  tool_result_max_context_percent: 20, // Most of the remaining context that one tool result may take
   tool_result_min_tokens: 200, // Minimum tokens allowed even when context is very full
 
   // ==========================================

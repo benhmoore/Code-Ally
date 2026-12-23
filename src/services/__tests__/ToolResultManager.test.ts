@@ -246,7 +246,7 @@ describe('ToolResultManager', () => {
         getResultPath: vi.fn().mockReturnValue('/tmp/a-very-long-persisted-result-path/call-todo.txt'),
       } as unknown as ToolResultPersistence;
       toolResultManager.setPersistence(persistence);
-      toolResultManager.setLimits({ maxContextPercent: 0.01, minTokens: 10 });
+      toolResultManager.setLimits({ maxContextPercent: 1, minTokens: 10 });
       const compactResult = 'Set 3 todos: 2 pending, 1 in progress. ' + 'next '.repeat(20);
 
       const result = await toolResultManager.processToolResult('todo-write', compactResult, 'call-todo');
@@ -264,7 +264,7 @@ describe('ToolResultManager', () => {
       } as unknown as ToolResultPersistence;
 
       toolResultManager.setPersistence(persistence);
-      toolResultManager.setLimits({ maxContextPercent: 0.01, minTokens: 300 });
+      toolResultManager.setLimits({ maxContextPercent: 1, minTokens: 300 });
 
       const result = await toolResultManager.processToolResult(
         'bash',
@@ -299,7 +299,7 @@ describe('ToolResultManager', () => {
       } as unknown as ToolResultPersistence;
 
       toolResultManager.setPersistence(persistence);
-      toolResultManager.setLimits({ maxContextPercent: 0.01, minTokens: 300 });
+      toolResultManager.setLimits({ maxContextPercent: 1, minTokens: 300 });
 
       const result = await toolResultManager.processToolResult(
         'bash',
@@ -334,7 +334,7 @@ describe('ToolResultManager', () => {
       } as unknown as ToolResultPersistence;
 
       toolResultManager.setPersistence(persistence);
-      toolResultManager.setLimits({ maxContextPercent: 0.01, minTokens: 10 });
+      toolResultManager.setLimits({ maxContextPercent: 1, minTokens: 10 });
 
       await toolResultManager.processToolResult(
         'read',

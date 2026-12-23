@@ -7,8 +7,8 @@ import {
   CONFIG_DESCRIPTIONS,
   CONFIG_NUMBER_RULES,
   CONFIG_SUGGESTIONS,
+  CONFIG_UNITS,
   formatConfigValue,
-  INTERNAL_SETTINGS,
   SECRET_CONFIG_KEYS,
 } from './metadata.js';
 import { joined } from '../utils/format.js';
@@ -27,22 +27,17 @@ function settingValue(config: Readonly<Config>, key: keyof Config): string {
   return formatConfigValue(key, config[key]);
 }
 
-export function configurationCategories(): Record<string, (keyof Config)[]> {
-  const declared = new Set(Object.values(CONFIG_CATEGORIES).flat());
-  const other = (Object.keys(DEFAULT_CONFIG) as (keyof Config)[]).filter(key => !declared.has(key) && !INTERNAL_SETTINGS.has(key));
-  return { ...CONFIG_CATEGORIES, ...(other.length ? { Other: other } : {}) };
-}
-
 /** What there is to know about a setting before it is changed. Secret values are not shown. */
 export function settingFacts(config: Readonly<Config>, key: keyof Config): { label: string; value: string }[] {
   const suggested = CONFIG_SUGGESTIONS[key];
   const rule = CONFIG_NUMBER_RULES[key];
+  const unit = CONFIG_UNITS[key];
   return [
     { label: 'Current', value: settingValue(config, key) },
     { label: 'Default', value: settingValue(DEFAULT_CONFIG, key) },
     ...(suggested ? [{ label: 'Suggested', value: suggested.filter(value => value !== null).join(', ') }] : []),
     ...(rule ? [{ label: 'Accepted', value: [
-      rule.integer ? 'whole number' : 'number',
+      unit === 'percent' ? 'percentage' : `${rule.integer ? 'whole number' : 'number'}${unit ? ` of ${unit}s` : ''}`,
       rule.minimum !== undefined && `at least ${rule.minimum}`,
       rule.maximum !== undefined && `at most ${rule.maximum}`,
     ].filter(Boolean).join(', ') }] : []),
@@ -76,7 +71,7 @@ function describeConfigSetting(config: Readonly<Config>, key: keyof Config): str
 export function presentConfiguration(config: Readonly<Config>, query?: string): string | null {
   if (query && Object.hasOwn(DEFAULT_CONFIG, query)) return describeConfigSetting(config, query as keyof Config);
   const normalized = query?.toLowerCase();
-  const all = configurationCategories();
+  const all = CONFIG_CATEGORIES;
   let categories: Record<string, (keyof Config)[]>;
   if (!query) categories = overviewCategories;
   else if (normalized === 'all' || normalized === 'changed') categories = all;

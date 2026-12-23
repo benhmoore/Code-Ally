@@ -147,8 +147,8 @@ describe('settings', () => {
   it('finds a setting by its name or value, wherever it is kept', async () => {
     const page = await walk(configPage(settingsOf())).page();
     const found = (typed: string) => rowsInView(page, typed).items.map(row => [row.label, rowLine(row, 80).facts]);
-    expect(found('temper')).toEqual([['Temperature', 'model default · Model settings']]);
-    expect(found('theme').map(([label]) => label)).toEqual(expect.arrayContaining(['Theme', 'Diff display theme']));
+    expect(found('temper')).toEqual([['Temperature', 'model default · Model']]);
+    expect(found('theme').map(([label]) => label)).toEqual(expect.arrayContaining(['Theme', 'Diff theme']));
     expect(found('setup completed')).toEqual([]);
     expect(rowsInView(page, 'temper').selected?.open?.page.subject).toBe('setting');
   });
@@ -167,7 +167,7 @@ describe('settings', () => {
       await at.choose(key);
       expect(await at.page()).toMatchObject({ title: 'default', selected: row });
       at.back();
-      expect(await at.title()).toBe('Model settings');
+      expect(await at.title()).toBe('Model');
     });
 
   it('offers the values of a setting that has a fixed set, with the one in use marked', async () => {

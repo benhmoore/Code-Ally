@@ -58,7 +58,7 @@ describe('settings and models', () => {
     expect(manager.getConfig().context_size).toBe(32768);
     expect(applied).not.toHaveBeenCalled();
     const changed = resultText(await run('/config set context_size=16384'));
-    expect(changed).toContain('Context size set to 16384');
+    expect(changed).toContain('Context size set to 16,384 tokens');
     expect(changed).toContain('stress testing');
     expect(manager.getConfig().context_size).toBe(16384);
     expect(applied).toHaveBeenCalledExactlyOnceWith({ context_size: 16384 });
@@ -142,7 +142,7 @@ describe('settings and models', () => {
   it('applies the same value again when that failed the first time', async () => {
     applied.mockImplementationOnce(() => { throw new Error('first activation failed'); });
     await session.run('/config set context_size=65536');
-    expect(await session.run('/config set context_size=65536')).toEqual({ kind: 'notice', text: 'Context size set to 65536' });
+    expect(await session.run('/config set context_size=65536')).toEqual({ kind: 'notice', text: 'Context size set to 65,536 tokens' });
     expect(applied).toHaveBeenCalledTimes(2);
     expect(applied).toHaveBeenLastCalledWith({ context_size: 65536 });
   });

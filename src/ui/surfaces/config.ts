@@ -1,7 +1,7 @@
 import { configCommand } from '@agent/commands/ConfigCommand.js';
-import { configurationCategories, settingFacts } from '@config/configPresentation.js';
+import { settingFacts } from '@config/configPresentation.js';
 import { getConfigType, isDefault, validateConfigValue } from '@config/defaults.js';
-import { CONFIG_CHOICES, CONFIG_DESCRIPTIONS, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
+import { CONFIG_CATEGORIES, CONFIG_CHOICES, CONFIG_DESCRIPTIONS, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
 import { readSearchConfiguration } from '@services/SearchConfiguration.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { Config } from '@shared/index.js';
@@ -11,8 +11,6 @@ import { connectionsPage, FOLLOWS, modelPage, primaryConnectionPage } from './co
 import { question, runCommand, type SurfaceContext } from './context.js';
 import { keyStatus } from './endpoints.js';
 import { setupPage } from './setup.js';
-
-const categories = configurationCategories();
 
 /** The settings as they are now. Those of web search are kept encrypted and can be unreadable. */
 async function currentSettings(registry: ServiceRegistry): Promise<{ config: Config; searchAvailable: boolean }> {
@@ -31,12 +29,12 @@ export const configPage = ({ registry }: Pick<SurfaceContext, 'registry'>): Page
   return {
     kind: 'list',
     title: 'Settings',
-    rows: Object.entries(categories).map(([name, keys]): Row => ({
+    rows: Object.entries(CONFIG_CATEGORIES).map(([name, keys]): Row => ({
       id: name, label: name, meta: plural(keys.length, 'setting'), detail: keys.map(settingName).join(', '),
       open: { verb: 'open', page: settingsPage(registry, name, () => keys) },
     })),
     // Whoever types is after a setting, wherever it is kept.
-    search: Object.entries(categories).flatMap(([name, keys]) => keys.map(key => settingRow(registry, settings, key, name))),
+    search: Object.entries(CONFIG_CATEGORIES).flatMap(([name, keys]) => keys.map(key => settingRow(registry, settings, key, name))),
     actions: [
       { id: 'changed', label: 'Changed settings', meta: String(changed.length), open: { verb: 'open', page: settingsPage(registry, 'Changed settings', changedKeys) } },
       goTo('connections', settingName('model_connections'), connectionsPage({ registry })),
@@ -47,7 +45,7 @@ export const configPage = ({ registry }: Pick<SurfaceContext, 'registry'>): Page
   };
 });
 
-const changedKeys = (config: Config): (keyof Config)[] => Object.values(categories).flat()
+const changedKeys = (config: Config): (keyof Config)[] => Object.values(CONFIG_CATEGORIES).flat()
   .filter(key => !isDefault(config, key));
 
 type CurrentSettings = Awaited<ReturnType<typeof currentSettings>>;
