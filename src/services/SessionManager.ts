@@ -276,9 +276,6 @@ export class SessionManager implements IService {
     sessionName: string,
     ref: TranscriptSegmentRef,
   ): Promise<Message[]> {
-    if (!/^[a-f0-9]{64}$/.test(ref.hash) || !Number.isSafeInteger(ref.message_count) || ref.message_count < 1) {
-      throw new Error('Invalid transcript segment reference');
-    }
     const raw = await fs.readFile(join(this.getSessionDirectory(sessionName), 'transcript-segments', `${ref.hash}.json`), 'utf8');
     const parsed = JSON.parse(raw) as { hash?: string; messages?: Message[] };
     if (parsed.hash !== ref.hash || !Array.isArray(parsed.messages)
@@ -486,7 +483,7 @@ export class SessionManager implements IService {
 
   /** Read a manifest without hydrating immutable transcript segments. */
   private async loadSessionManifest(sessionName: string): Promise<Session | null> {
-    return await new JsonFile(this.getSessionPath(sessionName), contents => migrateRecord<Session>(contents, SESSION_SCHEMA)).read() ?? null;
+    return await new JsonFile(this.getSessionPath(sessionName), readManifest).read() ?? null;
   }
 
   /**
@@ -1003,7 +1000,7 @@ export class SessionManager implements IService {
     const infos = await Promise.all((await this.listSessions()).map(async (name): Promise<SessionInfo | null> => {
       try {
         const session = await this.loadSessionManifest(name);
-        return session && this.describeSession(name, session);
+        return session && this.describeSession(session);
       } catch (error) {
         logger.warn(`[SESSION] Could not read ${name}:`, error);
         return { session_id: name, display_name: name, last_modified_timestamp: 0, message_count: 0, working_dir: '', unreadable: formatError(error) };
@@ -1012,8 +1009,8 @@ export class SessionManager implements IService {
     return infos.filter(info => info !== null).sort((a, b) => b.last_modified_timestamp - a.last_modified_timestamp);
   }
 
-  private async describeSession(name: string, session: Session): Promise<SessionInfo> {
-    const { count, first, last } = await this.discussionOf(name, session);
+  private describeSession(session: Session): SessionInfo {
+    const { count, first, last } = discussionOf(session);
     return {
       session_id: session.id,
       display_name: session.metadata?.title
@@ -1023,17 +1020,6 @@ export class SessionManager implements IService {
       working_dir: session.working_dir,
       lastUserMessage: last,
     };
-  }
-
-  /** What was said in the whole conversation, which its manifest tells unless an older version wrote it. */
-  private async discussionOf(name: string, session: Session): Promise<Discussion> {
-    const archived = (session.transcript_segments ?? []).map(async ref => {
-      // Damage far back does not keep the session from being opened, so not from being listed either.
-      const read = () => this.readTranscriptSegment(name, ref).catch(() => []);
-      return ref.discussion ?? summarizeDiscussion(await read());
-    });
-    const recent = session.transcript_tail ?? session.transcript ?? session.messages ?? [];
-    return joinDiscussions([...await Promise.all(archived), summarizeDiscussion(recent)]);
   }
 
   /**
@@ -1300,7 +1286,7 @@ export class SessionManager implements IService {
       await this.storeTranscriptSegment(name, await this.readTranscriptSegment(sourceName, ref));
     }
     const now = new Date().toISOString();
-    const { last } = await this.discussionOf(sourceName, source);
+    const { last } = discussionOf(source);
     // One rewind after another would otherwise pile the prefix up.
     const subject = (source.metadata?.title ?? last ?? sourceName).replace(/^(Before rewind: )+/, '');
     const title = `Before rewind: ${subject}`;
@@ -1369,7 +1355,9 @@ export class SessionManager implements IService {
   recordTaskEnd(work: StartedWork, end: TaskEnd, notedIn?: string | null): void {
     // Work that is stopped by the shutdown was interrupted, which needs no note.
     if (this.isShuttingDown) return;
-    const writing = this.writeTaskEnd(work, end, notedIn).finally(() => this.taskEnds.delete(writing));
+    const writing = this.writeTaskEnd(work, end, notedIn)
+      .catch(error => logger.error(`[SESSION] Could not note how ${work.id} ended:`, error))
+      .finally(() => this.taskEnds.delete(writing));
     this.taskEnds.add(writing);
   }
 
@@ -1377,9 +1365,9 @@ export class SessionManager implements IService {
     for (const name of await this.listSessions()) {
       if (name === notedIn) continue;
       try {
+        await this.flushPendingAutoSave(name);
         // Whatever has the call was written after it had started the work.
         if ((await fs.stat(this.getSessionPath(name))).mtimeMs < work.startTime) continue;
-        await this.flushPendingAutoSave(name);
         await this.enqueueSessionOperation(name, async () => {
           const manifest = await this.loadSessionManifest(name);
           if (!manifest || !await this.isEndUnknown(name, manifest, work)) return;
@@ -1519,4 +1507,23 @@ function joinTranscripts(waiting: readonly Message[], later: readonly Message[])
   const shared = later.findIndex(isWaiting);
   return [...later.slice(0, Math.max(0, shared)), ...waiting,
     ...later.slice(Math.max(0, shared)).filter(message => !isWaiting(message))];
+}
+
+/** A manifest that can be relied on. What it says about its segments decides which files are read. */
+function readManifest(contents: unknown): Session {
+  const session = migrateRecord<Session>(contents, SESSION_SCHEMA);
+  const damaged = session.transcript_segments?.findIndex(ref => !isSegmentRef(ref)) ?? -1;
+  if (damaged >= 0) throw new Error(`its transcript segment ${damaged + 1} is not described completely`);
+  return session;
+}
+
+const isCount = (value: unknown, least: number): boolean => Number.isSafeInteger(value) && value as number >= least;
+
+const isSegmentRef = (ref: Partial<TranscriptSegmentRef> | null): boolean =>
+  /^[a-f0-9]{64}$/.test(ref?.hash ?? '') && isCount(ref?.message_count, 1) && isCount(ref?.discussion?.count, 0);
+
+/** What was said in the whole conversation, told from its manifest alone. */
+function discussionOf(session: Session): Discussion {
+  const recent = session.transcript_tail ?? session.transcript ?? session.messages ?? [];
+  return joinDiscussions([...(session.transcript_segments ?? []).map(({ discussion }) => discussion), summarizeDiscussion(recent)]);
 }

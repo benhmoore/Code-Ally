@@ -2,7 +2,7 @@
 import { mkdtemp, readFile, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Message, TaskEnd } from '../../types/index.js';
 import { marksOf } from '../../utils/conversationMarks.js';
 import { SessionManager } from '../SessionManager.js';
@@ -48,6 +48,27 @@ describe('the end of work in a session that is not open', () => {
     expect(await ends(manager, 'first')).toEqual([{ kind: 'task', callId: 'call', ...end }]);
     expect((await transcript(manager, 'first')).slice(0, 3)).toEqual(started);
     expect(await ends(manager, 'second')).toEqual([]);
+  });
+
+  it('is saved with a call that was itself still waiting to be saved', async () => {
+    const manager = await open();
+    await manager.createSession('first');
+    await utimes(join(dir, 'first.json'), 1, 1);
+    await manager.autoSave(started);
+    await manager.createSession('second');
+    manager.recordTaskEnd(work, end);
+    await manager.forceSave();
+    expect(await ends(manager, 'first')).toHaveLength(1);
+  });
+
+  it('that cannot be saved does not keep the open session from being saved', async () => {
+    const manager = await open();
+    await manager.createSession('open');
+    await manager.autoSave(talk(2));
+    vi.spyOn(manager, 'listSessions').mockRejectedValueOnce(new Error('EMFILE'));
+    manager.recordTaskEnd(work, end);
+    await expect(manager.forceSave()).resolves.toBe(true);
+    expect(await transcript(manager, 'open')).toHaveLength(2);
   });
 
   it('is found behind a long conversation, and does not make the session look used', async () => {

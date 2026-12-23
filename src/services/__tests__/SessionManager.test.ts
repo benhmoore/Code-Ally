@@ -466,16 +466,28 @@ describe('SessionManager', () => {
       ];
       await sessionManager.createSession('long');
       await sessionManager.saveSession('long', [...turn(1), ...turn(2), ...turn(3), ...turn(4).slice(0, -1)]);
-      const expected = { display_name: 'Question 1', lastUserMessage: 'Question 4', message_count: 7 };
-      expect((await sessionManager.getSessionsInfo())[0]).toMatchObject(expected);
+      expect(await fs.readdir(join(tempDir, 'long', 'transcript-segments'))).not.toHaveLength(0);
+      // The list does not open what is archived.
+      await fs.rm(join(tempDir, 'long', 'transcript-segments'), { recursive: true });
+      expect((await sessionManager.getSessionsInfo())[0])
+        .toMatchObject({ display_name: 'Question 1', lastUserMessage: 'Question 4', message_count: 7 });
+    });
 
-      // An older version saved no summary of the parts it had archived.
-      const file = join(tempDir, 'long.json');
+    it.each([
+      ['hash', '../../../secrets'], ['message_count', -1], ['discussion', undefined],
+    ])('neither lists, opens nor writes over a session whose segment has a damaged %s', async (field, value) => {
+      await sessionManager.createSession('damaged');
+      await sessionManager.saveSession('damaged', Array.from({ length: 70 }, (_, index) => ({ role: 'user', content: `Message ${index}` })));
+      const file = join(tempDir, 'damaged.json');
       const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
-      expect(manifest.transcript_segments.length).toBeGreaterThan(1);
-      for (const ref of manifest.transcript_segments) delete ref.discussion;
-      await fs.writeFile(file, JSON.stringify(manifest));
-      expect((await sessionManager.getSessionsInfo())[0]).toMatchObject(expected);
+      manifest.transcript_segments[0][field] = value;
+      const contents = JSON.stringify(manifest);
+      await fs.writeFile(file, contents);
+      const unreadable = expect.stringContaining('its transcript segment 1 is not described completely');
+      expect(await sessionManager.getSessionsInfo()).toMatchObject([{ session_id: 'damaged', unreadable }]);
+      await expect(sessionManager.getSessionData('damaged')).rejects.toThrow('cannot be read');
+      expect(await sessionManager.saveSession('damaged', [])).toBe(false);
+      expect(await fs.readFile(file, 'utf8')).toBe(contents);
     });
 
     it('takes a session for empty in which nothing was said', async () => {

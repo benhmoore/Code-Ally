@@ -793,8 +793,8 @@ export interface Session {
 export interface TranscriptSegmentRef {
   hash: string;
   message_count: number;
-  /** What was said in it, so that a list need not open it. Older sessions lack it. */
-  discussion?: Discussion;
+  /** What was said in it, so that a list need not open it. */
+  discussion: Discussion;
 }
 
 export interface SessionInfo {
