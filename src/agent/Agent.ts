@@ -3,7 +3,7 @@ import { VisionInspector } from './VisionInspector.js';
 import { attachDeferredResults } from './deferredResults.js';
 import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
-import { isMarkRecord, markRecord } from '../utils/conversationMarks.js';
+import { isMarkRecord, markRecord, marksOf } from '../utils/conversationMarks.js';
 import { isSubmittedPrompt } from '../services/conversationBounds.js';
 import { agentArrival } from '../services/BackgroundAgentManager.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
@@ -3007,10 +3007,10 @@ export class Agent {
     const systemMessage = this.conversationManager.getSystemMessage()?.role === 'system' ? this.conversationManager.getSystemMessage() : null;
     const kept = transcript.slice(0, cutoffIndex);
     // Only the last of several rewinds to the same place is news.
-    while (kept.at(-1)?.metadata?.marks?.[0]?.kind === 'rewind') kept.pop();
+    while (kept.length && marksOf(kept.at(-1)!)[0]?.kind === 'rewind') kept.pop();
     const calls = new Set(kept.flatMap(message => message.tool_calls?.map(call => call.id) ?? []));
-    const ends = transcript.slice(cutoffIndex).filter(({ metadata }) =>
-      metadata?.marks?.some(mark => mark.kind === 'task' && calls.has(mark.callId)));
+    const ends = transcript.slice(cutoffIndex).filter(message =>
+      marksOf(message).some(mark => mark.kind === 'task' && calls.has(mark.callId)));
     const nextTranscript = [...kept, ...ends.filter(isMarkRecord), markRecord({ kind: 'rewind', ...files })];
     const truncatedMessages = kept.filter(message => !isMarkRecord(message));
     const nextMessages = systemMessage ? [systemMessage, ...truncatedMessages] : truncatedMessages;

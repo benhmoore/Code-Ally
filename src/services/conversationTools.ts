@@ -4,6 +4,7 @@ import { toolEndStatus } from '../utils/toolStatus.js';
 import type { CallTask, Message, TaskEnd, ToolCallAnnotation, ToolCallState } from '../types/index.js';
 import type { BackgroundTask } from './BackgroundTaskRegistry.js';
 import type { ToolManager } from '../tools/ToolManager.js';
+import { marksOf } from '../utils/conversationMarks.js';
 import { resolveDisplayContent } from '../utils/toolResultContent.js';
 
 /** Merge replayed and live annotations without depending on a mounted row. */
@@ -20,7 +21,7 @@ export function mergeToolAnnotations(...groups: ReadonlyArray<readonly ToolCallA
 
 /** How the work ended that calls left running, by the call. */
 export function taskEndsIn(messages: readonly Message[]): Map<string, TaskEnd> {
-  return new Map(messages.flatMap(({ metadata }) => (metadata?.marks ?? []).flatMap(mark => {
+  return new Map(messages.flatMap(message => marksOf(message).flatMap(mark => {
     if (mark.kind !== 'task') return [];
     const { kind: _kind, callId, ...end } = mark;
     return [[callId, end] as const];
