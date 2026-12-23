@@ -48,7 +48,7 @@ import { useTaskWake } from './hooks/useTaskWake.js';
 import { useAgentRouting, type AgentRouting } from './hooks/useAgentRouting.js';
 import { useConversationSelector, selectThinking, selectActivity, shallowEqual } from './hooks/useConversationSelector.js';
 import { SyntaxHighlighter } from '../services/SyntaxHighlighter.js';
-import { clearMarkdownCache } from './components/MarkdownText.js';
+import { clearMarkdownCache } from './transcript/markdown/blocks.js';
 import { getActiveProfile } from '../config/paths.js';
 import { AmbientHints, hint, KeyHints } from './keys/KeyHints.js';
 import { NoticeLine } from './shell/NoticeLine.js';

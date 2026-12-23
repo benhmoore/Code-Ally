@@ -6,7 +6,7 @@ import type { Config } from '@shared/index.js';
 import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
 import { DiffList, diffSettings } from '../components/DiffDisplay.js';
 import { InteractiveSurface } from '../components/InteractiveSurface.js';
-import { MarkdownText } from '../components/MarkdownText.js';
+import { MarkdownText } from '../transcript/markdown/blocks.js';
 import { TextInput } from '../components/TextInput.js';
 import { useSurfaceRows } from '../contexts/SurfaceViewportContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';

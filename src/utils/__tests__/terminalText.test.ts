@@ -1,3 +1,4 @@
+import stringWidth from 'string-width';
 import { describe, expect, it } from 'vitest';
 import { expandTabsAnsiAware, padAnsiToWidth, stripAnsi, truncateAnsiToWidth, visibleLength, wrapAnsiText } from '../terminalText.js';
 
@@ -33,6 +34,11 @@ describe('terminalText', () => {
     expect(visibleLength('世界')).toBe(4);
   });
 
+  it.each(['✅', '⚡', '👍🏽', '👩‍💻', 'e\u0301', '…', '│'])('measures %s as Ink does', text => {
+    expect(visibleLength(text)).toBe(stringWidth(text));
+    expect(wrapAnsiText(`${text}${text}`, stringWidth(text))).toEqual([text, text]);
+  });
+
   describe('wrapAnsiText', () => {
     it('wraps at word boundaries, never mid-word', () => {
       expect(wrapAnsiText('hello world foo', 8)).toEqual(['hello', 'world', 'foo']);
@@ -52,6 +58,22 @@ describe('terminalText', () => {
 
     it('preserves blank lines between hard line breaks', () => {
       expect(wrapAnsiText('a\n\nb', 10)).toEqual(['a', '', 'b']);
+    });
+
+    it('ends a style at a break and starts it again on the next row', () => {
+      expect(wrapAnsiText('\x1b[1mbold \x1b[31mred words\x1b[39m\x1b[22m end', 5)).toEqual([
+        '\x1b[1mbold\x1b[22m',
+        '\x1b[1m\x1b[31mred\x1b[22m\x1b[39m',
+        '\x1b[1m\x1b[31mwords\x1b[39m\x1b[22m',
+        'end',
+      ]);
+      const link = '\x1b]8;;https://a.test\x1b\\';
+      expect(wrapAnsiText(`${link}one two\x1b]8;;\x1b\\`, 3)).toEqual([
+        `${link}one\x1b]8;;\x1b\\`, `${link}two\x1b]8;;\x1b\\`]);
+    });
+
+    it('does not start a row with the space that no longer fitted', () => {
+      expect(wrapAnsiText('full row next', 8)).toEqual(['full row', 'next']);
     });
 
     it('ignores ANSI sequences when measuring width', () => {

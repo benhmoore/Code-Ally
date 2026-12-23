@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Text, render } from 'ink';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CulledColumn, FollowingLatest, culledPrefix } from '../CulledColumn.js';
-import { MarkdownText } from '../MarkdownText.js';
+import { MarkdownText } from '../../transcript/markdown/blocks.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
 import { TerminalScreen } from './helpers/TerminalScreen.js';
 

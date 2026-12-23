@@ -4,7 +4,7 @@ import chalk from 'chalk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { DiffDisplay } from '../../components/DiffDisplay.js';
-import { MarkdownText } from '../../components/MarkdownText.js';
+import { MarkdownText } from '../../transcript/markdown/blocks.js';
 import { MessageDisplay } from '../../components/MessageDisplay.js';
 import { SelectionIndicator } from '../../components/SelectionIndicator.js';
 import { ToolCallDisplay } from '../../components/ToolCallDisplay.js';

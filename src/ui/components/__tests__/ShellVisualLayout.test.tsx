@@ -4,7 +4,7 @@ import { KEY, mount, Owner, renderToString } from './helpers/keys.js';
 import { InputPrompt } from '../InputPrompt.js';
 import { visibleLength } from '@utils/terminalText.js';
 import { describe, expect, it, vi } from 'vitest';
-import { MarkdownText } from '../MarkdownText.js';
+import { MarkdownText } from '../../transcript/markdown/blocks.js';
 import { PermissionModeStatus } from '../PermissionModeStatus.js';
 import { StatusIndicator } from '../StatusIndicator.js';
 import { AgentFleetView } from '../AgentFleetView.js';

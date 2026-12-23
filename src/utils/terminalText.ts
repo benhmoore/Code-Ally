@@ -9,6 +9,7 @@
  * OSC strings terminated by BEL or ST (hyperlinks, titles).
  */
 
+import stringWidth from 'string-width';
 import { HYPERLINK_CLOSE } from './terminal.js';
 
 const CSI_SEQUENCE = '\\x1b\\[[0-?]*[ -/]*[@-~]';
@@ -43,7 +44,7 @@ export function expandTabsAnsiAware(text: string, tabWidth: number = 4): string 
       continue;
     }
 
-    const char = readCodePoint(text, index);
+    const char = readCharacter(text, index);
     if (!char) {
       break;
     }
@@ -70,7 +71,8 @@ export function visibleLength(text: string, tabWidth: number = 4): number {
   const expanded = expandTabsAnsiAware(text, tabWidth);
   let width = 0;
 
-  for (const char of stripAnsi(expanded)) {
+  const plain = stripAnsi(expanded);
+  for (let index = 0, char; (char = readCharacter(plain, index)); index += char.length) {
     width += getCharacterWidth(char);
   }
 
@@ -124,7 +126,7 @@ export function truncateAnsiToWidth(text: string, width: number, ellipsis: strin
       continue;
     }
 
-    const char = readCodePoint(expanded, index);
+    const char = readCharacter(expanded, index);
     if (!char) {
       break;
     }
@@ -164,7 +166,7 @@ export interface WrapOptions {
  * The single wrapping engine for the UI. It is ANSI-aware (escape sequences do
  * not count toward width and never force a break), wide-character aware (CJK and
  * emoji count as two columns), and word-aware (it breaks at spaces and only
- * hard-breaks words longer than the full width).
+ * hard-breaks words longer than the full width). Each row carries its own styles.
  *
  * Every source line (split on "\n") yields at least one visual line, so blank
  * lines are preserved. In preserve mode the concatenation of the returned lines
@@ -180,7 +182,9 @@ export function wrapAnsiText(text: string, width: number, options: WrapOptions =
   const result: string[] = [];
   for (const sourceLine of text.split('\n')) {
     const line = expandTabs ? expandTabsAnsiAware(sourceLine, tabWidth) : sourceLine;
-    wrapVisualLine(line, width, preserveWhitespace, result);
+    const rows: string[] = [];
+    wrapVisualLine(line, width, preserveWhitespace, rows);
+    result.push(...carryStyles(rows));
   }
   return result;
 }
@@ -209,7 +213,7 @@ function wrapVisualLine(line: string, width: number, preserveWhitespace: boolean
       continue;
     }
 
-    const char = readCodePoint(line, index);
+    const char = readCharacter(line, index);
     if (!char) {
       break;
     }
@@ -281,45 +285,53 @@ function wrapVisualLine(line: string, width: number, preserveWhitespace: boolean
   }
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Columns the terminal gives one character. Agrees with Ink, or its rows and ours would break apart. */
 function getCharacterWidth(char: string): number {
-  if (char === '\n' || char === '\r') {
-    return 0;
-  }
-
-  if (/[\u0300-\u036f]/.test(char)) {
-    return 0;
-  }
-
-  if (isWideCodePoint(char.codePointAt(0) ?? 0)) {
-    return 2;
-  }
-
-  return 1;
+  if (char.length === 1 && char < '\x80') return char === '\n' || char === '\r' ? 0 : 1;
+  return stringWidth(char);
 }
 
-function readCodePoint(text: string, index: number): string | undefined {
-  const codePoint = text.codePointAt(index);
-  if (codePoint === undefined) {
-    return undefined;
-  }
-
-  return String.fromCodePoint(codePoint);
+/** What the reader sees as one character. An emoji can be several code points. */
+function readCharacter(text: string, index: number): string | undefined {
+  if (index >= text.length) return undefined;
+  // Only later code points attach to the one before them.
+  const alone = !(text.charCodeAt(index + 1) >= 0x300);
+  if (alone) return text[index];
+  const [first] = graphemes.segment(text.slice(index, index + 64));
+  return first!.segment;
 }
 
-function isWideCodePoint(codePoint: number): boolean {
-  return (
-    codePoint >= 0x1100 &&
-    (codePoint <= 0x115f ||
-      codePoint === 0x2329 ||
-      codePoint === 0x232a ||
-      (codePoint >= 0x2e80 && codePoint <= 0xa4cf && codePoint !== 0x303f) ||
-      (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
-      (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
-      (codePoint >= 0xfe10 && codePoint <= 0xfe19) ||
-      (codePoint >= 0xfe30 && codePoint <= 0xfe6f) ||
-      (codePoint >= 0xff00 && codePoint <= 0xff60) ||
-      (codePoint >= 0xffe0 && codePoint <= 0xffe6) ||
-      (codePoint >= 0x1f300 && codePoint <= 0x1f64f) ||
-      (codePoint >= 0x1f900 && codePoint <= 0x1f9ff))
-  );
+const HYPERLINK_SEQUENCE = /^\x1b\]8;/;
+
+/** The SGR code that ends a style, or undefined for one that starts none. */
+function closingCode(code: number): number | undefined {
+  if (code === 1 || code === 2) return 22;
+  if (code === 3 || code === 4 || code === 7 || code === 8 || code === 9) return code + 20;
+  if ((code >= 30 && code <= 38) || (code >= 90 && code <= 97)) return 39;
+  if ((code >= 40 && code <= 48) || (code >= 100 && code <= 107)) return 49;
+  return undefined;
+}
+
+/** End styles and links at each break and start them again below it, since rows are painted apart. */
+function carryStyles(rows: string[]): string[] {
+  if (rows.length < 2 || !rows.some(row => row.includes('\x1b'))) return rows;
+  const styles = new Map<string, number>();
+  let link = '';
+  return rows.map(row => {
+    const open = [...styles.keys()].join('') + link;
+    for (const [sequence] of row.matchAll(ANSI_SEQUENCE_PATTERN)) {
+      if (HYPERLINK_SEQUENCE.test(sequence)) {
+        link = sequence.match(HYPERLINK_OPEN_PATTERN)?.groups?.url ? sequence : '';
+      } else if (sequence.endsWith('m')) {
+        const code = Number.parseInt(sequence.slice(2), 10) || 0;
+        const closes = closingCode(code);
+        if (closes !== undefined) styles.set(sequence, closes);
+        else for (const [style, end] of styles) if (code === 0 || code === end) styles.delete(style);
+      }
+    }
+    const close = (link && HYPERLINK_CLOSE) + [...new Set(styles.values())].map(code => `\x1b[${code}m`).join('');
+    return open + row + close;
+  });
 }

@@ -256,9 +256,6 @@ export const FORMATTING = {
   /** Percentage display decimal places (e.g., 85.5%) */
   PERCENTAGE_DECIMAL_PLACES: 1,
 
-  /** Table column minimum width */
-  TABLE_COLUMN_MIN_WIDTH: 10,
-
   /** ls tool column width for size and permissions */
   LS_COLUMN_WIDTH: 10,
 

@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { marked } from 'marked';
 import { LRUCache } from '@utils/LRUCache.js';
 import { contentHash } from '@utils/contentHash.js';
-import { clearMarkdownCache } from '@ui/components/MarkdownText.js';
+import { clearMarkdownCache } from '@ui/transcript/markdown/blocks.js';
 
 // Simplified ParsedNode type for benchmark
 interface ParsedNode {

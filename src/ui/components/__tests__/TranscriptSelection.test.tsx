@@ -110,7 +110,7 @@ describe('selecting conversation text', () => {
     const table = view.find('└');
     const copied = await view.select({ row, column: 1 }, { row: table.row, column: 60 });
     expect(copied).toContain('東京 ✅ done 👍🏽 end\n');
-    expect(copied).toMatch(/│ Name │ Value │/);
+    expect(copied).toContain('Name  Value\na     1');
     // A wide character is taken from either of its cells.
     expect(await view.select({ row, column: view.find('東').column + 1 }, { row, column: view.find('東').column + 2 })).toBe('東京');
   });
