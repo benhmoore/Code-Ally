@@ -10,7 +10,7 @@ import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import { getProjectInstructionsFile } from '../../config/paths.js';
 import { OpenCommand } from './OpenCommand.js';
 import { displayPath } from '@ui/theme/format.js';
@@ -41,7 +41,7 @@ export class ProjectCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'projectInstructions' });
@@ -99,7 +99,7 @@ export class ProjectCommand extends Command {
   /**
    * Delete ALLY.md
    */
-  private async handleClear(context?: CommandExecutionContext): Promise<CommandResult> {
+  private async handleClear(context?: Interaction): Promise<CommandResult> {
     const allyPath = getProjectInstructionsFile();
     if (!existsSync(allyPath)) return failure('There is no ALLY.md in this project');
     return this.askFirst(context, {

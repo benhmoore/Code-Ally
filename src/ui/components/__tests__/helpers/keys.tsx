@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import React from 'react';
 import {
+  Box,
   render as inkRender,
   renderToString as inkRenderToString,
   type Instance,
@@ -10,6 +11,7 @@ import {
   type RenderToStringOptions,
 } from 'ink';
 import { afterEach } from 'vitest';
+import { LAYOUT } from '@config/constants.js';
 import { stripAnsi } from '@utils/terminalText.js';
 import { KeyRouter, KeyScope, useKeys } from '../../../keys/KeyRouter.js';
 import type { Scope } from '../../../keys/keymap.js';
@@ -69,9 +71,9 @@ export function mount(element: React.ReactNode, { columns, rows } = { columns: 1
   });
 }
 
-/** The way the app shows a surface: its text fields have the surface's keys. */
+/** The way the app shows a surface: inside the root padding, its text fields with the surface's keys. */
 export const mountSurface = (element: React.ReactNode, geometry?: { columns: number; rows: number }) =>
-  mount(<KeyScope scope="surface">{element}</KeyScope>, geometry);
+  mount(<Box paddingX={LAYOUT.ROOT_PADDING_X} flexDirection="column"><KeyScope scope="surface">{element}</KeyScope></Box>, geometry);
 
 export const KEY = {
   up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', pageUp: '\x1b[5~', pageDown: '\x1b[6~',

@@ -65,14 +65,8 @@ const pluginPage = (registry: ServiceRegistry, key: string): PageSource => page(
     rows: [
       { id: 'toggle', label: plugin.enabled ? 'Disable' : 'Enable', detail: 'Takes effect after a restart',
         run: { label: plugin.enabled ? 'disable' : 'enable', run: () => act(registry, [plugin.enabled ? 'disable' : 'enable', key]) } },
-      { id: 'update', label: 'Update…', open: { verb: 'review', page: confirm({
-        question: `Update "${key}"?`, effect: 'The newest version replaces the installed one and can run its own code.', verb: 'Update',
-        run: () => act(registry, ['update', key], 'back'),
-      }) } },
-      { id: 'remove', label: 'Uninstall…', danger: true, open: { verb: 'review', page: confirm({
-        question: `Uninstall "${key}"?`, effect: 'Its commands, skills and servers are removed.', verb: 'Uninstall',
-        run: () => act(registry, ['uninstall', key], 'root'),
-      }) } },
+      { id: 'update', label: 'Update…', run: { label: 'review', run: () => act(registry, ['update', key], 'back') } },
+      { id: 'remove', label: 'Uninstall…', danger: true, run: { label: 'review', run: () => act(registry, ['uninstall', key], 'root') } },
     ],
   };
 });
@@ -88,25 +82,16 @@ const sourcePage = (registry: ServiceRegistry, name: string): PageSource => page
     rows: [
       ...source.plugins.map((plugin): Row => {
         const existing = installed.find(({ pluginName }) => pluginName === plugin.name);
-        const path = `${name}/${plugin.name}`;
         return {
           id: `plugin:${plugin.name}`, label: plugin.name, detail: plugin.description,
           meta: `v${plugin.version}${existing ? ' · installed' : ''}`,
-          open: existing ? { verb: 'open', page: pluginPage(registry, existing.pluginKey) } : { verb: 'install', page: confirm({
-            question: `Install "${path}"?`,
-            effect: 'A plugin can run its own servers on this computer, so install only what you trust.',
-            verb: 'Install',
-            run: () => act(registry, ['install', path], 'back'),
-          }) },
+          ...(existing
+            ? { open: { verb: 'open', page: pluginPage(registry, existing.pluginKey) } }
+            : { run: { label: 'install', run: () => act(registry, ['install', `${name}/${plugin.name}`], 'back') } }),
         };
       }),
       { id: 'sync', label: 'Refresh', run: { label: 'refresh', run: () => act(registry, ['sync', name]) } },
-      { id: 'remove', label: 'Remove this marketplace…', danger: true, open: { verb: 'review', page: confirm({
-        question: `Remove "${name}"?`,
-        effect: 'Its plugins can no longer be installed or updated.',
-        verb: 'Remove',
-        run: () => act(registry, ['remove', name], 'root'),
-      }) } },
+      { id: 'remove', label: 'Remove this marketplace…', danger: true, run: { label: 'review', run: () => act(registry, ['remove', name], 'root') } },
     ],
   };
 });

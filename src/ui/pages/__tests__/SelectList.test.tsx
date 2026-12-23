@@ -4,7 +4,8 @@ import { visibleLength } from '@utils/terminalText.js';
 import { mount, KEY } from '../../components/__tests__/helpers/keys.js';
 import { deriveWidths, TerminalContext } from '../../contexts/TerminalContext.js';
 import type { Row } from '../page.js';
-import { filterRows, selectedRow, SelectList } from '../SelectList.js';
+import { filterRows, selectedRow } from '../rows.js';
+import { SelectList } from '../SelectList.js';
 
 const clicks = vi.hoisted(() => ({ rows: [] as Array<(() => void) | undefined> }));
 vi.mock('../../contexts/PointerContext.js', () => ({
@@ -128,6 +129,15 @@ it('keeps a row to one line, giving the label most of it', () => {
   expect(lines.every(line => visibleLength(line) <= 40)).toBe(true);
   expect(selectedLine(press.frame())).toMatch(/^> A very long label.*…/);
   expect(lines).toHaveLength(3);
+});
+
+it('gives details the rows they need, and always says that it filters', async () => {
+  const rows = many(3).map((row, index) => ({ ...row, detail: `Detail ${index}` }));
+  const press = mount(<Harness rows={rows} filterable columns={40}/>, { columns: 40, rows: 12 });
+  expect(press.frame().trimEnd().split('\n')).toHaveLength(5);
+  expect(press.frame()).toMatch(/Detail 0 *$/);
+  await press(`${'nothing '.repeat(10)}end`);
+  expect(press.frame()).toMatch(/Filter ….*end/);
 });
 
 it('does on a click what Enter does, for the row under the pointer', async () => {

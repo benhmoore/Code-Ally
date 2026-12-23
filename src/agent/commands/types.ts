@@ -62,8 +62,11 @@ export interface CommandMetadata {
 
 export type CommandScope = 'application' | 'primary-conversation' | 'foreground-conversation';
 
-export interface CommandExecutionContext {
+export interface Interaction {
   /** Someone is at the terminal, to choose from a list or answer a question. */
   readonly interactive?: boolean;
+}
+
+export interface CommandExecutionContext extends Interaction {
   readonly route: ConversationRoute;
 }

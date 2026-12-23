@@ -4,7 +4,8 @@
  */
 import { formatError } from '@utils/errorUtils.js';
 import type { Notify } from '../shell/notices.js';
-import type { Next, Page, PageSource, Row, SurfaceRequest, Verb } from './page.js';
+import { page, type Next, type Page, type PageSource, type Row, type SurfaceRequest, type Verb } from './page.js';
+import { filterRows, selectedRow } from './rows.js';
 
 /** Reading that finishes sooner is not worth a message. */
 const SLOW_MS = 150;
@@ -18,6 +19,8 @@ export interface PageHost {
   close(): void;
   open(surface: SurfaceRequest): void;
   notify: Notify;
+  /** Put something to read in the conversation. */
+  report(markdown: string): void;
 }
 
 interface Level {
@@ -116,8 +119,11 @@ export class PageStack {
   }
 
   filter(text: string): void {
+    const { page: shown, filter, selected } = this.top;
+    const rows = shown?.kind === 'list' ? shown.rows : [];
+    // The first match, until all rows are back: then the one that was found.
+    this.top.selected = text ? undefined : selectedRow(filterRows(rows, filter), selected)?.id;
     this.top.filter = text;
-    this.top.selected = undefined;
     this.problem = undefined;
     this.changed();
   }
@@ -171,6 +177,11 @@ export class PageStack {
     return this.levels.at(-1)!;
   }
 
+  /** Where the surface in front starts. */
+  private get home(): number {
+    return Math.max(0, this.levels.findLastIndex(({ source }) => source.root));
+  }
+
   private get busy(): boolean {
     return this.work !== undefined || (this.top.loading !== undefined && !this.top.page);
   }
@@ -190,13 +201,22 @@ export class PageStack {
 
   private pop(steps = 1, select?: string): void {
     if (this.levels.length <= steps) return this.close();
-    for (const level of this.levels.splice(-steps)) level.loading?.abort();
+    for (const level of this.levels.splice(this.levels.length - steps)) level.loading?.abort();
     if (select !== undefined) this.top.selected = select;
     this.problem = undefined;
     // What the page after it did may have changed this one.
     this.load(this.top);
     this.watch();
     this.changed();
+  }
+
+  /** Go back after something was done. What was typed on the way there, or further on, is used up. */
+  private finish(steps: number, select?: string): void {
+    const [left] = steps ? this.levels.slice(-steps) : [];
+    if (left) for (const path of this.drafts.keys()) {
+      if (path === left.path || path.startsWith(`${left.path}/`)) this.drafts.delete(path);
+    }
+    this.pop(steps, select);
   }
 
   private close(): void {
@@ -277,7 +297,8 @@ export class PageStack {
       return this.follow(next, verb.label);
     }
     // The page it started on is gone, so there is only the result to report.
-    this.host.notify(next.notice ?? `Finished: ${label}`);
+    if (next.to === 'report') this.host.report(next.markdown);
+    else this.host.notify(next.notice ?? `Finished: ${label}`);
     if (!this.closed) this.retry();
   }
 
@@ -287,17 +308,9 @@ export class PageStack {
       case 'stay':
         if (next.select) this.top.selected = next.select;
         return this.retry();
-      case 'back':
-        for (const { path } of this.levels.slice(-(next.steps ?? 1))) this.drafts.delete(path);
-        return this.pop(next.steps, next.select);
-      case 'root': {
-        this.drafts.clear();
-        for (const level of this.levels.splice(1)) level.loading?.abort();
-        if (next.select) this.top.selected = next.select;
-        this.watch();
-        return this.retry();
-      }
-      case 'close': return this.close();
+      case 'back': return this.finish(next.steps ?? 1, next.select);
+      case 'root': return this.finish(this.levels.length - 1 - this.home, next.select);
+      case 'close': return this.finish(this.levels.length - this.home);
       case 'surface':
         this.host.open(next.surface);
         return this.changed();
@@ -310,6 +323,12 @@ export class PageStack {
           return this.changed();
         }
         return this.push(next.page, step);
+      case 'report': {
+        const { markdown, replace } = next;
+        return this.follow({
+          to: 'page', replace, page: page('result', () => ({ kind: 'report', title: 'Result', body: { markdown } })),
+        }, step);
+      }
     }
   }
 

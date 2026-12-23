@@ -11,7 +11,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import type { TodoManager } from '@services/TodoManager.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import { plural } from '@ui/theme/format.js';
 import { GLYPHS, SPINNERS } from '@ui/theme/glyphs.js';
 
@@ -40,7 +40,7 @@ export class TodoCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'todos' });
@@ -169,14 +169,16 @@ export class TodoCommand extends Command {
   private async handleTodoClear(
     todoManager: TodoManager,
     clearAll: boolean,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
-    const count = clearAll ? todoManager.getTodos().length : todoManager.getCompletedTodos().length;
-    if (count === 0) return notice(clearAll ? 'No todos to clear' : 'No completed todos to clear');
+    const todos = clearAll ? todoManager.getTodos() : todoManager.getCompletedTodos();
+    if (!todos.length) return notice(clearAll ? 'No todos to clear' : 'No completed todos to clear');
+    const unfinished = todos.filter(todo => todo.status !== 'completed').length;
     return this.askFirst(context, {
       question: clearAll ? 'Clear all todos?' : 'Clear completed todos?',
-      effect: `${plural(count, 'todo')} will be removed from the list.`,
+      effect: `${plural(todos.length, 'todo')} will be removed from the list${unfinished ? `, ${unfinished} of them unfinished` : ''}.`,
       verb: 'Clear',
+      details: { text: todos.map(todo => `${todo.status === 'completed' ? GLYPHS.todoDone : GLYPHS.todo} ${todo.task}`).join('\n') },
     }, async () => notice(`Cleared ${plural(todoManager.clearTodos(clearAll), 'todo')}`));
   }
 }

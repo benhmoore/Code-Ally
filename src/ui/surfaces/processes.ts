@@ -1,6 +1,5 @@
 import { TaskCommand } from '@agent/commands/TaskCommand.js';
 import { ActivityEventType } from '@shared/index.js';
-import { confirm } from '../pages/confirmation.js';
 import type { PageSource } from '../pages/page.js';
 import { formatDuration } from '../utils/timeUtils.js';
 import { onActivity, runCommand, type SurfaceContext } from './context.js';
@@ -18,13 +17,7 @@ export const processesPage = ({ registry }: SurfaceContext): PageSource => ({
       rows: manager.listProcesses().filter(process => process.status !== 'exited').map(({ id, command, startTime, status }) => ({
         id, label: command, meta: `running ${formatDuration(Date.now() - startTime)}`, detail: id,
         unavailable: status === 'stopping' ? 'stopping' : undefined,
-        open: { verb: 'stop', page: confirm({
-          question: 'Stop this command?',
-          effect: 'It is asked to end, and what it has not saved is lost.',
-          verb: 'Stop',
-          details: { text: command },
-          run: () => runCommand(new TaskCommand(), registry, ['kill', id], 'root'),
-        }) },
+        run: { label: 'stop', run: () => runCommand(new TaskCommand(), registry, ['kill', id], 'root') },
       })),
     };
   },

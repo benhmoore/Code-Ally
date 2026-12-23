@@ -220,7 +220,7 @@ const endpointPage = (endpoints: Endpoints, name: string, provider: Provider, or
       rows: [
         ...(keeps ? [{ id: 'keep', label: 'Keep the saved key', open: { verb: 'continue', page: review(original.api_key) } }] : []),
         { id: 'none', label: 'No API key', open: { verb: 'continue', page: review(null) } },
-        { id: 'key', label: 'Enter an API key', open: { verb: 'enter', page: question(
+        { id: 'key', label: 'Enter an API key', open: { verb: 'type', page: question(
           'API key', { placeholder: 'Hidden while you type', secret: true }, 'continue', key => ({ to: 'page', page: review(key) })) } },
       ],
     })) };
@@ -296,7 +296,7 @@ const modelsPage = (endpoints: Endpoints, role: ModelRole, only?: string): PageS
     open: { verb: 'choose', page: whereToRunPage(endpoints, role, model, names) },
   })));
   if (only) {
-    rows.push({ id: 'manual', label: 'Enter a model ID…', open: { verb: 'enter', page: question(
+    rows.push({ id: 'manual', label: 'Enter a model ID…', open: { verb: 'type', page: question(
       'Model ID', { placeholder: 'model-name' }, 'continue', model => ({ to: 'page', page: whereToRunPage(endpoints, role, model, [only]) })) } });
   } else {
     const target = currentTarget(config, role);
@@ -315,7 +315,8 @@ const modelsPage = (endpoints: Endpoints, role: ModelRole, only?: string): PageS
     kind: 'list',
     title: only ? `${ROLE_NAMES[role]} on ${only}` : ROLE_NAMES[role],
     meta: waiting.length ? `checking ${waiting.join(', ')}…` : undefined,
-    text: unavailable.length ? `Unavailable: ${unavailable.join(', ')}` : undefined,
+    text: unavailable.length ? `Unavailable: ${unavailable.join(', ')}`
+      : role === 'vision' && !waiting.length && !groupModels(offered).length ? 'No model here is known to take images.' : undefined,
     rows,
   };
 });
@@ -387,7 +388,7 @@ function backupsPage(endpoints: Endpoints, role: Slot, target: Target, initial: 
         id: `model:${name}`, label: name, meta: name === target.model ? 'same ID' : undefined,
         run: { label: 'add', run: async () => change([...backups, { connection: connection.name, model: name }], 1, 'save') },
       })),
-      { id: 'manual', label: 'Enter a model ID…', open: { verb: 'enter', page: question(
+      { id: 'manual', label: 'Enter a model ID…', open: { verb: 'type', page: question(
         `Model ID on ${connection.name}`, { placeholder: target.model }, 'add', model =>
           change([...backups, { connection: connection.name, model }], 2, 'save')) } },
     ],

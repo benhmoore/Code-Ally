@@ -13,3 +13,10 @@ export function confirmationPage({ question, effect, verb, details, run }: Confi
 
 export const confirm = (confirmation: Confirmation): PageSource =>
   page('confirmation', () => confirmationPage(confirmation));
+
+/** Someone agreed to what they read. Do nothing when it is no longer that. */
+export function unchanged(expected: unknown, actual: unknown): void {
+  if (JSON.stringify(expected) !== JSON.stringify(actual)) {
+    throw new Error('This changed in the meantime. Go back and look again.');
+  }
+}

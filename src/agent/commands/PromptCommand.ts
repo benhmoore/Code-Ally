@@ -23,7 +23,7 @@ import { failure, notice, open, report, type CommandResult } from './CommandResu
 import type { PromptLibraryManager } from '@services/PromptLibraryManager.js';
 import { plural } from '@ui/theme/format.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 
 export class PromptCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -50,7 +50,7 @@ export class PromptCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     const [action, ...rest] = args;
     if (!action) return open({ kind: 'prompts' });
@@ -107,7 +107,7 @@ export class PromptCommand extends Command {
   private async handleDelete(
     promptLibraryManager: PromptLibraryManager,
     args: string[],
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (args.length === 0 || !args[0]) {
       return failure('Prompt ID required. Usage: /prompt delete <id>');
@@ -174,7 +174,7 @@ export class PromptCommand extends Command {
    */
   private async handleClear(
     promptLibraryManager: PromptLibraryManager,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     try {
       const prompts = await promptLibraryManager.getPrompts();

@@ -4,7 +4,7 @@ import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { CompletionProvider } from '@services/CompletionProvider.js';
 import { DynamicPluginCommand } from '../../marketplace/MarkdownCommandLoader.js';
 import { walk } from '../../ui/pages/__tests__/helpers/walk.js';
-import { filterRows } from '../../ui/pages/SelectList.js';
+import { filterRows } from '../../ui/pages/rows.js';
 import { helpPage } from '../../ui/surfaces/help.js';
 import { CommandHandler } from '../CommandHandler.js';
 import type { CommandExecutionContext } from '../commands/types.js';
@@ -66,7 +66,7 @@ describe('command discovery and execution', () => {
   it('asks about what is hard to reverse before any service is called', async () => {
     const { run, clearConversation, service } = setup();
     const change = vi.fn();
-    const task = { id: 't1', title: 'Nightly check' };
+    const task = { id: 't1', title: 'Nightly check', schedule: { type: 'daily', time: '03:00', timezone: 'UTC' }, run_prompt: 'Inspect tests' };
     const todos = [{ id: '1', task: 'Write', status: 'completed' }];
     for (const [name, instance] of Object.entries({
       config_manager: { getConfig: () => ({}), resetField: change, reset: change },
@@ -78,7 +78,7 @@ describe('command discovery and execution', () => {
     })) service.registerInstance(name as 'agent', instance as never);
     for (const [input, question] of [
       ['/config reset', 'Reset all settings?'],
-      ['/config reset temperature', 'Reset temperature?'],
+      ['/config reset temperature', 'Reset "Temperature"?'],
       ['/todo clear all', 'Clear all todos?'],
       ['/todo clear', 'Clear completed todos?'],
       ['/memory DELETE idea', 'Forget "idea"?'],
@@ -88,12 +88,12 @@ describe('command discovery and execution', () => {
       ['/mcp remove demo', 'Remove "demo"?'],
       ['/prompt delete saved', 'Delete prompt "Saved"?'],
       ['/clear', 'Clear this conversation?'],
-    ]) expect(await run(input!), input).toMatchObject({ kind: 'confirm', confirmation: { question } });
+    ]) expect(await run(input!), input).toMatchObject({ kind: 'confirm', question: { question } });
     expect(await run('/clear extra')).toMatchObject({ kind: 'error', message: expect.stringContaining('Usage') });
     expect(change).not.toHaveBeenCalled();
     expect(clearConversation).not.toHaveBeenCalled();
     const asked = await run('/clear');
-    if (asked?.kind === 'confirm') await asked.confirmation.run(new AbortController().signal);
+    if (asked?.kind === 'confirm') await asked.act();
     expect(clearConversation).toHaveBeenCalledOnce();
   });
 });

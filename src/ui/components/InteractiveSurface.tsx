@@ -47,7 +47,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   scrollable = false,
   hideDivider = false,
 }) => {
-  const width = useContentWidth();
+  const columns = Math.max(1, useContentWidth() - 2);
   const theme = useTheme();
   const titleStyle = { ...(tone && theme[tone]), bold: true };
   const rows = Math.max(4, useTerminalRows() - 2);
@@ -101,11 +101,11 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
       offset: Math.max(0, Math.min(previous.content - previous.height, previous.offset + rows)) }));
     return true;
   }, scrollable);
-  const viewport = useMemo(() => ({ rows: layout.height, inputRows: Math.max(1, layout.height - 2), focus }), [layout.height, focus]);
+  const viewport = useMemo(() => ({ columns, rows: layout.height, inputRows: Math.max(1, layout.height - 2), focus }), [columns, layout.height, focus]);
 
   if (!scrollable) return (
     <Box flexDirection="column" paddingX={1}>
-      {!hideDivider && <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>}
+      {!hideDivider && <Text dimColor>{createDivider(columns)}</Text>}
       {title && <Text wrap="truncate-end"><Text {...titleStyle}>{title}</Text>{meta && <Text dimColor> · {meta}</Text>}</Text>}
       {description && <Text dimColor>{description}</Text>}
       <Box flexDirection="column" marginTop={description ? 1 : 0}><KeyScope>{children}</KeyScope></Box>
@@ -115,7 +115,7 @@ export const InteractiveSurface: React.FC<InteractiveSurfaceProps> = ({
   return (
     <Box flexDirection="column" paddingX={1} flexShrink={0}>
       <Box ref={heading} flexDirection="column" flexShrink={0}>
-      {!hideDivider && <Text dimColor>{createDivider(Math.max(1, width - 2))}</Text>}
+      {!hideDivider && <Text dimColor>{createDivider(columns)}</Text>}
       {title && (
         <Text wrap="truncate-end">
           <Text {...titleStyle}>{title}</Text>

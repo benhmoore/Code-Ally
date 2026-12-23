@@ -1,10 +1,9 @@
 import { TodoCommand } from '@agent/commands/TodoCommand.js';
 import { ActivityEventType } from '@shared/index.js';
-import { confirm } from '../pages/confirmation.js';
+import { unchanged } from '../pages/confirmation.js';
 import type { PageSource, Row } from '../pages/page.js';
-import { plural } from '../theme/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
-import { onActivity, question, runCommand, unchanged, type SurfaceContext } from './context.js';
+import { onActivity, question, runCommand, type SurfaceContext } from './context.js';
 
 export const todosPage = ({ registry }: SurfaceContext): PageSource => ({
   subject: 'todos',
@@ -17,14 +16,8 @@ export const todosPage = ({ registry }: SurfaceContext): PageSource => ({
     const todos = snapshot();
     const unfinished = todos.filter(todo => todo.status !== 'completed');
     const completed = todos.filter(todo => todo.status === 'completed');
-    const clear = (id: string, label: string, cleared: typeof todos, effect: string, act: () => ReturnType<typeof run>): Row => ({
-      id, label: `${label}…`, danger: true,
-      open: { verb: 'review', page: confirm({
-        question: `${label}?`, effect, verb: 'Clear',
-        details: { text: cleared.map(todo => `${GLYPHS.bullet} ${todo.task}`).join('\n') },
-        run: act,
-      }) },
-    });
+    const clear = (id: string, label: string, args: string[]): Row =>
+      ({ id, label, danger: true, run: { label: 'review', run: () => run(args, 'root') } });
     const rows: Row[] = [
       ...unfinished.map((todo): Row => ({
         id: `todo:${todo.id}`, label: `${GLYPHS.todo} ${todo.task}`,
@@ -41,16 +34,8 @@ export const todosPage = ({ registry }: SurfaceContext): PageSource => ({
       { id: 'add', label: 'Add a todo…', open: { verb: 'write', page: question(
         'Add a todo', { placeholder: 'What needs doing' }, 'add', task => run(['add', task], 'root')) } },
     ];
-    if (completed.length) rows.push(clear('clear', 'Clear completed todos', completed,
-      `${plural(completed.length, 'todo')} will be removed from the list.`, async () => {
-        unchanged(completed, snapshot().filter(todo => todo.status === 'completed'));
-        return run(['clear'], 'root');
-      }));
-    if (unfinished.length) rows.push(clear('all', 'Clear all todos', todos,
-      `${plural(todos.length, 'todo')} will be removed, ${unfinished.length} of them unfinished.`, async () => {
-        unchanged(todos, snapshot());
-        return run(['clear', 'all'], 'root');
-      }));
+    if (completed.length) rows.push(clear('clear', 'Clear completed todos…', ['clear']));
+    if (unfinished.length) rows.push(clear('all', 'Clear all todos…', ['clear', 'all']));
     return { kind: 'list', title: 'Todos', meta: todos.length ? `${unfinished.length} open` : undefined,
       text: todos.length ? undefined : 'No todos yet.', rows };
   },

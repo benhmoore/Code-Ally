@@ -1,9 +1,7 @@
 import { isSubmittedPrompt, withSubmittedContent } from '@services/conversationBounds.js';
 import { PromptCommand } from '@agent/commands/PromptCommand.js';
 import type { PromptInfo } from '@services/PromptLibraryManager.js';
-import { confirm } from '../pages/confirmation.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
-import { plural } from '../theme/format.js';
 import { formatMessageTime, formatRelativeTime } from '../utils/timeUtils.js';
 import { runCommand, type SurfaceContext } from './context.js';
 
@@ -18,15 +16,10 @@ export const promptsPage = (context: SurfaceContext): PageSource => page('saved 
     detail: prompt.content,
     open: { verb: 'open', page: promptPage(context, prompt) },
   }));
-  rows.push({ id: 'new', label: 'New prompt…', run: { label: 'write', run: async () => ({ to: 'surface', surface: { kind: 'newPrompt' } }) } });
+  rows.push({ id: 'new', label: 'New prompt…', open: { verb: 'write', page: newPromptPage(context) } });
   if (prompts.length > 1) rows.push({
     id: 'clear', label: 'Delete all prompts…', danger: true,
-    open: { verb: 'review', page: confirm({
-      question: `Delete all ${plural(prompts.length, 'saved prompt')}?`,
-      effect: 'They cannot be recovered.',
-      verb: 'Delete',
-      run: () => runCommand(new PromptCommand(), context.registry, ['clear'], 'root'),
-    }) },
+    run: { label: 'review', run: () => runCommand(new PromptCommand(), context.registry, ['clear'], 'root') },
   });
   return { kind: 'list', title: 'Prompt library', text: prompts.length ? undefined : 'No saved prompts yet.', rows };
 });
@@ -43,12 +36,8 @@ const promptPage = ({ registry, insert }: SurfaceContext, prompt: PromptInfo): P
     } } },
     { id: 'edit', label: 'Edit', run: { label: 'edit', run: async () =>
       ({ to: 'surface', surface: { kind: 'promptEditor', id: prompt.id } }) } },
-    { id: 'delete', label: 'Delete', danger: true, open: { verb: 'review', page: confirm({
-      question: `Delete prompt "${prompt.title}"?`,
-      effect: 'It cannot be recovered.',
-      verb: 'Delete',
-      run: () => runCommand(new PromptCommand(), registry, ['delete', prompt.id], 'root'),
-    }) } },
+    { id: 'delete', label: 'Delete…', danger: true,
+      run: { label: 'review', run: () => runCommand(new PromptCommand(), registry, ['delete', prompt.id], 'root') } },
   ],
 }));
 

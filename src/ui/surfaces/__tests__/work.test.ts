@@ -48,6 +48,7 @@ describe('todos', () => {
     ];
     const manager = {
       getTodos: () => todos,
+      getCompletedTodos: () => todos.filter(({ status }) => status === 'completed'),
       setTodos: vi.fn((next: typeof todos) => { todos = next; }),
       completeTodoByIndex: vi.fn((index: number) => {
         const todo = todos.filter(({ status }) => status !== 'completed')[index]!;
@@ -71,7 +72,7 @@ describe('todos', () => {
   it('does not complete or clear what has changed since it was read', async () => {
     const { at, manager, change } = setup();
     await at.choose('all');
-    expect(await at.page()).toMatchObject({ text: '3 todos will be removed, 2 of them unfinished.' });
+    expect(await at.page()).toMatchObject({ text: '3 todos will be removed from the list, 2 of them unfinished.' });
     change([{ id: '9', task: 'New', status: 'pending' }]);
     await at.choose('confirm');
     expect(await at.problem()).toContain('changed in the meantime');
@@ -90,8 +91,9 @@ describe('memory', () => {
     } })));
     await at.choose('work');
     expect(await at.page()).toMatchObject({ title: 'work', body: { markdown: expect.stringContaining(record.body) } });
+    await at.choose('forget');
     body = 'New rules';
-    await at.choose('forget', 'confirm');
+    await at.choose('confirm');
     expect(await at.problem()).toContain('changed in the meantime');
     expect(remove).not.toHaveBeenCalled();
     body = record.body;
@@ -103,7 +105,7 @@ describe('memory', () => {
 describe('schedules', () => {
   const task = {
     id: 't1', title: 'Nightly check', enabled: true, schedule: { type: 'daily', time: '03:00', timezone: 'UTC' },
-    run_prompt: 'Inspect tests', next_run_at: '2026-01-01T03:00:00Z', last_status: 'never', policy_preset: 'read-only',
+    run_prompt: 'Inspect tests', next_run_at: '2026-01-01T03:00:00Z', last_status: 'never_run', policy_preset: 'read-only',
   };
 
   it('shows a task in full and asks before it runs or deletes it', async () => {
@@ -111,6 +113,7 @@ describe('schedules', () => {
     const at = walk(schedulesPage(contextOf({ scheduled_task_manager: { listCurrentProject: async () => [task], delete: remove } })));
     await at.choose('t1');
     expect(await at.page()).toMatchObject({ title: 'Nightly check', meta: 'enabled', body: { text: 'Inspect tests' } });
+    expect(await at.page()).toMatchObject({ facts: expect.arrayContaining([{ label: 'Last run', value: 'never run' }]) });
     await at.choose('run');
     expect(await at.title()).toBe('Run "Nightly check" now?');
     at.back();
@@ -138,7 +141,7 @@ describe('objectives', () => {
     expect(await at.page()).toMatchObject({ title: 'Resume this objective?', body: { text: 'Review changes\n\nNext step: Read notes' } });
     await at.choose('cancel');
     expect(resumeRun).not.toHaveBeenCalled();
-    await at.choose('run-1', 'resume');
+    await at.choose('run-1', 'confirm');
     expect(resumeRun).toHaveBeenCalledExactlyOnceWith('run-1');
     const shown = await at.page();
     expect(JSON.stringify([shown, at.notices])).toMatch(/message/i);
@@ -146,9 +149,9 @@ describe('objectives', () => {
 
   it('needs another review when the objective changed', async () => {
     const resumeRun = vi.fn();
-    const listResumableRuns = vi.fn().mockResolvedValueOnce([item]).mockResolvedValue([{ ...item, updatedAt: 124 }]);
+    const listResumableRuns = vi.fn().mockResolvedValueOnce([item]).mockResolvedValueOnce([item]).mockResolvedValue([{ ...item, nextAction: 'Delete notes' }]);
     const at = walk(objectivesPage(contextOf({ run_supervisor: { listResumableRuns, resumeRun } })));
-    await at.choose('run-1', 'resume');
+    await at.choose('run-1', 'confirm');
     expect(await at.problem()).toContain('changed in the meantime');
     expect(resumeRun).not.toHaveBeenCalled();
   });

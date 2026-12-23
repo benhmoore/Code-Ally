@@ -23,9 +23,9 @@ it('puts a saved prompt in the input and says which one it could not find', asyn
 it('deletes at a terminal only what someone agreed to', async () => {
   const { run, library } = setup();
   const asked = await run(['delete', 'notes'], { interactive: true });
-  expect(asked).toMatchObject({ kind: 'confirm', confirmation: { question: 'Delete prompt "Release notes"?', verb: 'Delete' } });
+  expect(asked).toMatchObject({ kind: 'confirm', question: { question: 'Delete prompt "Release notes"?', verb: 'Delete' } });
   expect(library.deletePrompt).not.toHaveBeenCalled();
-  if (asked.kind === 'confirm') await asked.confirmation.run(new AbortController().signal);
+  if (asked.kind === 'confirm') await asked.act();
   expect(library.deletePrompt).toHaveBeenCalledExactlyOnceWith('notes');
   // Nothing is asked about a prompt that is not there.
   expect(await run(['delete', 'nosuch'], { interactive: true })).toMatchObject({ kind: 'error' });

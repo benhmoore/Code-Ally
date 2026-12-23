@@ -19,7 +19,8 @@ import { terminalHyperlinksEnabled } from '../utils/fileLinks.js';
 import { selectorText } from '../utils/formatters.js';
 import type { Fact, FormPage, Page, PageSource, ReportBody, Row } from './page.js';
 import { PageStack, type PageHost, type PageState } from './pageStack.js';
-import { FILTER_FROM, filterRows, selectedRow, SelectList, type SelectListProps } from './SelectList.js';
+import { filterRows, selectedRow } from './rows.js';
+import { FILTER_FROM, SelectList, type SelectListProps } from './SelectList.js';
 
 /** Below this the rows are needed more than the line that sets a surface apart. */
 const SHORT_TERMINAL = 14;

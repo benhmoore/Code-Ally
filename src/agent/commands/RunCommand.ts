@@ -3,7 +3,7 @@ import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 
 export class RunCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -23,7 +23,7 @@ export class RunCommand extends Command {
     args: string[],
     _messages: Message[],
     registry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'objectives' });
@@ -46,7 +46,7 @@ export class RunCommand extends Command {
         question: 'Resume this objective?',
         effect: 'Ally waits for your next message before it continues.',
         verb: 'Resume',
-        details: { text: objective.objective },
+        details: { text: [objective.objective, objective.nextAction && `Next step: ${objective.nextAction}`].filter(Boolean).join('\n\n') },
       }, async () => {
         const run = await supervisor.resumeRun(id);
         return report(

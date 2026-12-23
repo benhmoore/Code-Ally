@@ -11,7 +11,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { formatDuration } from '../../ui/utils/timeUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 
 export class TaskCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -35,7 +35,7 @@ export class TaskCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'processes' });
@@ -117,7 +117,7 @@ ${lines.join('\n')}
   private async handleKill(
     args: string[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     const processManager = serviceRegistry.get('bash_process_manager');
 

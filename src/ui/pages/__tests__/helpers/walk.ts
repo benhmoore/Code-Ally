@@ -9,11 +9,13 @@ afterEach(() => open.splice(0).forEach(close => close()));
 export function walk(...sources: readonly PageSource[]) {
   const notices: string[] = [];
   const opened: SurfaceRequest[] = [];
+  const reports: string[] = [];
   const close = vi.fn();
   const stack = new PageStack(sources, {
     close,
     open: surface => opened.push(surface),
     notify: text => { notices.push(text); },
+    report: markdown => { reports.push(markdown); },
   });
   open.push(stack.mount());
 
@@ -38,7 +40,7 @@ export function walk(...sources: readonly PageSource[]) {
     return found;
   };
   return {
-    notices, opened, close, page, rows, row,
+    notices, opened, reports, close, page, rows, row,
     ids: async () => (await rows()).map(item => item.id),
     title: async () => (await page()).title,
     /** Why the page could not be read, or why the last action did not happen. */

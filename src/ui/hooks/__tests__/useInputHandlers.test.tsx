@@ -240,18 +240,18 @@ describe('what a command did', () => {
   });
 
   it('goes to the terminal when it opens, asks, inserts or resumes', async () => {
-    const confirmation = { question: 'Clear?', effect: '', verb: 'Clear', run: vi.fn() };
+    const question = { question: 'Clear?', effect: '', verb: 'Clear' }, act = vi.fn();
     const shown = [
       await run({ kind: 'open', surface: { kind: 'todos' } }),
-      await run({ kind: 'confirm', confirmation }),
+      await run({ kind: 'confirm', question, act }),
       await run({ kind: 'insert', text: 'Write the notes' }),
       await run({ kind: 'resume', sessionId: 'b' }),
     ];
-    expect(terminal.open.mock.calls).toEqual([[{ kind: 'todos' }], [{ kind: 'confirm', confirmation }]]);
+    expect(terminal.open.mock.calls).toEqual([[{ kind: 'todos' }], [{ kind: 'confirm', confirmation: { ...question, run: expect.any(Function) } }]]);
     expect(terminal.insert).toHaveBeenCalledWith('Write the notes');
     expect(terminal.resume).toHaveBeenCalledWith('b');
     expect(shown.flatMap(({ conversation }) => conversation)).toEqual([]);
-    expect(confirmation.run).not.toHaveBeenCalled();
+    expect(act).not.toHaveBeenCalled();
     terminal.resume.mockRejectedValueOnce(new Error('The session file is damaged'));
     expect((await run({ kind: 'resume', sessionId: 'b' })).conversation.at(-1)?.[1]).toBe('The session file is damaged');
   });

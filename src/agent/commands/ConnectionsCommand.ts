@@ -1,6 +1,6 @@
 import { Command } from './Command.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { Message } from '@shared/index.js';
 import { connections } from '@config/modelConnections.js';
@@ -23,7 +23,7 @@ export class ConnectionsCommand extends Command {
     args: string[],
     _messages: Message[],
     registry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (args.length && args.join(' ').trim() !== 'add') return failure('Usage: /connections [add]');
     if (context?.interactive) return open({ kind: 'connections', add: args[0] === 'add' });

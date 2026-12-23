@@ -84,6 +84,8 @@ export interface PageSource {
   load(signal: AbortSignal): Page | Promise<Page>;
   /** Re-read when the data changes. The selection is kept by row id. */
   subscribe?(changed: () => void): () => void;
+  /** A surface inside another one starts here: `root` returns to this page, and `close` leaves it. */
+  readonly root?: boolean;
 }
 
 export interface Row {
@@ -118,11 +120,13 @@ export type Next = { notice?: string } & (
   /** One page back, unless there were more steps to get here. */
   | { to: 'back'; steps?: number; select?: string }
   | { to: 'page'; page: PageSource; replace?: boolean }
+  /** Something to read. It joins the conversation when the page that asked is gone. */
+  | { to: 'report'; markdown: string; replace?: boolean }
   | { to: 'surface'; surface: SurfaceRequest }
 );
 
-/** Ask before something that is hard to reverse or leaves the machine. */
-export interface Confirmation {
+/** What someone reads before something that is hard to reverse or leaves the machine. */
+export interface Question {
   /** `Delete prompt "Release notes"?` */
   question: string;
   /** What it does, in one sentence. */
@@ -130,8 +134,13 @@ export interface Confirmation {
   /** Repeats the verb of the question. */
   verb: string;
   details?: ReportBody;
+}
+export interface Confirmation extends Question {
   run(signal: AbortSignal): Promise<Next>;
 }
 
 /** A page that needs no reading, or one that is built when it is opened. */
 export const page = (subject: string, load: PageSource['load']): PageSource => ({ subject, load });
+
+/** Another surface as a page of this one, so that Esc comes back here. */
+export const nested = (source: PageSource): PageSource => ({ ...source, root: true });

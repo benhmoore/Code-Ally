@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { visibleLength } from '@utils/terminalText.js';
 import { KEY, mountSurface, settle } from '../../components/__tests__/helpers/keys.js';
 import { confirm } from '../confirmation.js';
-import { page, type ListPage, type Next, type Page, type PageSource, type Row } from '../page.js';
+import { nested, page, type ListPage, type Next, type Page, type PageSource, type Row } from '../page.js';
 import { PageView } from '../PageView.js';
 
 function show(sources: PageSource | PageSource[], geometry?: { columns: number; rows: number }) {
   // The app takes a surface away once it is closed.
-  const host = { close: vi.fn(() => press.rerender(null)), open: vi.fn(), notify: vi.fn() };
+  const host = { close: vi.fn(() => press.rerender(null)), open: vi.fn(), notify: vi.fn(), report: vi.fn() };
   const press: ReturnType<typeof mountSurface> = mountSurface(<PageView sources={[sources].flat()} {...host}/>, geometry);
   const see = (text: string) => vi.waitFor(() => expect(press.frame()).toContain(text));
   return { ...host, press, see };
@@ -60,7 +60,31 @@ describe('moving between pages', () => {
     expect(press.frame()).toContain('Rows · 1 of 1');
     expect(hints(press.frame())).toBe('esc clear');
     await press(KEY.escape);
-    expect(press.frame()).toContain('1 of 12');
+    expect(press.frame()).toContain('12 of 12');
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('stays on the row that was found when the filter is cleared', async () => {
+    const rows = Array.from({ length: 12 }, (_, index) => ({ id: String(index), label: `Row ${index}` }));
+    const { press } = show(page('rows', () => list('Rows', rows)));
+    await press('7', KEY.escape);
+    expect(press.frame()).toContain('> Row 7');
+    await press('1', KEY.down, '\x7f');
+    expect(press.frame()).toContain('> Row 10');
+  });
+
+  it.each(['root', 'close'] as const)('leaves a surface inside another one without closing both: %s', async to => {
+    const inner = nested(page('inner', () => list('Inner', [{ id: 'more', label: 'More', open: { verb: 'open',
+      page: page('deep', () => list('Deep', [{ id: 'do', label: 'Do it', run: { label: 'do', run: async () => ({ to, notice: 'Done' }) } }])),
+    } }])));
+    const { press, notify, close } = show(page('outer', () => list('Outer', [
+      { id: 'a', label: 'First' }, { id: 'b', label: 'Inside', open: { verb: 'open', page: inner } },
+    ])));
+    await press(KEY.down, KEY.enter, KEY.enter);
+    expect(press.frame()).toContain('Deep');
+    await press(KEY.enter);
+    expect(notify).toHaveBeenCalledWith('Done');
+    expect(press.frame()).toContain(to === 'root' ? 'Inner' : '> Inside');
     expect(close).not.toHaveBeenCalled();
   });
 
@@ -184,6 +208,22 @@ describe('acting', () => {
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Save file: Disk full', { failed: true }));
   });
 
+  it('shows what came out of it, in the conversation when the page is gone', async () => {
+    let running = later<Next>();
+    const source = page('rows', () => list('Rows', [{ id: 'run', label: 'Run now', run: { label: 'run', run: () => running.promise } }]));
+    const { press, see, report } = show([page('home', () => list('Home', [])), source]);
+    await press(KEY.enter);
+    running.resolve({ to: 'report', markdown: 'Exit code 0' });
+    await see('Exit code 0');
+    expect(report).not.toHaveBeenCalled();
+    running = later();
+    await press(KEY.escape, KEY.enter, KEY.escape);
+    expect(press.frame()).toContain('Home');
+    running.resolve({ to: 'report', markdown: 'Exit code 1' });
+    await vi.waitFor(() => expect(report).toHaveBeenCalledExactlyOnceWith('Exit code 1'));
+    expect(press.frame()).toContain('Home');
+  });
+
   it('says why an action failed where it was asked for', async () => {
     const { press, see, notify } = show(page('rows', () => list('Rows', [
       { id: 'a', label: 'Break', run: { label: 'break', run: async () => { throw new Error('It is locked'); } } },
@@ -235,6 +275,15 @@ describe('typing', () => {
     await press(KEY.enter, KEY.enter);
     expect(press.frame()).toContain('Name');
     expect(press.frame()).not.toContain('half done');
+  });
+
+  it('wraps what is wider than the surface where the surface ends', async () => {
+    const value = Array.from({ length: 60 }, (_, index) => String.fromCharCode(65 + index % 26)).join('');
+    const { press } = show(page('name', () => form(async () => ({ to: 'close' }))), { columns: 44, rows: 16 });
+    await press(value);
+    // The terminal, less the padding of the root and of the surface on both sides, and the margin of the field.
+    const typed = press.frame().split('\n').map(line => line.trim()).filter(line => /^[A-Z]+$/.test(line));
+    expect(typed).toEqual([value.slice(0, 39), value.slice(39)]);
   });
 
   it('never shows a secret', async () => {

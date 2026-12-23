@@ -2,6 +2,8 @@ import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 import type { DOMElement } from 'ink';
 
 export interface SurfaceViewport {
+  /** Columns inside the padding of the surface. */
+  columns: number;
   /** Rows left for the body, between the heading and the footer. */
   rows: number;
   inputRows: number;
@@ -17,6 +19,9 @@ export function useSurfaceFocus(active: boolean, row = 0) {
     if (active && ref.current) viewport?.focus(ref.current, row);
   });
   return ref;
+}
+export function useSurfaceColumns() {
+  return useContext(SurfaceViewportContext)?.columns;
 }
 export function useSurfaceRows() {
   return useContext(SurfaceViewportContext)?.rows;

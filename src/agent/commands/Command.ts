@@ -3,9 +3,9 @@
 import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { ServiceMap, ServiceName } from '@services/ServiceMap.js';
-import type { Confirmation } from '@ui/pages/page.js';
-import { failure, nextFrom, type CommandResult } from './CommandResult.js';
-import type { CommandExecutionContext, CommandScope } from './types.js';
+import type { Question } from '@ui/pages/page.js';
+import { failure, type CommandResult } from './CommandResult.js';
+import type { CommandExecutionContext, CommandScope, Interaction } from './types.js';
 
 export abstract class Command {
   /**
@@ -42,12 +42,11 @@ export abstract class Command {
    * are known to be valid. Without someone to ask, the caller has decided.
    */
   protected async askFirst(
-    context: Pick<CommandExecutionContext, 'interactive'> | undefined,
-    question: Omit<Confirmation, 'run'>,
-    action: () => Promise<CommandResult>,
+    context: Interaction | undefined,
+    question: Question,
+    act: () => Promise<CommandResult>,
   ): Promise<CommandResult> {
-    if (!context?.interactive) return action();
-    return { kind: 'confirm', confirmation: { ...question, run: async () => nextFrom(await action(), 'close') } };
+    return context?.interactive ? { kind: 'confirm', question, act } : act();
   }
 
   /** A service, or the error to return when it is missing: `if ('kind' in service) return service;` */

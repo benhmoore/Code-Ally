@@ -240,6 +240,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const dialogs = useDialogController(instruction => void handleInterjection(instruction));
   const { open: openSurface } = dialogs;
   const resume = React.useCallback((id: string) => resumeSavedSession(id, primaryAgent, actions), [primaryAgent, actions]);
+  const report = React.useCallback((content: string) =>
+    actions.addMessage({ role: 'assistant', content, metadata: { isCommandResponse: true } }), [actions]);
   const terminal = useMemo(() => ({ open: openSurface, insert, resume }), [openSurface, insert, resume]);
 
   // Get input handler functions. The immutable route is captured per submit,
@@ -360,7 +362,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
         notice={notice && <NoticeLine notice={notice}/>}
         surface={dialogs.surface && (
           <SurfaceView key={dialogs.surface.id} request={dialogs.surface.request} context={surfaceContext}
-            config={effectiveConfig} open={openSurface} close={dialogs.close} notify={notify}/>
+            config={effectiveConfig} open={openSurface} close={dialogs.close} notify={notify} report={report}/>
         )}
         modelClient={foregroundAgent.getModelClient()}
         permissionMode={permission.effectiveMode}

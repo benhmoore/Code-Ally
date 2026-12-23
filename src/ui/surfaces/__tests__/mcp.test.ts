@@ -48,6 +48,8 @@ it('adds a preset after a review, changes its startup, and removes it after aski
 it('says what is wrong with an import and saves nothing', async () => {
   const at = open();
   await at.choose('add', 'import');
+  await at.type('{broken');
+  expect(await at.problem()).toMatch(/^That is not valid JSON: /);
   await at.type('{}');
   expect(await at.problem()).toBeTruthy();
   expect(await at.title()).toBe('Paste an MCP configuration');

@@ -19,7 +19,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import { listProviderModels, offeredEfforts } from '@llm/ProviderAdapter.js';
 import { fileSize } from '@ui/theme/format.js';
 import { createModelConfigCoordinator } from '@services/createModelConfigCoordinator.js';
@@ -116,7 +116,7 @@ export class ModelCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     const configManager = serviceRegistry.get('config_manager');
 

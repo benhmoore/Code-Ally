@@ -163,7 +163,8 @@ describe('rewind', () => {
     { id: 'm2', role: 'assistant', content: 'Done', timestamp: 15 },
     { id: 'm3', role: 'user', content: 'Second', timestamp: 20 },
   ];
-  function setup({ isThinking = false } = {}) {
+  function setup(isThinking = false) {
+    const work = { isThinking };
     const patches = {
       getPatchesSinceTimestamp: vi.fn(async (since: number) => [patch(1, 'a.ts', 12), patch(2, 'b.ts', 25), patch(3, 'b.ts', 26)]
         .filter(({ timestamp }) => Date.parse(timestamp) > since)),
@@ -172,12 +173,12 @@ describe('rewind', () => {
     };
     const agent = {
       getMessages: () => messages,
-      getSession: () => ({ getSnapshot: () => ({ isThinking, activeToolCalls: [] }) }),
+      getSession: () => ({ getSnapshot: () => ({ ...work, activeToolCalls: [] }) }),
       rewindToMessage: vi.fn(async () => 'First'),
     };
     const todos = { setTodos: vi.fn() };
     const context = contextOf({ patch_manager: patches, todo_manager: todos }, { agent });
-    return { patches, agent, context, at: walk(rewindPage(context)) };
+    return { patches, agent, context, work, at: walk(rewindPage(context)) };
   }
 
   it('starts on the latest message and says what changed after each, later turns included', async () => {
@@ -191,7 +192,15 @@ describe('rewind', () => {
   });
 
   it('waits until Ally is idle', async () => {
-    expect(await setup({ isThinking: true }).at.problem()).toContain('still working');
+    expect(await setup(true).at.problem()).toContain('still working');
+    // It can also start again while someone reads.
+    const { at, work, agent, patches } = setup();
+    await at.choose('m1#0');
+    work.isThinking = true;
+    await at.choose('files');
+    expect(await at.problem()).toContain('still working');
+    expect(patches.undoOperationsSinceTimestamp).not.toHaveBeenCalled();
+    expect(agent.rewindToMessage).not.toHaveBeenCalled();
   });
 
   it('shows the net change of each file and leaves the files alone unless asked', async () => {

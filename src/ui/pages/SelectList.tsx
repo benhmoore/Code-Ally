@@ -17,32 +17,11 @@ import type { Row } from './page.js';
 /** A list longer than this is worth filtering. */
 export const FILTER_FROM = 9;
 
-const DETAIL_ROWS = 2;
 const SEPARATOR = ` ${GLYPHS.separator} `;
 /** Rows kept for the list itself before the detail gets any. */
 const LIST_FIRST = 4;
 
 const clean = (text: string) => stripVTControlCharacters(text);
-
-/** Every word has to be somewhere in the row. */
-export function filterRows(rows: readonly Row[], filter: string): readonly Row[] {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return rows;
-  return rows.filter(row => {
-    const text = [row.label, row.meta, row.detail, row.current && 'current'].filter(Boolean).join(' ').toLowerCase();
-    return words.every(word => text.includes(word));
-  });
-}
-
-/** The row in use: the chosen one while it is there, else the first that can be used. */
-export function selectedRow(rows: readonly Row[], ...wanted: readonly (string | undefined)[]): Row | undefined {
-  const usable = rows.filter(row => !row.unavailable);
-  for (const id of wanted) {
-    const row = id !== undefined && usable.find(item => item.id === id);
-    if (row) return row;
-  }
-  return usable[0];
-}
 
 /** What a press adds to a filter, if it is text at all. */
 function typedText({ input, key, pasted }: KeyPress): string {
@@ -74,9 +53,10 @@ export function SelectList({ rows, selected, height, filter, paged = true, busy 
   const width = Math.max(10, useContentWidth() - 5);
   const index = selected ? rows.indexOf(selected) : -1;
 
-  const hasDetails = rows.some(row => row.detail);
+  // The same for every row, so that the list does not move with the selection.
+  const longest = Math.max(0, ...rows.map(row => visibleLength(clean(row.detail ?? ''))));
   const filterRow = filter !== undefined && (height > LIST_FIRST || filter !== '') ? 1 : 0;
-  const detailRows = hasDetails ? Math.max(0, Math.min(DETAIL_ROWS, height - filterRow - LIST_FIRST)) : 0;
+  const detailRows = Math.max(0, Math.min(2, Math.ceil(longest / width), height - filterRow - LIST_FIRST));
   const room = Math.max(1, height - filterRow - detailRows);
   // Both markers keep their row while there is anything to scroll, so rows do not jump.
   const markers = rows.length > room && room >= 3;
@@ -123,9 +103,12 @@ export function SelectList({ rows, selected, height, filter, paged = true, busy 
   return (
     <Box flexDirection="column" flexShrink={0}>
       {filterRow > 0 && (
-        <Text wrap="truncate-start">
-          {filter ? <>Filter {filter}<Text {...theme.cursor}> </Text></> : <Text {...theme.muted}>Type to filter</Text>}
-        </Text>
+        filter ? (
+          <Box>
+            <Box flexShrink={0}><Text>Filter </Text></Box>
+            <Text wrap="truncate-start">{filter}<Text {...theme.cursor}> </Text></Text>
+          </Box>
+        ) : <Text {...theme.muted} wrap="truncate-end">Type to filter</Text>
       )}
       {!rows.length && filter && <Text {...theme.muted}>Nothing matches “{filter}”</Text>}
       {markers && <Text {...theme.muted}>{above > 0 ? `↑ ${above} more` : ' '}</Text>}

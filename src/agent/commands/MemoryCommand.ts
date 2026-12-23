@@ -12,7 +12,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import type { MemoryService } from '@services/MemoryService.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 
 export class MemoryCommand extends Command {
   static readonly metadata: CommandMetadata = {
@@ -37,7 +37,7 @@ export class MemoryCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'memory' });
@@ -96,16 +96,18 @@ export class MemoryCommand extends Command {
   private async handleForget(
     memoryService: MemoryService,
     name: string,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!name) {
       return failure('Usage: /memory forget <name>');
     }
-    if (!(await memoryService.recall({ name })).length) return failure(`No memory named "${name}".`);
+    const [record] = await memoryService.recall({ name });
+    if (!record) return failure(`No memory named "${name}".`);
     return this.askFirst(context, {
       question: `Forget "${name}"?`,
       effect: 'Ally will no longer know this in new conversations.',
       verb: 'Forget',
+      details: { markdown: [record.description, record.body].filter(Boolean).join('\n\n') },
     }, async () => await memoryService.delete(name)
       ? notice(`Forgot: ${name}`)
       : failure(`No memory named "${name}".`));

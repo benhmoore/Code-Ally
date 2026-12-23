@@ -38,10 +38,10 @@ export function settingDetails(config: Readonly<Config>, key: keyof Config): str
     CONFIG_DESCRIPTIONS[key] ?? 'Application setting.',
     '',
     `Current: ${value}`,
-    `Default: ${formatConfigValue(key, DEFAULT_CONFIG[key])}`,
+    `Default: ${settingValue(DEFAULT_CONFIG, key)}`,
   ];
   const choices = CONFIG_CHOICES[key] ?? CONFIG_SUGGESTIONS[key];
-  if (choices) lines.push(`Suggested values: ${choices.map(value => formatConfigValue(key, value)).join(', ')}`);
+  if (choices) lines.push(`Suggested values: ${choices.map(value => value === null ? 'null' : formatConfigValue(key, value)).join(', ')}`);
   const rule = CONFIG_NUMBER_RULES[key];
   if (rule) {
     const bounds = [

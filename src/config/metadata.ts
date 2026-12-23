@@ -64,7 +64,7 @@ export const CONFIG_NUMBER_RULES: Partial<Record<keyof Config, ConfigNumberRule>
 };
 
 export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
-  'LLM Model Settings': [
+  'Model settings': [
     'provider',
     'endpoint',
     'api_key',
@@ -81,7 +81,7 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'repeat_penalty',
     'stop',
   ],
-  'Execution Settings': [
+  'Execution settings': [
     'bash_timeout',
     'permission_mode',
     'reviewer_shadow',
@@ -93,8 +93,8 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'refresh_model_prices',
     'prompt_stability',
   ],
-  'File System Settings': ['temp_directory'],
-  'UI Preferences': [
+  'File system settings': ['temp_directory'],
+  'UI preferences': [
     'theme',
     'show_thinking_in_chat',
     'show_system_prompt_in_chat',
@@ -106,14 +106,14 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'show_image_previews',
     'mouse_support',
   ],
-  'Tool Call Retry': [
+  'Tool call retry': [
     'tool_call_retry_enabled',
     'tool_call_max_retries',
     'tool_call_repair_attempts',
     'tool_call_verbose_errors',
   ],
-  'Directory Tree': ['dir_tree_enable', 'dir_tree_max_depth', 'dir_tree_max_files'],
-  'Diff Display': [
+  'Directory tree': ['dir_tree_enable', 'dir_tree_max_depth', 'dir_tree_max_files'],
+  'Diff display': [
     'diff_display_enabled',
     'diff_display_max_file_size',
     'diff_display_context_lines',
@@ -123,10 +123,10 @@ export const CONFIG_CATEGORIES: Record<string, (keyof Config)[]> = {
     'diff_display_color_added',
     'diff_display_color_modified',
   ],
-  'Tool Result Truncation': ['tool_result_max_context_percent', 'tool_result_min_tokens'],
-  'Read Tool': ['read_max_tokens'],
+  'Tool result truncation': ['tool_result_max_context_percent', 'tool_result_min_tokens'],
+  'Read tool': ['read_max_tokens'],
   Setup: ['setup_completed'],
-  'Search Integration': ['search_provider', 'search_api_key'],
+  'Search integration': ['search_provider', 'search_api_key'],
 };
 
 export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
@@ -207,8 +207,14 @@ export const CONFIG_DESCRIPTIONS: Partial<Record<keyof Config, string>> = {
   setup_completed: 'Whether setup wizard has completed',
 };
 
+/** How a setting is called where its key is not needed: `API key`. */
+export const settingName = (key: keyof Config): string =>
+  key.replaceAll('_', ' ').replace(/\bapi\b/, 'API').replace(/^./, first => first.toUpperCase());
+
 export function formatConfigValue(key: keyof Config, value: unknown): string {
   if (SECRET_CONFIG_KEYS.has(key) && value) return '[REDACTED]';
-  if (value === undefined) return '(model default)';
+  // Among the settings that can be undefined, only the hooks are not for the model.
+  if (value === undefined && key !== 'hooks') return '(model default)';
+  if (value == null || value === '') return '(not set)';
   return typeof value === 'string' ? value : JSON.stringify(value);
 }

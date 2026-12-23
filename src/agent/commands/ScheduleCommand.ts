@@ -7,7 +7,7 @@ import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import type { ScheduledTaskManager, ScheduledTask } from '@services/ScheduledTaskManager.js';
 import { SchedulerInstaller } from '@services/SchedulerInstaller.js';
 import { spawn } from 'child_process';
@@ -23,18 +23,19 @@ function renderTasks(tasks: ScheduledTask[]): string {
 
 function renderTask(task: ScheduledTask): string {
   const state = task.enabled ? 'enabled' : 'disabled';
-  const last = task.last_run_at
-    ? `${task.last_status} ${new Date(task.last_run_at).toLocaleString()}`
-    : task.last_status;
-
   return [
     `**${task.title}**`,
     `ID: \`${task.id}\``,
     `State: ${state}`,
     `Schedule: ${formatSchedule(task)}`,
     `Next: ${new Date(task.next_run_at).toLocaleString()}`,
-    `Last: ${last}`,
+    `Last: ${formatLastRun(task)}`,
   ].join('\n');
+}
+
+export function formatLastRun(task: ScheduledTask): string {
+  const status = task.last_status.replaceAll('_', ' ');
+  return task.last_run_at ? `${status} ${new Date(task.last_run_at).toLocaleString()}` : status;
 }
 
 export function formatSchedule(task: ScheduledTask): string {
@@ -117,7 +118,7 @@ export class ScheduleCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'schedules' });
@@ -178,7 +179,7 @@ export class ScheduleCommand extends Command {
     return report(`Scheduler uninstalled (${status.platform}): ${status.detail}`);
   }
 
-  private async handleRun(manager: ScheduledTaskManager, taskId?: string, context?: CommandExecutionContext): Promise<CommandResult> {
+  private async handleRun(manager: ScheduledTaskManager, taskId?: string, context?: Interaction): Promise<CommandResult> {
     if (!taskId) return failure('Usage: /schedule run <id>');
     const task = (await manager.listCurrentProject()).find(({ id }) => id === taskId);
     if (!task) return failure(`Scheduled task not found: ${taskId}`);
@@ -186,6 +187,7 @@ export class ScheduleCommand extends Command {
       question: `Run "${task.title}" now?`,
       effect: 'It runs with its own permissions and can change files.',
       verb: 'Run',
+      details: { text: task.run_prompt },
     }, () => this.runNow(manager, taskId));
   }
 
@@ -197,7 +199,7 @@ export class ScheduleCommand extends Command {
     );
   }
 
-  private async handleDelete(manager: ScheduledTaskManager, taskId?: string, context?: CommandExecutionContext): Promise<CommandResult> {
+  private async handleDelete(manager: ScheduledTaskManager, taskId?: string, context?: Interaction): Promise<CommandResult> {
     if (!taskId) return failure('Usage: /schedule delete <id>');
     const task = (await manager.listCurrentProject()).find(({ id }) => id === taskId);
     if (!task) return failure(`Scheduled task not found: ${taskId}`);
@@ -205,6 +207,7 @@ export class ScheduleCommand extends Command {
       question: `Delete "${task.title}"?`,
       effect: 'It will not run again.',
       verb: 'Delete',
+      details: { text: `${formatSchedule(task)}\n\n${task.run_prompt}` },
     }, () => this.delete(manager, taskId));
   }
 
@@ -216,7 +219,7 @@ export class ScheduleCommand extends Command {
       : failure(`Scheduled task not found: ${taskId}`);
   }
 
-  private async handleDeleteAll(manager: ScheduledTaskManager, context?: CommandExecutionContext): Promise<CommandResult> {
+  private async handleDeleteAll(manager: ScheduledTaskManager, context?: Interaction): Promise<CommandResult> {
     const tasks = await manager.listCurrentProject();
     if (!tasks.length) return failure('This project has no scheduled tasks');
     return this.askFirst(context, {

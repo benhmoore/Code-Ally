@@ -7,7 +7,7 @@ import { SurfaceView } from '../SurfaceView.js';
 
 const saved = { id: 'notes', title: 'Release notes', content: 'Write the notes', createdAt: 1, tags: ['docs'] };
 function show(request: SurfaceRequest, library: object = {}) {
-  const host = { close: vi.fn(), open: vi.fn(), notify: vi.fn() };
+  const host = { close: vi.fn(), open: vi.fn(), notify: vi.fn(), report: vi.fn() };
   const press = mountSurface(<SurfaceView request={request} context={contextOf({ prompt_library_manager: library })} {...host}/>);
   return { ...host, press, see: (text: string) => vi.waitFor(() => expect(press.frame()).toContain(text)) };
 }

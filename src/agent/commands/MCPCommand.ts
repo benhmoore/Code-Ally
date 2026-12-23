@@ -10,7 +10,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import type { MCPServerManager } from '@mcp/MCPServerManager.js';
 import { MCPServerStatus } from '@mcp/types.js';
 import { applyConfigDefaults } from '@mcp/MCPConfig.js';
@@ -50,7 +50,7 @@ export class MCPCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     const argString = args.join(' ').trim();
     const parts = argString.split(/\s+/);
@@ -171,7 +171,7 @@ export class MCPCommand extends Command {
   private async addServer(
     args: string[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (args.length === 0) return context?.interactive ? open({ kind: 'mcp', add: true }) : this.showPresets();
 

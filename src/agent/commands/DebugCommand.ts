@@ -18,7 +18,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import type { ModelRequestPreview } from '../../llm/ModelClient.js';
 import { redactSensitiveText } from '../../utils/redaction.js';
 import { tokenCounter } from '../../services/TokenCounter.js';
@@ -61,7 +61,7 @@ export class DebugCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'diagnostics' });
@@ -145,7 +145,7 @@ export class DebugCommand extends Command {
   }
 
   private askToSave(
-    context: CommandExecutionContext | undefined,
+    context: Interaction | undefined,
     what: string,
     save: () => CommandResult,
   ): Promise<CommandResult> {
@@ -157,7 +157,7 @@ export class DebugCommand extends Command {
   }
 
   /** Export the exact JSON body captured immediately before the last model send. */
-  private async handleDebugRequest(serviceRegistry: ServiceRegistry, context?: CommandExecutionContext): Promise<CommandResult> {
+  private async handleDebugRequest(serviceRegistry: ServiceRegistry, context?: Interaction): Promise<CommandResult> {
     const preview = serviceRegistry.get('agent')?.getLastRequestPreview();
     if (!preview) return failure('No model request has been captured in this session yet.');
     return this.askToSave(context, 'the last model request', () => this.writeRequest(preview));
@@ -336,7 +336,7 @@ export class DebugCommand extends Command {
   private async handleDebugDump(
     serviceRegistry: ServiceRegistry,
     countStr: string | undefined,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     const maxEntries = countStr ? parseInt(countStr, 10) : BUFFER_SIZES.MAX_LOG_BUFFER_SIZE;
     if (isNaN(maxEntries) || maxEntries < 1) return failure('Invalid count. Must be a positive number.');
@@ -503,7 +503,7 @@ export class DebugCommand extends Command {
   private async handleDebugAgent(
     serviceRegistry: ServiceRegistry,
     countStr: string | undefined,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     const DEFAULT_AGENT_COUNT = 5;
     const count = countStr ? parseInt(countStr, 10) : DEFAULT_AGENT_COUNT;

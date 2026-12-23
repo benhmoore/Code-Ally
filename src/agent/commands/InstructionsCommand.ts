@@ -11,7 +11,7 @@ import type { Message } from '@shared/index.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, open, report, type CommandResult } from './CommandResult.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import { getProfileInstructionsFile, getActiveProfile } from '../../config/paths.js';
 import { readFile, writeFile } from 'node:fs/promises';
 import { OpenCommand } from './OpenCommand.js';
@@ -38,7 +38,7 @@ export class InstructionsCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'profileInstructions' });

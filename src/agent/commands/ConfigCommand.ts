@@ -12,8 +12,8 @@ import { failure, notice, open, report, type CommandResult } from './CommandResu
 import type { IntegrationStore } from '@services/IntegrationStore.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
-import { formatConfigValue, publicConfigPatch } from '@config/metadata.js';
+import type { CommandMetadata, Interaction } from './types.js';
+import { formatConfigValue, publicConfigPatch, settingName } from '@config/metadata.js';
 import { DEFAULT_CONFIG, validateConfigValue } from '@config/defaults.js';
 import { presentConfiguration } from '@config/configPresentation.js';
 import { SEARCH_PROVIDER_INFO } from '../../types/integration.js';
@@ -50,7 +50,7 @@ export class ConfigCommand extends Command {
   readonly name = ConfigCommand.metadata.name;
   readonly description = ConfigCommand.metadata.description;
 
-  async execute(args: string[], _messages: Message[], serviceRegistry: ServiceRegistry, context?: CommandExecutionContext): Promise<CommandResult> {
+  async execute(args: string[], _messages: Message[], serviceRegistry: ServiceRegistry, context?: Interaction): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'config' });
     }
@@ -77,9 +77,9 @@ export class ConfigCommand extends Command {
       if (parts.length > 2) return failure('Use /config reset [key]');
       const key = parts[1];
       if (key === 'model_connections') return failure('Manage endpoints with /connections.');
-      const askToReset = (setting: keyof Config, reset: () => Promise<CommandResult>) => this.askFirst(context, {
-        question: `Reset ${setting}?`,
-        effect: `It goes back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}.`,
+      const askToReset = (setting: keyof Config, current: unknown, reset: () => Promise<CommandResult>) => this.askFirst(context, {
+        question: `Reset "${settingName(setting)}"?`,
+        effect: `It goes from ${formatConfigValue(setting, current)} back to ${formatConfigValue(setting, DEFAULT_CONFIG[setting])}.`,
         verb: 'Reset',
       }, reset);
       if (key) {
@@ -87,7 +87,8 @@ export class ConfigCommand extends Command {
           return failure(`Unknown config key '${key}'`);
         const setting = key as keyof Config;
         if (INTEGRATION_STORE_FIELDS.includes(setting as IntegrationStoreField)) {
-          return askToReset(setting, () => this.handleIntegrationStoreSet(
+          const { provider, apiKey } = await this.getSearchConfig(serviceRegistry.get('integration_store') ?? undefined);
+          return askToReset(setting, setting === 'search_provider' ? provider : apiKey, () => this.handleIntegrationStoreSet(
             setting as IntegrationStoreField,
             JSON.stringify(DEFAULT_CONFIG[setting]),
             serviceRegistry
@@ -97,7 +98,7 @@ export class ConfigCommand extends Command {
         if (block) return failure(block);
         const manager = serviceRegistry.get('config_manager');
         if (!manager) return failure('Configuration manager not available');
-        return askToReset(setting, () => this.persistConfigChange(serviceRegistry, () => manager.resetField(setting)));
+        return askToReset(setting, manager.getConfig()[setting], () => this.persistConfigChange(serviceRegistry, () => manager.resetField(setting)));
       }
       return this.askFirst(context, {
         question: 'Reset all settings?',

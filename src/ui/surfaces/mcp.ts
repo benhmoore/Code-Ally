@@ -1,3 +1,4 @@
+import { MCPCommand } from '@agent/commands/MCPCommand.js';
 import { applyConfigDefaults, type MCPServerConfig } from '@mcp/MCPConfig.js';
 import { MCP_PRESETS, MCP_PRESET_ORDER, buildConfigFromPreset } from '@mcp/MCPPresets.js';
 import type { MCPServerManager } from '@mcp/MCPServerManager.js';
@@ -5,10 +6,10 @@ import { parseImportPayload, parseKeyValuePairs, parseServerObject } from '@mcp/
 import { runServerAction, type ServerAction } from '@mcp/serverActions.js';
 import { MCPServerStatus } from '@mcp/types.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
-import { confirm } from '../pages/confirmation.js';
+import { formatError } from '@utils/errorUtils.js';
 import { page, type PageSource, type Row } from '../pages/page.js';
 import { plural } from '../theme/format.js';
-import { question, type SurfaceContext } from './context.js';
+import { question, runCommand, type SurfaceContext } from './context.js';
 
 type Context = Pick<SurfaceContext, 'registry'>;
 
@@ -22,6 +23,14 @@ function settings(config: MCPServerConfig): string {
   const { transport, enabled, autoStart, requiresConfirmation } = applyConfigDefaults(config);
   const startup = !enabled ? 'disabled' : autoStart ? 'auto-start' : 'manual start';
   return [transport, startup, requiresConfirmation ? 'asks before use' : 'does not ask before use'].join(' · ');
+}
+
+function json(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`That is not valid JSON: ${formatError(error)}`, { cause: error });
+  }
 }
 
 export const mcpPage = ({ registry }: Context): PageSource => ({
@@ -103,12 +112,8 @@ const serverPage = (registry: ServiceRegistry, name: string): PageSource => ({
           await manager.addServerConfig(name, { ...config, autoStart, enabled: true });
           return { to: 'stay', notice: autoStart ? `${name} connects at the next launch` : `${name} no longer connects by itself` };
         } } },
-        { id: 'remove', label: 'Remove…', danger: true, open: { verb: 'review', page: confirm({
-          question: `Remove "${name}"?`,
-          effect: 'It is disconnected and deleted from your profile.',
-          verb: 'Remove',
-          run: async () => ({ to: 'root', notice: await runServerAction(registry, 'remove', name) }),
-        }) } },
+        { id: 'remove', label: 'Remove…', danger: true,
+          run: { label: 'review', run: () => runCommand(new MCPCommand(), registry, ['remove', name], 'root') } },
       );
     }
     return { kind: 'list', title: name, meta: status, text: error, facts: [{ label: `From ${source}`, value: settings(config) }], rows };
@@ -165,7 +170,7 @@ export const addServerPage = ({ registry }: Context): PageSource => page('server
           { placeholder: 'https://host/mcp, command=npx args=-y,@scope/server, or JSON' },
           'continue',
           value => {
-            const result = value.startsWith('{') ? parseServerObject(JSON.parse(value))
+            const result = value.startsWith('{') ? parseServerObject(json(value))
               : /^https?:\/\//i.test(value) ? parseServerObject({ url: value })
               : parseKeyValuePairs(value.split(/\s+/));
             if (!result.ok) throw new Error(result.errors.join(' '));
@@ -175,7 +180,7 @@ export const addServerPage = ({ registry }: Context): PageSource => page('server
       ) } },
       { id: 'import', label: 'Import JSON…', meta: 'one or more servers at once', open: { verb: 'choose', page: question(
         'Paste an MCP configuration', { placeholder: '{"mcpServers": {…}}' }, 'continue', value => {
-          const result = parseImportPayload(JSON.parse(value));
+          const result = parseImportPayload(json(value));
           for (const [name, errors] of Object.entries(result.errors)) throw new Error(`${name}: ${errors.join(' ')}`);
           return { to: 'page', page: reviewServers(registry, result.servers) };
         },

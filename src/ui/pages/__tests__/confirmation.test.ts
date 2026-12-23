@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { page } from '../page.js';
 import { confirm, confirmationPage } from '../confirmation.js';
-import { selectedRow } from '../SelectList.js';
+import { selectedRow } from '../rows.js';
 import { walk } from './helpers/walk.js';
 
 const confirmation = () => ({

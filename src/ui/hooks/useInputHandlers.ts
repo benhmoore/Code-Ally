@@ -33,6 +33,7 @@ import { grantUserReferencedPaths } from '@security/UserReferencedPaths.js';
 import { ModelCapabilitiesIndex } from '@services/ModelCapabilitiesIndex.js';
 import { UserShortcutService } from '@services/UserShortcutService.js';
 import { MentionAttachmentService } from '@services/MentionAttachmentService.js';
+import { confirmationOf } from '@agent/commands/CommandResult.js';
 import type { SurfaceRequest } from '../pages/page.js';
 import type { ConversationRoute } from '@services/ConversationRoute.js';
 import type { Message } from '@shared/index.js';
@@ -123,7 +124,8 @@ export const useInputHandlers = (
     };
     try {
       const messages = route.agent.getMessages().filter(message => message.role !== 'system') as Message[];
-      const result = await commandHandler.handleCommand(input, messages, { route });
+      const run = () => commandHandler.handleCommand(input, messages, { route });
+      const result = await run();
       if (!result) return false;
       switch (result.kind) {
         case 'none': break;
@@ -131,7 +133,7 @@ export const useInputHandlers = (
         case 'report': answer(result.markdown, { isCommandResponse: true }); break;
         case 'error': answer(result.message, { isError: true }); break;
         case 'open': terminal.open(result.surface); break;
-        case 'confirm': terminal.open({ kind: 'confirm', confirmation: result.confirmation }); break;
+        case 'confirm': terminal.open({ kind: 'confirm', confirmation: confirmationOf(result, run, 'close') }); break;
         case 'insert': terminal.insert(result.text); break;
         case 'resume': await terminal.resume(result.sessionId); break;
       }

@@ -10,7 +10,7 @@ import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { failure, notice, open, report, type CommandResult } from './CommandResult.js';
 import { formatError } from '@utils/errorUtils.js';
 import { CommandRegistry } from './CommandRegistry.js';
-import type { CommandExecutionContext, CommandMetadata } from './types.js';
+import type { CommandMetadata, Interaction } from './types.js';
 import type { MCPServerConfig } from '@mcp/MCPConfig.js';
 import { toKebabCase } from '@utils/namingValidation.js';
 import type { PluginManager } from '../../marketplace/PluginManager.js';
@@ -46,7 +46,7 @@ export class MarketplaceCommand extends Command {
     args: string[],
     _messages: Message[],
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!args.length && context?.interactive) {
       return open({ kind: 'marketplace' });
@@ -173,7 +173,7 @@ export class MarketplaceCommand extends Command {
   private async removeMarketplace(
     name: string,
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!name) return failure('Usage: /marketplace remove <name>');
 
@@ -218,7 +218,7 @@ export class MarketplaceCommand extends Command {
   private async installPlugin(
     input: string,
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!input) {
       return failure('Usage: /marketplace install <plugin> or /marketplace install <marketplace>/<plugin>');
@@ -328,7 +328,7 @@ export class MarketplaceCommand extends Command {
   private async uninstallPlugin(
     input: string,
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     if (!input) return failure('Usage: /marketplace uninstall <name>');
 
@@ -340,7 +340,7 @@ export class MarketplaceCommand extends Command {
     const plugin = installed.find(p => p.pluginKey === input || p.pluginName === input);
     if (!plugin) return failure("Plugin '" + input + "' is not installed");
     return this.askFirst(context, {
-      question: `Uninstall "${plugin.pluginName}"?`,
+      question: `Uninstall "${plugin.pluginKey}"?`,
       effect: 'Its commands, skills and servers are removed.',
       verb: 'Uninstall',
     }, () => this.uninstall(pm, plugin, serviceRegistry));
@@ -384,7 +384,7 @@ export class MarketplaceCommand extends Command {
   private async updatePlugin(
     input: string,
     serviceRegistry: ServiceRegistry,
-    context?: CommandExecutionContext,
+    context?: Interaction,
   ): Promise<CommandResult> {
     const pm = serviceRegistry.get('plugin_manager');
     if (!pm) return failure('Plugin manager not available');

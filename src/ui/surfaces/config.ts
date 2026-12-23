@@ -1,17 +1,17 @@
 import { ConfigCommand } from '@agent/commands/ConfigCommand.js';
 import { configurationCategories, settingDetails } from '@config/configPresentation.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
-import { CONFIG_CHOICES, CONFIG_DESCRIPTIONS, formatConfigValue, SECRET_CONFIG_KEYS } from '@config/metadata.js';
+import { CONFIG_CHOICES, CONFIG_DESCRIPTIONS, formatConfigValue, SECRET_CONFIG_KEYS, settingName } from '@config/metadata.js';
 import { readSearchConfiguration } from '@services/SearchConfiguration.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
 import type { Config } from '@shared/index.js';
-import { confirm } from '../pages/confirmation.js';
-import { page, type Next, type PageSource, type Row, type SurfaceRequest } from '../pages/page.js';
+import { nested, page, type Next, type PageSource, type Row } from '../pages/page.js';
 import { plural } from '../theme/format.js';
+import { connectionsPage } from './connections.js';
 import { question, runCommand, type SurfaceContext } from './context.js';
+import { modelPage } from './model.js';
 
 const categories = configurationCategories();
-const nameOf = (key: keyof Config) => key.replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
 
 /** The settings as they are now. Those of web search are kept encrypted and can be unreadable. */
 async function currentSettings(registry: ServiceRegistry): Promise<{ config: Config; searchAvailable: boolean }> {
@@ -22,9 +22,7 @@ async function currentSettings(registry: ServiceRegistry): Promise<{ config: Con
   return { config: { ...manager.getConfig(), ...search }, searchAvailable: !!search };
 }
 
-const goTo = (id: string, label: string, surface: SurfaceRequest): Row => ({
-  id, label, run: { label: 'open', run: async () => ({ to: 'surface', surface }) },
-});
+const goTo = (id: string, label: string, surface: PageSource): Row => ({ id, label, open: { verb: 'open', page: nested(surface) } });
 
 export const configPage = ({ registry }: Pick<SurfaceContext, 'registry'>): PageSource => page('settings', async () => {
   const { config } = await currentSettings(registry);
@@ -36,18 +34,14 @@ export const configPage = ({ registry }: Pick<SurfaceContext, 'registry'>): Page
       ...Object.entries(categories).map(([name, keys]): Row => ({
         id: name, label: name, meta: plural(keys.length, 'setting'),
         // Shown for the row in use, and what the filter finds a setting by.
-        detail: keys.map(nameOf).join(', '),
+        detail: keys.map(settingName).join(', '),
         open: { verb: 'open', page: settingsPage(registry, name, () => keys) },
       })),
       { id: 'changed', label: 'Changed settings', meta: String(changed.length), open: { verb: 'open', page: settingsPage(registry, 'Changed settings', changedKeys) } },
-      goTo('connections', 'Model connections', { kind: 'connections' }),
-      goTo('setup', 'Setup', { kind: 'setup' }),
-      { id: 'reset', label: 'Reset all settings…', danger: true, open: { verb: 'review', page: confirm({
-        question: 'Reset all settings?',
-        effect: `${plural(changed.length, 'changed setting')} go back to the defaults. Web search settings are kept.`,
-        verb: 'Reset',
-        run: () => runCommand(new ConfigCommand(), registry, ['reset'], 'root'),
-      }) } },
+      goTo('connections', 'Model connections', connectionsPage({ registry })),
+      { id: 'setup', label: 'Setup', run: { label: 'open', run: async () => ({ to: 'surface', surface: { kind: 'setup' } }) } },
+      { id: 'reset', label: 'Reset all settings…', danger: true, unavailable: changed.length ? undefined : 'nothing has changed',
+        run: { label: 'review', run: () => runCommand(new ConfigCommand(), registry, ['reset'], 'root') } },
     ],
   };
 });
@@ -63,10 +57,10 @@ const settingsPage = (registry: ServiceRegistry, title: string, keysOf: (config:
       title,
       empty: 'Every setting has its default value.',
       rows: keysOf(config).map((key): Row => {
-        if (key === 'model_connections') return goTo(key, 'Model connections', { kind: 'connections' });
-        if (key === 'model_efforts') return goTo(key, 'Reasoning effort by model', { kind: 'model', role: 'ally' });
+        if (key === 'model_connections') return goTo(key, 'Model connections', connectionsPage({ registry }));
+        if (key === 'model_efforts') return goTo(key, 'Reasoning effort by model', modelPage({ registry }, 'ally'));
         return {
-          id: key, label: nameOf(key), meta: formatConfigValue(key, config[key]), detail: CONFIG_DESCRIPTIONS[key] ?? key,
+          id: key, label: settingName(key), meta: formatConfigValue(key, config[key]), detail: CONFIG_DESCRIPTIONS[key] ?? key,
           unavailable: key.startsWith('search_') && !searchAvailable ? 'cannot be read' : undefined,
           open: { verb: 'change', page: settingPage(registry, key) },
         };
@@ -91,17 +85,16 @@ const settingPage = (registry: ServiceRegistry, key: keyof Config): PageSource =
     id: value, label: value, current: value === current, run: { label: 'save', run: () => save(value, 'stay') },
   }));
   if (key === 'model' || key === 'service_model') {
-    rows.push(goTo('choose', 'Choose a model', { kind: 'model', role: key === 'model' ? 'ally' : 'service' }));
+    rows.push(goTo('choose', 'Choose a model', modelPage({ registry }, key === 'model' ? 'ally' : 'service')));
   } else if (!choices.length) {
-    rows.push({ id: 'edit', label: secret ? 'Enter a new key' : 'Change the value', open: { verb: 'edit', page: question(nameOf(key), {
-      secret, placeholder: secret ? 'Key' : 'New value', initial: secret ? undefined : formatConfigValue(key, config[key]),
+    rows.push({ id: 'edit', label: secret ? 'Enter a new key' : 'Change the value', open: { verb: 'edit', page: question(settingName(key), {
+      secret, placeholder: secret ? 'Key' : 'New value',
+      // Without a value there is only a word for that, which is nothing to edit.
+      initial: secret || config[key] == null || config[key] === '' ? undefined : formatConfigValue(key, config[key]),
     }, 'save', value => save(value, 'back')) } });
   }
-  rows.push({ id: 'reset', label: 'Reset to the default…', danger: true, open: { verb: 'review', page: confirm({
-    question: `Reset ${nameOf(key).toLowerCase()}?`,
-    effect: `It goes from ${formatConfigValue(key, config[key])} back to ${formatConfigValue(key, DEFAULT_CONFIG[key])}.`,
-    verb: 'Reset',
-    run: () => runCommand(new ConfigCommand(), registry, ['reset', key], 'back'),
-  }) } });
-  return { kind: 'report', title: nameOf(key), meta: key, body: { text: settingDetails(config, key) }, rows, };
+  rows.push({ id: 'reset', label: 'Reset to the default…', danger: true,
+    unavailable: JSON.stringify(config[key]) === JSON.stringify(DEFAULT_CONFIG[key]) ? 'it is the default' : undefined,
+    run: { label: 'review', run: () => runCommand(new ConfigCommand(), registry, ['reset', key], 'back') } });
+  return { kind: 'report', title: settingName(key), meta: key, body: { text: settingDetails(config, key) }, rows };
 });

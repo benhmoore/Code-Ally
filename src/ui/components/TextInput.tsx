@@ -18,7 +18,7 @@ import { Box, Text } from 'ink';
 import stringWidth from 'string-width';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
 import { truncateAnsiToWidth, wrapAnsiText } from '@utils/terminalText.js';
-import { useSurfaceFocus, useSurfaceInputRows } from '../contexts/SurfaceViewportContext.js';
+import { useSurfaceFocus, useSurfaceColumns, useSurfaceInputRows } from '../contexts/SurfaceViewportContext.js';
 import { useKeys, useKeyScope } from '../keys/KeyRouter.js';
 import type { KeyPress } from '../keys/keymap.js';
 import type { Style } from '../theme/theme.js';
@@ -147,9 +147,10 @@ export const TextInput: React.FC<TextInputProps> = ({
     cursorRef.current = cursorPosition;
   }, [cursorPosition]);
 
-  // Printable width inside the root padding; the input spans the full content
-  // area, so this is the correct character budget for its own wrapping math.
-  const terminalWidth = useInnerWidth();
+  // The input spans the surface it is in, or else everything inside the root
+  // padding, so this is the character budget for its own wrapping math.
+  const innerWidth = useInnerWidth();
+  const surfaceWidth = useSurfaceColumns();
 
   // Calculate available content width based on container structure
   // Bordered: border (2) + paddingX (2) = 4 chars overhead, plus prompt on first line
@@ -157,7 +158,7 @@ export const TextInput: React.FC<TextInputProps> = ({
   const hasPrompt = bordered || showPrompt;
   const promptWidth = hasPrompt ? stringWidth(promptText) : 0;
   const containerOverhead = bordered ? 4 : 1;
-  const contentWidth = Math.max(promptWidth + 1, (availableWidth ?? terminalWidth) - containerOverhead);
+  const contentWidth = Math.max(promptWidth + 1, (availableWidth ?? surfaceWidth ?? innerWidth) - containerOverhead);
 
   /**
    * Calculate cursor line and position within that line

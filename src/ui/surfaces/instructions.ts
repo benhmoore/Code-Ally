@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { InstructionsCommand } from '@agent/commands/InstructionsCommand.js';
 import { ProjectCommand } from '@agent/commands/ProjectCommand.js';
 import { getActiveProfile, getProfileInstructionsFile, getProjectInstructionsFile } from '@config/paths.js';
-import { confirm } from '../pages/confirmation.js';
 import { page, type PageSource } from '../pages/page.js';
 import { displayPath } from '../theme/format.js';
 import { runCommand, type SurfaceContext } from './context.js';
@@ -20,12 +19,7 @@ export const projectInstructionsPage = ({ registry }: Pick<SurfaceContext, 'regi
       { id: 'view', label: 'Read ALLY.md', unavailable, run: { label: 'read', run: () => run('view') } },
       { id: 'edit', label: 'Open ALLY.md in the default app', unavailable, run: { label: 'open', run: () => run('edit') } },
       { id: 'init', label: 'Create ALLY.md from this project…', run: { label: 'start', run: async () => ({ to: 'surface', surface: { kind: 'project' } }) } },
-      { id: 'clear', label: 'Delete ALLY.md…', danger: true, unavailable, open: { verb: 'review', page: confirm({
-        question: 'Delete ALLY.md?',
-        effect: `${displayPath(file)} will be removed from this project.`,
-        verb: 'Delete',
-        run: () => run('clear', 'root'),
-      }) } },
+      { id: 'clear', label: 'Delete ALLY.md…', danger: true, unavailable, run: { label: 'review', run: () => run('clear', 'root') } },
     ],
   };
 });

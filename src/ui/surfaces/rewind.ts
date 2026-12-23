@@ -8,9 +8,7 @@ import { undoCoordinator } from './undo.js';
 export function rewindPage(context: SurfaceContext): PageSource {
   const undo = undoCoordinator(context);
   return page('messages', async () => {
-    const view = context.agent.getSession().getSnapshot();
-    const blocked = undo.rewindBlocker(view.isThinking, view.activeToolCalls);
-    if (blocked) throw new Error(blocked);
+    requireIdle(context, undo);
     const targets = undo.rewindTargets();
     // The files are a help in choosing. Rewinding the conversation does not need them.
     const changed = await undo.changedFilesSince(targets.map(({ message }) => message.timestamp)).catch(() => undefined);
@@ -27,6 +25,12 @@ export function rewindPage(context: SurfaceContext): PageSource {
       })),
     };
   });
+}
+
+function requireIdle({ agent }: SurfaceContext, undo: UndoCoordinator): void {
+  const { isThinking, activeToolCalls } = agent.getSession().getSnapshot();
+  const blocked = undo.rewindBlocker(isThinking, activeToolCalls);
+  if (blocked) throw new Error(blocked);
 }
 
 function filesSince(paths?: readonly string[]): string {
@@ -60,7 +64,10 @@ const targetPage = (context: SurfaceContext, undo: UndoCoordinator, { id, messag
     };
   });
 
-async function performRewind({ actions, insert }: SurfaceContext, undo: UndoCoordinator, id: string, restoreFiles: boolean): Promise<void> {
+async function performRewind(context: SurfaceContext, undo: UndoCoordinator, id: string, restoreFiles: boolean): Promise<void> {
+  const { actions, insert } = context;
+  // A finished background command can have woken Ally since the page was opened.
+  requireIdle(context, undo);
   const { targetIndex, targetTimestamp, targetMessageContent, restoredFiles, failedRestorations } =
     await undo.performRewind(id, restoreFiles);
   actions.clearRewindNotices();

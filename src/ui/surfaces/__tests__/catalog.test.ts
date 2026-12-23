@@ -1,10 +1,9 @@
 /** The surfaces of what Ally is made of: skills, plugins, instructions, diagnostics, help and settings. */
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigCommand } from '@agent/commands/ConfigCommand.js';
-import { DebugCommand } from '@agent/commands/DebugCommand.js';
 import { OpenCommand } from '@agent/commands/OpenCommand.js';
 import { failure, notice } from '@agent/commands/CommandResult.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
@@ -112,17 +111,26 @@ describe('instructions', () => {
 });
 
 it('says what a diagnostics file can contain before it is written', async () => {
-  const execute = vi.spyOn(DebugCommand.prototype, 'execute').mockResolvedValue(notice('Saved'));
-  const at = walk(diagnosticsPage(contextOf({})));
-  for (const id of ['dump', 'request', 'agent']) {
-    await at.choose(id);
-    expect(await at.page()).toMatchObject({ text: expect.stringContaining('private prompts') });
-    await at.choose('cancel');
+  const home = await mkdtemp(join(tmpdir(), 'ally-home-'));
+  vi.stubEnv('HOME', home);
+  try {
+    const agent = { getLastRequestPreview: () => ({ provider: 'openai', url: 'http://localhost', payload: { messages: ['Hi'] } }) };
+    const at = walk(diagnosticsPage(contextOf({ agent, activity_stream: {} })));
+    for (const id of ['dump', 'request']) {
+      await at.choose(id);
+      expect(await at.page()).toMatchObject({ text: expect.stringContaining('private prompts') });
+      await at.choose('cancel');
+    }
+    expect(await readdir(home)).toEqual([]);
+    await at.choose('request', 'confirm');
+    expect(await readdir(home)).toEqual([expect.stringMatching(/^codeally-request-.*\.json$/)]);
+    expect(await at.page()).toMatchObject({ title: 'Result', body: { markdown: expect.stringContaining('written to') } });
+    at.back();
+    expect(await at.title()).toBe('Diagnostics');
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(home, { recursive: true, force: true });
   }
-  expect(execute).not.toHaveBeenCalled();
-  await at.choose('agent', 'confirm');
-  expect(execute).toHaveBeenCalledExactlyOnceWith(['agent'], [], expect.anything());
-  expect(await at.title()).toBe('Diagnostics');
 });
 
 it('lists the commands of the conversation in front and the keys, and runs none of them', async () => {
@@ -160,33 +168,60 @@ describe('settings', () => {
     await at.type('private-token');
     expect(await at.problem()).toBe('The key was not saved. Check it and try again.');
     await at.type('private-token');
-    expect(execute).toHaveBeenLastCalledWith(['set', 'api_key="private-token"'], [], expect.anything());
+    expect(execute).toHaveBeenLastCalledWith(['set', 'api_key="private-token"'], [], expect.anything(), { interactive: true });
     expect(at.notices).toEqual(['Saved']);
   });
 
   it('says which settings a group has, so that the filter finds them', async () => {
     const at = walk(configPage(settingsOf()));
     const groups = (await at.rows()).filter(row => row.detail?.includes('Context size'));
-    expect(groups.map(({ label }) => label)).toEqual(['LLM Model Settings']);
+    expect(groups.map(({ label }) => label)).toEqual(['Model settings']);
   });
 
   it('offers the values of a setting that has a fixed set, with the one in use marked', async () => {
-    const execute = vi.spyOn(ConfigCommand.prototype, 'execute').mockResolvedValue(notice('Saved'));
+    const execute = vi.spyOn(ConfigCommand.prototype, 'execute').mockResolvedValueOnce(notice('Saved'));
     const at = walk(configPage(settingsOf({ theme: 'dark' })));
     await at.choose('changed', 'theme');
     expect((await at.rows()).map(({ id, current }) => [id, current ?? false])).toEqual([
       ['auto', false], ['dark', true], ['light', false], ['reset', false],
     ]);
     await at.choose('light');
-    expect(execute).toHaveBeenCalledWith(['set', 'theme=light'], [], expect.anything());
+    expect(execute).toHaveBeenCalledWith(['set', 'theme=light'], [], expect.anything(), { interactive: true });
     await at.choose('reset');
-    expect(await at.page()).toMatchObject({ title: 'Reset theme?', text: 'It goes from dark back to auto.' });
+    expect(await at.page()).toMatchObject({ title: 'Reset "Theme"?', text: 'It goes from dark back to auto.' });
   });
 
-  it('leads to the surfaces that own model settings', async () => {
+  it('leads to the surfaces that own model settings and comes back from them', async () => {
     const at = walk(configPage(settingsOf()));
     await at.choose('connections');
-    expect(at.opened).toEqual([{ kind: 'connections' }]);
+    expect(await at.title()).toBe('Model connections');
+    at.back();
+    expect(await at.title()).toBe('Settings');
+    expect(at.close).not.toHaveBeenCalled();
+  });
+
+  it('resets only what has changed, and says what else that deletes', async () => {
+    const same = walk(configPage(settingsOf()));
+    expect((await same.row('reset')).unavailable).toBe('nothing has changed');
+    await categoryOf(same, 'theme');
+    await same.choose('theme');
+    expect((await same.row('reset')).unavailable).toBe('it is the default');
+    const at = walk(configPage(settingsOf({ theme: 'dark' })));
+    await at.choose('reset');
+    expect(await at.page()).toMatchObject({ title: 'Reset all settings?', text: expect.stringContaining('keys are deleted') });
+  });
+
+  it('starts an unset setting empty instead of with the word for that', async () => {
+    const at = walk(configPage(settingsOf({ temperature: undefined })));
+    await categoryOf(at, 'temperature');
+    expect((await at.row('temperature')).meta).toBe('(model default)');
+    await at.choose('temperature', 'edit');
+    expect(await at.page()).toMatchObject({ kind: 'form', field: { initial: undefined } });
+    const model = walk(configPage(settingsOf({ model: 'llama' })));
+    await model.choose('changed', 'model');
+    expect(await model.page()).toMatchObject({ body: { text: expect.stringContaining('Default: (not selected)') } });
+    await model.choose('reset');
+    expect(await model.page()).toMatchObject({ text: 'It goes from llama back to (not set).' });
   });
 });
 
