@@ -40,6 +40,7 @@ export interface UndoPatchManager {
 export interface RewindableAgent {
   getMessages(): readonly Message[];
   rewindToMessage(userMessageIndex: number): Promise<string>;
+  noteUndoneFiles(filePaths: readonly string[]): void;
 }
 
 /**
@@ -267,6 +268,7 @@ export class UndoCoordinator {
       };
     }
 
+    this.deps.getAgent().noteUndoneFiles(result.reverted_files);
     const revertedList = result.reverted_files.map((file) => `  - ${file}`).join('\n');
     const successMessage = `Successfully undid operation:\n${revertedList}`;
 

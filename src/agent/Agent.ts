@@ -295,6 +295,8 @@ export class Agent {
   private lastRequestFunctions: FunctionDefinition[] = [];
   /** Advertisement of tools whose schemas were withheld from the last request. */
   private deferredTools: readonly DeferredToolInfo[] = [];
+  /** Text of the reply being streamed, as the user has seen it so far. */
+  private streamedReply = '';
   private readonly toolSurfaceStabilizer = new ToolSurfaceStabilizer();
   private readonly systemPromptLatch = new SystemPromptLatch();
   private readonly repositoryTracker = new RepositoryTracker();
@@ -578,6 +580,11 @@ export class Agent {
 
   public getWriteScope(): WriteScope | undefined {
     return this.config.writeScope;
+  }
+
+  /** The user reverted edits to these files; the next change notice says so. */
+  public noteUndoneFiles(filePaths: readonly string[]): void {
+    this.workingFiles.noteUndone(filePaths);
   }
 
   public observeFiles(filePaths: readonly string[]): Promise<void> {
@@ -1465,6 +1472,9 @@ export class Agent {
    */
   addUserInterjection(message: string, agentMessage?: AgentMessageSource): void {
     this.turnController.acceptDirection();
+    // The new message answers the text before it. Recorded the other way round,
+    // the model would carry on from its own words and ignore the direction.
+    this.recordStreamedReply();
     this.conversationManager.addMessage({
       role: 'user',
       content: message,
@@ -1920,6 +1930,7 @@ export class Agent {
       data: { text: 'Thinking...', thinking: true },
     });
 
+    let stopTrackingReply: (() => void) | undefined;
     try {
       // Append the volatile context as a trailing ephemeral system-reminder.
       // Keeping the date, todos, and plan-mode banner
@@ -2028,6 +2039,7 @@ export class Agent {
       };
       const requestStartedAt = Date.now();
       this.promptCacheKeeper.requestStarted(requestStartedAt);
+      stopTrackingReply = this.trackStreamedReply();
       const response = await this.modelClient.send(sentMessages, requestOptions);
       // Keep the cache warm across an idle gap; the exact request is replayed (before the
       // ephemeral reminders are stripped below and with the providerState that was sent).
@@ -2075,6 +2087,8 @@ export class Agent {
         logger.debug('[AGENT_INTERRUPTION]', this.instanceId, 'Removed ephemeral system reminder(s) after LLM response');
       }
 
+      if (response.interrupted && !isRecoverableInterruption(this.interruptionManager.getCause())) this.recordStreamedReply();
+
       return response;
     } catch (error) {
       // Remove ephemeral system-reminder messages even on error
@@ -2091,6 +2105,7 @@ export class Agent {
 
       throw error;
     } finally {
+      stopTrackingReply?.();
       // Whether the request returned, errored, or was aborted, the prefill wait
       // is over: re-arm the watchdog for response processing and the gap before
       // the next request.
@@ -2149,8 +2164,6 @@ export class Agent {
       const cause = this.interruptionManager.getCause();
       if (cause?.kind === 'user_interjection') {
         // Preserve partial response if we have content
-        this.recordPartialResponse(response, response.tool_calls);
-
         this.prepareInterjectionContinuation();
 
         // Resume with continuation call
@@ -2184,9 +2197,6 @@ export class Agent {
 
         // Regular cancel - mark as interrupted for next request
         logger.debug('[AGENT]', this.instanceId, 'Returning USER_FACING_INTERRUPTION (regular cancel after timeout)');
-        // What the user already read stays in the conversation. Its tool calls
-        // never ran and nothing will answer them, so they are left out.
-        this.recordPartialResponse(response);
         this.interruptionManager.markRequestAsInterrupted();
 
         this.emitAgentEnd(true, cause?.kind);
@@ -2212,16 +2222,6 @@ export class Agent {
       const interruptionCause = this.interruptionManager.getCause();
 
       if (interruptionCause?.kind === 'user_interjection') {
-        // Preserve partial response from ResponseProcessor if we have content
-        if (result && result.trim()) {
-          this.conversationManager.addMessage({
-            role: 'assistant',
-            content: result,
-            timestamp: Date.now(),
-            metadata: { partial: true },
-          });
-        }
-
         this.prepareInterjectionContinuation();
 
         // Resume with continuation call
@@ -3018,18 +3018,30 @@ export class Agent {
     }
   }
 
-  /** Keep what an interrupted response had already said. */
-  private recordPartialResponse(response: LLMResponse, toolCalls?: LLMResponse['tool_calls']): void {
-    if (!response.content?.trim() && !toolCalls?.length) return;
+  /** Follow the reply's visible text until the request ends. */
+  private trackStreamedReply(): () => void {
+    this.streamedReply = '';
+    const stops = [
+      this.activityStream.subscribe(ActivityEventType.ASSISTANT_CHUNK, event => { this.streamedReply += event.data?.chunk ?? ''; }),
+      this.activityStream.subscribe(ActivityEventType.MODEL_STREAM_RESET, () => { this.streamedReply = ''; }),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+      this.streamedReply = '';
+    };
+  }
+
+  /**
+   * Keep what the user had read when they stopped or redirected a reply. Its
+   * tool calls never ran and nothing will answer them, so they are left out.
+   */
+  private recordStreamedReply(): void {
+    const content = this.streamedReply;
+    this.streamedReply = '';
+    if (!content.trim()) return;
     this.conversationManager.addMessage({
       role: 'assistant',
-      content: response.content || '',
-      tool_calls: toolCalls?.map(tc => ({
-        id: tc.id,
-        type: 'function' as const,
-        function: { name: tc.function.name, arguments: tc.function.arguments },
-      })),
-      thinking: response.thinking,
+      content,
       timestamp: Date.now(),
       metadata: { partial: true, agentName: this.agentName },
     });

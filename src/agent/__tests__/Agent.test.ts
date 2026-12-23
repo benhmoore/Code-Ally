@@ -414,22 +414,47 @@ describe('Agent - Interruption Handling', () => {
       expect(agent.isProcessing()).toBe(false);
     });
 
-    it('keeps the part of a reply the user had read when they stop it, without its unrun calls', async () => {
-      mockModelClient.send = vi.fn(async (_messages: Message[], options: any): Promise<LLMResponse> => {
-        await new Promise<void>(resolve => options.signal.addEventListener('abort', () => resolve(), { once: true }));
-        return {
-          content: 'The cause is the cache', interrupted: true,
-          tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'read', arguments: {} } }],
-        };
+    describe('a reply the user had begun to read', () => {
+      /** Streams `text`, lets `act` interrupt, then ends as an aborted request does. */
+      const cutShort = (text: string, act: () => void) => async (_messages: readonly Message[], options: any): Promise<LLMResponse> => {
+        options.activityStream.emit({ id: 'chunk', type: ActivityEventType.ASSISTANT_CHUNK, timestamp: 1, data: { chunk: text } });
+        act();
+        return { content: '', interrupted: true };
+      };
+      const afterTools = async (): Promise<LLMResponse> => ({
+        content: '', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'missing', arguments: {} } }],
       });
-      const result = agent.sendMessage('Why?');
-      await vi.waitFor(() => expect(mockModelClient.send).toHaveBeenCalledOnce());
-      agent.interrupt({ kind: 'user_cancel' });
-      await result;
+      const said = () => agent.getMessages()
+        .filter(message => message.role !== 'system' && message.role !== 'tool' && message.content)
+        .map(message => `${message.role}: ${message.content}`);
 
-      const reply = agent.getMessages().find(message => message.role === 'assistant');
-      expect(reply).toMatchObject({ content: 'The cause is the cache', metadata: { partial: true } });
-      expect(reply?.tool_calls).toBeUndefined();
+      it.each([false, true])('stays when they stop it (after tool calls: %s)', async tools => {
+        const send = mockModelClient.send = vi.fn();
+        if (tools) send.mockImplementationOnce(afterTools);
+        send.mockImplementationOnce(cutShort('The cause is', () => agent.interrupt({ kind: 'user_cancel' })));
+        await agent.sendMessage('Why?');
+        expect(said()).toEqual(['user: Why?', 'assistant: The cause is']);
+        expect(agent.getMessages().at(-1)).toMatchObject({ metadata: { partial: true } });
+      });
+
+      it.each([false, true])('comes before the message that redirects it (after tool calls: %s)', async tools => {
+        const send = mockModelClient.send = vi.fn();
+        if (tools) send.mockImplementationOnce(afterTools);
+        send.mockImplementationOnce(cutShort('First, the long version', () => {
+          agent.addUserInterjection('Shorter.');
+          agent.interrupt({ kind: 'user_interjection' });
+        })).mockResolvedValue({ content: 'Cache.', tool_calls: [] });
+        await agent.sendMessage('Why?');
+        expect(said()).toEqual(['user: Why?', 'assistant: First, the long version', 'user: Shorter.', 'assistant: Cache.']);
+      });
+
+      it('is dropped when Ally itself cut it short', async () => {
+        mockModelClient.send = vi.fn()
+          .mockImplementationOnce(cutShort('loop loop loop', forceInternalNoProgressRecovery))
+          .mockResolvedValue({ content: 'Cache.', tool_calls: [] });
+        await agent.sendMessage('Why?');
+        expect(said()).not.toContain('assistant: loop loop loop');
+      });
     });
 
     it('pauses the generation watchdog while a tool batch is running', async () => {

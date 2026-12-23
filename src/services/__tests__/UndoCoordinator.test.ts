@@ -71,6 +71,7 @@ function makeAgent(messages: Message[]): RewindableAgent & { rewindToMessage: Re
   const state = { messages };
   const agent = {
     getMessages: () => state.messages,
+    noteUndoneFiles: vi.fn(),
     rewindToMessage: vi.fn(async (index: number) => {
       const target = state.messages.filter((m) => m.role === 'user')[index];
       if (!target) throw new Error(`Invalid message index: ${index}`);
