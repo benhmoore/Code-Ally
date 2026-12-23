@@ -48,10 +48,6 @@ import {
  * - Turn Management: clearCurrentTurn, startToolExecution
  */
 /** The provider failed again after the bounded partial-stream continuation. */
-/** What a recorded reply keeps of the reasoning before it. */
-const reasoningOf = ({ thinking, thoughtTiming }: LLMResponse): Pick<Message, 'thinking' | 'thinkingStartTime' | 'thinkingEndTime'> =>
-  ({ thinking, ...thoughtTiming });
-
 export class ModelStreamRecoveryError extends Error {
   readonly code = 'model_stream_recovery_exhausted';
   constructor(reason: string) {
@@ -123,6 +119,10 @@ export interface ResponseContext {
   /** Force semantic reclamation when the provider exhausts its output budget. */
   reclaimContext: () => Promise<void>;
 }
+
+/** What a recorded reply keeps of the reasoning before it. */
+const reasoningOf = ({ thinking, thoughtTiming }: LLMResponse): Pick<Message, 'thinking' | 'thinkingStartTime' | 'thinkingEndTime'> =>
+  ({ thinking, ...thoughtTiming });
 
 /**
  * Result of processing an LLM response
