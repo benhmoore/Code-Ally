@@ -11,7 +11,7 @@ import { PooledAgent } from '../services/AgentPoolService.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityEventType } from '../types/index.js';
 import { PERMISSION_MESSAGES } from '../config/constants.js';
-import { formatError } from '../utils/errorUtils.js';
+import { describeError } from '../utils/errorUtils.js';
 import type { AgentMessagingService } from '../services/AgentMessagingService.js';
 import { logger } from '../services/Logger.js';
 
@@ -62,7 +62,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     if (admittedTask) {
       admittedTask.status = 'error';
       admittedTask.acceptingMessages = false;
-      admittedTask.error = formatError(error);
+      admittedTask.error = describeError(error);
       admittedTask.endTime = Date.now();
       admittedTask.consumed = true;
       p.manager.removeTask(admittedTask.id);
@@ -101,7 +101,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
         status = 'cancelled';
       }
     } catch (error) {
-      task.error = formatError(error);
+      task.error = describeError(error);
       status = 'error';
     }
     task.acceptingMessages = false;
@@ -122,7 +122,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     catch (error) {
       cleanupFailures.push(error);
       status = 'error';
-      task.error = [task.error, `Delegation cleanup failed: ${formatError(error)}`].filter(Boolean).join('\n');
+      task.error = [task.error, `Delegation cleanup failed: ${describeError(error)}`].filter(Boolean).join('\n');
     }
     if (cleanupFailures.length) {
       task.finalizationError = new AggregateError(cleanupFailures, 'Delegation cleanup failed');
@@ -162,7 +162,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
       }
     } catch (error) {
       task.status = 'error';
-      task.error = [task.error, `Delegation publication failed: ${formatError(error)}`].filter(Boolean).join('\n');
+      task.error = [task.error, `Delegation publication failed: ${describeError(error)}`].filter(Boolean).join('\n');
       task.finalizationError = new AggregateError([...cleanupFailures, error], 'Delegation finalization failed');
       throw task.finalizationError;
     }

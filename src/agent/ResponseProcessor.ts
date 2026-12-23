@@ -50,7 +50,7 @@ import {
 class ModelStreamRecoveryError extends Error {
   readonly code = 'model_stream_recovery_exhausted';
   constructor(reason: string) {
-    super(`Model stream failed after one recovery attempt: ${reason}`);
+    super(`The reply broke off twice: ${reason}. Send a message to go on.`);
     this.name = 'ModelStreamRecoveryError';
   }
 }
@@ -181,7 +181,7 @@ export class ResponseProcessor {
           metadata: { agentName: context.agentName, partial: true },
         });
       }
-      throw new ModelStreamRecoveryError(response.error_message || 'Connection lost before the response completed');
+      throw new ModelStreamRecoveryError(response.error_message || 'the connection was closed');
     }
 
     // GAP 2: Partial response due to HTTP error (mid-stream interruption)

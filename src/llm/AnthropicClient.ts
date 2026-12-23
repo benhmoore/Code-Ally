@@ -12,6 +12,7 @@ import { ActivityEventType } from '../types/index.js';
 import type { ActivityStream } from '../services/ActivityStream.js';
 import type { ProviderCheckpointState } from '../agent/compaction/types.js';
 import { runWithRetries } from './httpTransport.js';
+import { ModelRequestError } from './modelFailure.js';
 import { ID_GENERATION, RETRY_CONFIG } from '../config/constants.js';
 import { imageInputUnavailable, isImageInputRejection } from './messageImages.js';
 import { emitModelRetryActivity } from './retryActivity.js';
@@ -256,12 +257,12 @@ export class AnthropicClient extends ModelClient {
       maxFailures: options.retryPolicy === 'foreground' ? RETRY_CONFIG.MAX_CONSECUTIVE_FAILURES : 3,
       maxTotalMs: RETRY_CONFIG.MAX_TOTAL_REQUEST_TIME,
       onInterrupted: () => ({ role: 'assistant', content: '', interrupted: true }),
-      onError: (error) => { throw error; },
-      onRetry: (label, delaySeconds, attempt) => {
+      onError: (error) => { throw new ModelRequestError(error, this._endpoint); },
+      onRetry: (label, delayMs, attempt) => {
         emitModelRetryActivity(options.activityStream ?? this.activityStream, {
           requestId,
           label,
-          delaySeconds,
+          delayMs,
           attempt,
           parentId: options.parentId,
         });
@@ -608,7 +609,6 @@ export class AnthropicClient extends ModelClient {
         error: true,
         error_message: `The model declined this request${category ? ` (category: ${category})` : ''}.`
           + `${explanation ? ` ${explanation}` : ''} Try rephrasing the request or choosing a different model.`,
-        suggestions: ['Rephrase the request', 'Switch to a different model with /model'],
         ...streamed,
         usage,
       };

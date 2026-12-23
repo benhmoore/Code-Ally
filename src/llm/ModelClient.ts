@@ -128,8 +128,6 @@ export interface LLMResponse {
   interrupted?: boolean;
   /** Indicates if an error occurred */
   error?: boolean;
-  /** Error suggestions for the user */
-  suggestions?: string[];
   /** Validation errors for tool calls */
   validation_errors?: string[];
   /** Flag indicating tool call validation failed */

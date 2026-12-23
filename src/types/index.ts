@@ -485,6 +485,8 @@ export type ActivityEventData<T extends ActivityEventType> =
     severity?: NoticeSeverity;
     /** Timed confirmations or operation-scoped progress. Omit for a transcript notice. */
     transient?: true | 'retry' | 'vision';
+    /** When the request is sent again. */
+    until?: number;
     route?: { connection: string; model: string; fallback: boolean };
   } :
   T extends ActivityEventType.ERROR ? { error?: string; message?: string; groupExecution?: boolean } :

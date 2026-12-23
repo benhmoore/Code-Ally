@@ -26,6 +26,12 @@ import { plural, joined } from '../utils/format.js';
 
 const BINARY_DISPLAY = 'Binary file, not shown';
 
+/** Most reasons name the file already. */
+function readFailure(filePath: string, error: unknown): string {
+  const reason = formatError(error);
+  return reason.includes(resolvePath(filePath)) ? reason : `Failed to read ${filePath}: ${reason}`;
+}
+
 export class ReadTool extends BaseTool {
   readonly name = 'read';
   readonly description =
@@ -255,7 +261,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
         return await this.readImage(filePath, executionContext);
       } catch (error) {
         return this.formatErrorResponse(
-          `Failed to read ${filePath}: ${formatError(error)}`,
+          readFailure(filePath, error),
           'file_error'
         );
       }
@@ -284,7 +290,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
       read = await this.readFile(filePath, selection, allowance, executionContext);
     } catch (error) {
       return this.formatErrorResponse(
-        `Failed to read ${filePath}: ${formatError(error)}`,
+        readFailure(filePath, error),
         'file_error'
       );
     }

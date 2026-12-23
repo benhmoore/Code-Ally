@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { runStartupValidation } from '../../cli/validation.js';
 import type { ActivityStream } from '../../services/ActivityStream.js';
+import { START_SERVER } from '../../llm/modelFailure.js';
 import { formatError } from '../../utils/errorUtils.js';
 import { ActivityEventType, type Config } from '../../types/index.js';
 
@@ -25,7 +26,7 @@ export function useProviderDiagnostics(enabled: boolean, config: Config, stream:
       setState(result.connected ? 'connected' : result.reached ? 'refused' : 'unreachable');
       if (!result.connected) {
         report(result.reached ? `${result.error}. Check it with /connections.`
-          : `${result.error}. Start the server, or choose another with /config setup.`);
+          : `${result.error}. ${START_SERVER}`);
       } else if (result.modelStatus === 'missing') {
         report(`${endpoint} does not list the model ${model}. Choose one with /model.`);
       }

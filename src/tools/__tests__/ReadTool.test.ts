@@ -327,7 +327,7 @@ describe('ReadTool', () => {
 
       expect(result.success).toBe(false); // Tool fails when ALL files fail
       expect(result.error).toBeDefined();
-      expect(result.error).toContain('Failed to read');
+      expect(result.error).toBe(`File not found: ${path.join(tempDir, 'nonexistent.txt')}`);
     });
 
     it('should require file_path parameter', async () => {

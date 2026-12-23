@@ -4,6 +4,7 @@
 
 import type { ToolResult, ErrorType } from '../types/index.js';
 import { ERROR_TRUNCATION } from '../config/toolDefaults.js';
+import { redactSensitiveText } from './redaction.js';
 
 /**
  * Format an unknown error value to a string message
@@ -17,6 +18,9 @@ export function formatError(error: unknown): string {
   }
   return String(error);
 }
+
+/** An error as text to show and to save, which a server or a command can have put a key into. */
+export const describeError = (error: unknown): string => redactSensitiveText(formatError(error));
 
 /**
  * Truncate an error message to prevent context waste from long stack traces or command output.
@@ -129,16 +133,22 @@ const CONNECTION_PROBLEMS: Readonly<Record<string, string>> = {
   UND_ERR_CONNECT_TIMEOUT: NO_ANSWER,
 };
 
+/** An error and what caused it, from the outside in. */
+export function causesOf(error: unknown): Error[] {
+  const causes = new Set<Error>();
+  for (let current = error; current instanceof Error && !causes.has(current); current = current.cause) causes.add(current);
+  return [...causes];
+}
+
 /** Why a request got no answer. `fetch` only says that it failed, and has the reason further in. */
 export function connectionProblem(error: unknown): string {
-  let last = error;
-  for (let current = error; current instanceof Error; current = current.cause) {
-    if (current.name === 'TimeoutError' || current.name === 'APIConnectionTimeoutError') return NO_ANSWER;
-    const known = CONNECTION_PROBLEMS[(current as NodeJS.ErrnoException).code ?? ''];
+  const causes = causesOf(error);
+  for (const cause of causes) {
+    if (cause.name === 'TimeoutError' || cause.name === 'APIConnectionTimeoutError') return NO_ANSWER;
+    const known = CONNECTION_PROBLEMS[(cause as NodeJS.ErrnoException).code ?? ''];
     if (known) return known;
-    last = current;
   }
-  return formatError(last);
+  return formatError(causes.at(-1) ?? error);
 }
 
 /**

@@ -3,8 +3,6 @@ import {
   classifyHttpError,
   createHttpResponseError,
   HttpResponseError,
-  httpRecoverySuggestions,
-  RetryBudgetExceededError,
   RetryDeadlineExceededError,
   isStreamTimeoutError,
   readResponseTextWithTimeout,
@@ -27,30 +25,13 @@ describe('Anthropic error classification', () => {
     }
   });
 
-  it('explains a low credit balance without retrying it', () => {
+  it('does not retry a low credit balance', () => {
     const error = Object.assign(new Error('400 Your credit balance is too low to access the API'), { status: 400 });
-    expect(httpRecoverySuggestions(error)?.join(' ')).toContain('credits');
     expect(classifyHttpError(error)).toBe('non_retryable');
-    expect(httpRecoverySuggestions(Object.assign(new Error('bad request'), { status: 400 }))).toBeUndefined();
   });
 });
 
 describe('HTTP response errors', () => {
-  it('preserves rate-limit recovery advice through nested retry errors', () => {
-    const error = new RetryDeadlineExceededError(1000,
-      new RetryBudgetExceededError(createHttpResponseError(429, 'provider limit')));
-    expect(httpRecoverySuggestions(error)?.join(' ')).toContain('usage quota');
-    expect(httpRecoverySuggestions(error)?.join(' ')).not.toContain('ollama serve');
-  });
-
-  it('uses status metadata rather than interpreting provider message text', () => {
-    expect(httpRecoverySuggestions(new Error('429 provider limit'))).toBeUndefined();
-    expect(httpRecoverySuggestions(createHttpResponseError(403, 'denied'))?.join(' '))
-      .toContain('credentials');
-    const cyclic = { cause: undefined as unknown };
-    cyclic.cause = cyclic;
-    expect(httpRecoverySuggestions(cyclic)).toBeUndefined();
-  });
   it('surfaces a JSON error detail without retrying a deterministic server rejection', () => {
     const error = createHttpResponseError(500, JSON.stringify({ error: 'system message must be at the beginning' }));
 

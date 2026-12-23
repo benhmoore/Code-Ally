@@ -7,6 +7,7 @@ import { ActivityEventType, ToolCallState } from '@shared/index.js';
 import { ProgressIndicator } from './ProgressIndicator.js';
 import { FreshnessLabel } from './FreshnessLabel.js';
 import { formatElapsed } from '@utils/time.js';
+import { useSecondsLeft } from '../hooks/useSecondsLeft.js';
 import { setTerminalProgress, clearTerminalProgress } from '@utils/terminal.js';
 import { UI_DELAYS } from '@config/constants.js';
 import { fitHints, hint, hintText, KeyHints } from '../keys/KeyHints.js';
@@ -16,7 +17,7 @@ import { usePermissionSnapshot } from '../hooks/usePermissionPolicy.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useKeyOwner } from '../keys/KeyRouter.js';
 import { padAnsiToWidth, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
-import { SEPARATOR } from '@utils/format.js';
+import { joined, SEPARATOR } from '@utils/format.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
@@ -25,6 +26,8 @@ interface StatusIndicatorProps {
   /** Since when the model has sent nothing, while it owes something. */
   getQuietSince?: () => number | undefined;
   activity?: string;
+  /** The request failed as `activity` says, and is sent again then. */
+  retryAt?: number;
   isCompacting?: boolean;
   isCancelling?: boolean;
   /** A command the user started with `!` is running, with or without a turn. */
@@ -81,6 +84,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   isUnanswered = false,
   getQuietSince,
   activity,
+  retryAt,
   isCompacting = false,
   isCancelling = false,
   isRunningCommand = false,
@@ -167,13 +171,15 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   useEffect(() => () => clearTerminalProgress(), []);
 
   const completedCount = todos.filter(todo => todo.status === 'completed').length;
-  const todoProgress = todos.length > 0 ? `${completedCount}/${todos.length}` : null;
+  const todoProgress = todos.length > 0 ? `todo ${completedCount}/${todos.length}` : null;
+  const secondsLeft = useSecondsLeft(retryAt);
+  const retrying = secondsLeft === undefined ? undefined : joined(secondsLeft > 0 ? `Retrying in ${secondsLeft}s` : 'Retrying', activity);
   const workLabel = foregroundWorkLabel(activeToolCalls, ownParentId);
   const label = isCancelling
     ? 'Canceling'
     : isCompacting
       ? 'Compacting conversation'
-      : (reviewing ? 'Reviewing operation' : activity ?? workLabel ?? (isProcessing ? 'Thinking' : 'Running command'));
+      : (reviewing ? 'Reviewing operation' : retrying ?? activity ?? workLabel ?? (isProcessing ? 'Thinking' : 'Running command'));
 
   // A hollow circle flashing on and off while the request is out with nothing
   // back; the arc means output is actually arriving.

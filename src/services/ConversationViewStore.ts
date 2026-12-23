@@ -27,7 +27,7 @@ export interface ConversationViewSnapshot {
   isCompacting: boolean;
   contextUsage: number;
   generationRate?: number;
-  progress?: { kind: 'retry' | 'vision'; message: string };
+  progress?: { kind: 'retry' | 'vision'; message: string; until?: number };
   fallback?: { connection: string; model: string };
   statusMessages: Array<{ id: string; timestamp: number; message: string; severity?: NoticeSeverity }>;
   /** What happened besides the messages, from the transcript. */
@@ -372,7 +372,7 @@ export class ConversationViewStore {
           break;
         }
         if (data.transient === 'retry' || data.transient === 'vision') {
-          if (this.snapshot.isThinking) this.publish({ progress: { kind: data.transient, message: data.message } });
+          if (this.snapshot.isThinking) this.publish({ progress: { kind: data.transient, message: data.message, until: data.until } });
           break;
         }
         // Confirmations are the footer's; they leave no trace in the conversation.

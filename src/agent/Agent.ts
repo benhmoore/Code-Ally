@@ -88,7 +88,8 @@ import {
 import { Message, ActivityEventType, Config, type ConversationArrival, type ConversationMark, type FunctionDefinition, type MessageMetadata, type TaskEnd } from '../types/index.js';
 import { generateMessageId } from '../utils/id.js';
 import { logger } from '../services/Logger.js';
-import { formatError } from '../utils/errorUtils.js';
+import { describeError, formatError } from '../utils/errorUtils.js';
+import { redactSensitiveText } from '../utils/redaction.js';
 import { POLLING_INTERVALS, TEXT_LIMITS, PERMISSION_MESSAGES, PERMISSION_DENIED_TOOL_RESULT, AGENT_CONFIG, ID_GENERATION, TOKEN_MANAGEMENT, THINKING_LOOP_DETECTOR, RESPONSE_LOOP_DETECTOR } from '../config/constants.js';
 import {
   createInterruptionReminder,
@@ -1384,7 +1385,7 @@ export class Agent {
       logger.debug('[AGENT]', this.instanceId, 'sendMessage caught exception:', error instanceof Error ? error.message : String(error));
       // Mark delegation as failed for parent activity monitoring
       delegationSucceeded = false;
-      this.turnController.finish(isPermissionDeniedError(error) ? 'interrupted' : 'failed', formatError(error));
+      this.turnController.finish(isPermissionDeniedError(error) ? 'interrupted' : 'failed', describeError(error));
 
       // Handle permission denial - check if user provided instructions via INSTRUCT option
       if (isPermissionDeniedError(error)) {
@@ -2203,7 +2204,7 @@ export class Agent {
         id: this.generateId(),
         type: ActivityEventType.ERROR,
         timestamp: Date.now(),
-        data: { error: formatError(error) },
+        data: { error: describeError(error) },
       });
 
       throw error;
@@ -2224,7 +2225,8 @@ export class Agent {
   }
 
   /** Keep terminal failures inspectable after a delegated agent is released. */
-  private recordTurnFailure(reason: string): void {
+  private recordTurnFailure(failure: string): void {
+    const reason = redactSensitiveText(failure);
     const id = this.generateId();
     this.conversationManager.addMessage({
       id, role: 'assistant', content: reason, timestamp: Date.now(),
@@ -2252,7 +2254,6 @@ export class Agent {
 
     if (response.error && !response.partial && !response.tool_call_validation_failed) {
       const reason = response.error_message || response.content || 'Non-retryable model endpoint error';
-      this.turnController.finish('failed', reason);
       this.recordTurnFailure(reason);
       if (!this.config.isDelegatedAgent) {
         await ServiceRegistry.getInstance().get('run_supervisor')?.block(

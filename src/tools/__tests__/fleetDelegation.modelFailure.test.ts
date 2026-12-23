@@ -96,7 +96,7 @@ describe('typed model outcome reaches the fleet', () => {
     expect(partials?.[0]?.content).toBe('Partial fixture evidence.');
     if (failsAgain) {
       expect(task.status).toBe('error');
-      expect(task.error).toContain('Model stream failed after one recovery attempt');
+      expect(task.error).toContain('The reply broke off twice');
       expect(task.error).toContain('fixture connection terminated');
       expect(subAgent.getTurnSnapshot().state).toBe('failed');
       expect(task.completedView?.messages.find(message => message.metadata?.isError)?.content).toBe(task.error);
@@ -126,6 +126,15 @@ describe('typed model outcome reaches the fleet', () => {
     expect(task.error).toBeFalsy();
     expect(subAgent.getTurnSnapshot()).toMatchObject({ state: 'completed', error: undefined });
     expect(task.completedView?.messages.some(message => message.metadata?.isError)).toBe(false);
+  });
+
+  it('keeps a key that the server repeats out of everything that is shown or saved', async () => {
+    const key = 'sk-fixture0123456789abcdef';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: `Incorrect API key provided: ${key}` }), { status: 401 })));
+    const { launch, subAgent } = fixture();
+    const task = await launch();
+    expect(task.error).toContain('Incorrect API key provided');
+    expect(JSON.stringify([task.error, task.result, task.completedView, subAgent.getMessages()])).not.toContain(key);
   });
 
   it('keeps user cancellation distinct from provider failure', async () => {

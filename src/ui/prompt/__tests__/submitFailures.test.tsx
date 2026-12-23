@@ -103,7 +103,7 @@ describe('one owner presents terminal failures', () => {
     expect(audits).toHaveLength(1);
     expect(audits[0]?.id).toBe(outcome.errorAuditId);
     expect(ui.shownErrors()).toHaveLength(0);
-    const needle = kind === 'http400' ? 'Fixture request rejected' : 'Model stream failed after one recovery attempt';
+    const needle = kind === 'http400' ? 'Fixture request rejected' : 'The reply broke off twice';
     await vi.waitFor(() => expect(plain(ui.stdout.frames.at(-1) ?? '').split(needle)).toHaveLength(2));
     if (kind === 'partial') expect(plain(ui.stdout.frames.at(-1) ?? '')).toContain('Retained partial evidence.');
 
