@@ -6,6 +6,9 @@ import { SessionManager } from '../SessionManager.js';
 import { ServiceRegistry } from '../ServiceRegistry.js';
 import { ConversationManager } from '../../agent/ConversationManager.js';
 import { SessionPersistence } from '../../agent/SessionPersistence.js';
+import { ActivityStream } from '../ActivityStream.js';
+import { ConversationViewStore } from '../ConversationViewStore.js';
+import { prepareConversationResume } from '../ConversationResume.js';
 import type { Message } from '../../types/index.js';
 
 describe('durable append ownership', () => {
@@ -46,6 +49,26 @@ describe('durable append ownership', () => {
       cursor = page.nextCursor;
     } while (true);
     expect(all.map(message => message.id)).toEqual(Array.from({ length: 650 }, (_, index) => `m-${index}`));
+  });
+
+  it('resumes a redirected reply with the text the user read and the direction they gave', async () => {
+    const conversation = new ConversationManager();
+    const persistence = new SessionPersistence(conversation, 'root');
+    conversation.addMessage({ id: 'prompt', role: 'user', content: 'Explain it' });
+    await persistence.commitTurnStart();
+    conversation.addMessage({ id: 'partial', role: 'assistant', content: 'At length', metadata: { partial: true } });
+    conversation.addMessage({ id: 'direction', role: 'user', content: 'Shorter', metadata: { isInterjection: true } });
+    await persistence.autoSave();
+    // A save with nothing to append, as after a todo change, offers the whole transcript.
+    await persistence.autoSave();
+    conversation.addMessage({ id: 'reply', role: 'assistant', content: 'In short' });
+    await persistence.autoSave();
+    await sessions.forceSave();
+
+    const saved = await sessions.getSessionData(sessions.getCurrentSession()!);
+    const view = new ConversationViewStore(new ActivityStream(), () => prepareConversationResume(saved).state.transcript, () => []);
+    expect(view.getSnapshot().messages.map(message => message.id)).toEqual(['prompt', 'partial', 'direction', 'reply']);
+    view.close();
   });
 
   it('retries failed appends before newer state and does not regress the active model window', async () => {
