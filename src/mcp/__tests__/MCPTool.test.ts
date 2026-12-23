@@ -9,6 +9,7 @@ import { MCPTool } from '@mcp/MCPTool.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import type { MCPServerManager } from '@mcp/MCPServerManager.js';
 import type { MCPToolDefinition } from '@mcp/types.js';
+import { ToolCapability } from '@tools/ToolCapability.js';
 
 describe('MCPTool', () => {
   let activityStream: ActivityStream;
@@ -265,6 +266,6 @@ describe('MCPTool', () => {
   });
 
   function createTool(serverName: string, def: MCPToolDefinition): MCPTool {
-    return new MCPTool(serverName, def, true, mockManager, activityStream);
+    return new MCPTool(serverName, def, [ToolCapability.Network], mockManager, activityStream);
   }
 });

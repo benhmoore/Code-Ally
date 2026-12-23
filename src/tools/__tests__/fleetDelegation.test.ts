@@ -80,12 +80,12 @@ describe('delegation settlement ownership', () => {
     try {
       await vi.advanceTimersByTimeAsync(6000);
       expect(stopped).toBe(false);
-      expect(task.status).toBe('running');
+      expect(task!.status).toBe('running');
       expect(params.manager.getCount()).toBe(1);
       finish();
       await operation;
       await shutdown;
-      expect(task.status).toBe('done');
+      expect(task!.status).toBe('done');
       expect(params.cleanup).toHaveBeenCalledOnce();
     } finally { finish(); vi.useRealTimers(); }
   });
@@ -100,9 +100,9 @@ describe('delegation settlement ownership', () => {
     const operation = runFleetDelegation(params);
     await ready;
     const task = params.manager.listTasks()[0];
-    expect((await operation).taskId).toBe(task.id);
+    expect((await operation).taskId).toBe(task!.id);
     finish();
-    await task.promise;
+    await task!.promise;
     expect(params.cleanup).toHaveBeenCalledOnce();
     expect(emit.mock.calls.filter(([event]) => event.type === ActivityEventType.AGENT_BACKGROUND_COMPLETE)).toHaveLength(1);
     await params.manager.shutdown();
@@ -113,9 +113,9 @@ describe('delegation settlement ownership', () => {
     params.cleanup = vi.fn(async () => { throw new Error('release failed'); });
     await runFleetDelegation(params);
     const task = params.manager.listTasks()[0];
-    await expect(task.promise).rejects.toThrow('Delegation cleanup failed');
-    expect(task.status).toBe('error');
-    expect(task.error).toContain('release failed');
+    await expect(task!.promise).rejects.toThrow('Delegation cleanup failed');
+    expect(task!.status).toBe('error');
+    expect(task!.error).toContain('release failed');
     await expect(params.manager.shutdown()).rejects.toThrow('Background agent shutdown failed');
     expect(params.manager.getCount()).toBe(1);
     expect(params.cleanup).toHaveBeenCalledOnce();
@@ -135,9 +135,9 @@ describe('delegation settlement ownership', () => {
     params.cleanup = vi.fn(async () => { throw new Error('release failed'); });
     await runFleetDelegation(params);
     const failed = params.manager.listTasks()[0];
-    await expect(failed.promise).rejects.toThrow('Delegation cleanup failed');
-    params.manager.acknowledgeCompletedResults([failed.id]);
-    expect(() => params.manager.removeTask(failed.id)).toThrow('successful finalization');
+    await expect(failed!.promise).rejects.toThrow('Delegation cleanup failed');
+    params.manager.acknowledgeCompletedResults([failed!.id]);
+    expect(() => params.manager.removeTask(failed!.id)).toThrow('successful finalization');
 
     params.cleanup = vi.fn(async () => {});
     for (let index = 0; index < 3; index++) {
@@ -145,7 +145,7 @@ describe('delegation settlement ownership', () => {
       await params.manager.getTask(outcome.taskId)!.promise;
       params.manager.acknowledgeCompletedResults([outcome.taskId]);
     }
-    expect(params.manager.getTask(failed.id)).toBe(failed);
+    expect(params.manager.getTask(failed!.id)).toBe(failed);
     await expect(params.manager.shutdown()).rejects.toThrow('Background agent shutdown failed');
   });
 
@@ -154,11 +154,11 @@ describe('delegation settlement ownership', () => {
     params.run = vi.fn(async () => { throw new Error('model failed'); });
     await runFleetDelegation(params);
     const task = params.manager.listTasks()[0];
-    await task.promise;
-    expect(task.status).toBe('error');
-    expect(task.finalizationError).toBeNull();
-    params.manager.acknowledgeCompletedResults([task.id]);
-    params.manager.removeTask(task.id);
+    await task!.promise;
+    expect(task!.status).toBe('error');
+    expect(task!.finalizationError).toBeNull();
+    params.manager.acknowledgeCompletedResults([task!.id]);
+    params.manager.removeTask(task!.id);
     await params.manager.shutdown();
   });
 });

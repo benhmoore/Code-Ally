@@ -27,16 +27,16 @@ import { InteractionUnavailableError, RunPolicyManager } from '../RunPolicyManag
  * Create a test form schema
  */
 function createFormSchema(fields: number = 2): FormSchema {
-  const fieldDefs = [];
+  const fieldDefs: FormSchema['fields'] = [];
   for (let i = 0; i < fields; i++) {
     fieldDefs.push({
       name: `field${i}`,
       label: `Field ${i}`,
-      type: 'text' as const,
+      type: 'string',
       required: i === 0, // First field required
     });
   }
-  return { fields: fieldDefs };
+  return { title: 'Test form', fields: fieldDefs };
 }
 
 /**

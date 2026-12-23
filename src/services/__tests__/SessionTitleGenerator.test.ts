@@ -9,7 +9,7 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { SessionTitleGenerator } from '../SessionTitleGenerator.js';
-import { ModelClient, LLMResponse } from '@llm/ModelClient.js';
+import { ModelClient, LLMResponse, SendOptions } from '@llm/ModelClient.js';
 import { Message } from '@shared/index.js';
 
 // Mock ModelClient
@@ -25,7 +25,7 @@ class MockModelClient extends ModelClient {
     this.mockResponse = response;
   }
 
-  async send(): Promise<LLMResponse> {
+  async send(_messages: readonly Message[], _options: SendOptions): Promise<LLMResponse> {
     return {
       role: 'assistant',
       content: this.mockResponse,
@@ -262,7 +262,7 @@ describe('SessionTitleGenerator', () => {
         };
       };
 
-      const countingGenerator = new SessionTitleGenerator(countingClient);
+      const countingGenerator = new SessionTitleGenerator(countingClient, mockSessionManager as any);
 
       // Create session
       const sessionName = 'duplicate-test';
@@ -335,7 +335,7 @@ describe('SessionTitleGenerator', () => {
         };
       };
 
-      const slowGenerator = new SessionTitleGenerator(slowClient);
+      const slowGenerator = new SessionTitleGenerator(slowClient, mockSessionManager as any);
 
       // Create temp dir and session
       const tempDir = join(tmpdir(), `cleanup-test-${Date.now()}-${Math.random().toString(36).substring(7)}`);

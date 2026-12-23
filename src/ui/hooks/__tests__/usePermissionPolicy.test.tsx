@@ -73,7 +73,7 @@ describe('permission mode ownership', () => {
         >
           {null}
         </BottomAlignedLayout></ActivityProvider>,
-        { stdout, debug: true, patchConsole: false, exitOnCtrlC: false }
+        { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, patchConsole: false, exitOnCtrlC: false }
       )
     );
     const row = (frame: string) => frame.split('\n').findIndex(line => /Thinking|Reviewing operation/.test(line));

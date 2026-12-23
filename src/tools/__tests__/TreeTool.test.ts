@@ -40,7 +40,7 @@ describe('TreeTool', () => {
       expect(result.display_content).toBeDefined();
       expect(result.display_content).not.toContain('===');
       expect(result.display_content).not.toContain(tempDir);
-      expect(result.display_content.split('\n')[0]).toBe(`${path.basename(tempDir)}/`);
+      expect(result.display_content!.split('\n')[0]).toBe(`${path.basename(tempDir)}/`);
       expect(result.display_content).toContain('README.md');
       expect(result.display_content).toContain('src');
     });

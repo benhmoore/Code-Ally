@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useMemo, useRef } from 'react';
 import { Box, useBoxMetrics, type DOMElement } from 'ink';
 import { useTerminalDimensions } from '../contexts/TerminalContext.js';
+import { useSettledFrames } from '../hooks/useSettledFrames.js';
 import { useScrollFront } from '../keys/KeyRouter.js';
 import type { TerminalInputStream } from '@utils/terminalInput.js';
 import type { SelectionHandler } from '../hooks/useTranscriptSelection.js';
@@ -39,6 +40,7 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
 }) {
   const { rows: rawRows, width } = useTerminalDimensions();
   const rows = Math.max(1, rawRows - 1); // Ink's trailing newline
+  const root = useSettledFrames();
   const footerRef = useRef<DOMElement>(null);
   const { height: footerHeight } = useBoxMetrics(footerRef);
   const liveRows = Math.max(0, rows - footerHeight);
@@ -75,7 +77,7 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
 
   return (
     <LayoutContext.Provider value={context}>
-      <Box width={width} height={rows} flexDirection="column" paddingX={LAYOUT.ROOT_PADDING_X} overflow="hidden">
+      <Box ref={root} width={width} height={rows} flexDirection="column" paddingX={LAYOUT.ROOT_PADDING_X} overflow="hidden">
         <Box flexDirection="column" flexShrink={1} justifyContent="flex-end" overflow="hidden">
           <Box key={historyKey} flexDirection="column" flexShrink={0}>{children}</Box>
         </Box>

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Config } from '@shared/index.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { walk } from '../../pages/__tests__/helpers/walk.js';
-import { nested, page } from '../../pages/page.js';
+import { nested, page, type ListPage } from '../../pages/page.js';
 import { setupPage } from '../setup.js';
 import { registryOf } from './context.js';
 
@@ -57,7 +57,7 @@ it('reviews what was chosen, and keeps the other settings and the key', async ()
 });
 
 it('shows the address in use, and the usual one of every other kind of server', async () => {
-  const { rows } = await setup().at.page() as { rows: { id: string; detail?: string }[] };
+  const { rows } = await setup().at.page() as ListPage;
   const detail = (id: string) => rows.find(row => row.id === id)?.detail;
   expect(detail('rapid-mlx')).toBe('http://fixture:8888');
   expect(detail('ollama')).toBe('http://localhost:11434');

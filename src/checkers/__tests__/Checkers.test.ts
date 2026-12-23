@@ -236,8 +236,8 @@ describe('JSONChecker', () => {
       expect(result.checker).toBe('json');
       expect(result.passed).toBe(false);
       expect(result.errors.length).toBeGreaterThan(0);
-      expect(result.errors[0].severity).toBe('error');
-      expect(result.errors[0].message).toBeTruthy();
+      expect(result.errors[0]!.severity).toBe('error');
+      expect(result.errors[0]!.message).toBeTruthy();
     });
 
     it('should detect trailing commas', async () => {

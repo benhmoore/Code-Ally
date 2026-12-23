@@ -13,6 +13,7 @@
  *   capability is `FsRead`. Writes still need the project or `/dirs add`.
  * - A file grants that file; a directory grants what is inside it.
  * - Only paths that exist when the message is submitted are granted.
+ * - It lasts as long as the message is part of the conversation.
  */
 
 import path from 'node:path';
@@ -196,7 +197,12 @@ export function isUserReferencedPath(canonicalPath: string): boolean {
   return false;
 }
 
-/** Drop all grants. @testonly */
-export function clearUserReferencedPaths(): void {
+/**
+ * Start over with what these messages name. A grant belongs to the conversation
+ * in which the user gave it, so another conversation, or what is left of this
+ * one, has no more than its own.
+ */
+export function resetUserReferencedPaths(messages: Iterable<string> = []): void {
   grants.clear();
+  for (const text of messages) grantUserReferencedPaths(text);
 }

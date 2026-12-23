@@ -13,6 +13,11 @@ import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { AGENT_CONFIG } from '@config/constants.js';
 import { ActivityEventType } from '../../types/index.js';
+import type { Agent } from '../../agent/Agent.js';
+import type { ModelClient } from '../../llm/ModelClient.js';
+import type { PermissionManager } from '../../security/PermissionManager.js';
+import type { AgentPoolService } from '@services/AgentPoolService.js';
+import type { ConfigManager } from '@services/ConfigManager.js';
 import { ConfigurableModelClient } from '../../llm/ConfigurableModelClient.js';
 
 describe('AgentTool', () => {
@@ -32,16 +37,14 @@ describe('AgentTool', () => {
         interrupted: false,
         error: null,
       }),
-      cancel: vi.fn(),
       close: vi.fn(),
-    };
+    } satisfies Partial<ModelClient>;
 
     const mockToolManager = {
-      getTools: vi.fn().mockReturnValue([]),
       getFunctionDefinitions: vi.fn().mockReturnValue([]),
       clearCurrentTurn: vi.fn(),
       getAllTools: vi.fn().mockReturnValue([]),
-    };
+    } satisfies Partial<ToolManager>;
 
     const mockConfig = {
       model: 'test-model',
@@ -74,11 +77,11 @@ describe('AgentTool', () => {
       getValue: vi.fn().mockImplementation((key: string, defaultValue?: any) => {
         return mockConfig[key as keyof typeof mockConfig] ?? defaultValue;
       }),
-    };
+    } satisfies Partial<ConfigManager>;
 
     const mockPermissionManager = {
       checkPermission: vi.fn().mockResolvedValue(true),
-    };
+    } satisfies Partial<PermissionManager>;
 
     // Mock AgentPoolService
     const mockAgentPool = {
@@ -98,15 +101,15 @@ describe('AgentTool', () => {
           release: async () => {},
         };
       }),
-    };
+    } satisfies Partial<AgentPoolService>;
 
     // Register with correct service names
     registry.registerInstance('background_agent_manager', new BackgroundAgentManager());
-    registry.registerInstance('model_client', mockModelClient);
-    registry.registerInstance('tool_manager', mockToolManager);
-    registry.registerInstance('config_manager', mockConfigManager);
-    registry.registerInstance('permission_manager', mockPermissionManager);
-    registry.registerInstance('agent_pool', mockAgentPool);
+    registry.registerInstance('model_client', mockModelClient as Partial<ModelClient> as ModelClient);
+    registry.registerInstance('tool_manager', mockToolManager as Partial<ToolManager> as ToolManager);
+    registry.registerInstance('config_manager', mockConfigManager as Partial<ConfigManager> as ConfigManager);
+    registry.registerInstance('permission_manager', mockPermissionManager as Partial<PermissionManager> as PermissionManager);
+    registry.registerInstance('agent_pool', mockAgentPool as Partial<AgentPoolService> as AgentPoolService);
 
     tool = new AgentTool(activityStream);
   });
@@ -156,9 +159,9 @@ describe('AgentTool', () => {
       const mockParentAgent = {
         getInstanceId: () => 'parent-id',
         getAgentDepth: vi.fn().mockReturnValue(AGENT_CONFIG.MAX_AGENT_DEPTH),
-      };
+      } satisfies Partial<Agent>;
 
-      registry.registerInstance('agent', mockParentAgent);
+      registry.registerInstance('agent', mockParentAgent as Partial<Agent> as Agent);
 
       const result = await tool.execute({
         task_prompt: 'Test task at excessive depth',
@@ -175,9 +178,9 @@ describe('AgentTool', () => {
       const mockRootAgent = {
         getInstanceId: () => 'parent-id',
         getAgentDepth: vi.fn().mockReturnValue(0),
-      };
+      } satisfies Partial<Agent>;
 
-      registry.registerInstance('agent', mockRootAgent);
+      registry.registerInstance('agent', mockRootAgent as Partial<Agent> as Agent);
 
       const result = await tool.execute({
         task_prompt: 'Test task at depth 1',
@@ -194,9 +197,9 @@ describe('AgentTool', () => {
         getInstanceId: () => 'parent-id',
         getAgentDepth: vi.fn().mockReturnValue(1),
         getAgentName: vi.fn().mockReturnValue('agent'),
-      };
+      } satisfies Partial<Agent>;
 
-      registry.registerInstance('agent', mockSubAgent);
+      registry.registerInstance('agent', mockSubAgent as Partial<Agent> as Agent);
 
       const result = await tool.execute({
         task_prompt: 'Sub-agent attempting to delegate',
@@ -377,7 +380,6 @@ describe('AgentTool', () => {
       }, 'test-call-id');
 
       const startEvents = events.filter((e) => e.type === 'agent_start');
-      const endEvents = events.filter((e) => e.type === 'agent_end');
 
       expect(startEvents.length).toBeGreaterThan(0);
       await registry.get('background_agent_manager')!.listTasks()[0]!.promise;
@@ -539,7 +541,7 @@ describe('AgentTool', () => {
           agentId: 'empty-agent-id',
           release: async () => {},
         }),
-      });
+      } as Partial<AgentPoolService> as AgentPoolService);
 
       const result = await tool.execute({
         task_prompt: 'Task that produces no output',

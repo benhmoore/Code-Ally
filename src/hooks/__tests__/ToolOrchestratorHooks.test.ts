@@ -81,7 +81,7 @@ describe('PreToolUse verdicts in ToolOrchestrator', () => {
       .map(([event]) => event)
       .filter(event => event.type === ActivityEventType.TOOL_CALL_END);
     expect(ends).toHaveLength(1);
-    expect(ends[0].data.success).toBe(false);
+    expect(ends[0]!.data.success).toBe(false);
   });
 
   it('runs the tool with the arguments a hook substituted', async () => {
@@ -102,7 +102,7 @@ describe('PreToolUse verdicts in ToolOrchestrator', () => {
     await callBash(orchestrator, { command: 'git push' });
 
     expect(executeTool).toHaveBeenCalledTimes(1);
-    expect(executeTool.mock.calls[0][1]).toEqual({ command: 'git status' });
+    expect(executeTool.mock.calls[0]![1]).toEqual({ command: 'git status' });
   });
 
   it('exempts the structured-output tool from a blanket block hook', async () => {

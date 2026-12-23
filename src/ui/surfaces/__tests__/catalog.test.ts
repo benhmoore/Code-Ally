@@ -12,7 +12,7 @@ import type { Config } from '@shared/index.js';
 import * as paths from '@config/paths.js';
 import { writeDebugExport } from '@utils/debugExport.js';
 import { openExternal } from '@utils/openExternal.js';
-import type { OpenRequest } from '../../pages/page.js';
+import { page, type OpenRequest } from '../../pages/page.js';
 import { rowLine, rowsInView } from '../../pages/rows.js';
 import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { configPage } from '../config.js';
@@ -232,7 +232,7 @@ it('has a page for every surface', () => {
     { kind: 'objectives' }, { kind: 'rewind' }, { kind: 'undo' },
     { kind: 'projectInstructions' }, { kind: 'instructions' }, { kind: 'diagnostics' }, { kind: 'help' },
     { kind: 'setup' }, { kind: 'project' },
-    { kind: 'confirm', confirmation: { question: 'Sure?', effect: '', verb: 'Go', run: async () => ({ to: 'close' }) } },
+    { kind: 'page', page: page('report', () => ({ kind: 'report', title: 'Report', body: { text: '' } })) },
   ] satisfies OpenRequest[];
   const context = contextOf({ config_manager: { getConfig: () => DEFAULT_CONFIG } });
   for (const request of requests) expect(surfacePages(request, context), request.kind).toHaveLength(1);

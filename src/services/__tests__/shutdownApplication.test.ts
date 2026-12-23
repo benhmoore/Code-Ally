@@ -49,10 +49,10 @@ describe('application shutdown coordination', () => {
   it.each([0, 1, 2, 3, 4, 5])('continues every independent cleanup after step %i fails', async failing => {
     const { registry, operations, calls } = fixture();
     const cause = new Error('cleanup fault');
-    operations[failing].mockImplementation(() => { throw cause; });
+    operations[failing]!.mockImplementation(() => { throw cause; });
     const failures = await shutdownApplication(registry);
     expect(failures).toHaveLength(1);
-    expect(failures[0].cause).toBe(cause);
+    expect(failures[0]!.cause).toBe(cause);
     for (const operation of operations) expect(operation).toHaveBeenCalledOnce();
     if (failing !== 0 && failing !== 1) expect(calls.slice(0, 2)).toEqual(['run', 'agent']);
   });

@@ -59,10 +59,10 @@ describe('MemoryService', () => {
 
       expect(second.created).toBe(false);
       const [record] = await service.recall({ name: 'pref' });
-      expect(record.description).toBe('second');
-      expect(record.body).toBe('two');
-      expect(record.created).toBe('2026-01-01T00:00:00.000Z'); // from first save
-      expect(record.updated).not.toBe(record.created);
+      expect(record!.description).toBe('second');
+      expect(record!.body).toBe('two');
+      expect(record!.created).toBe('2026-01-01T00:00:00.000Z'); // from first save
+      expect(record!.updated).not.toBe(record!.created);
     });
 
     it('slugifies the name and collapses whitespace in the description', async () => {
@@ -74,7 +74,7 @@ describe('MemoryService', () => {
       });
       expect(name).toBe('use-npm-not-yarn');
       const [record] = await service.recall({ name });
-      expect(record.description).toBe('multi space desc');
+      expect(record!.description).toBe('multi space desc');
     });
 
     it('rejects invalid type and empty body', async () => {
@@ -142,12 +142,12 @@ describe('MemoryService', () => {
     it('returns an exact match by name', async () => {
       const records = await service.recall({ name: 'deploy-target' });
       expect(records).toHaveLength(1);
-      expect(records[0].name).toBe('deploy-target');
+      expect(records[0]!.name).toBe('deploy-target');
     });
 
     it('ranks by relevance for a free-text query', async () => {
       const records = await service.recall({ query: 'npm yarn' });
-      expect(records[0].name).toBe('npm-tooling');
+      expect(records[0]!.name).toBe('npm-tooling');
     });
 
     it('returns empty when nothing matches', async () => {

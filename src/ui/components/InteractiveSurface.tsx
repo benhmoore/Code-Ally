@@ -9,7 +9,7 @@
  */
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
-import { joined, SEPARATOR } from '@utils/format.js';
+import { joined, SEPARATOR, type Facts } from '@utils/format.js';
 import { visibleLength } from '@utils/terminalText.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { SurfaceViewportContext } from '../contexts/SurfaceViewportContext.js';
@@ -19,7 +19,7 @@ import type { Role } from '../theme/theme.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { KeyScope, useKeyObserver, useKeys, useKeyScope, useWheel } from '../keys/KeyRouter.js';
-import { selectorText } from '../utils/formatters.js';
+import { fitFacts, selectorText } from '../utils/formatters.js';
 import { surfaceFrame } from '../utils/layout.js';
 import { anchorAt, rowOf, topIn, type ScrollAnchor } from '../utils/scrollAnchor.js';
 
@@ -28,7 +28,7 @@ export interface InteractiveSurfaceProps {
   /** How the title reads, when it says more than what the surface is. */
   tone?: Role;
   /** Beside the title. */
-  meta?: string;
+  meta?: Facts;
   /** Stays above the body: what this is about, and what it does. */
   head?: React.ReactNode;
   /** The row right above the body, which can say what is hidden once the body is scrolled. */
@@ -56,17 +56,19 @@ interface Layout {
   tracked: boolean;
 }
 
-/** The title and what is beside it, on one row or on as many as there is room for. */
-function titleRows(text: string, meta: string | undefined, width: number, rows: number): { title: string; meta?: string }[] {
+/** The title and what is beside it. They take a second row only for the sake of the title or the most important fact. */
+function titleRows(text: string, meta: Facts, width: number, rows: number): { title: string; meta?: string }[] {
   const title = text.replace(/\s+/g, ' ').trim();
-  if (rows === 1 || visibleLength(joined(title, meta)) <= width) return [{ title, meta }];
-  const [first = '', second] = selectorText(title, width, rows).split('\n');
-  return [{ title: first }, { title: second ?? '', meta }].filter(row => row.title || row.meta);
+  const beside = (name: string) => fitFacts(meta, width - (name ? visibleLength(name + SEPARATOR) : 0));
+  const fits = visibleLength(joined(title, meta.find(Boolean))) <= width;
+  if (fits || rows === 1) return [{ title, meta: fits ? beside(title) : undefined }];
+  const [first = '', second = ''] = selectorText(title, width, rows).split('\n');
+  return [{ title: first }, { title: second, meta: beside(second) }].filter(row => row.title || row.meta);
 }
 
 const heightOf = (node: DOMElement | null): number => node ? measureElement(node).height : 0;
 
-export function InteractiveSurface({ title, tone, meta, head, heading, children, choices, status, hints, dimmed }: InteractiveSurfaceProps) {
+export function InteractiveSurface({ title, tone, meta = [], head, heading, children, choices, status, hints, dimmed }: InteractiveSurfaceProps) {
   const theme = useTheme();
   const scope = useKeyScope() === 'request' ? 'request' : 'surface';
   const columns = Math.max(1, useContentWidth() - 2);

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isPathWithinAllowedDirectories, setExtraAllowedRoots } from '../PathSecurity.js';
 import { classifyAutoAction } from '../AutoActionPolicy.js';
-import { clearUserReferencedPaths, grantUserReferencedPaths } from '../UserReferencedPaths.js';
+import { resetUserReferencedPaths, grantUserReferencedPaths } from '../UserReferencedPaths.js';
 
 describe('temporary file access', () => {
   let base: string;
@@ -22,7 +22,7 @@ describe('temporary file access', () => {
   });
 
   afterEach(async () => {
-    clearUserReferencedPaths();
+    resetUserReferencedPaths();
     vi.unstubAllEnvs();
     setExtraAllowedRoots([os.tmpdir()]);
     await rm(base, { recursive: true, force: true });

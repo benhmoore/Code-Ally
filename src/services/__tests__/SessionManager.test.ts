@@ -4,17 +4,17 @@
  * Tests session persistence, CRUD operations, cleanup, and metadata management
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { SessionManager } from '../SessionManager.js';
 import { Message } from '@shared/index.js';
+import { markRecord } from '@utils/conversationMarks.js';
 
 describe('SessionManager', () => {
   let tempDir: string;
   let sessionManager: SessionManager;
-  let originalSessionsDir: string;
 
   beforeEach(async () => {
     // Create a temporary directory for test sessions
@@ -164,7 +164,7 @@ describe('SessionManager', () => {
 
   describe('loadSession', () => {
     it('should load existing session', async () => {
-      const sessionName = await sessionManager.createSession('load-test');
+      await sessionManager.createSession('load-test');
       const session = await sessionManager.loadSession('load-test');
 
       expect(session).not.toBeNull();
@@ -416,10 +416,10 @@ describe('SessionManager', () => {
       const infos = await sessionManager.getSessionsInfo();
 
       expect(infos.length).toBe(2);
-      expect(infos[0].session_id).toBeDefined();
-      expect(infos[0].display_name).toBeDefined();
-      expect(infos[0].last_modified_timestamp).toBeDefined();
-      expect(infos[0].message_count).toBeGreaterThanOrEqual(0);
+      expect(infos[0]!.session_id).toBeDefined();
+      expect(infos[0]!.display_name).toBeDefined();
+      expect(infos[0]!.last_modified_timestamp).toBeDefined();
+      expect(infos[0]!.message_count).toBeGreaterThanOrEqual(0);
     });
 
     it('uses submitted requests for session names and previews without internal deliveries', async () => {
@@ -432,6 +432,52 @@ describe('SessionManager', () => {
       ]);
       expect((await sessionManager.getSessionsInfo()).find(info => info.session_id === 'discussion'))
         .toMatchObject({ display_name: 'Review the code', lastUserMessage: 'Apply the fix' });
+    });
+
+    it('counts what was said, wherever in a long conversation it is saved', async () => {
+      const turn = (index: number): Message[] => [
+        { id: `u${index}`, role: 'user', content: `Question ${index}`, timestamp: index },
+        ...Array.from({ length: 40 }, (_, call): Message[] => [
+          { id: `a${index}-${call}`, role: 'assistant', content: '', timestamp: index, tool_calls: [{ id: `c${index}-${call}`, type: 'function', function: { name: 'read', arguments: {} } }] },
+          { id: `t${index}-${call}`, role: 'tool', content: 'text', timestamp: index, tool_call_id: `c${index}-${call}` },
+        ]).flat(),
+        markRecord({ kind: 'interrupted', text: 'Stopped' }),
+        { id: `r${index}`, role: 'assistant', content: `Answer ${index}`, timestamp: index },
+      ];
+      await sessionManager.createSession('long');
+      await sessionManager.saveSession('long', [...turn(1), ...turn(2), ...turn(3), ...turn(4).slice(0, -1)]);
+      expect(await fs.readdir(join(tempDir, 'long', 'transcript-segments'))).not.toHaveLength(0);
+      // The list does not open what is archived.
+      await fs.rm(join(tempDir, 'long', 'transcript-segments'), { recursive: true });
+      expect((await sessionManager.getSessionsInfo())[0])
+        .toMatchObject({ display_name: 'Question 1', lastUserMessage: 'Question 4', message_count: 7 });
+    });
+
+    it.each<[string, string, (manifest: Record<string, any>) => void]>([
+      ['a segment without a real hash', '"transcript_segments" is not the list', manifest => { manifest.transcript_segments[0].hash = '../../../secrets'; }],
+      ['a segment with an impossible count', '"transcript_segments" is not the list', manifest => { manifest.transcript_segments[0].message_count = -1; }],
+      ['a segment nobody summarized', '"transcript_segments" is not the list', manifest => { delete manifest.transcript_segments[0].discussion; }],
+      ['segments that are no list', '"transcript_segments" is not the list', manifest => { manifest.transcript_segments = 'none'; }],
+      ['a message that is none', '"transcript_tail" is not the list', manifest => { manifest.transcript_tail[1] = null; }],
+    ])('neither lists, opens nor writes over a session with %s', async (_, reason, damage) => {
+      await sessionManager.createSession('damaged');
+      await sessionManager.saveSession('damaged', Array.from({ length: 70 }, (_, index) => ({ role: 'user', content: `Message ${index}` })));
+      const file = join(tempDir, 'damaged.json');
+      const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
+      damage(manifest);
+      const contents = JSON.stringify(manifest);
+      await fs.writeFile(file, contents);
+      expect(await sessionManager.getSessionsInfo()).toMatchObject([{ session_id: 'damaged', unreadable: expect.stringContaining(reason) }]);
+      await expect(sessionManager.getSessionData('damaged')).rejects.toThrow('cannot be read');
+      expect(await sessionManager.saveSession('damaged', [])).toBe(false);
+      expect(await fs.readFile(file, 'utf8')).toBe(contents);
+    });
+
+    it('takes a session for empty in which nothing was said', async () => {
+      await sessionManager.createSession('records');
+      await sessionManager.saveSession('records', [], [markRecord({ kind: 'rewind' })]);
+      await sessionManager.createSession('open');
+      expect((await sessionManager.getSessionsInfoByDirectory()).map(info => info.session_id)).toEqual(['open']);
     });
 
     it('names a session it cannot read and lists the others', async () => {
@@ -502,8 +548,8 @@ describe('SessionManager', () => {
 
       const infos = await sessionManager.getSessionsInfo();
 
-      expect(infos[0].session_id).toBe('new');
-      expect(infos[2].session_id).toBe('old');
+      expect(infos[0]!.session_id).toBe('new');
+      expect(infos[2]!.session_id).toBe('old');
     });
   });
 
@@ -513,33 +559,33 @@ describe('SessionManager', () => {
 
       const result = await sessionManager.updateMetadata('meta-test', {
         title: 'Test Title',
-        tags: ['tag1', 'tag2'],
-        model: 'qwen2.5-coder',
+        pendingToolCleanups: ['call1', 'call2'],
+        userSetTitle: true,
       });
 
       expect(result).toBe(true);
 
       const session = await sessionManager.loadSession('meta-test');
       expect(session?.metadata?.title).toBe('Test Title');
-      expect(session?.metadata?.tags).toEqual(['tag1', 'tag2']);
-      expect(session?.metadata?.model).toBe('qwen2.5-coder');
+      expect(session?.metadata?.pendingToolCleanups).toEqual(['call1', 'call2']);
+      expect(session?.metadata?.userSetTitle).toBe(true);
     });
 
     it('should merge metadata with existing values', async () => {
       await sessionManager.createSession('merge-test');
       await sessionManager.updateMetadata('merge-test', {
         title: 'Original Title',
-        tags: ['tag1'],
+        pendingToolCleanups: ['call1'],
       });
 
       await sessionManager.updateMetadata('merge-test', {
-        model: 'new-model',
+        userSetTitle: true,
       });
 
       const session = await sessionManager.loadSession('merge-test');
       expect(session?.metadata?.title).toBe('Original Title');
-      expect(session?.metadata?.tags).toEqual(['tag1']);
-      expect(session?.metadata?.model).toBe('new-model');
+      expect(session?.metadata?.pendingToolCleanups).toEqual(['call1']);
+      expect(session?.metadata?.userSetTitle).toBe(true);
     });
 
     it('should return false for non-existent session', async () => {
@@ -797,7 +843,7 @@ describe('SessionManager', () => {
     await sessionManager.autoSave(messages, undefined, undefined, ['/extra']);
     await Promise.all([
       sessionManager.updateMetadata(sessionName, { title: 'Concurrent title' }),
-      sessionManager.updateMetadata(sessionName, { tags: ['kept'] }),
+      sessionManager.updateMetadata(sessionName, { pendingToolCleanups: ['kept'] }),
       sessionManager.autoSave(messages, [{ id: 'todo-1', task: 'Preserved todo', status: 'pending' }]),
     ]);
     await sessionManager.forceSave();
@@ -805,7 +851,7 @@ describe('SessionManager', () => {
     const saved = await sessionManager.loadSession(sessionName);
     expect(saved?.messages).toEqual(messages);
     expect(saved?.metadata?.title).toBe('Concurrent title');
-    expect(saved?.metadata?.tags).toEqual(['kept']);
+    expect(saved?.metadata?.pendingToolCleanups).toEqual(['kept']);
     expect(saved?.todos?.[0]?.task).toBe('Preserved todo');
     expect(saved?.additional_directories).toEqual(['/extra']);
   });
@@ -813,18 +859,18 @@ describe('SessionManager', () => {
   it('owns admitted autosave messages and metadata independently of caller mutation', async () => {
     const name = await sessionManager.createSession('snapshot-ownership');
     sessionManager.setCurrentSession(name);
-    const messages: Message[] = [{ role: 'user', content: 'admitted message', metadata: { label: 'original' } }];
+    const messages: Message[] = [{ role: 'user', content: 'admitted message', metadata: { submittedContent: 'original' } }];
     const todos = [{ id: 't1', task: 'admitted todo', status: 'pending' as const }];
     const directories = ['/admitted'];
     expect(await sessionManager.autoSave(messages, todos, undefined, directories)).toBe(true);
     messages[0]!.content = 'later mutation';
-    messages[0]!.metadata!.label = 'later metadata';
+    messages[0]!.metadata!.submittedContent = 'later metadata';
     todos[0]!.task = 'later todo';
     directories.push('/later');
     await sessionManager.forceSave();
     const saved = await sessionManager.loadSession(name);
     expect(saved?.messages[0]?.content).toBe('admitted message');
-    expect(saved?.messages[0]?.metadata?.label).toBe('original');
+    expect(saved?.messages[0]?.metadata?.submittedContent).toBe('original');
     expect(saved?.todos?.[0]?.task).toBe('admitted todo');
     expect(saved?.additional_directories).toEqual(['/admitted']);
   });

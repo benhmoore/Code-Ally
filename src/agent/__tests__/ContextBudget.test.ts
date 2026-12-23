@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ContextBudgetPlanner, requestOutputLimit } from '../context/ContextBudget.js';
 import { TokenManager } from '../TokenManager.js';
-import type { Message } from '../../types/index.js';
+import type { FunctionDefinition, Message } from '../../types/index.js';
 
 describe('ContextBudgetPlanner', () => {
   it('derives deterministic absolute trigger and target budgets', () => {
@@ -52,8 +52,8 @@ describe('ContextBudgetPlanner', () => {
     tokens.calibrate(1_000, 8_000);
     const messages: Message[] = [{ role: 'system', content: 'system instructions' },
       { role: 'user', content: 'user request' }];
-    const functions = [{ type: 'function' as const,
-      function: { name: 'read', description: 'Read text', parameters: {} } }];
+    const functions: FunctionDefinition[] = [{ type: 'function',
+      function: { name: 'read', description: 'Read text', parameters: { type: 'object', properties: {} } } }];
     const dynamicContext = 'working directory and active tools';
     tokens.updateTokenCount(messages);
     const budget = new ContextBudgetPlanner(tokens).plan({ messages, functions, dynamicContext });
@@ -69,9 +69,9 @@ describe('ContextBudgetPlanner', () => {
     const tokens = new TokenManager(32_768);
     const planner = new ContextBudgetPlanner(tokens);
     const system: Message = { role: 'system', content: 'prompt '.repeat(4_000) };
-    const functions = [{
-      type: 'function' as const,
-      function: { name: 'noise', description: 'x'.repeat(8_000), parameters: {} },
+    const functions: FunctionDefinition[] = [{
+      type: 'function',
+      function: { name: 'noise', description: 'x'.repeat(8_000), parameters: { type: 'object', properties: {} } },
     }];
 
     const bare = planner.plan({ messages: [] });
@@ -91,9 +91,9 @@ describe('ContextBudgetPlanner', () => {
       const tokens = new TokenManager(windowSize);
       const planner = new ContextBudgetPlanner(tokens);
       const system: Message = { role: 'system', content: 'prompt '.repeat(2_500) };
-      const functions = [{
-        type: 'function' as const,
-        function: { name: 'tools', description: 'x'.repeat(6_000), parameters: {} },
+      const functions: FunctionDefinition[] = [{
+        type: 'function',
+        function: { name: 'tools', description: 'x'.repeat(6_000), parameters: { type: 'object', properties: {} } },
       }];
 
       const budget = planner.plan({ messages: [system], functions });
@@ -122,9 +122,9 @@ describe('ContextBudgetPlanner', () => {
     for (const windowSize of [8_192, 16_384, 32_768, 128_000]) {
       const tokens = new TokenManager(windowSize);
       const system: Message = { role: 'system', content: 'prompt '.repeat(2_500) };
-      const functions = [{
-        type: 'function' as const,
-        function: { name: 'tools', description: 'x'.repeat(6_000), parameters: {} },
+      const functions: FunctionDefinition[] = [{
+        type: 'function',
+        function: { name: 'tools', description: 'x'.repeat(6_000), parameters: { type: 'object', properties: {} } },
       }];
       const budget = new ContextBudgetPlanner(tokens).plan({ messages: [system], functions });
 
@@ -137,9 +137,9 @@ describe('ContextBudgetPlanner', () => {
   it('stays internally consistent when overhead nearly exhausts the window', () => {
     const tokens = new TokenManager(8_192);
     const system: Message = { role: 'system', content: 'prompt '.repeat(3_000) };
-    const functions = [{
-      type: 'function' as const,
-      function: { name: 'tools', description: 'x'.repeat(12_000), parameters: {} },
+    const functions: FunctionDefinition[] = [{
+      type: 'function',
+      function: { name: 'tools', description: 'x'.repeat(12_000), parameters: { type: 'object', properties: {} } },
     }];
 
     const budget = new ContextBudgetPlanner(tokens).plan({ messages: [system], functions });

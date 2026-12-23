@@ -19,7 +19,7 @@ describe('essential setup services', () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ capabilities: ['completion', 'tools'] }));
     vi.stubGlobal('fetch', fetch);
     const result = await new SetupWizard(manager).inspectModel(
-      { provider: 'ollama', endpoint: 'http://fixture', api_key: null, model: 'local-model', context_size: 32768 },
+      { provider: 'ollama', endpoint: 'http://fixture', api_key: null, model: 'local-model', context_size: 32768, permission_mode: 'manual' },
       undefined,
       new AbortController().signal
     );
@@ -33,7 +33,7 @@ describe('essential setup services', () => {
   it('returns an explicit unverified result after a metadata failure', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     const result = await new SetupWizard(manager).inspectModel(
-      { provider: 'ollama', endpoint: 'http://fixture', api_key: null, model: 'local-model', context_size: 32768 },
+      { provider: 'ollama', endpoint: 'http://fixture', api_key: null, model: 'local-model', context_size: 32768, permission_mode: 'manual' },
       undefined,
       new AbortController().signal
     );

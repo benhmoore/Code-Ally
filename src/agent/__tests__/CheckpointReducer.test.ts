@@ -199,7 +199,7 @@ describe('extractSemanticCheckpoint', () => {
       { id: 'a', role: 'assistant', content: intent },
       { id: 'v', role: 'user', content: 'Image analysis failed', metadata: { backgroundTaskResult: true, visionObservation: true } },
       { id: 'd', role: 'user', content: deferredResultContent('bash', 'z', '{}'), metadata: { backgroundTaskResult: true } },
-      toolResult({ id: 'm', name: 'bash', result: { success: true, content: 'machine: 8472 tris' } }),
+      toolResult({ id: 'm', name: 'bash', result: { success: true, error: '', content: 'machine: 8472 tris' } }),
     ]);
     expect(state.durableFacts).toEqual([]);
     expect(state.activeWork[0]?.text).toContain(intent);
@@ -418,7 +418,7 @@ describe('extractSemanticCheckpoint', () => {
 
     for (const callId of ['call-js', 'call-py']) messages.push(toolResult({
       id: `result-${callId}`, tool_call_id: callId, name: 'write',
-      result: { success: true },
+      result: { success: true, error: '' },
     }));
     const state = extractSemanticCheckpoint(messages);
     const world = state.artifacts.find(artifact => artifact.path === '/repo/world.ts')!;
@@ -442,7 +442,7 @@ describe('extractSemanticCheckpoint', () => {
       tool_calls: [{
         id: 'call-1',
         type: 'function',
-        function: { name: 'write', arguments: JSON.stringify({ file_path: '/repo/src/Chunk.js' }) },
+        function: { name: 'write', arguments: { file_path: '/repo/src/Chunk.js' } },
       }],
     }];
 
@@ -489,6 +489,7 @@ describe('parseCheckpointProposal', () => {
     const raw = JSON.stringify(proposalFromState({
       objective: { text: 'Build the project.', sourceMessageIds: ['u1'] },
       currentRequest: { text: 'Continue implementation.', sourceMessageIds: ['u1'] },
+      userDirections: [],
       userConstraints: [],
       decisions: [{ text: 'invalid provenance', sourceMessageIds: ['invented'] }],
       completedWork: [{ text: 'Scaffolding created.', sourceMessageIds: ['t1'] }],

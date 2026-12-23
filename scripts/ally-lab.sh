@@ -39,6 +39,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_SOURCE")" && pwd)"
 
 SESSION="${ALLY_LAB_SESSION:-ally-lab}"
 STATE_DIR="${TMPDIR:-/tmp}/ally-lab"
+DATA_DIR="${ALLY_DATA_DIR:-$HOME/.ally}"
 DIR_FILE="$STATE_DIR/$SESSION.dir"
 START_FILE="$STATE_DIR/$SESSION.started"
 SESSION_ID_FILE="$STATE_DIR/$SESSION.session"
@@ -72,7 +73,8 @@ stop_session() {
 }
 
 cmd_start() {
-  local dir="$PWD" fresh=0 manual=0 durable=1 extra=()
+  # The bash of macOS takes an empty array for an unset variable, so this one is never empty.
+  local dir="$PWD" fresh=0 manual=0 durable=1 words=(ally) extra=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --dir) dir="$2"; shift 2 ;;
@@ -85,11 +87,12 @@ cmd_start() {
   done
   # Labs run unattended stretches; a permission prompt silently stalls the
   # experiment. Allow everything by default; pass --manual to keep prompts.
-  [[ $manual -eq 0 ]] && extra=(--permission-mode allow-all "${extra[@]}")
+  [[ $manual -eq 0 ]] && words+=(--permission-mode allow-all)
   # A lab run is an objective evaluation by default. Keep the interactive TUI
   # and interjection channel, but require structured completion instead of
   # accepting unsupported final prose. Use --chat for conversational probes.
-  [[ $durable -eq 1 ]] && extra=(--durable-objective "${extra[@]}")
+  [[ $durable -eq 1 ]] && words+=(--durable-objective)
+  [[ ${#extra[@]} -gt 0 ]] && words+=("${extra[@]}")
   dir="$(cd "$dir" && pwd)" || die "bad --dir"
   command -v ally >/dev/null || die "ally not on PATH"
   command -v tmux >/dev/null || die "tmux not installed"
@@ -124,14 +127,14 @@ cmd_start() {
 
   # A wide pane so the Ink UI renders the way it does in a real terminal.
   local ally_command
-  printf -v ally_command '%q ' ally "${extra[@]}" --ready-file "$READY_FILE"
+  printf -v ally_command '%q ' "${words[@]}" --ready-file "$READY_FILE"
   tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$dir" "exec $ally_command"
   tmux set-option -t "$SESSION" remain-on-exit on
   # Let whichever client attaches drive the pane size, so a human joining with
   # a smaller terminal sees the whole UI instead of a cropped 200x50 region.
   tmux set-option -t "$SESSION" window-size latest 2>/dev/null || true
   echo "started tmux session '$SESSION' running ally in $dir"
-  [[ ${#extra[@]} -gt 0 ]] && echo "extra ally args: ${extra[*]}"
+  echo "command: ${words[*]}"
   echo "watch it live:  tmux attach -t $SESSION   (detach with C-b d)"
 }
 
@@ -203,13 +206,13 @@ latest_session_file() {
   dir="$(cat "$DIR_FILE" 2>/dev/null || true)"
   started_ns="$(cat "$START_FILE" 2>/dev/null || true)"
   session_id="$(cat "$SESSION_ID_FILE" 2>/dev/null || true)"
-  python3 - "$dir" "$started_ns" "$session_id" <<'PY'
+  python3 - "$dir" "$started_ns" "$session_id" "$DATA_DIR" <<'PY'
 import glob, json, os, sys
 want_dir = sys.argv[1] if len(sys.argv) > 1 else ""
 started_ns = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else None
 session_id = sys.argv[3] if len(sys.argv) > 3 else ""
 candidates = sorted(
-    glob.glob(os.path.expanduser("~/.ally/projects/*/sessions/session_*.json")),
+    glob.glob(os.path.join(glob.escape(sys.argv[4]), "projects/*/sessions/session_*.json")),
     key=os.path.getmtime, reverse=True)
 for path in candidates:
     if not session_id and started_ns is not None and os.stat(path).st_mtime_ns < started_ns:
@@ -241,11 +244,31 @@ cmd_transcript() {
   python3 "$SCRIPT_DIR/ally-lab-session.py" transcript "$file" "$count"
 }
 
+# Wait up to five seconds for a command to succeed.
+wait_for() {
+  local i
+  for ((i = 0; i < 50; i++)); do
+    "$@" && return
+    sleep 0.1
+  done
+  return 1
+}
+
+on_screen() { tmux capture-pane -p -t "$SESSION" | grep -qF -- "$1"; }
+
 cmd_dump() {
   need_session
   cmd_say "/debug dump"
-  sleep 2
-  ls -t "$HOME"/codeally-debug-*.txt 2>/dev/null | head -1
+  # Ally asks first, with Cancel selected.
+  wait_for on_screen "> Cancel" || die "ally did not ask whether to save the activity"
+  cmd_key Down
+  wait_for on_screen "> Save" || die "ally did not take the answer"
+  cmd_key Enter
+  wait_for on_screen "Saved " || die "ally did not save the activity"
+  cmd_key Escape
+  # A key that follows an Escape at once would be read as Alt and that key.
+  wait_for on_screen "Type a message" || die "ally did not return to the prompt"
+  ls -t "$DATA_DIR"/exports/activity-*.txt | head -1
 }
 
 cmd_stop() {

@@ -7,7 +7,7 @@ import { footerHints } from '../keys/KeyHints.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { TextLines } from './TextLines.js';
 import { DiscardQuestion } from '../dialogs/DiscardQuestion.js';
-import { queueLabel } from '../dialogs/requestInbox.js';
+import { queueFacts } from '../dialogs/requestInbox.js';
 import { READABLE_ROWS, RequestChoices, shownChoices, useRequestChoices, type RequestChoice } from '../dialogs/RequestChoices.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
@@ -53,7 +53,7 @@ export function PlanApprovalPrompt({ request, queueLength = 1, armed = true, onA
     <InteractiveSurface
       title="Plan ready for review"
       tone="accent"
-      meta={queueLabel(queueLength)}
+      meta={queueFacts(queueLength)}
       head={showPath && <Text {...theme.muted} wrap="truncate-end">{basename(request.planFilePath)}</Text>}
       choices={<RequestChoices state={choices} rows={rows - Number(showPath)}/>}
       dimmed={!armed}

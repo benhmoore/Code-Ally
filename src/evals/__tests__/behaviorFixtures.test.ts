@@ -74,7 +74,7 @@ describe('independently verified behavior fixtures', () => {
     expect(recovery.prompt).not.toContain('lib/text/slug.js');
     expect(recovery.prompt).toContain('README.md, package.json, slug.test.js');
   });
-  it.each(['enabled', 'retries', 'label'])('rejects nullish fallback for explicitly null %s', async field => {
+  it.each(['enabled', 'retries', 'label'] as const)('rejects nullish fallback for explicitly null %s', async field => {
     const {root,fixture} = await setup('config-normalization');
     await repair(root,'config-normalization');
     const defaults = {enabled:'true', retries:'3', label:'"default"'};
@@ -139,7 +139,7 @@ describe('independently verified behavior fixtures', () => {
   }, 10000);
   it('requires both modules in the multi-file repair', async () => {
     const {root,fixture} = await setup('config-normalization');
-    await writeFile(join(root,'src/options.js'), repairs['config-normalization']['src/options.js']);
+    await writeFile(join(root,'src/options.js'), repairs['config-normalization']['src/options.js']!);
     expect((await fixture.verify(root)).passed).toBe(false);
   });
   it('rejects missing source without throwing and preserves repository bytes during verification', async () => {

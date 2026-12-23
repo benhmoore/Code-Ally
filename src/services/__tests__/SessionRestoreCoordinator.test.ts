@@ -22,7 +22,7 @@ vi.mock('../Logger.js', () => ({
 }));
 
 function makeSessionInfo(name: string): SessionInfo {
-  return { name, messageCount: 2 } as SessionInfo;
+  return { session_id: name, display_name: name, last_modified_timestamp: 1, message_count: 2, working_dir: '/project' };
 }
 
 function makeSessionManager(overrides: Partial<RestorableSessionManager> = {}): RestorableSessionManager & {
@@ -90,9 +90,9 @@ describe('SessionRestoreCoordinator', () => {
   });
 
   describe('restoreSession', () => {
-    it('switches, rebinds patches and replays the session in order', async () => {
+    it('switches, replays the session and rebinds patches in order', async () => {
       const order: string[] = [];
-      const sessionData = { messages: [{ role: 'user', content: 'hi' }] };
+      const sessionData = { messages: [{ role: 'user' as const, content: 'hi' }] };
       const sessionManager = makeSessionManager({
         setCurrentSession: vi.fn(() => {
           order.push('switch');
@@ -114,7 +114,7 @@ describe('SessionRestoreCoordinator', () => {
       const outcome = await makeCoordinator(sessionManager, patchManager).restoreSession('yesterday', loadSession);
 
       expect(outcome).toEqual({ status: 'ok' });
-      expect(order).toEqual(['read', 'switch', 'rebind', 'replay']);
+      expect(order).toEqual(['read', 'switch', 'replay', 'rebind']);
       expect(sessionManager.setCurrentSession).toHaveBeenCalledWith('yesterday');
       expect(sessionManager.getSessionData).toHaveBeenCalledWith('yesterday');
       expect(loadSession).toHaveBeenCalledWith(sessionData, undefined);

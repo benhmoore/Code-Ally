@@ -1,0 +1,92 @@
+"""Commands and what they open: menus, settings, questions and forms."""
+
+# What each command opens says.
+MENUS = {
+    "help": "Help", "config": "Settings", "model": "Primary model", "connections": "Model connections",
+    "resume": "Resume session", "rewind": "Rewind conversation", "undo": "Undo a file change", "todo": "Todos",
+    "processes": "Background commands", "memory": "Project memory", "skill": "Skills", "mcp": "MCP servers",
+    "run": "objectives", "instructions": "instructions", "project": "Project instructions", "debug": "Diagnostics",
+}
+
+
+def menus(ally):
+    ally.ask("markdown")
+    before = ally.answered()
+    for command, title in MENUS.items():
+        ally.send(f"/{command}")
+        ally.see(lambda screen: title in screen and "esc close" in screen, f"the menu of /{command}")
+        ally.press("Down", "Up", "Escape")
+        ally.see(lambda screen: screen == before, f"the conversation as it was before /{command}")
+
+
+def settings(ally):
+    ally.send("/config set context_size=8192")
+    ally.see("Context size set to 8192")
+    for change, problem in [("context_size=-1", "must be at least 1"), ("temperature=warm", "✕ Temperature"), ("madeup=1", "✕ No setting")]:
+        ally.send(f"/config set {change}")
+        ally.see(problem)
+    ally.send("/config show context_size")
+    ally.see("Current: 8192")
+    ally.send("/config reset context_size")
+    ally.see("> Cancel")
+    ally.press("Down", "Enter")
+    ally.see("32768")
+
+
+def questions(ally):
+    """Something is deleted only after someone agrees, however the command was entered."""
+    ally.ask("markdown")
+    ally.answered()
+    ally.type("/cle")
+    ally.see("> /clear")
+    ally.press("Enter")
+    ally.see("> Cancel")
+    ally.press("Enter")
+    ally.see("Type a message")
+    ally.check("Fixture complete." in ally.screen(), "Cancel cleared the conversation")
+    ally.send("/clear")
+    ally.see("> Cancel")
+    ally.press("Down", "Enter")
+    ally.gone("Fixture complete.")
+    ally.see("Type a message")
+
+
+def setup(ally):
+    ally.send("/config setup")
+    ally.see("1 of 6")
+    ally.press("Enter")
+    ally.see("2 of 6")
+    ally.press("C-u")
+    ally.type("nowhere")
+    ally.press("Enter", "Enter")
+    ally.see("http")
+    ally.check("2 of 6" in ally.screen(), "went on with an address that cannot be used")
+    ally.press("Up", "C-u")
+    ally.type(ally.endpoint)
+    ally.press("Enter", "Enter")
+    for step in ["3 of 6", "4 of 6", "5 of 6"]:
+        ally.see(step)
+        ally.press("Enter")
+    ally.see("6 of 6")
+    ally.press("Escape")
+    ally.see("5 of 6")
+    ally.press("Enter")
+    ally.see("> Save")
+    ally.press("Enter")
+    ally.see("Type a message")
+
+
+def project(ally):
+    """A form keeps what was entered on the way back and asks before it throws it away."""
+    ally.send("/project init")
+    ally.see("1 of 8")
+    ally.press("C-u")
+    ally.type("試験 🦊")
+    ally.press("Enter")
+    ally.see("2 of 8")
+    ally.press("Escape")
+    ally.see("試験 🦊")
+    ally.press("Escape")
+    ally.see("Discard what you entered?")
+    ally.press("Down", "Enter")
+    ally.see("Type a message")

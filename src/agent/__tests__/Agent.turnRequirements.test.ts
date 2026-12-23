@@ -89,7 +89,7 @@ describe('root agent requirements across turns', () => {
       getFunctionDefinition(): FunctionDefinition {
         return { type: 'function', function: { name: this.name, description: this.description, parameters: { type: 'object', properties: {} } } };
       }
-      protected async executeImpl(): Promise<ToolResult> { return { success: true }; }
+      protected async executeImpl(): Promise<ToolResult> { return { success: true, error: '' }; }
     }
     const stream = new ActivityStream();
     const names = ['web-fetch', 'ls'];

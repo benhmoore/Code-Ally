@@ -261,10 +261,10 @@ describe('PatchManager', () => {
 
       expect(preview).toBeDefined();
       expect(preview?.length).toBe(1);
-      expect(preview![0].operation_type).toBe('edit');
-      expect(preview![0].file_path).toBe(testFilePath);
-      expect(preview![0].current_content).toBe(modified);
-      expect(preview![0].predicted_content).toBe(original);
+      expect(preview![0]!.operation_type).toBe('edit');
+      expect(preview![0]!.file_path).toBe(testFilePath);
+      expect(preview![0]!.current_content).toBe(modified);
+      expect(preview![0]!.predicted_content).toBe(original);
     });
 
     it('should preview multiple undo operations', async () => {
@@ -327,7 +327,7 @@ describe('PatchManager', () => {
       const preview = await patchManager.previewUndoSinceTimestamp(0);
 
       expect(preview).toBeDefined();
-      expect(preview![0].current_content).toBe(modified);
+      expect(preview![0]!.current_content).toBe(modified);
       expect(preview![0]).toMatchObject({ predicted_content: '', exists: true, remains: false });
     });
   });

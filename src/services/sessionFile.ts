@@ -7,8 +7,11 @@ const TEXTS = ['id', 'name', 'created_at', 'updated_at', 'working_dir'] as const
 
 const isText = (value: unknown): boolean => typeof value === 'string';
 const isMessage = (entry: unknown): boolean => isObject(entry) && isText(entry.role) && isText(entry.content);
+const isCount = (value: unknown, least: number): boolean => Number.isSafeInteger(value) && value as number >= least;
+/** The hash names the file that is read, and a list of sessions is told from the discussion alone. */
 const isSegment = (entry: unknown): boolean =>
-  isObject(entry) && isText(entry.hash) && typeof entry.message_count === 'number';
+  isObject(entry) && isText(entry.hash) && /^[a-f0-9]{64}$/.test(entry.hash as string) && isCount(entry.message_count, 1)
+  && isObject(entry.discussion) && isCount(entry.discussion.count, 0);
 
 const LISTS: Readonly<Record<string, (entry: unknown) => boolean>> = {
   messages: isMessage,

@@ -4,7 +4,6 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommandHandler } from '@agent/CommandHandler.js';
-import { PERMISSION_MESSAGES } from '@config/constants.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ConversationInputQueue } from '@services/ConversationInputQueue.js';
 import type { ConversationRoute } from '@services/ConversationRoute.js';
@@ -235,7 +234,7 @@ describe('what a command did', () => {
     const opened = await run({ kind: 'open', surface: { kind: 'todos' } });
     expect(opened.terminal.open).toHaveBeenCalledExactlyOnceWith({ kind: 'todos' });
     const asked = await run({ kind: 'confirm', question, act });
-    expect(asked.terminal.open).toHaveBeenCalledExactlyOnceWith({ kind: 'confirm', confirmation: { ...question, run: expect.any(Function) } });
+    expect(asked.terminal.open).toHaveBeenCalledExactlyOnceWith({ kind: 'page', page: expect.objectContaining({ subject: 'confirmation' }) });
     expect(act).not.toHaveBeenCalled();
     const resumed = await run({ kind: 'resume', sessionId: 'b' });
     expect(resumed.terminal.resume).toHaveBeenCalledExactlyOnceWith('b');

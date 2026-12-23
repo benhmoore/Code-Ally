@@ -49,7 +49,8 @@ describe('shell lifecycle', () => {
       await new BashTool(stream).execute({ command: 'exit 3', run_in_background: true }, 'call');
       await exited;
       const end = { status: 'error', endTime: expect.any(Number), error: 'Command exited with code 3' };
-      expect(agent.recordTaskEnd).toHaveBeenCalledExactlyOnceWith('call', end);
+      const { id, startTime } = manager.listProcesses()[0]!;
+      expect(agent.recordTaskEnd).toHaveBeenCalledExactlyOnceWith({ id, callId: 'call', startTime }, end);
       expect(agents.recordTaskEnd).toHaveBeenCalledExactlyOnceWith('call', end);
     } finally { await manager.shutdown(); }
   });
@@ -131,12 +132,12 @@ describe('shell lifecycle', () => {
     expect((await waiting).success).toBe(true);
     const info = manager.listProcesses()[0];
     child.emit('exit', 0, null);
-    expect(info.status).toBe('running');
+    expect(info!.status).toBe('running');
     child.stdout!.emit('data', Buffer.from('final output'));
     child.emit('close', 0, null);
     await Promise.resolve();
-    expect(info.status).toBe('exited');
-    expect(info.outputBuffer.getLines().join('\n')).toBe('final output');
+    expect(info!.status).toBe('exited');
+    expect(info!.outputBuffer.getLines().join('\n')).toBe('final output');
   });
 
   it('reports an asynchronous background spawn failure only after close', async () => {

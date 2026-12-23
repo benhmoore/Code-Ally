@@ -137,9 +137,9 @@ describe('paired comparison validity', () => {
     const baseline = trial('baseline', 'config-normalization', [{ error: 'TypeError: fetch failed' }]);
     const candidate = trial('outcome', 'config-normalization', [{ httpStatus: 200 }]);
     const report = summarize([baseline, candidate], ['config-normalization']).cases[0]!;
-    expect(report.completion.baseline.passed).toBe(1);
+    expect(report.completion.baseline!.passed).toBe(1);
     expect(report.successfulPairs).toBe(0);
-    expect(report.pairedMeans.outcome.totalTokens).toBeNull();
+    expect(report.pairedMeans.outcome!.totalTokens).toBeNull();
     expect(report.requestErrorTrials).toEqual([{ variant: 'baseline', repetition: 0 }]);
   });
   it('distinguishes expected owner cancellation from unplanned connection failures', () => {
@@ -183,7 +183,7 @@ describe('request-error observations and deadline outcomes', () => {
     expect(report.requestErrorTrials).toEqual([{variant:'baseline',repetition:0}]);
     expect(report.completion.baseline).toEqual({passed:0,total:1});
     expect(report.successfulPairs).toBe(0);
-    expect(report.pairedMeans.baseline.elapsedMs).toBeNull();
+    expect(report.pairedMeans.baseline!.elapsedMs).toBeNull();
     expect(report).not.toHaveProperty('infrastructureExcludedTrials');
   });
   it('preserves earlier fetch-error exclusions when a deadline and final abort coexist', () => {

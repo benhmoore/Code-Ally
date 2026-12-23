@@ -11,6 +11,19 @@ import {
 } from '../ServiceRegistry.js';
 import type { IService } from '@shared/index.js';
 
+/** The registry holding the services of this suite, whose names and types ServiceMap does not have. */
+interface TestRegistry {
+  registerInstance(name: string, instance: unknown): this;
+  registerSingleton(name: string, type: new (...args: any[]) => unknown, factory?: () => unknown, dependencies?: Record<string, string>): this;
+  registerTransient(name: string, type: new (...args: any[]) => unknown): this;
+  registerCleanup(name: string, cleanup: () => Promise<void>): void;
+  get(name: string): any;
+  getRequired(name: string): any;
+  hasService(name: string): boolean;
+  ensureServiceInitialized(name: string): Promise<void>;
+  shutdown(): Promise<void>;
+}
+
 // Test service classes
 class SimpleService {
   value = 'simple';
@@ -30,7 +43,7 @@ class ServiceImplementingIService implements IService {
 }
 
 describe('ServiceRegistry', () => {
-  let registry: ServiceRegistry;
+  let registry: TestRegistry;
 
   it('drains cleanup-only owners exactly once across aliases', async () => {
     const resource = { cleanup: vi.fn().mockResolvedValue(undefined) };
@@ -58,9 +71,7 @@ describe('ServiceRegistry', () => {
   beforeEach(() => {
     // Create a fresh registry for each test
     ServiceRegistry['_instance'] = undefined;
-    registry = ServiceRegistry.getInstance();
-    // Clear any existing services
-    registry['_services'].clear();
+    registry = ServiceRegistry.getInstance() as unknown as TestRegistry;
   });
 
   describe('singleton pattern', () => {
@@ -193,13 +204,12 @@ describe('ServiceRegistry', () => {
   });
 
   describe('ScopedServiceRegistryProxy', () => {
-    let baseRegistry: ServiceRegistry;
-    let scopedRegistry: ScopedServiceRegistryProxy;
+    let baseRegistry: TestRegistry;
+    let scopedRegistry: TestRegistry & { clear(): void };
 
     beforeEach(() => {
-      baseRegistry = ServiceRegistry.getInstance();
-      baseRegistry['_services'].clear();
-      scopedRegistry = new ScopedServiceRegistryProxy(baseRegistry);
+      baseRegistry = registry;
+      scopedRegistry = new ScopedServiceRegistryProxy(ServiceRegistry.getInstance()) as unknown as TestRegistry & { clear(): void };
     });
 
     it('should register local overrides', () => {

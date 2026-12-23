@@ -20,7 +20,7 @@ import {
   answerTo, enter, focusBy, focusOn, moveTo, onCustom, optionCount, toggle, typeInto, type FieldDraft, type FormDraft,
 } from './formState.js';
 import type { ChoiceField, Field, FormPage, TextField } from './page.js';
-import { joined } from '@utils/format.js';
+import { joined, type Facts } from '@utils/format.js';
 
 /** Rows a text field shows before it scrolls. */
 const TEXT_ROWS = 6;
@@ -35,10 +35,10 @@ const clean = (text: string) => stripVTControlCharacters(text);
 const wrapped = (text: string | undefined, width: number): string[] => text ? wrapAnsiText(clean(text), width) : [];
 
 /** Which step this is, for beside the title. */
-export function stepOf({ fields, layout }: Form, { focus }: FormDraft): string | undefined {
+export function stepOf({ fields, layout }: Form, { focus }: FormDraft): Facts | undefined {
   const field = fields[focus];
   return layout === 'steps' && fields.length > 1 && field
-    ? joined(`${focus + 1} of ${fields.length}`, clean(field.step ?? field.label))
+    ? [`${focus + 1} of ${fields.length}`, clean(field.step ?? field.label)]
     : undefined;
 }
 

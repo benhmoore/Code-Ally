@@ -127,12 +127,14 @@ export class SessionRestoreCoordinator {
           const rollback = options.captureRollback?.();
           const patchManager = this.deps.getPatchManager();
           try {
+            // The session and the conversation change in one step. Whatever is
+            // saved in between would go into the wrong session.
             manager.setCurrentSession(sessionId);
             sessionSwitched = true;
-            await patchManager?.onSessionChange();
             // Admission is irrevocable: navigation can suppress picker effects,
             // but the selected binding and owner replay must complete together.
             await loadSession(data, resume);
+            await patchManager?.onSessionChange();
             return { status: 'ok' };
           } catch (error) {
             if (!sessionSwitched) throw error;

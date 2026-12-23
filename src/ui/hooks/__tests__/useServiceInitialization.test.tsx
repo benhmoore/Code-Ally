@@ -3,7 +3,6 @@ import { EventEmitter } from 'node:events';
 import { render } from 'ink';
 import { describe, expect, it, vi } from 'vitest';
 import { useServiceInitialization } from '../useServiceInitialization.js';
-import type { Agent } from '../../../agent/Agent.js';
 import type { AppActions } from '../../contexts/AppContext.js';
 
 vi.mock('@services/CommandHistory.js', () => ({ CommandHistory: class { async load() {} } }));
@@ -18,9 +17,8 @@ describe('input service readiness', () => {
   it('publishes command handling with completion readiness without another unrelated render', async () => {
     const ready = vi.fn();
     const actions = {} as AppActions;
-    const agent = {} as Agent;
     function Harness() {
-      const services = useServiceInitialization(agent, actions);
+      const services = useServiceInitialization(actions);
       useEffect(() => {
         if (services.completionProvider) ready(services.commandHandler, services.commandHistory);
       }, [services.completionProvider, services.commandHandler, services.commandHistory]);

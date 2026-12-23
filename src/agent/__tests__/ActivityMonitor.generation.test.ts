@@ -8,12 +8,12 @@
  * call reset the clock.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 import { ActivityMonitor } from '../ActivityMonitor.js';
 
 describe('ActivityMonitor - model generation phases', () => {
   let monitor: ActivityMonitor;
-  let onTimeout: ReturnType<typeof vi.fn>;
+  let onTimeout: Mock<(elapsedMs: number) => void>;
 
   beforeEach(() => {
     vi.useFakeTimers();

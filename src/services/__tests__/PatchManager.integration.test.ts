@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { PatchManager, UndoResult } from '../PatchManager.js';
+import { PatchManager } from '../PatchManager.js';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -77,10 +77,10 @@ describe('PatchManager Integration Tests', () => {
       const preview = await patchManager.previewUndoSinceTimestamp(0);
       expect(preview).not.toBeNull();
       expect(preview?.length).toBe(1);
-      expect(preview![0].operation_type).toBe('write');
-      expect(preview![0].file_path).toBe(testFile);
-      expect(preview![0].current_content).toBe(modifiedContent);
-      expect(preview![0].predicted_content).toBe(originalContent);
+      expect(preview![0]!.operation_type).toBe('write');
+      expect(preview![0]!.file_path).toBe(testFile);
+      expect(preview![0]!.current_content).toBe(modifiedContent);
+      expect(preview![0]!.predicted_content).toBe(originalContent);
 
       // 5. Execute undo
       const result = await patchManager.undoOperationsSinceTimestamp(0);
@@ -267,16 +267,10 @@ describe('PatchManager Integration Tests', () => {
     });
   });
 
-  describe('Type Safety', () => {
-    it('should return correctly typed UndoResult', async () => {
+  describe('result', () => {
+    it('reports success, reverted files and failed operations', async () => {
       const result = await patchManager.undoOperationsSinceTimestamp(0);
 
-      // TypeScript should ensure these properties exist
-      const _success: boolean = result.success;
-      const _reverted: string[] = result.reverted_files;
-      const _failed: string[] = result.failed_operations;
-
-      // Runtime validation should also pass
       expect(typeof result.success).toBe('boolean');
       expect(Array.isArray(result.reverted_files)).toBe(true);
       expect(Array.isArray(result.failed_operations)).toBe(true);

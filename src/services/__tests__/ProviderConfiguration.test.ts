@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Agent } from '@agent/Agent.js';
 import { ConfigManager } from '../ConfigManager.js';
 import { ServiceRegistry } from '../ServiceRegistry.js';
 import { CompletionProvider } from '../CompletionProvider.js';
@@ -174,7 +175,7 @@ describe('provider configuration across user entry points', () => {
   it('does not save or apply provider changes blocked by conversation state', async () => {
     registry.registerInstance('agent', {
       getModelIdentityChangeBlock: () => 'Provider-native state requires a new session',
-    });
+    } as Partial<Agent> as Agent);
     const result = await run('/config set provider=rapid-mlx');
     expect(resultText(result)).toContain('new session');
     expect(manager.getValue('provider')).toBe('ollama');

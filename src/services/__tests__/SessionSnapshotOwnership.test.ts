@@ -64,7 +64,7 @@ describe('explicit session snapshot ownership', () => {
       const restored = await reader.loadSession('owned');
       expect(restored?.transcript).toEqual(transcript);
       expect(restored?.messages).toEqual(messages);
-      expect(restored?.metadata.title).toBe('updated');
+      expect(restored?.metadata!.title).toBe('updated');
     }
   });
 
@@ -103,12 +103,12 @@ describe('explicit session snapshot ownership', () => {
   it('captures metadata before a pending autosave is drained and preserves unrelated fields', async () => {
     await manager.updateMetadata('owned', { title: 'existing title' });
     await manager.autoSave([{ id: 'pending', role: 'user', content: 'pending message' }]);
-    const metadata = { tags: ['submitted'] };
+    const metadata = { pendingToolCleanups: ['submitted'] };
     const saving = manager.updateMetadata('owned', metadata);
-    metadata.tags.push('later mutation');
+    metadata.pendingToolCleanups.push('later mutation');
     expect(await saving).toBe(true);
     const restored = await new SessionManager({ sessionsDir: dir }).loadSession('owned');
-    expect(restored?.metadata).toMatchObject({ title: 'existing title', tags: ['submitted'] });
+    expect(restored?.metadata).toMatchObject({ title: 'existing title', pendingToolCleanups: ['submitted'] });
     expect(restored?.messages[0]?.content).toBe('pending message');
   });
 

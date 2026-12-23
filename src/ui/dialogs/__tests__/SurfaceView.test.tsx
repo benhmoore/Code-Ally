@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
 import { KEY, mountSurface } from '../../components/__tests__/helpers/keys.js';
 import { contextOf } from '../../surfaces/__tests__/context.js';
+import { confirm } from '../../pages/confirmation.js';
 import type { OpenRequest } from '../../pages/page.js';
 import { SurfaceView } from '../SurfaceView.js';
 
@@ -14,7 +15,7 @@ function show(request: OpenRequest, services: Record<string, unknown> = {}, geom
 
 it('draws a surface that is made of pages', async () => {
   const run = vi.fn(async () => ({ to: 'close' as const, notice: 'Cleared' }));
-  const { press, close, notify } = show({ kind: 'confirm', confirmation: { question: 'Clear this conversation?', effect: 'Its history is deleted.', verb: 'Clear', run } });
+  const { press, close, notify } = show({ kind: 'page', page: confirm({ question: 'Clear this conversation?', effect: 'Its history is deleted.', verb: 'Clear', run }) });
   await press(KEY.down, KEY.enter);
   expect(run).toHaveBeenCalledOnce();
   expect(notify).toHaveBeenCalledWith('Cleared');

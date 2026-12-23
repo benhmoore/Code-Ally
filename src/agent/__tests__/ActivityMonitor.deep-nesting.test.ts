@@ -5,7 +5,7 @@
  * (Agent1 → Agent2 → Agent3) and prevents pause count corruption.
  */
 
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach, type Mock } from 'vitest';
 import { ActivityMonitor } from '../ActivityMonitor.js';
 
 /**
@@ -21,7 +21,7 @@ const sleepAtLeast = (ms: number): Promise<void> =>
 
 describe('ActivityMonitor - Deep Agent Nesting', () => {
   let monitor: ActivityMonitor;
-  let timeoutCallback: ReturnType<typeof vi.fn>;
+  let timeoutCallback: Mock<(elapsedMs: number) => void>;
 
   beforeEach(() => {
     // Mock timeout callback

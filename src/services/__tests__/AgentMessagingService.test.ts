@@ -44,7 +44,7 @@ function actor(id: string) {
     receiveAgentMessage: (text: string, source: any) => Agent.prototype.receiveAgentMessage.call(value as unknown as Agent, text, source),
   };
   const runtime = new SessionRuntime({ view, input: queue, isProcessing: () => busy, isInterruptible: () => busy, steer: () => false,
-    execute: text => value.sendMessage(text), cancel: () => queue.cancel(), resume: () => {}, close: async () => queue.close() });
+    execute: text => value.sendMessage(text), cancel: () => queue.interrupt(), resume: () => {}, close: async () => queue.close() });
   return { agent: value as unknown as Agent, messages, mail, recorded: value.recordTogether, interrupt: value.interrupt, queue,
     setOperation: (next?: () => Promise<void>) => { operation = next; },
     allowSteering: () => { steering = true; }, maxConcurrent: () => maxConcurrent };

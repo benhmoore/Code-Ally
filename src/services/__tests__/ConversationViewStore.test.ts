@@ -222,8 +222,8 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     emit(E.TOOL_OUTPUT_CHUNK, { chunk: ' second' }, 'tool');
     emit(E.DIFF_PREVIEW, { oldContent: 'old', newContent: 'new', filePath: 'file', operationType: 'edit' }, 'tool');
     expect(store.getSnapshot().activeToolCalls[0]).toMatchObject({ status: 'executing', output: 'first second' });
-    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: 'tool', type: 'function', function: { name: 'read', arguments: '{}' } }] });
-    messages.push({ role: 'tool', tool_call_id: 'tool', content: 'wire content', timestamp: 20, metadata: { tool_result: { tool: { success: true, content: 'finished' } } } });
+    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: 'tool', type: 'function', function: { name: 'read', arguments: {} } }] });
+    messages.push({ role: 'tool', tool_call_id: 'tool', content: 'wire content', timestamp: 20, metadata: { tool_result: { tool: { content: 'finished' } } } });
     emit(E.CONVERSATION_MESSAGE_ADDED, { message: messages.at(-1) });
     expect(store.getSnapshot().activeToolCalls[0]).toMatchObject({ status: 'success', output: 'finished', diffPreview: { newContent: 'new' } });
     emit(E.AGENT_END, { isDelegatedAgent: !!parent });
@@ -247,7 +247,7 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
     store.toggleToolCallExpanded('tool');
     emit(E.TOOL_OUTPUT_CHUNK, { chunk: 'live output' }, 'tool');
     expect(store.getSnapshot().activeToolCalls[0]?.expanded).toBe(true);
-    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: 'tool', type: 'function', function: { name: 'read', arguments: '{}' } }] });
+    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: 'tool', type: 'function', function: { name: 'read', arguments: {} } }] });
     messages.push({ role: 'tool', tool_call_id: 'tool', content: 'finished' });
     store.refresh();
     expect(store.getSnapshot().activeToolCalls[0]?.expanded).toBe(true);
@@ -321,7 +321,7 @@ describe.each([undefined, 'child'])('conversation projection (%s)', parent => {
 
   it('never declares a call successful without a result and settles missing outcomes at turn end', () => {
     const { store, messages, emit } = setup(parent);
-    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: 'lost', type: 'function', function: { name: 'read', arguments: '{}' } }] });
+    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: 'lost', type: 'function', function: { name: 'read', arguments: {} } }] });
     store.refresh();
     expect(store.getSnapshot().activeToolCalls[0]?.status).toBe('pending');
     emit(E.AGENT_END, { interrupted: true, isDelegatedAgent: !!parent });
@@ -394,7 +394,7 @@ it('projects appended records incrementally and preserves unrelated settled rows
   }
   expect(reconstruct).toHaveBeenCalledTimes(1);
   stream.emit({ type: E.TOOL_CALL_START, id: 'done', timestamp: 500, data: { toolName: 'read', arguments: {} } });
-  stream.emit({ type: E.TOOL_CALL_END, id: 'done', timestamp: 501, data: { success: true, result: { success: true, content: 'finished' } } });
+  stream.emit({ type: E.TOOL_CALL_END, id: 'done', timestamp: 501, data: { success: true, result: { success: true, error: '', content: 'finished' } } });
   const settled = store.getSnapshot().activeToolCalls[0];
   const message: Message = { id: 'next', role: 'user', content: 'next' };
   messages.push(message);

@@ -318,7 +318,7 @@ describe('ModelCapabilitiesIndex', () => {
       await (index as any).save();
 
       // Should not create file
-      const files = await fs.readdir(testDir).catch(() => []);
+      const files = await fs.readdir(testDir).catch((): string[] => []);
       expect(files.includes('model-capabilities.json')).toBe(false);
     });
   });

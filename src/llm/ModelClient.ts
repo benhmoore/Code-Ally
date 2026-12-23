@@ -285,12 +285,12 @@ export abstract class ModelClient {
    * Allows changing which model to use without recreating the client.
    * The next request will use the new model.
    */
-  abstract setModelName?(newModelName: string): void;
+  setModelName?(newModelName: string): void;
 
   /**
    * Update the API endpoint URL at runtime (optional)
    */
-  abstract setEndpoint?(newEndpoint: string): void;
+  setEndpoint?(newEndpoint: string): void;
 
   /** Update the selected model's cached image-input capability (optional). */
   setSupportsImages?(_supportsImages: boolean | undefined): void {
@@ -304,7 +304,7 @@ export abstract class ModelClient {
    * This is shutdown only — per-request cancellation is done by aborting the
    * `signal` passed to `send()`, not here.
    */
-  abstract close?(): Promise<void>;
+  close?(): Promise<void>;
 }
 
 export interface ModelClientCapabilities {

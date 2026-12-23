@@ -2,7 +2,7 @@
  * Tests for ToolManager
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { ToolManager } from '@tools/ToolManager.js';
 import { BaseTool } from '@tools/BaseTool.js';
 import { ToolResult, FunctionDefinition } from '@shared/index.js';
@@ -160,9 +160,9 @@ describe('ToolManager', () => {
     it('should generate function definitions for all tools', () => {
       const defs = toolManager.getFunctionDefinitions();
       expect(defs).toHaveLength(3);
-      expect(defs[0].type).toBe('function');
-      expect(defs[0].function.name).toBe('test-tool');
-      expect(defs[0].function.description).toBe(
+      expect(defs[0]!.type).toBe('function');
+      expect(defs[0]!.function.name).toBe('test-tool');
+      expect(defs[0]!.function.description).toBe(
         'A test tool\n\nUse this only to echo a required value.'
       );
     });
@@ -208,7 +208,7 @@ describe('ToolManager', () => {
 
     it('does not inject display-only description arguments into tool schemas', () => {
       const definition = toolManager.getFunctionDefinitions()[0];
-      expect(definition.function.parameters.properties).not.toHaveProperty('description');
+      expect(definition!.function.parameters.properties).not.toHaveProperty('description');
     });
 
   });

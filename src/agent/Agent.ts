@@ -4,7 +4,8 @@ import { attachDeferredResults } from './deferredResults.js';
 import { withoutRoutedImages } from '../llm/messageImages.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
 import { isMarkRecord, markRecord, marksOf } from '../utils/conversationMarks.js';
-import { isSubmittedPrompt } from '../services/conversationBounds.js';
+import { isSubmittedPrompt, withSubmittedContent } from '../services/conversationBounds.js';
+import { resetUserReferencedPaths } from '../security/UserReferencedPaths.js';
 import { agentArrival } from '../services/BackgroundAgentManager.js';
 import { isApprovalDelay } from '../utils/toolStatus.js';
 import { route, slotEffort, withoutRoute } from '../config/modelConnections.js';
@@ -84,7 +85,7 @@ import {
   PhraseRepetitionPattern,
   SentenceRepetitionPattern,
 } from './patterns/loopPatterns.js';
-import { Message, ActivityEventType, Config, type ConversationArrival, type ConversationMark, type FunctionDefinition, type MessageMetadata, type TaskEnd } from '../types/index.js';
+import { Message, ActivityEventType, Config, type ConversationArrival, type ConversationMark, type FunctionDefinition, type MessageMetadata, type StartedWork, type TaskEnd } from '../types/index.js';
 import { logger } from '../services/Logger.js';
 import { describeError, formatError } from '../utils/errorUtils.js';
 import { redactSensitiveText } from '../utils/redaction.js';
@@ -389,6 +390,10 @@ export class Agent {
     });
     this.conversationManager.setTranscriptReplacedObserver(() => {
       this.promptCacheKeeper.disarm(); // clear/rewind/restore: the cached prefix is gone
+      // The paths a user names are open to every agent, but only the conversation with the user decides which they are.
+      if (this.agentDepth === 0) {
+        resetUserReferencedPaths(this.conversationManager.getTranscript().filter(isSubmittedPrompt).map(message => withSubmittedContent(message).content));
+      }
       this.conversationView.refresh(true);
     });
 
@@ -1534,11 +1539,15 @@ export class Agent {
   }
 
   /**
-   * Note how work ended that a call started, if the conversation is still the one with that call.
+   * Note how work ended that a call started, in the conversation if it still is
+   * the one with that call, and in the saved ones that have it too.
    * Work that ends with Ally was interrupted, which needs no note.
    */
-  recordTaskEnd(callId: string, end: TaskEnd): void {
-    if (!this.closing && this.conversationView.hasCall(callId)) this.conversationManager.recordMark({ kind: 'task', callId, ...end });
+  recordTaskEnd(work: StartedWork, end: TaskEnd): void {
+    if (this.closing) return;
+    const isOpen = this.conversationView.hasCall(work.callId);
+    if (isOpen) this.conversationManager.recordMark({ kind: 'task', callId: work.callId, ...end });
+    this.sessionPersistence.recordTaskEnd(work, end, isOpen);
   }
 
   /** Re-arm per-turn safeguards before processing queued user direction. */

@@ -20,7 +20,7 @@ function fixture() {
   const stream = new ActivityStream();
   const trust = new TrustManager('auto', stream);
   owners.push(trust);
-  const evaluate = vi.fn(async () => ({ verdict: 'allow', reason: 'bounded' }));
+  const evaluate = vi.fn(async (_input: Parameters<typeof classifyAutoAction>[0]) => ({ verdict: 'allow', reason: 'bounded' }));
   trust.setPermissionPolicy({
     getSnapshot: () => ({ requestedMode: 'auto', effectiveMode: 'auto' }),
     evaluate,
@@ -29,8 +29,8 @@ function fixture() {
 }
 const context = { requiresConfirmation: true, workspaceRoot: process.cwd(), task: 'Update src/example.ts.' };
 
-function useClassifier(evaluate: ReturnType<typeof vi.fn>) {
-  evaluate.mockImplementation(async (input: Parameters<typeof classifyAutoAction>[0]) => {
+function useClassifier(evaluate: ReturnType<typeof fixture>['evaluate']) {
+  evaluate.mockImplementation(async input => {
     const decision = await classifyAutoAction(input);
     return { verdict: decision.kind === 'review' ? 'ask' : decision.kind, reason: decision.reason };
   });
@@ -52,7 +52,7 @@ describe('one permission authority across modes and tools', () => {
     expect(tool, `missing real tool ${name}`).toBeDefined();
     await expect(new PermissionManager(trust).checkPermission(name, {}, tool!)).resolves.toBe(true);
     expect(prompt).not.toHaveBeenCalled();
-    expect(evaluate.mock.calls[0]?.[0].toolMetadata.capabilities).toEqual(tool!.capabilitiesFor({}));
+    expect(evaluate.mock.calls[0]?.[0].toolMetadata?.capabilities).toEqual(tool!.capabilitiesFor({}));
   });
 
   it.each(['web-search', 'web-fetch'])('admits repeated routine %s lookups without prompting', async name => {
@@ -123,8 +123,8 @@ describe('one permission authority across modes and tools', () => {
     const { trust, stream, evaluate } = fixture();
     const prompt = vi.fn();
     stream.subscribe(E.PERMISSION_REQUEST, prompt);
-    evaluate.mockImplementation(async (input: unknown) => {
-      const decision = await classifyAutoAction(input as Parameters<typeof classifyAutoAction>[0]);
+    evaluate.mockImplementation(async input => {
+      const decision = await classifyAutoAction(input);
       return { verdict: decision.kind, reason: decision.reason };
     });
     const tool = new AskUserQuestionTool(stream);

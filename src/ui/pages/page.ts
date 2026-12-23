@@ -2,10 +2,11 @@
  * What a surface shows, as data. `PageView` draws every page and owns its keys;
  * a page says only what there is to read and what its rows do.
  */
+import type { Facts } from '@utils/format.js';
 import type { Question, ReportBody, SurfaceRequest } from '@shared/surface.js';
 
-/** What the terminal opens: a surface by name, or a question on its own. */
-export type OpenRequest = SurfaceRequest | { kind: 'confirm'; confirmation: Confirmation };
+/** What the terminal opens: a surface by name, or a page of its own, such as a question. */
+export type OpenRequest = SurfaceRequest | { kind: 'page'; page: PageSource };
 
 export interface Fact {
   label: string;
@@ -111,8 +112,8 @@ export interface PageSource {
 export interface Row {
   id: string;
   label: string;
-  /** Beside the label. Of several facts, the most important comes first: the others go where there is no room. */
-  meta?: string | readonly (string | 0 | false | null | undefined)[];
+  /** Beside the label. */
+  meta?: string | Facts;
   /** Below the list while the row is selected. */
   detail?: string;
   current?: boolean;

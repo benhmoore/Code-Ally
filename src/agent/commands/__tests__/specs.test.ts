@@ -1,7 +1,6 @@
 /** Help, completion and the parser read one description, so what one of them says the others have to accept. */
 import { describe, expect, it } from 'vitest';
 import { CompletionProvider } from '@services/CompletionProvider.js';
-import { createCommandRegistry } from '../builtInCommands.js';
 import { parseArgs, usageOf } from '../parseArgs.js';
 import type { ActionSpec, ArgSpec } from '../spec.js';
 import { commandSession } from './helpers/commandSession.js';

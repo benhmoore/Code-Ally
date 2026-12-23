@@ -16,16 +16,18 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { createHash } from 'crypto';
 import { getProjectSessionsDir } from '../config/paths.js';
-import { Session, SessionInfo, Message, IService, type TranscriptPage } from '../types/index.js';
+import { Session, SessionInfo, Message, IService, type StartedWork, type TaskEnd, type TranscriptPage, type TranscriptSegmentRef } from '../types/index.js';
 import { generateShortId } from '../utils/id.js';
 import type { TodoItem } from './TodoManager.js';
-import { sessionDiscussion } from './conversationBounds.js';
+import { joinDiscussions, summarizeDiscussion, type Discussion } from './conversationBounds.js';
 import { logger } from './Logger.js';
 import { TEXT_LIMITS, BUFFER_SIZES } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { formatError } from '../utils/errorUtils.js';
 import { JsonFile } from '../utils/jsonFile.js';
 import { parseSession } from './sessionFile.js';
+import { ProcessLock } from '../utils/ProcessLock.js';
+import { markRecord, marksOf } from '../utils/conversationMarks.js';
 import type { ConversationCheckpoint, ProviderCheckpointState } from '../agent/compaction/types.js';
 import { checkpointSourceDigest } from '../agent/compaction/CheckpointReducer.js';
 import { isPersistentMessage, persistentMessages } from '../utils/messagePersistence.js';
@@ -55,9 +57,6 @@ interface AutoSaveSnapshot {
   readMessages?: () => readonly Message[];
 }
 
-/** The start of a message, on one line. */
-const previewOf = ({ content }: Message): string => truncateAnsiToWidth(content.trim().replace(/\s+/g, ' '), 60);
-
 export class SessionManager implements IService {
   private static readonly TRANSCRIPT_SEGMENT_MESSAGES = 64;
   private currentSession: string | null = null;
@@ -71,6 +70,10 @@ export class SessionManager implements IService {
   // Uses pure promise chaining - each new write waits for the previous one to complete
   // This creates a serial queue without explicit locks or busy-wait loops
   private writeQueue: Map<string, Promise<void>> = new Map();
+  /** The queue orders what this process writes. Another one can have the same session open. */
+  private readonly processLock = new ProcessLock(() => join(this.sessionsDir, '.lock'));
+  /** Ends of work on their way into sessions that are not open. */
+  private readonly taskEnds = new Set<Promise<void>>();
 
   // Debouncing for auto-save - reduces I/O by batching rapid saves
   private debounceTimer: NodeJS.Timeout | null = null;
@@ -125,8 +128,8 @@ export class SessionManager implements IService {
     await fs.mkdir(this.sessionsDir, { recursive: true });
     await fs.mkdir(join(this.sessionsDir, '.quarantine'), { recursive: true });
 
-    // Clean up any stale temporary files from previous crashes
-    await this.cleanupTempFiles();
+    // Clean up any stale temporary files from previous crashes, but not what another process is writing
+    await this.processLock.run(() => this.cleanupTempFiles());
 
     // Clean up orphaned patch directories from deleted sessions
     await this.cleanupOrphanedPatchDirectories();
@@ -270,11 +273,8 @@ export class SessionManager implements IService {
 
   private async readTranscriptSegment(
     sessionName: string,
-    ref: { hash: string; message_count: number },
+    ref: TranscriptSegmentRef,
   ): Promise<Message[]> {
-    if (!/^[a-f0-9]{64}$/.test(ref.hash) || !Number.isSafeInteger(ref.message_count) || ref.message_count < 1) {
-      throw new Error('Invalid transcript segment reference');
-    }
     const raw = await fs.readFile(join(this.getSessionDirectory(sessionName), 'transcript-segments', `${ref.hash}.json`), 'utf8');
     const parsed = JSON.parse(raw) as { hash?: string; messages?: Message[] };
     if (parsed.hash !== ref.hash || !Array.isArray(parsed.messages)
@@ -288,9 +288,11 @@ export class SessionManager implements IService {
   private async storeTranscriptSegment(
     sessionName: string,
     messages: readonly Message[],
-  ): Promise<{ hash: string; message_count: number }> {
+  ): Promise<TranscriptSegmentRef> {
     const snapshot = structuredClone(messages);
-    const ref = { hash: this.transcriptHash(snapshot), message_count: snapshot.length };
+    const ref: TranscriptSegmentRef = {
+      hash: this.transcriptHash(snapshot), message_count: snapshot.length, discussion: summarizeDiscussion(snapshot),
+    };
     try {
       await this.readTranscriptSegment(sessionName, ref);
     } catch (error) {
@@ -622,44 +624,43 @@ export class SessionManager implements IService {
     return this.enqueueSessionOperation(sessionName, async () => {
       const manifest = await this.loadSessionManifest(sessionName);
       if (!manifest) throw new Error(`Session ${sessionName} does not exist`);
-
       const { transcript: _ignoredTranscript, transcript_segments: _ignoredSegments,
         transcript_tail: _ignoredTail, ...safeUpdates } = updates;
-      Object.assign(manifest, safeUpdates);
-      const incoming = this.filterMessagesForPersistence(transcriptTail);
-      const existingTail = manifest.transcript_tail;
-      let recent = existingTail;
-      const refs = [...manifest.transcript_segments];
-      if (refs.length > 0) {
-        const last = refs[refs.length - 1]!;
-        recent = [...await this.readTranscriptSegment(sessionName, last), ...existingTail];
-      }
-      const recentIds = new Set(recent.map((message) => message.id).filter(Boolean));
-      let overlap = -1;
-      for (let index = incoming.length - 1; index >= 0; index -= 1) {
-        const id = incoming[index]?.id;
-        if (id && recentIds.has(id)) {
-          overlap = index;
-          break;
-        }
-      }
-      const combinedTail = [...existingTail, ...incoming.slice(overlap + 1)];
-      const chunkSize = SessionManager.TRANSCRIPT_SEGMENT_MESSAGES;
-      while (combinedTail.length >= chunkSize) {
-        const messages = combinedTail.splice(0, chunkSize);
-        refs.push(await this.storeTranscriptSegment(sessionName, messages));
-      }
-
-      const next: Session = {
-        ...manifest,
-        transcript_segments: refs,
-        transcript_tail: combinedTail,
-        updated_at: new Date().toISOString(),
-      };
-      await atomicWriteFile(this.getSessionPath(sessionName), JSON.stringify(next, null, 2));
-      this.sessionCache.delete(sessionName);
+      Object.assign(manifest, safeUpdates, { updated_at: new Date().toISOString() });
+      await this.appendTranscript(sessionName, manifest, transcriptTail);
       return true;
     });
+  }
+
+  /** Write a manifest with what its transcript does not have yet, leaving full segments as they are. */
+  private async appendTranscript(sessionName: string, manifest: Session, transcriptTail: readonly Message[]): Promise<void> {
+    const incoming = this.filterMessagesForPersistence(transcriptTail);
+    const existingTail = manifest.transcript_tail;
+    let recent = existingTail;
+    const refs = [...manifest.transcript_segments];
+    if (refs.length > 0) {
+      const last = refs[refs.length - 1]!;
+      recent = [...await this.readTranscriptSegment(sessionName, last), ...existingTail];
+    }
+    const recentIds = new Set(recent.map((message) => message.id).filter(Boolean));
+    let overlap = -1;
+    for (let index = incoming.length - 1; index >= 0; index -= 1) {
+      const id = incoming[index]?.id;
+      if (id && recentIds.has(id)) {
+        overlap = index;
+        break;
+      }
+    }
+    const combinedTail = [...existingTail, ...incoming.slice(overlap + 1)];
+    const chunkSize = SessionManager.TRANSCRIPT_SEGMENT_MESSAGES;
+    while (combinedTail.length >= chunkSize) {
+      const messages = combinedTail.splice(0, chunkSize);
+      refs.push(await this.storeTranscriptSegment(sessionName, messages));
+    }
+
+    const next: Session = { ...manifest, transcript_segments: refs, transcript_tail: combinedTail };
+    await atomicWriteFile(this.getSessionPath(sessionName), JSON.stringify(next, null, 2));
+    this.sessionCache.delete(sessionName);
   }
 
   private async enqueueSessionOperation<T>(
@@ -677,7 +678,7 @@ export class SessionManager implements IService {
     const queued = (async () => {
       await previous?.catch(() => undefined);
       try {
-        resolveResult(await operation());
+        resolveResult(await this.processLock.run(operation));
       } catch (error) {
         rejectResult(error);
         throw error;
@@ -963,75 +964,31 @@ export class SessionManager implements IService {
    * @returns Array of SessionInfo objects sorted by modification time (newest first)
    */
   async getSessionsInfo(): Promise<SessionInfo[]> {
-    const sessionNames = await this.listSessions();
-
-    // Read only manifests plus a bounded recent page. Session selection must
-    // not hydrate every immutable transcript segment in every session.
-    const sessions = await Promise.all(
-      // One that is damaged is named as such, and does not keep the others from being listed.
-      sessionNames.map(async name => {
-        try {
-          const session = await this.loadSessionManifest(name);
-          const recent = session ? await this.getTranscriptPage(name, undefined, 20, 64 * 1024) : null;
-          return session ? { name, session, recent } : null;
-        } catch (error) {
-          logger.warn(`[SESSION] Could not read ${name}:`, error);
-          return { name, unreadable: formatError(error) };
-        }
-      })
-    );
-
-    // Filter out null results and process sessions
-    const infos: Array<SessionInfo & { timestamp: number }> = [];
-
-    for (const entry of sessions) {
-      if (!entry) continue;
-      if (entry.unreadable !== undefined) {
-        const { name, unreadable } = entry;
-        infos.push({ session_id: name, display_name: name, last_modified_timestamp: 0, message_count: 0, working_dir: '', timestamp: 0, unreadable });
-        continue;
+    // One that is damaged is named as such, and does not keep the others from being listed.
+    const infos = await Promise.all((await this.listSessions()).map(async (name): Promise<SessionInfo | null> => {
+      try {
+        const session = await this.loadSessionManifest(name);
+        return session && this.describeSession(name, session);
+      } catch (error) {
+        logger.warn(`[SESSION] Could not read ${name}:`, error);
+        return { session_id: name, display_name: name, last_modified_timestamp: 0, message_count: 0, working_dir: '', unreadable: formatError(error) };
       }
-      const { name, session, recent } = entry;
+    }));
+    return infos.filter(info => info !== null).sort((a, b) => b.last_modified_timestamp - a.last_modified_timestamp);
+  }
 
-      // Session lists describe what the user sees, not the compacted wire window.
-      const messages = recent?.messages ?? session.transcript_tail ?? session.messages ?? [];
-
-      const discussion = sessionDiscussion(messages);
-      const lastMessage = discussion.findLast(({ role }) => role === 'user');
-      const lastUserMessage = lastMessage && previewOf(lastMessage);
-
-      // Determine display name - prefer title, fallback to first message snippet
-      let displayName = session.metadata?.title;
-      if (!displayName) {
-        const firstUserMessage = discussion.find(msg => msg.role === 'user');
-        if (firstUserMessage) {
-          const content = firstUserMessage.content.trim();
-          const cleanContent = content.replace(/\s+/g, ' ');
-          displayName = truncateAnsiToWidth(cleanContent, TEXT_LIMITS.COMMAND_DISPLAY_MAX);
-        } else {
-          displayName = recent?.totalMessages ? '(conversation)' : '(no messages)';
-        }
-      }
-
-      const updatedAt = new Date(session.updated_at);
-
-      infos.push({
-        // A copied or renamed file is a session of its own, which is loaded by the name of the file.
-        session_id: name,
-        display_name: displayName,
-        last_modified_timestamp: updatedAt.getTime(),
-        message_count: recent?.totalMessages ?? messages.length,
-        working_dir: session.working_dir,
-        lastUserMessage,
-        timestamp: updatedAt.getTime(),
-      });
-    }
-
-    // Sort by actual timestamp (newest first)
-    infos.sort((a, b) => b.timestamp - a.timestamp);
-
-    // Remove internal sorting timestamp from final result
-    return infos.map(({ timestamp, ...info }) => info);
+  /** By the name of the file, because a copied or renamed one is a session of its own. */
+  private describeSession(name: string, session: Session): SessionInfo {
+    const { count, first, last } = discussionOf(session);
+    return {
+      session_id: name,
+      display_name: session.metadata?.title
+        || (first ? truncateAnsiToWidth(first, TEXT_LIMITS.COMMAND_DISPLAY_MAX) : count ? '(conversation)' : '(no messages)'),
+      last_modified_timestamp: new Date(session.updated_at).getTime(),
+      message_count: count,
+      working_dir: session.working_dir,
+      lastUserMessage: last,
+    };
   }
 
   /**
@@ -1199,6 +1156,7 @@ export class SessionManager implements IService {
    * @returns True if saved successfully
    */
   async forceSave(): Promise<boolean> {
+    await Promise.all(this.taskEnds);
     this.startPendingAutoSave();
     await Promise.allSettled([...this.autoSaveOperations.keys()]);
     await this.retryFailedAutoSaves();
@@ -1221,10 +1179,9 @@ export class SessionManager implements IService {
       await this.storeTranscriptSegment(name, await this.readTranscriptSegment(sourceName, ref));
     }
     const now = new Date().toISOString();
-    const last = sessionDiscussion((await this.getTranscriptPage(sourceName, undefined, 20, 64 * 1024)).messages)
-      .findLast(({ role }) => role === 'user');
+    const { last } = discussionOf(source);
     // One rewind after another would otherwise pile the prefix up.
-    const subject = (source.metadata?.title ?? (last ? previewOf(last) : sourceName)).replace(/^(Before rewind: )+/, '');
+    const subject = (source.metadata?.title ?? last ?? sourceName).replace(/^(Before rewind: )+/, '');
     const title = `Before rewind: ${subject}`;
     const branch: Session = {
       ...structuredClone(source), id: name, name, created_at: now, updated_at: now,
@@ -1278,6 +1235,53 @@ export class SessionManager implements IService {
     } catch (error) {
       logger.error(`[SESSION] Failed to commit conversation checkpoint ${checkpoint.id}:`, error);
       return false;
+    }
+  }
+
+  /**
+   * Note how work ended in every saved conversation with the call that started
+   * it: the one it was started in, and what a rewind kept of that one. The open
+   * conversation can have noted it already, and then its session is left alone.
+   */
+  recordTaskEnd(work: StartedWork, end: TaskEnd, notedIn?: string | null): void {
+    // Work that is stopped by the shutdown was interrupted, which needs no note.
+    if (this.isShuttingDown) return;
+    const writing = this.writeTaskEnd(work, end, notedIn)
+      .catch(error => logger.error(`[SESSION] Could not note how ${work.id} ended:`, error))
+      .finally(() => this.taskEnds.delete(writing));
+    this.taskEnds.add(writing);
+  }
+
+  private async writeTaskEnd(work: StartedWork, end: TaskEnd, notedIn?: string | null): Promise<void> {
+    for (const name of await this.listSessions()) {
+      if (name === notedIn) continue;
+      try {
+        await this.flushPendingAutoSave(name);
+        // Whatever has the call was written after it had started the work.
+        if ((await fs.stat(this.getSessionPath(name))).mtimeMs < work.startTime) continue;
+        await this.enqueueSessionOperation(name, async () => {
+          const manifest = await this.loadSessionManifest(name);
+          if (!manifest || !await this.isEndUnknown(name, manifest, work)) return;
+          // Nobody used the session, so it keeps its place in the list.
+          await this.appendTranscript(name, manifest, [markRecord({ kind: 'task', callId: work.callId, ...end })]);
+        });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; // deleted meanwhile
+        logger.error(`[SESSION] Could not note in ${name} how ${work.id} ended:`, error);
+      }
+    }
+  }
+
+  /** Whether a saved conversation started this work and does not say how it ended. */
+  private async isEndUnknown(sessionName: string, manifest: Session, { id, callId }: StartedWork): Promise<boolean> {
+    const refs = [...manifest.transcript_segments ?? []];
+    let messages = manifest.transcript_tail ?? manifest.transcript ?? manifest.messages;
+    while (true) {
+      if (messages.some(message => marksOf(message).some(mark => mark.kind === 'task' && mark.callId === callId))) return false;
+      if (messages.some(({ metadata }) => metadata?.tool_result?.[callId]?.task === id)) return true;
+      const ref = refs.pop();
+      if (!ref) return false;
+      messages = await this.readTranscriptSegment(sessionName, ref);
     }
   }
 
@@ -1394,4 +1398,9 @@ function joinTranscripts(waiting: readonly Message[], later: readonly Message[])
   const shared = later.findIndex(isWaiting);
   return [...later.slice(0, Math.max(0, shared)), ...waiting,
     ...later.slice(Math.max(0, shared)).filter(message => !isWaiting(message))];
+}
+
+/** What was said in the whole conversation, told from its manifest alone. */
+function discussionOf(session: Session): Discussion {
+  return joinDiscussions([...session.transcript_segments.map(({ discussion }) => discussion), summarizeDiscussion(session.transcript_tail)]);
 }

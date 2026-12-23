@@ -88,7 +88,7 @@ describe('validateToolCalls', () => {
     const result = validateToolCalls(response);
 
     expect(result.error).toBeUndefined();
-    expect(result.tool_calls![0].function.arguments).toEqual({ file_path: '/a' });
+    expect(result.tool_calls![0]!.function.arguments).toEqual({ file_path: '/a' });
   });
 
   it('surfaces a validation failure the agent can turn into a repair prompt', () => {

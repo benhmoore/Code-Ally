@@ -82,10 +82,10 @@ describe('ally-lab session selection', () => {
   async function selectionFixture(sessionId: string) {
     const root = await mkdtemp(join(tmpdir(), 'ally-lab-selection-'));
     temporaryDirectories.push(root);
-    const home = join(root, 'home');
+    const data = join(root, 'data');
     const stateDir = join(root, 'state', 'ally-lab');
     const workingDir = join(root, 'project');
-    const sessionPath = join(home, '.ally', 'projects', 'project-key', 'sessions', `${sessionId}.json`);
+    const sessionPath = join(data, 'projects', 'project-key', 'sessions', `${sessionId}.json`);
     await mkdir(dirname(sessionPath), { recursive: true });
     await mkdir(stateDir, { recursive: true });
     await mkdir(workingDir, { recursive: true });
@@ -99,17 +99,14 @@ describe('ally-lab session selection', () => {
     }));
     await writeFile(join(stateDir, 'test-lab.dir'), `${workingDir}\n`);
     await writeFile(join(stateDir, 'test-lab.started'), '9999999999999999999\n');
-    return { home, stateRoot: join(root, 'state'), stateDir, sessionPath };
+    return { env: { ...process.env, ALLY_DATA_DIR: data, TMPDIR: join(root, 'state'), ALLY_LAB_SESSION: 'test-lab' }, stateDir, sessionPath };
   }
 
   it('uses an explicit resumed session even when it predates the process', async () => {
-    const { home, stateRoot, stateDir, sessionPath } = await selectionFixture('session_resumed');
+    const { env, stateDir, sessionPath } = await selectionFixture('session_resumed');
     await writeFile(join(stateDir, 'test-lab.session'), 'session_resumed\n');
 
-    const result = spawnSync('bash', [labScript, 'status'], {
-      encoding: 'utf8',
-      env: { ...process.env, HOME: home, TMPDIR: stateRoot, ALLY_LAB_SESSION: 'test-lab' },
-    });
+    const result = spawnSync('bash', [labScript, 'status'], { encoding: 'utf8', env });
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('session:      session_resumed');
@@ -117,21 +114,19 @@ describe('ally-lab session selection', () => {
   });
 
   it('does not mistake an older session for a fresh launch', async () => {
-    const { home, stateRoot } = await selectionFixture('session_old');
+    const { env } = await selectionFixture('session_old');
 
-    const result = spawnSync('bash', [labScript, 'status'], {
-      encoding: 'utf8',
-      env: { ...process.env, HOME: home, TMPDIR: stateRoot, ALLY_LAB_SESSION: 'test-lab' },
-    });
+    const result = spawnSync('bash', [labScript, 'status'], { encoding: 'utf8', env });
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('no session file found for the lab directory yet');
   });
 
   it.each([
-    ['separate resume argument', ['--resume', 'session_resumed']],
-    ['joined resume argument', ['--resume=session_resumed']],
-  ])('records the explicit session identity from a %s', async (_name, resumeArgs) => {
+    { args: ['--', '--resume', 'session_resumed'], runs: 'ally --permission-mode allow-all --durable-objective --resume session_resumed', resumed: 'session_resumed\n' },
+    { args: ['--chat', '--', '--resume=session_resumed'], runs: 'ally --permission-mode allow-all --resume=session_resumed', resumed: 'session_resumed\n' },
+    { args: ['--manual', '--chat'], runs: 'ally', resumed: undefined },
+  ])('starts $runs and records which session it resumes', async ({ args, runs, resumed }) => {
     const root = await mkdtemp(join(tmpdir(), 'ally-lab-start-'));
     temporaryDirectories.push(root);
     const binDir = join(root, 'bin');
@@ -147,7 +142,7 @@ describe('ally-lab session selection', () => {
 
     const result = spawnSync(
       'bash',
-      [labScript, 'start', '--dir', workingDir, '--', ...resumeArgs],
+      [labScript, 'start', '--dir', workingDir, ...args],
       {
         encoding: 'utf8',
         env: {
@@ -159,9 +154,10 @@ describe('ally-lab session selection', () => {
       }
     );
 
+    expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
-    await expect(readFile(join(stateRoot, 'ally-lab', 'test-lab.session'), 'utf8'))
-      .resolves.toBe('session_resumed\n');
+    expect(result.stdout).toContain(`command: ${runs}\n`);
+    expect(await readFile(join(stateRoot, 'ally-lab', 'test-lab.session'), 'utf8').catch(() => undefined)).toBe(resumed);
   });
 });
 

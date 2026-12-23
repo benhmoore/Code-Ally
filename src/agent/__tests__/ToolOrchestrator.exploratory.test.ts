@@ -6,7 +6,7 @@ import { WriteScope } from '../../security/WriteScope.js';
 import { reconstructToolCallsFromMessages } from '../../services/conversationTools.js';
 import { boundToolCalls } from '../../services/conversationBounds.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
-import type { AgentConfig } from '../../types/index.js';
+import type { AgentConfig } from '../Agent.js';
 import type { ToolCall } from '../../types/index.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { ToolResultManager } from '../../services/ToolResultManager.js';
@@ -35,28 +35,21 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
     expect(formatted).not.toContain('_runtime_only');
   });
 
-  // Create a mock exploratory tool
-  const createMockExploratoryTool = (name: string) => ({
+  const createMockTool = (name: string, isExploratoryTool: boolean) => ({
     name,
     description: `Mock ${name} tool`,
-    isExploratoryTool: true,
-    execute: vi.fn().mockResolvedValue({ success: true, output: 'mock result' }),
-  });
-
-  // Create a mock non-exploratory tool
-  const createMockNonExploratoryTool = (name: string) => ({
-    name,
-    description: `Mock ${name} tool`,
-    isExploratoryTool: false,
+    isExploratoryTool,
+    formatSubtext: () => null,
     execute: vi.fn().mockResolvedValue({ success: true, output: 'mock result' }),
   });
 
   // Create a tool call
   const createToolCall = (name: string, id: string = 'call-1'): ToolCall => ({
     id,
+    type: 'function',
     function: {
       name,
-      arguments: '{}',
+      arguments: {},
     },
   });
 
@@ -65,12 +58,12 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
 
     // Create tool manager with mock tools (using kebab-case names)
     toolManager = new ToolManager([
-      createMockExploratoryTool('read') as any,
-      createMockExploratoryTool('grep') as any,
-      createMockExploratoryTool('glob') as any,
-      createMockNonExploratoryTool('write') as any,
-      createMockNonExploratoryTool('edit') as any,
-      createMockNonExploratoryTool('task') as any,
+      createMockTool('read', true) as any,
+      createMockTool('grep', true) as any,
+      createMockTool('glob', true) as any,
+      createMockTool('write', false) as any,
+      createMockTool('edit', false) as any,
+      createMockTool('task', false) as any,
     ]);
 
     // Mock agent interface
@@ -327,7 +320,7 @@ describe('ToolOrchestrator Exploratory Tracking', () => {
   describe('saved tool display', () => {
     async function replay(name: string, args: object, fields: object, deferred = false) {
       const call = createToolCall(name);
-      call.function.arguments = JSON.stringify({ file_path: 'a.ts', ...args });
+      call.function.arguments = { file_path: 'a.ts', ...args };
       await (orchestrator as any).processToolResult(call, {
         success: true, error: '', content: 'Done', file_path: '/project/a.ts', ...fields,
       }, undefined, deferred);

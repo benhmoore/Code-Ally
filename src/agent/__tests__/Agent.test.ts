@@ -6,8 +6,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Agent } from '../Agent.js';
 import { ToolManager } from '@tools/ToolManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
-import type { ModelClient, LLMResponse } from '@llm/ModelClient.js';
-import { ActivityEventType, type Message, type Config } from '@shared/index.js';
+import { DEFAULT_CONFIG } from '@config/defaults.js';
+import type { ModelClient, LLMResponse, SendOptions } from '@llm/ModelClient.js';
+import { ActivityEventType, type Message, type Config, type ToolExecutionContext } from '@shared/index.js';
 import { AGENT_CONFIG } from '../../config/constants.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
 import { WaitTool } from '../../tools/WaitTool.js';
@@ -174,6 +175,7 @@ describe('Agent - Interruption Handling', () => {
   beforeEach(() => {
     // Create mock config
     mockConfig = {
+      ...DEFAULT_CONFIG,
       model: 'test-model',
       endpoint: 'http://localhost:11434',
       context_size: 8192,
@@ -213,14 +215,14 @@ describe('Agent - Interruption Handling', () => {
           nextResponseInterrupted = false;
           agent.interrupt();
           return {
-            content: '',
+            role: 'assistant' as const, content: '',
             tool_calls: [],
             interrupted: true,
           };
         }
 
         return {
-          content: 'Mock response',
+          role: 'assistant' as const, content: 'Mock response',
           tool_calls: [],
           interrupted: false,
         };
@@ -392,10 +394,10 @@ describe('Agent - Interruption Handling', () => {
         getActiveRun: () => active,
         recordProgress: vi.fn().mockResolvedValue(undefined),
       } as any);
-      mockModelClient.send = vi.fn(async (messages: Message[]) => {
-        requests.push(structuredClone(messages));
+      mockModelClient.send = vi.fn(async (messages: readonly Message[]) => {
+        requests.push(structuredClone([...messages]));
         if (requests.length % 2 === 0) running = false;
-        return { role: 'assistant', content: 'The requested work is finished.' };
+        return { role: 'assistant' as const, content: 'The requested work is finished.' };
       });
       try {
         await agent.sendMessage('Build the project');
@@ -437,15 +439,15 @@ describe('Agent - Interruption Handling', () => {
 
     it('recovers the main agent once from an internal no-progress interruption', async () => {
       let requestCount = 0;
-      mockModelClient.send = vi.fn(async (_messages: Message[], options: any): Promise<LLMResponse> => {
+      mockModelClient.send = vi.fn(async (_messages: readonly Message[], options: SendOptions): Promise<LLMResponse> => {
         requestCount++;
         if (requestCount === 1) {
           await new Promise<void>(resolve => {
-            options.signal.addEventListener('abort', () => resolve(), { once: true });
+            options.signal!.addEventListener('abort', () => resolve(), { once: true });
           });
-          return { content: '', tool_calls: [], interrupted: true };
+          return { role: 'assistant' as const, content: '', tool_calls: [], interrupted: true };
         }
-        return { content: 'Recovered after timeout', tool_calls: [], interrupted: false };
+        return { role: 'assistant' as const, content: 'Recovered after timeout', tool_calls: [], interrupted: false };
       });
 
       const result = agent.sendMessage('Do the work.');
@@ -460,11 +462,11 @@ describe('Agent - Interruption Handling', () => {
     });
 
     it('ends cleanly after the bounded recovery also makes no concrete progress', async () => {
-      mockModelClient.send = vi.fn(async (_messages: Message[], options: any): Promise<LLMResponse> => {
+      mockModelClient.send = vi.fn(async (_messages: readonly Message[], options: SendOptions): Promise<LLMResponse> => {
         await new Promise<void>(resolve => {
-          options.signal.addEventListener('abort', () => resolve(), { once: true });
+          options.signal!.addEventListener('abort', () => resolve(), { once: true });
         });
-        return { content: '', tool_calls: [], interrupted: true };
+        return { role: 'assistant' as const, content: '', tool_calls: [], interrupted: true };
       });
 
       const result = agent.sendMessage('Do not hang forever.');
@@ -485,10 +487,10 @@ describe('Agent - Interruption Handling', () => {
       const cutShort = (text: string, act: () => void) => async (_messages: readonly Message[], options: any): Promise<LLMResponse> => {
         options.activityStream.emit({ id: 'chunk', type: ActivityEventType.ASSISTANT_CHUNK, timestamp: 1, data: { chunk: text } });
         act();
-        return { content: '', interrupted: true };
+        return { role: 'assistant' as const, content: '', interrupted: true };
       };
       const afterTools = async (): Promise<LLMResponse> => ({
-        content: '', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'missing', arguments: {} } }],
+        role: 'assistant' as const, content: '', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'missing', arguments: {} } }],
       });
       const said = () => agent.getMessages()
         .filter(message => message.role !== 'system' && message.role !== 'tool' && message.content)
@@ -509,7 +511,7 @@ describe('Agent - Interruption Handling', () => {
         send.mockImplementationOnce(cutShort('First, the long version', () => {
           agent.addUserInterjection('Shorter.');
           agent.interrupt({ kind: 'user_interjection' });
-        })).mockResolvedValue({ content: 'Cache.', tool_calls: [] });
+        })).mockResolvedValue({ role: 'assistant' as const, content: 'Cache.', tool_calls: [] });
         await agent.sendMessage('Why?');
         expect(said()).toEqual(['user: Why?', 'assistant: First, the long version', 'user: Shorter.', 'assistant: Cache.']);
       });
@@ -517,7 +519,7 @@ describe('Agent - Interruption Handling', () => {
       it('is dropped when Ally itself cut it short', async () => {
         mockModelClient.send = vi.fn()
           .mockImplementationOnce(cutShort('loop loop loop', forceInternalNoProgressRecovery))
-          .mockResolvedValue({ content: 'Cache.', tool_calls: [] });
+          .mockResolvedValue({ role: 'assistant' as const, content: 'Cache.', tool_calls: [] });
         await agent.sendMessage('Why?');
         expect(said()).not.toContain('assistant: loop loop loop');
       });
@@ -711,7 +713,7 @@ describe('Agent - Interruption Handling', () => {
       context.executeToolCalls = vi.fn(async () => [{ success: false, error: 'hunk not found' }]);
 
       const result = await (agent as any).responseProcessor.processToolResponse(
-        { content: '', tool_calls: [call] },
+        { role: 'assistant' as const, content: '', tool_calls: [call] },
         [call],
         context,
       );
@@ -743,7 +745,7 @@ describe('Agent - Interruption Handling', () => {
       context.executeToolCalls = vi.fn(async () => [{ success: true, content: 'still running' }]);
 
       const result = await (agent as any).responseProcessor.processToolResponse(
-        { content: '', tool_calls: [call] },
+        { role: 'assistant' as const, content: '', tool_calls: [call] },
         [call],
         context,
       );
@@ -770,7 +772,7 @@ describe('Agent - Interruption Handling', () => {
       ]);
 
       const result = await (agent as any).responseProcessor.processToolResponse(
-        { content: '', tool_calls: calls },
+        { role: 'assistant' as const, content: '', tool_calls: calls },
         calls,
         context,
       );
@@ -825,15 +827,15 @@ describe('Agent - Interruption Handling', () => {
       activityStream.subscribe('*', event => events.push(event));
 
       let requestCount = 0;
-      mockModelClient.send = vi.fn(async (_messages: Message[], options: any): Promise<LLMResponse> => {
+      mockModelClient.send = vi.fn(async (_messages: readonly Message[], options: SendOptions): Promise<LLMResponse> => {
         requestCount++;
         if (requestCount === 1) {
           await new Promise<void>(resolve => {
-            options.signal.addEventListener('abort', () => resolve(), { once: true });
+            options.signal!.addEventListener('abort', () => resolve(), { once: true });
           });
-          return { content: '', tool_calls: [], interrupted: true };
+          return { role: 'assistant' as const, content: '', tool_calls: [], interrupted: true };
         }
-        return { content: 'Recovered response', tool_calls: [], interrupted: false };
+        return { role: 'assistant' as const, content: 'Recovered response', tool_calls: [], interrupted: false };
       });
 
       const resultPromise = agent.sendMessage('Take your time reasoning about this.');
@@ -973,16 +975,16 @@ describe('Agent - Interruption Handling', () => {
     it('keeps the watchdog armed when an interjection replaces an active model request', async () => {
       let requestCount = 0;
       let continuationWatchdogActive = false;
-      mockModelClient.send = vi.fn(async (_messages: Message[], options: any) => {
+      mockModelClient.send = vi.fn(async (_messages: readonly Message[], options: SendOptions) => {
         requestCount++;
         if (requestCount === 1) {
           await new Promise<void>(resolve => {
-            options.signal.addEventListener('abort', () => resolve(), { once: true });
+            options.signal!.addEventListener('abort', () => resolve(), { once: true });
           });
-          return { content: '', tool_calls: [], interrupted: true };
+          return { role: 'assistant' as const, content: '', tool_calls: [], interrupted: true };
         }
         continuationWatchdogActive = (agent as any).activityMonitor.isActive();
-        return { content: 'continued', tool_calls: [], interrupted: false };
+        return { role: 'assistant' as const, content: 'continued', tool_calls: [], interrupted: false };
       });
 
       const result = agent.sendMessage('begin');
@@ -1001,14 +1003,8 @@ describe('Agent - Interruption Handling', () => {
       const waitTool = new WaitTool(waitStream);
       let waitSignal: AbortSignal | undefined;
       vi.spyOn(waitTool as any, 'executeImpl').mockImplementation(
-        async (
-          _args: unknown,
-          _callId: unknown,
-          _isUserInitiated: unknown,
-          _isContextFile: unknown,
-          executionContext: { turnInterruptionSignal?: AbortSignal },
-        ) => {
-          waitSignal = executionContext.turnInterruptionSignal;
+        async (...args) => {
+          waitSignal = (args[4] as ToolExecutionContext).turnInterruptionSignal;
           await new Promise<void>((resolve) => {
             if (waitSignal?.aborted) resolve();
             else waitSignal?.addEventListener('abort', () => resolve(), { once: true });
@@ -1025,7 +1021,7 @@ describe('Agent - Interruption Handling', () => {
       let continuationWatchdogActive = false;
       mockModelClient.send = vi.fn()
         .mockResolvedValueOnce({
-          content: '',
+          role: 'assistant' as const, content: '',
           tool_calls: [{
             id: 'wait-1',
             type: 'function',
@@ -1036,7 +1032,7 @@ describe('Agent - Interruption Handling', () => {
         .mockImplementationOnce(async () => {
           continuationWatchdogActive = (waitingAgent as any).activityMonitor.isActive();
           return {
-            content: 'continued with the new instruction',
+            role: 'assistant' as const, content: 'continued with the new instruction',
             tool_calls: [],
             interrupted: false,
           };
@@ -1073,7 +1069,7 @@ describe('Agent - Interruption Handling', () => {
       await expect(agent.sendMessage('second')).rejects.toThrow(/already processing a turn/i);
 
       await vi.waitFor(() => expect(mockModelClient.send).toHaveBeenCalledOnce());
-      release({ content: 'done', tool_calls: [], interrupted: false });
+      release({ role: 'assistant' as const, content: 'done', tool_calls: [], interrupted: false });
       await expect(first).resolves.toBe('done');
       expect(agent.isProcessing()).toBe(false);
     });
@@ -1088,10 +1084,10 @@ describe('Agent - Interruption Handling', () => {
         .mockResolvedValue(undefined);
       let continuationWatchdogActive = false;
       mockModelClient.send = vi.fn()
-        .mockResolvedValueOnce({ content: 'initial', tool_calls: [], interrupted: false })
+        .mockResolvedValueOnce({ role: 'assistant' as const, content: 'initial', tool_calls: [], interrupted: false })
         .mockImplementationOnce(async () => {
           continuationWatchdogActive = (agent as any).activityMonitor.isActive();
-          return { content: 'after interjection', tool_calls: [], interrupted: false };
+          return { role: 'assistant' as const, content: 'after interjection', tool_calls: [], interrupted: false };
         });
 
       const result = agent.sendMessage('start');
@@ -1119,7 +1115,7 @@ describe('Agent - Interruption Handling', () => {
         }));
       compactor.compactAndApply = vi.fn().mockResolvedValue({});
       mockModelClient.send = vi.fn()
-        .mockResolvedValue({ content: 'continued after queued input', tool_calls: [], interrupted: false });
+        .mockResolvedValue({ role: 'assistant' as const, content: 'continued after queued input', tool_calls: [], interrupted: false });
 
       const result = agent.sendMessage('start');
       await vi.waitFor(() => expect(compactor.checkAndPerformAutoCompaction).toHaveBeenCalledOnce());
@@ -1205,22 +1201,10 @@ describe('Agent - Interruption Handling', () => {
       await agent1.sendMessage('test');
       await agent2.sendMessage('test message with more content to use different amount of tokens');
 
-      // Get context usage for both
-      const context1 = agent1.getTokenManager().getContextUsagePercentage();
-      const context2 = agent2.getTokenManager().getContextUsagePercentage();
-
       // Verify they have separate token managers
       const tm1 = agent1.getTokenManager();
       const tm2 = agent2.getTokenManager();
       expect(tm1).not.toBe(tm2);
-
-      // Context tracking depends on implementation details, just verify independence
-      // The key test is that they have separate TokenManager instances (tested above)
-      // With different message lengths, they should have different context usage
-      // (or both could be 0 if context tracking isn't initialized yet, which is fine)
-      // The important part is they don't share state
-      expect(tm1).toBeDefined();
-      expect(tm2).toBeDefined();
     });
 
     it('should maintain separate context when creating delegated agents', () => {
@@ -1262,12 +1246,12 @@ describe('Agent - Interruption Handling', () => {
         .spyOn(agent as any, 'getLLMResponse')
         .mockImplementation(async () => {
           continuationMessages = [...(agent as any).conversationManager.getMessages()];
-          return { content: 'I need a user decision to proceed.', tool_calls: [] };
+          return { role: 'assistant' as const, content: 'I need a user decision to proceed.', tool_calls: [] };
         });
 
       try {
         const result = await (agent as any).processLLMResponse(
-          { content: 'Next I will implement the feature.', tool_calls: [] },
+          { role: 'assistant' as const, content: 'Next I will implement the feature.', tool_calls: [] },
           {}
         );
 
@@ -1298,7 +1282,7 @@ describe('Agent - Interruption Handling', () => {
 
       try {
         await expect((agent as any).processLLMResponse(
-          { content: 'All work is complete.', tool_calls: [] },
+          { role: 'assistant' as const, content: 'All work is complete.', tool_calls: [] },
           {}
         )).resolves.toBe('All work is complete.');
         expect(continuation).not.toHaveBeenCalled();
@@ -1320,7 +1304,7 @@ describe('Agent - Interruption Handling', () => {
 
       try {
         await expect((agent as any).processLLMResponse(
-          { content: 'The requested audit is complete.', tool_calls: [] },
+          { role: 'assistant' as const, content: 'The requested audit is complete.', tool_calls: [] },
           {}
         )).resolves.toBe('The requested audit is complete.');
         expect(continuation).not.toHaveBeenCalled();
@@ -1342,12 +1326,12 @@ describe('Agent - Interruption Handling', () => {
         } as any);
       const continuation = vi
         .spyOn(agent as any, 'getLLMResponse')
-        .mockResolvedValue({ content: 'Current work continued.', tool_calls: [] });
+        .mockResolvedValue({ role: 'assistant' as const, content: 'Current work continued.', tool_calls: [] });
       (agent as any).invocationState.todoBaselineIds = ['stale-1'];
 
       try {
         await expect((agent as any).processLLMResponse(
-          { content: 'Progress update.', tool_calls: [] },
+          { role: 'assistant' as const, content: 'Progress update.', tool_calls: [] },
           {}
         )).resolves.toBe('Current work continued.');
         expect(continuation).toHaveBeenCalledOnce();

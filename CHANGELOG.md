@@ -321,9 +321,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The review of a new MCP server shows its whole command, and JSON copied from
   the documentation of a server is accepted for one server too.
 - The session kept by `/rewind` is named after its last message, and `/resume`
-  leaves out sessions without messages.
+  leaves out sessions without messages. The number of messages in `/resume` and
+  `ally --session-list` no longer includes tool calls and their results.
 - Interruptions and rewinds are part of the saved conversation. They are still there
   after a resume, and no longer appear in another session that is opened later.
+- A command or an agent that ends while another session is open is saved in the
+  session that started it, instead of reading as interrupted after a restart.
+- Two Ally processes with the same session open no longer lose what the other saves.
+- Read access to a path outside the project that you named in a message ends with
+  the conversation. `/clear` takes it away, and after `/resume` or `/rewind` Ally
+  can read what the messages now in the conversation name.
+- `ally-lab start` works with the bash of macOS, `ally-lab dump` finds the file it
+  saves, and both `status` and `transcript` follow `ALLY_DATA_DIR`.
+- Waiting to try a request again no longer prints a Node warning over the screen when
+  the machine is busy.
+- Ctrl+U and Ctrl+W clear and shorten the filter of a list and the text to find, as
+  they do in text fields.
+- The question before exiting follows the work that runs. It named commands that had
+  ended while it was open.
+- On a narrow terminal the title of a request leaves out what does not fit instead
+  of cutting it, and facts such as the settings of an MCP server wrap.
+- A page or a request is drawn once when it opens. Its first frame could be taller
+  than the terminal, or have a short text among blank rows, before it was measured.
 - A rejected edit that was never corrected is shown when the turn ends.
 - A command that needed approval keeps its place when it finishes.
 - The details of an edit no longer report a failed check for errors that were there before.

@@ -1,5 +1,4 @@
 /** The pages of every surface. The last one is in front, and Esc goes back through the others. */
-import { confirm } from '../pages/confirmation.js';
 import type { PageSource, OpenRequest } from '../pages/page.js';
 import { configPage } from './config.js';
 import { addConnectionPage, connectionsPage, modelPage } from './connections.js';
@@ -39,6 +38,6 @@ export function surfacePages(request: OpenRequest, context: SurfaceContext): rea
     case 'instructions': return [instructionsPage(context)];
     case 'diagnostics': return [diagnosticsPage(context)];
     case 'help': return [helpPage(context)];
-    case 'confirm': return [confirm(request.confirmation)];
+    case 'page': return [request.page];
   }
 }

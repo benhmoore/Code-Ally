@@ -187,19 +187,32 @@ describe('session restore transaction', () => {
     f.view.close();
   });
 
+  it('never has the conversation of one session while another is the current one', async () => {
+    const f = fixture();
+    const pairs: string[] = [];
+    f.patch.onSessionChange.mockImplementation(async () => { pairs.push(f.pair()); });
+    const load = (data: SessionReplayData, resume?: (state: SessionResumeState) => void) => {
+      resume!(data);
+      pairs.push(f.pair());
+      return Promise.reject(new Error('replay failed'));
+    };
+    await f.coordinator.restoreSession('B', load, f.options);
+    await f.coordinator.restoreSession('B', f.load, f.options);
+    expect(pairs).toEqual(['B:B', 'A:A', 'B:B']);
+    await f.runtime.close();
+    f.view.close();
+  });
+
   it('closes admission and drops queued work when rollback cannot establish a consistent owner', async () => {
     const f = fixture();
     let finish!: () => void;
-    f.patch.onSessionChange.mockImplementationOnce(
-      () =>
-        new Promise(resolve => {
-          finish = resolve;
-        })
-    );
     const restore = f.coordinator.restoreSession(
       'B',
       async (data, resume) => {
         resume!(data);
+        await new Promise<void>(resolve => {
+          finish = resolve;
+        });
         throw new Error('replay failed');
       },
       {

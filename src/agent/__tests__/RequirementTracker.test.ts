@@ -22,7 +22,6 @@ describe('RequirementValidator', () => {
     it('should set requirements', () => {
       const requirements: AgentRequirements = {
         required_tools_one_of: ['tool1', 'tool2'],
-        max_retries: 3,
       };
       validator.setRequirements(requirements);
       expect(validator.hasRequirements()).toBe(true);
@@ -388,7 +387,6 @@ describe('RequirementValidator', () => {
     beforeEach(() => {
       validator.setRequirements({
         required_tools_all: ['tool1', 'tool2'],
-        max_retries: 3,
       });
       validator.recordToolCall('tool1', true);
       validator.incrementRetryCount();

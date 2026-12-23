@@ -135,7 +135,7 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     task.endTime = Date.now();
     task.inputQueue?.leaveUnsent();
     if (caller) {
-      caller.recordTaskEnd?.(p.callId, agentTaskEnd(task));
+      caller.recordTaskEnd?.({ id: task.id, callId: p.callId, startTime: task.startTime }, agentTaskEnd(task));
       p.manager.recordTaskEnd(p.callId, agentTaskEnd(task));
       p.messaging?.publishCompletion(task, caller);
     }

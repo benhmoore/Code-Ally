@@ -5,7 +5,7 @@ import { ConversationManager } from '../ConversationManager.js';
 import { TokenManager } from '../TokenManager.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { checkpointSourceDigest } from '../compaction/CheckpointReducer.js';
-import { ActivityEventType, type Message } from '../../types/index.js';
+import { ActivityEventType, type FunctionDefinition, type Message } from '../../types/index.js';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -149,6 +149,7 @@ function structuredClient() {
         content: JSON.stringify(proposalFromState({
           objective: { text: 'Complete the durable objective.', sourceMessageIds: [firstId] },
           currentRequest: { text: 'Continue from the latest evidence.', sourceMessageIds: [lastId] },
+          userDirections: [],
           userConstraints: [],
           decisions: [],
           completedWork: [],
@@ -180,7 +181,7 @@ function toolTurn(pairCount: number, resultWords: number): Message[] {
       tool_calls: [{
         id: callId,
         type: 'function',
-        function: { name: 'write', arguments: JSON.stringify({ path: `src/file-${index}.ts` }) },
+        function: { name: 'write', arguments: { path: `src/file-${index}.ts` } },
       }],
       timestamp: index * 2 + 2,
     }, {
@@ -214,7 +215,7 @@ function envelopeTurn(pairCount: number, resultWords: number, pathPrefix = '/rep
       tool_calls: [{
         id: callId,
         type: 'function',
-        function: { name: 'write', arguments: JSON.stringify({ file_path: filePath }) },
+        function: { name: 'write', arguments: { file_path: filePath } },
       }],
       timestamp: index * 2 + 2,
     }, {
@@ -340,7 +341,7 @@ describe('ConversationCompactor', () => {
         { ...createSystemReminder('Durable event from the running conversation', true), id: 'durable-event' },
         { ...createSystemReminder('Transient request context'), id: 'transient-event' },
         { id: 'read-request', role: 'assistant', content: '', tool_calls: [{
-          id: 'read-call', type: 'function', function: { name: 'read', arguments: '{}' },
+          id: 'read-call', type: 'function', function: { name: 'read', arguments: {} },
         }] },
         { id: 'read-result', role: 'tool', tool_call_id: 'read-call', content:
           'Original tool output\n\n<system-reminder>Temporary next-step guidance</system-reminder>' },
@@ -538,7 +539,7 @@ describe('ConversationCompactor', () => {
         content: JSON.stringify(proposalFromState({
           objective: null,
           currentRequest: null,
-          userConstraints: [], decisions: [], completedWork: [], activeWork: [], blockers: [],
+          userDirections: [], userConstraints: [], decisions: [], completedWork: [], activeWork: [], blockers: [],
           nextActions: [], unresolvedQuestions: [], durableFacts: [], artifacts: [],
         })),
       };
@@ -943,7 +944,7 @@ describe('ConversationCompactor', () => {
         tool_calls: [{
           id: callId,
           type: 'function',
-          function: { name: toolName, arguments: JSON.stringify({ file_path: filePath }) },
+          function: { name: toolName, arguments: { file_path: filePath } },
         }],
         timestamp: iteration * 2 + 10,
       }, {
@@ -1012,9 +1013,9 @@ describe('ConversationCompactor', () => {
     // failure observed on a live 16k run.
     const tokens = new TokenManager(16_384);
     const system: Message = { id: 'sys', role: 'system', content: `prompt ${'word '.repeat(1_500)}` };
-    const functions = [{
-      type: 'function' as const,
-      function: { name: 'tools', description: 'x'.repeat(6_000), parameters: {} },
+    const functions: FunctionDefinition[] = [{
+      type: 'function',
+      function: { name: 'tools', description: 'x'.repeat(6_000), parameters: { type: 'object', properties: {} } },
     }];
     const manager = new ConversationManager({ initialMessages: [system, ...envelopeTurn(6, 300)] });
     const compactor = new ConversationCompactor(
@@ -1036,7 +1037,7 @@ describe('ConversationCompactor', () => {
       tool_calls: [{
         id: callId,
         type: 'function',
-        function: { name: 'read', arguments: JSON.stringify({ file_path: '/repo/src/big.ts' }) },
+        function: { name: 'read', arguments: { file_path: '/repo/src/big.ts' } },
       }],
       timestamp: 900,
     }, {
@@ -1069,9 +1070,9 @@ describe('ConversationCompactor', () => {
     // dropped and the model re-read the same files on the next window.
     const tokens = new TokenManager(16_384);
     const system: Message = { id: 'sys', role: 'system', content: `prompt ${'word '.repeat(1_500)}` };
-    const functions = [{
-      type: 'function' as const,
-      function: { name: 'tools', description: 'x'.repeat(6_000), parameters: {} },
+    const functions: FunctionDefinition[] = [{
+      type: 'function',
+      function: { name: 'tools', description: 'x'.repeat(6_000), parameters: { type: 'object', properties: {} } },
     }];
     const manager = new ConversationManager({ initialMessages: [system, ...envelopeTurn(6, 300)] });
     const compactor = new ConversationCompactor(
@@ -1101,7 +1102,7 @@ describe('ConversationCompactor', () => {
       tool_calls: ['a', 'b'].map(id => ({
         id: `call-${id}`,
         type: 'function' as const,
-        function: { name: 'read', arguments: JSON.stringify({ file_path: `/repo/src/${id}.ts` }) },
+        function: { name: 'read', arguments: { file_path: `/repo/src/${id}.ts` } },
       })),
       timestamp: 899,
     }, result('a'), result('b')]);

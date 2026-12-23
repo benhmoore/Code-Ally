@@ -44,7 +44,7 @@ describe('StartScreen', () => {
   });
 
   it.each([[44, 16], [40, 12]])('fits %i columns and %i rows', (columns, rows) => {
-    const lines = drawn({ config: { model: 'a-model-with-a-long-name', provider: 'openai' }, connectionState: 'checking' }, columns, rows);
+    const lines = drawn({ config: { model: 'a-model-with-a-long-name', provider: 'openai-compat' }, connectionState: 'checking' }, columns, rows);
     for (const line of lines) expect(visibleLength(line)).toBeLessThanOrEqual(columns);
     expect(lines).toContain(' /resume    /model    /help');
     expect(lines.length).toBeLessThanOrEqual(5);

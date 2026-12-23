@@ -10,9 +10,9 @@ import { useContentWidth } from '../hooks/useContentWidth.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import { wrapAnsiText } from '@utils/terminalText.js';
 import { DiscardQuestion } from './DiscardQuestion.js';
-import { queueLabel } from './requestInbox.js';
+import { queueFacts } from './requestInbox.js';
 import { useRequestForm } from './useRequestForm.js';
-import { plural, joined } from '@utils/format.js';
+import { plural } from '@utils/format.js';
 import type { RequestAnswer } from './DialogController.js';
 
 /** Why an entered value cannot be used, going by the rules of the tool. */
@@ -117,7 +117,7 @@ export function FormRequest({ request: { schema, initialValues }, queueLength, a
 
   const form = { fields, layout: 'steps' as const };
   const field = fields[draft.focus];
-  const step = stepOf(form, draft) ?? (field?.step === schema.title ? undefined : field?.step);
+  const step = stepOf(form, draft) ?? [field?.step !== schema.title && field?.step];
   // A single question is often the description of its form as well.
   const description = schema.description && schema.description !== field?.label
     ? wrapAnsiText(schema.description, width) : [];
@@ -128,7 +128,7 @@ export function FormRequest({ request: { schema, initialValues }, queueLength, a
   return (
     <InteractiveSurface
       title={schema.title}
-      meta={joined(step, queueLabel(queueLength, fields.length > 1))}
+      meta={[...step, ...queueFacts(queueLength, fields.length > 1)]}
       head={pinned && text}
       dimmed={!armed}
       hints={formHints(form, draft, 'request', { submit: 'submit', leave: hasBack ? 'back' : 'cancel' })}

@@ -7,7 +7,7 @@
  * 3. Cleanup process removes ephemeral reminders after turn
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { ConversationManager } from '../ConversationManager.js';
 import { Message } from '../../types/index.js';
 import { SYSTEM_REMINDER } from '../../config/constants.js';
@@ -66,15 +66,15 @@ describe('System Reminders Integration', () => {
       manager.addMessage(createToolResult('agent', result));
 
       // Verify the reminder is there before cleanup
-      expect(manager.getMessages()[0].content).toContain('This agent is a code analyzer');
+      expect(manager.getMessages()[0]!.content).toContain('This agent is a code analyzer');
 
       // Cleanup ephemeral reminders
       const removed = manager.removeEphemeralSystemReminders();
 
       // Should NOT remove the task context (it's persistent)
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('This agent is a code analyzer');
-      expect(manager.getMessages()[0].content).toContain('persist="true"');
+      expect(manager.getMessages()[0]!.content).toContain('This agent is a code analyzer');
+      expect(manager.getMessages()[0]!.content).toContain('persist="true"');
     });
 
     it('should detect task context pattern correctly', () => {
@@ -94,7 +94,7 @@ describe('System Reminders Integration', () => {
 
         const removed = mgr.removeEphemeralSystemReminders();
         expect(removed).toBe(0);
-        expect(mgr.getMessages()[0].content).toContain(taskContext);
+        expect(mgr.getMessages()[0]!.content).toContain(taskContext);
       }
     });
 
@@ -115,7 +115,7 @@ describe('System Reminders Integration', () => {
 
         const removed = mgr.removeEphemeralSystemReminders();
         expect(removed).toBe(1);
-        expect(mgr.getMessages()[0].content).not.toContain(text);
+        expect(mgr.getMessages()[0]!.content).not.toContain(text);
       }
     });
   });
@@ -215,7 +215,7 @@ describe('System Reminders Integration', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain('Warning: This delegated agent');
+      expect(manager.getMessages()[0]!.content).toContain('Warning: This delegated agent');
     });
 
     it('should clean up exploratory tool warnings', () => {
@@ -232,7 +232,7 @@ describe('System Reminders Integration', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).not.toContain('consecutive');
+      expect(manager.getMessages()[0]!.content).not.toContain('consecutive');
     });
 
     it('should clean up focus reminders', () => {
@@ -249,7 +249,7 @@ describe('System Reminders Integration', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).not.toContain('Stay focused');
+      expect(manager.getMessages()[0]!.content).not.toContain('Stay focused');
     });
 
     it('should clean up time reminders', () => {
@@ -284,7 +284,7 @@ describe('System Reminders Integration', () => {
 
         const removed = mgr.removeEphemeralSystemReminders();
         expect(removed).toBe(0); // Should persist
-        expect(mgr.getMessages()[0].content).toContain(taskContext);
+        expect(mgr.getMessages()[0]!.content).toContain(taskContext);
       }
     });
 
@@ -307,7 +307,7 @@ describe('System Reminders Integration', () => {
 
         const removed = mgr.removeEphemeralSystemReminders();
         expect(removed).toBe(1); // Should be removed
-        expect(mgr.getMessages()[0].content).not.toContain(pattern);
+        expect(mgr.getMessages()[0]!.content).not.toContain(pattern);
       }
     });
   });
@@ -463,7 +463,7 @@ describe('System Reminders Integration', () => {
 
       // Should still persist despite unusual formatting
       expect(removed).toBe(0);
-      expect(manager.getMessages()[0].content).toContain(taskContext);
+      expect(manager.getMessages()[0]!.content).toContain(taskContext);
     });
 
     it('should not be fooled by partial pattern matches', () => {
@@ -478,7 +478,7 @@ describe('System Reminders Integration', () => {
 
       // Should be ephemeral
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).not.toContain(notTaskContext);
+      expect(manager.getMessages()[0]!.content).not.toContain(notTaskContext);
     });
 
     it('should handle reminders with embedded HTML-like tags', () => {
@@ -490,7 +490,7 @@ describe('System Reminders Integration', () => {
       const removed = manager.removeEphemeralSystemReminders();
 
       expect(removed).toBe(1);
-      expect(manager.getMessages()[0].content).toBe('Success');
+      expect(manager.getMessages()[0]!.content).toBe('Success');
     });
   });
 
@@ -537,7 +537,7 @@ describe('System Reminders Integration', () => {
       expect(removed3).toBe(0);
 
       // Persistent reminder should still be there
-      expect(manager.getMessages()[0].content).toContain('This agent is a helper');
+      expect(manager.getMessages()[0]!.content).toContain('This agent is a helper');
     });
   });
 });

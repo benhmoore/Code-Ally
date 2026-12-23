@@ -6,6 +6,7 @@ import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { parsePrompt } from '@utils/parsePrompt.js';
 import { mount, settle } from '../../components/__tests__/helpers/keys.js';
+import { walk } from '../../pages/__tests__/helpers/walk.js';
 import { edit } from '../editor.js';
 import { usePrompt, type Prompt } from '../usePrompt.js';
 
@@ -101,7 +102,7 @@ it('sends to the conversation in view, and an answer to the agent that asked', a
   await act(prompt => expect(prompt.submit('send', parsePrompt('hello'))).toBe(true));
   await act(prompt => prompt.instruct('do less', 'main-owner'));
   await act(prompt => prompt.instruct('do more', 'agent-one-owner'));
-  await act(prompt => prompt.wake('a task ended'));
+  await act(prompt => prompt.wake('a task ended', []));
   expect(sent).toEqual(['agent-one auto hello', 'main auto do less', 'agent-one auto do more', 'main internal a task ended']);
 });
 
@@ -133,9 +134,10 @@ it('leaves at once when nothing runs, and asks first when something would stop',
   try {
     await act(prompt => prompt.submit('send', parsePrompt('/exit')));
     expect(exit).not.toHaveBeenCalled();
-    const { confirmation } = open.mock.lastCall![0];
-    expect(confirmation).toMatchObject({ question: 'Exit and stop 1 agent?', verb: 'Exit', details: { text: 'Review the parser' } });
-    await confirmation.run();
+    const { page } = open.mock.lastCall![0];
+    const at = walk(page);
+    expect(await at.page()).toMatchObject({ title: 'Exit and stop 1 agent?', body: { text: 'Review the parser' } });
+    await at.choose('confirm');
     expect(exit).toHaveBeenCalledOnce();
   } finally { ServiceRegistry.getInstance()['_services'].delete('background_task_registry'); }
 });

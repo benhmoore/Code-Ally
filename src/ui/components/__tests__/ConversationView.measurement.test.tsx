@@ -57,7 +57,7 @@ describe('live tools use actual rendered heights', () => {
     const call: ToolCallTreeNode = { ...base('success'), toolName: 'write', expanded: kind !== 'collapsed-error',
       output: kind === 'output' ? 'wrapped output '.repeat(5) : undefined,
       error: kind === 'collapsed-error' ? 'must remain collapsed' : undefined,
-      diffPreview: kind === 'diff' ? { oldContent: 'before\n', newContent: 'after\n', filePath: 'fixture.txt' } : undefined,
+      diffPreview: kind === 'diff' ? { oldContent: 'before\n', newContent: 'after\n', filePath: 'fixture.txt', operationType: 'write' } : undefined,
     };
     let expected: DOMElement | null = null;
     let actual: DOMElement | null = null;

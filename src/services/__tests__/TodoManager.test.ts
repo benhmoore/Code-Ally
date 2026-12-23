@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { TodoManager, TodoItem, TodoStatus } from '../TodoManager.js';
+import { TodoManager } from '../TodoManager.js';
 import { ActivityStream } from '../ActivityStream.js';
 import { ActivityEventType } from '@shared/index.js';
 
@@ -379,7 +379,6 @@ describe('TodoManager', () => {
 
     it('should not emit events without ActivityStream', () => {
       const manager = new TodoManager();
-      const todos = [manager.createTodoItem('Task 1')];
 
       // Should not throw
       expect(() => manager.addTodos(['Task 2'])).not.toThrow();

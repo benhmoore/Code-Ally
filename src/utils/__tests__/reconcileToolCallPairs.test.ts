@@ -18,7 +18,7 @@ const assistantCalling = (...ids: string[]): Message => ({
   tool_calls: ids.map(id => ({
     id,
     type: 'function' as const,
-    function: { name: 'read', arguments: '{}' },
+    function: { name: 'read', arguments: {} },
   })),
   timestamp: 1,
 });

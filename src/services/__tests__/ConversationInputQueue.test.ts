@@ -7,7 +7,7 @@ describe('ConversationInputQueue', () => {
   it('waits for the complete turn boundary, preserves FIFO, and exposes removal', async () => {
     let busy = true;
     const queue = new ConversationInputQueue(() => busy);
-    const execute = vi.fn(async () => {});
+    const execute = vi.fn(async (_text: string) => {});
     const one = queue.enqueue('one', execute);
     const two = queue.enqueue('two', execute);
     const three = queue.enqueue('three', execute);

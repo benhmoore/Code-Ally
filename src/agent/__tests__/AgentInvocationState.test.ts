@@ -43,11 +43,11 @@ describe('AgentInvocationState', () => {
     // Dirty every field generically, whatever its type.
     for (const key of Object.keys(defaults) as (keyof typeof defaults)[]) {
       const current = state[key];
-      (state as Record<string, unknown>)[key] =
-        typeof current === 'number' ? current + 7
+      const dirty = typeof current === 'number' ? current + 7
           : typeof current === 'boolean' ? !current
             : Array.isArray(current) ? [...current, 'dirty']
               : 'dirty';
+      Object.assign(state, { [key]: dirty });
     }
     expect({ ...state }).not.toEqual(defaults);
 

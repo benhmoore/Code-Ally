@@ -17,20 +17,31 @@ Node.js 22 or newer is required.
 npm run dev        # Development mode with watch
 npm run build      # Build the project
 npm test           # Run tests
-npm run type-check # TypeScript type checking
+npm run type-check # TypeScript type checking, tests included
 npm run lint       # ESLint, React hook safety, and a search for unused exports
 npm run check      # Full local validation suite
 ```
 
-### Terminal regression checks
+### Checks in a real terminal
 
-After `npm run build`, run `python3 scripts/ux-fuzz-resize.py` with a recent
-tmux and a UTF-8 locale. This separate integration check starts its own tmux
-server, temporary data folder, workspace and loopback model fixture. It exercises
-streaming, resizing, scrollback, history navigation, search, a Unicode draft
-and a pending permission before denying the operation and exiting Ally.
-Pass `--output /tmp/ally-resize` to save each visible frame (`.screen`) and
-the pane including available scrollback (`.all`) for comparison.
+```bash
+npm run build
+npm run test:terminal
+```
+
+These drive the built Ally in tmux, in several window sizes: resizing while a
+reply streams, menus and forms, requests of agents, background commands and
+random keys. They need Python 3 and tmux, and take about a minute. Each has a
+tmux server, data folder and project of its own and talks only to
+`scripts/ux-fuzz-provider.mjs`, a model server on the loopback address with fixed
+replies. A failure names what was expected and prints the screen.
+
+- `npm run test:terminal -- work keys` runs the checks with these words in their name.
+- `--output /tmp/screens` keeps every screen that was looked at.
+- `--seed 7` presses other random keys.
+
+To try something by hand, start the model server yourself and point Ally at it.
+Its header lists the prompts it knows, such as `UX:permission`.
 
 ## Code Style
 
