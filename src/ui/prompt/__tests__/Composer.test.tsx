@@ -313,10 +313,30 @@ describe('suggestions', () => {
     await suggested();
     await ui.press(KEY.down);
     expect(ui.frame()).toContain('> /foo');
-    expect(ui.frame()).toContain('> 2/2 second');
+    expect(ui.frame()).toContain('> second');
     expect(ui.frame()).toContain('esc dismiss');
     expect(ui.frame()).not.toContain('╭');
-    expect(ui.frame().trimEnd().split('\n').length).toBeLessThanOrEqual(3);
+    expect(ui.frame().trimEnd().split('\n').length).toBeLessThanOrEqual(4);
+  });
+
+  it.each([
+    { columns: 100, rows: 34, names: 11 }, { columns: 44, rows: 16, names: 4 }, { columns: 40, rows: 12, names: 2 },
+  ])('take the rows that are free at $columns×$rows, and say that there are more', async ({ names, ...geometry }) => {
+    const ui = compose({ completions: completing(() => Array.from({ length: 31 }, (_, index) => ({ value: `name-${index}`, type: 'command' }))) }, { geometry });
+    await ui.press('/');
+    await suggested();
+    expect(ui.frame().match(/name-\d+/g)).toHaveLength(names);
+    expect(ui.frame()).toContain(`↓ ${31 - names} more`);
+    expect(ui.frame()).toContain('↑↓ move');
+  });
+
+  it('give way to a long draft', async () => {
+    const ui = compose({ completions: completing(() => Array.from({ length: 31 }, (_, index) => ({ value: `name-${index}`, type: 'command' }))) },
+      { geometry: { columns: 80, rows: 24 } });
+    await ui.press(KEY.paste(Array.from({ length: 20 }, (_, index) => `line ${index}`).join('\n')), ' /x');
+    await suggested();
+    expect(ui.frame()).toContain('name-0');
+    expect(ui.frame().trimEnd().split('\n').length).toBeLessThanOrEqual(19);
   });
 });
 

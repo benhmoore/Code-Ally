@@ -113,7 +113,7 @@ it('keeps control characters and escape sequences out of the text', () => {
 describe('rows', () => {
   it('shows every character, so that a place in the text is a place on screen', () => {
     const text = 'the quick  brown fox\n\njumps 界界界界';
-    const rows = layoutRows({ text, cursor: 0 }, 8, 6);
+    const rows = layoutRows({ text, cursor: 0 }, 8);
     expect(rows.map(({ start, end }) => text.slice(start, end)).join('')).toBe(text.replace(/\n/g, ''));
     expect(rows.some(({ start, end }) => start === end)).toBe(true);
   });

@@ -143,20 +143,18 @@ export type Row = Span;
 
 /**
  * Lay text out in rows. Wrapping keeps every character, so a place in the text
- * is a place on screen. The first row can be narrower, for a prompt before it.
- * A cursor behind a full row gets a row of its own.
+ * is a place on screen. A cursor behind a full row gets a row of its own.
  */
-export function layoutRows({ text, cursor }: Caret, width: number, firstWidth = width): Row[] {
+export function layoutRows({ text, cursor }: Caret, width: number): Row[] {
   const rows: Row[] = [];
   let start = 0;
   for (const line of text.split('\n')) {
-    const available = Math.max(1, rows.length ? width : firstWidth);
-    const parts = line ? wrapAnsiText(line, available, { preserveWhitespace: true, expandTabs: false }) : [''];
+    const parts = line ? wrapAnsiText(line, Math.max(1, width), { preserveWhitespace: true, expandTabs: false }) : [''];
     for (const part of parts) {
       rows.push({ start, end: start + part.length });
       start += part.length;
     }
-    if (cursor === start && line && visibleLength(parts.at(-1)!) >= (parts.length > 1 ? width : available)) rows.push({ start, end: start });
+    if (cursor === start && line && visibleLength(parts.at(-1)!) >= width) rows.push({ start, end: start });
     start += 1;
   }
   return rows;

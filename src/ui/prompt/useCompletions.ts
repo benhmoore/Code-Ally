@@ -90,12 +90,10 @@ export function useCompletions({ provider, draft, child, enabled, onChange, onSe
       if (key === 'enter') onSend(typed.text);
       return;
     }
-    const effect = completionEffect(completion, key, current.chosen);
+    const effect = completionEffect(completion, key, current.chosen, typed.text);
     const applied = applyCompletion(typed.text, completion, effect === 'insert');
     if (effect === 'send') onSend(typed.text);
     else if (effect === 'run') onSend(applied.text);
-    // Typed in full already, so there is nothing to complete.
-    else if (key === 'enter' && applied.text.trimEnd() === typed.text.trimEnd()) onSend(typed.text);
     else onChange(edit(typed, { type: 'replace', ...applied }));
   };
 

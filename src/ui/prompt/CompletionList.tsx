@@ -2,8 +2,7 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import { useInnerWidth } from '../hooks/useInnerWidth.js';
-import { useTerminalRows } from '../hooks/useTerminalRows.js';
-import { MARKER_ROWS, useListWindow, WindowedList } from '../components/ListWindow.js';
+import { useListWindow, WindowedList } from '../components/ListWindow.js';
 import { footerHints, hint, KeyHints } from '../keys/KeyHints.js';
 import { plural } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
@@ -11,64 +10,50 @@ import { useTheme } from '../theme/ThemeProvider.js';
 import { completionEffect } from '../utils/completionUtils.js';
 import type { CompletionMenu } from './useCompletions.js';
 
-/** The prompt, the footer and the end of the conversation stay in view. */
-const ROWS_AROUND = 10;
+/** Suggestions shown at once in a tall window, with the lines that count the others. */
+const MOST_ROWS = 12;
+/** The rows for a list with a blank row and a title above it. */
+const TITLE_ROWS = 10;
+/** Narrower than this, a description has no room beside the name. */
+const DESCRIBED_WIDTH = 54;
 
 /** What Enter does, in a word. */
 const ENTER = { send: 'send as typed', run: 'run', insert: 'accept' } as const;
 
-export function CompletionList({ items, index: selectedIndex, chosen, maxHeight = 8 }: Pick<CompletionMenu, 'items' | 'index' | 'chosen'> & {
-  /** Suggestions shown at once. */
-  maxHeight?: number;
+export function CompletionList({ menu: { items, index: selectedIndex, chosen, source }, room }: {
+  menu: CompletionMenu;
+  /** Rows there are for all of it. It takes one row whatever it is given. */
+  room: number;
 }) {
   const theme = useTheme();
-  const terminalRows = useTerminalRows();
-  const width = useInnerWidth();
-  const size = Math.max(1, Math.min(maxHeight, terminalRows - ROWS_AROUND));
+  const width = useInnerWidth() - 1;
+  const titled = room >= TITLE_ROWS;
+  const hinted = room > 1;
   const view = useListWindow({
     count: items.length,
-    room: items.length > size ? size + MARKER_ROWS : items.length,
+    room: Math.max(1, Math.min(MOST_ROWS, room - Number(hinted) - (titled ? 2 : 0))),
     selected: selectedIndex,
   });
   const selected = items[selectedIndex];
   if (!selected) return null;
 
-  const hints = footerHints('completion', {
-    move: items.length > 1,
-    enter: ENTER[completionEffect(selected, 'enter', chosen)],
-    keys: [hint('completion', 'complete')],
-  });
-
-  // Keep the editor and selected completion together in short or narrow windows.
-  if (terminalRows < 18 || width < 54) {
-    return (
-      <Box flexDirection="column" paddingLeft={1}>
-        <Text wrap="truncate-end" {...theme.focus}>
-          {GLYPHS.selected} {selectedIndex + 1}/{items.length} {selected.label ?? selected.value}
-        </Text>
-        {terminalRows >= 10 && (
-          <KeyHints dimmed hints={hints} width={width - 1}/>
-        )}
-      </Box>
-    );
-  }
-
+  const described = width >= DESCRIBED_WIDTH;
   return (
-    <Box flexDirection="column" marginTop={1} paddingLeft={1} width="100%">
-      <Text {...theme.muted}>{plural(items.length, 'suggestion')}</Text>
+    <Box flexDirection="column" marginTop={titled ? 1 : 0} paddingLeft={1}>
+      {titled && <Text {...theme.muted}>{plural(items.length, 'suggestion')}</Text>}
       <WindowedList window={view}>
         {items.slice(view.start, view.end).map((completion, offset) => {
           const isSelected = view.start + offset === selectedIndex;
           const detail = [completion.description, completion.currentValue && `(${completion.currentValue})`].filter(Boolean).join(' ');
           return (
-            <Box key={view.start + offset} paddingLeft={1}>
+            <Box key={view.start + offset}>
               <Text {...theme.focus}>{isSelected ? GLYPHS.selected : ' '} </Text>
-              <Box width="30%">
+              <Box width={described ? '30%' : undefined}>
                 <Text {...(isSelected ? theme.focus : undefined)} bold={isSelected} wrap="truncate">
                   {completion.label ?? completion.value}
                 </Text>
               </Box>
-              {detail && (
+              {described && detail && (
                 <Box marginLeft={2} flexGrow={1}>
                   <Text {...(isSelected ? undefined : theme.muted)} wrap="truncate">{detail}</Text>
                 </Box>
@@ -77,7 +62,13 @@ export function CompletionList({ items, index: selectedIndex, chosen, maxHeight 
           );
         })}
       </WindowedList>
-      <KeyHints hints={hints} width={width - 1}/>
+      {hinted && (
+        <KeyHints width={width} hints={footerHints('completion', {
+          move: items.length > 1,
+          enter: ENTER[completionEffect(selected, 'enter', chosen, source.text)],
+          keys: [hint('completion', 'complete')],
+        })}/>
+      )}
     </Box>
   );
 }

@@ -18,7 +18,7 @@ import { BackgroundAgentInfo } from '../hooks/useBackgroundAgents.js';
 import { BackgroundAgentStatus } from '@services/BackgroundAgentManager.js';
 import { SelectionIndicator } from './SelectionIndicator.js';
 import { Clickable } from './Clickable.js';
-import { MARKER_ROWS, useListWindow, WindowedList } from './ListWindow.js';
+import { useListWindow, WindowedList } from './ListWindow.js';
 import { footerHints, hint, hintText, KeyHints } from '../keys/KeyHints.js';
 import { useLiveHints } from '../keys/KeyRouter.js';
 import { formatDisplayName, plural, SEPARATOR, joined } from '@utils/format.js';
@@ -125,7 +125,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
   // The main row is above the list, so it can always be seen.
   const view = useListWindow({
     count: agents.length,
-    room: agents.length > maxVisible ? maxVisible + MARKER_ROWS : agents.length,
+    room: maxVisible,
     selected: selectedIndex - 1,
   });
   // Nothing to show until at least one background agent exists.
