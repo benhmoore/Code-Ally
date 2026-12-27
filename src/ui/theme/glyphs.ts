@@ -19,11 +19,19 @@ export const GLYPHS = {
   removed: '−',
 } as const;
 
-/** Frames for work in progress, and for a request the model has not answered yet. */
-export const SPINNERS = {
-  arc: ['◜', '◠', '◝', '◞', '◡', '◟'],
-  /** Not a spinner on purpose: nothing has arrived. Six frames keep it in step with the arc. */
-  blink: [GLYPHS.waiting, GLYPHS.waiting, GLYPHS.waiting, ' ', ' ', ' '],
+/** One terminal cell per beat. Repeated frames hold without repainting. */
+export const MOTION = {
+  active: '◜◠◝◞◡◟',
+  waiting: '○○○∘··∘○',
+  thinking: '⠁⠂⠄⡀⢀⠠⠐⠈',
+  scan: '⠇⠋⠙⠸⠴⠦',
+  flow: '⠉⠛⠶⠤⠤',
+  compact: '⡇⣇⣧⣷⣿⣶⠶⠒',
+  retry: '◴◴◴◴◴◷◷◷◷◷◶◶◶◶◶◵◵◵◵◵',
+  stop: '◉◎○▪',
+  attention: `○◎${GLYPHS.needsYou}`,
 } as const;
+
+export type Motion = keyof typeof MOTION;
 
 export const RULE = '─';

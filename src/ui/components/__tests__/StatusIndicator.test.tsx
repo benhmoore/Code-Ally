@@ -12,7 +12,7 @@ import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { ConversationViewStore } from '@services/ConversationViewStore.js';
 import { ActivityEventType } from '@shared/index.js';
 import type { Scope } from '../../keys/keymap.js';
-import { SPINNERS } from '../../theme/glyphs.js';
+import { MOTION } from '../../theme/glyphs.js';
 
 class FakeStdout extends EventEmitter {
   public frames: string[] = [];
@@ -112,17 +112,10 @@ describe('StatusIndicator layout invariant', () => {
   });
 });
 
-const BLINK_GLYPHS = SPINNERS.blink;
-const ARC_GLYPHS = SPINNERS.arc;
 // The indicator sits at a fixed column (the row has one space of padding).
-// Trimming would lose it entirely on the blink's blank frames, and matching
-// anywhere in the row would be meaningless: '·' is also the row's separator.
 const indicatorOf = (frame: string): string => frame.charAt(1);
-// The blink's "off" frame is a blank, so a missing indicator would satisfy
-// BLINK_GLYPHS on its own; pair it with proof the spinner is not there.
 const expectBlinking = (frame: string): void => {
-  expect(BLINK_GLYPHS).toContain(indicatorOf(frame));
-  expect(ARC_GLYPHS).not.toContain(indicatorOf(frame));
+  expect(MOTION.waiting).toContain(indicatorOf(frame));
 };
 
 /**
@@ -184,7 +177,7 @@ describe('StatusIndicator request phase', () => {
 
     emit(ActivityEventType.ASSISTANT_CHUNK, { chunk: 'Hello' });
 
-    expect(ARC_GLYPHS).toContain(indicatorOf(await lastFrame()));
+    expect(MOTION.flow).toContain(indicatorOf(await lastFrame()));
   });
 
   test('keeps blinking for synthetic status events that carry no output', async () => {
@@ -198,7 +191,7 @@ describe('StatusIndicator request phase', () => {
   test('returns to waiting-for-output when transport starts a replacement attempt', async () => {
     emit(ActivityEventType.MODEL_REQUEST_START, {});
     emit(ActivityEventType.ASSISTANT_CHUNK, { chunk: 'abandoned' });
-    expect(ARC_GLYPHS).toContain(indicatorOf(await lastFrame()));
+    expect(MOTION.flow).toContain(indicatorOf(await lastFrame()));
 
     emit(ActivityEventType.MODEL_STREAM_RESET, { reason: 'Stream timeout', attempt: 1 });
 
@@ -211,7 +204,7 @@ describe('StatusIndicator request phase', () => {
 
     emit(ActivityEventType.MODEL_REQUEST_END, {});
 
-    expect(ARC_GLYPHS).toContain(indicatorOf(await lastFrame()));
+    expect(MOTION.thinking).toContain(indicatorOf(await lastFrame()));
   });
 });
 
@@ -306,7 +299,7 @@ describe('status owner identity', () => {
       await vi.advanceTimersByTimeAsync(10050);
       let frame = stripAnsi(stdout.frames.at(-1) ?? '');
       expect(frame).toContain('10s');
-      expect(ARC_GLYPHS).toContain(indicatorOf(frame));
+      expect(MOTION.flow).toContain(indicatorOf(frame));
       // Renders within the same owner preserve its clock.
       instance.rerender(view('first', first));
       await vi.advanceTimersByTimeAsync(50);
@@ -324,7 +317,7 @@ describe('status owner identity', () => {
       expectBlinking(stripAnsi(stdout.frames.at(-1) ?? ''));
       second.emit({ id: 'new-output', type: ActivityEventType.ASSISTANT_CHUNK, timestamp: Date.now(), data: { chunk: 'new' } } as never);
       await vi.advanceTimersByTimeAsync(500);
-      expect(ARC_GLYPHS).toContain(indicatorOf(stripAnsi(stdout.frames.at(-1) ?? '')));
+      expect(MOTION.flow).toContain(indicatorOf(stripAnsi(stdout.frames.at(-1) ?? '')));
     } finally {
       instance.unmount();
       vi.useRealTimers();

@@ -16,7 +16,8 @@ import React, { useEffect, useState } from 'react';
 import { Text } from 'ink';
 import { AnimationTicker } from '@services/AnimationTicker.js';
 import { useTheme } from '../theme/ThemeProvider.js';
-import type { Style } from '@utils/terminalStyle.js';
+import { ProgressIndicator, useMotionEnabled } from './ProgressIndicator.js';
+import type { Motion } from '../theme/glyphs.js';
 
 /** Output within this window reads as live; the label stays at full strength. */
 const FRESH_MS = 4_000;
@@ -47,34 +48,34 @@ export interface FreshnessLabelProps {
   /** The status text itself. */
   text: string;
   /** Milliseconds since the last model output, or null when not applicable. */
-  getSilenceMs: () => number | null;
-  /** Overrides the ramp entirely, such as while canceling. */
-  tone?: Style;
+  getSilenceMs?: () => number | null;
+  kind: Motion;
   /** Hold the label at the dimmed level even when the silence is short. */
   dimmed?: boolean;
 }
 
-export const FreshnessLabel: React.FC<FreshnessLabelProps> = ({ text, getSilenceMs, tone: override, dimmed = false }) => {
+export const FreshnessLabel: React.FC<FreshnessLabelProps> = ({ kind, text, getSilenceMs, dimmed = false }) => {
   const theme = useTheme();
+  const enabled = useMotionEnabled();
   const ticker = AnimationTicker.getInstance();
   // Seeded from the current silence rather than defaulting to 'fresh': the first
   // render happens before effects run, and a hardcoded default painted one
   // full-strength frame before the real tone took over.
   const [tone, setTone] = useState<FreshnessTone>(() =>
-    freshnessTone(getSilenceMs(), ticker.getFrame(), dimmed)
+    freshnessTone(getSilenceMs?.() ?? null, ticker.getFrame(), dimmed)
   );
 
   useEffect(() => {
+    if (!getSilenceMs) return undefined;
     const sample = () => {
-      const next = freshnessTone(getSilenceMs(), ticker.getFrame(), dimmed);
+      const next = freshnessTone(getSilenceMs(), enabled ? ticker.getFrame() : 0, dimmed);
       // Only a tone change re-renders; the tick itself is not a render trigger.
       setTone(prev => (prev === next ? prev : next));
     };
     sample();
     return ticker.subscribe(sample);
-  }, [ticker, getSilenceMs, dimmed]);
+  }, [ticker, getSilenceMs, dimmed, enabled]);
 
-  if (override) return <Text {...override}> {text}</Text>;
 
   // The floor is applied here, not only where the tone is sampled: sampling runs
   // in an effect, one frame behind the render where `dimmed` flipped, and that
@@ -83,5 +84,11 @@ export const FreshnessLabel: React.FC<FreshnessLabelProps> = ({ text, getSilence
 
   // Attributes rather than a grey ramp, which collapses into one shade on
   // 16-color terminals. The breath swings between dim and dim italic.
-  return <Text {...(shown !== 'fresh' && theme.muted)} italic={shown === 'stale-out'}> {text}</Text>;
+  const stale = shown === 'stale-in' || shown === 'stale-out';
+  const pace = stale ? 4 : shown === 'slowing' && !dimmed ? 2 : 1;
+  return <>
+    <ProgressIndicator kind={stale ? 'waiting' : kind} pace={pace}
+      role={kind === 'stop' ? 'danger' : kind === 'attention' ? 'warning' : shown === 'fresh' ? 'accent' : 'muted'}/>
+    <Text {...(kind === 'stop' ? theme.danger : shown !== 'fresh' && theme.muted)} italic={enabled && shown === 'stale-out'}> {text}</Text>
+  </>;
 };

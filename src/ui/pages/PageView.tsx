@@ -3,6 +3,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Box, Text } from 'ink';
 import type { Config } from '@shared/index.js';
 import { ErrorText, ERROR_GUTTER } from '../components/ErrorText.js';
+import { ProgressIndicator } from '../components/ProgressIndicator.js';
 import { InteractiveSurface } from '../components/InteractiveSurface.js';
 import { useSurfaceRows } from '../contexts/SurfaceViewportContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
@@ -44,7 +45,7 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   });
 
   if (!page && state.failure === undefined) {
-    return state.slow ? <InteractiveSurface title={`Loading ${state.subject}…`} hints={footer(state)}/> : null;
+    return state.slow ? <InteractiveSurface indicator="waiting" title={`Loading ${state.subject}…`} hints={footer(state)}/> : null;
   }
 
   const shown: Page = page ?? unreadable(state);
@@ -140,7 +141,7 @@ function Progress({ state: { problem, waiting, slow }, width }: { state: PageSta
   const theme = useTheme();
   if (problem) return <ErrorText>{selectorText(clean(problem), width - ERROR_GUTTER, 3)}</ErrorText>;
   if (!waiting || !slow) return null;
-  return <Text {...theme.info}>{waiting.canceling ? 'Canceling' : waiting.progress && clean(waiting.progress)}…</Text>;
+  return <Text {...theme.info} wrap="truncate-end"><ProgressIndicator kind={waiting.canceling ? 'stop' : 'flow'}/> {waiting.canceling ? 'Canceling' : waiting.progress && clean(waiting.progress)}…</Text>;
 }
 
 function footer(state: PageState, page?: Page, { items, actions, selected }: Partial<RowsInView> = {}): Hint[] {

@@ -34,7 +34,7 @@ export function AgentHeader({ run, width, hyperlinks }: { run: AgentRun; width: 
   return (
     <Box flexDirection="column" width={width}>
       <Text>
-        <AgentState status={status}/> <Text bold>{NAME}</Text>
+        <AgentState status={status} stopping={stopping}/> <Text bold>{NAME}</Text>
         {subject && truncateAnsiToWidth(SEPARATOR + subject, Math.max(1, room - NAME.length))}
       </Text>
       <Box paddingLeft={LEAD}>

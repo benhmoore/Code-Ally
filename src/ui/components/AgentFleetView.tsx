@@ -163,7 +163,7 @@ const AgentFleetViewComponent: React.FC<AgentFleetViewProps> = ({
             <React.Fragment key={agent.id}>
               <Clickable onPress={onOptionPress && (() => onOptionPress(actualIndex))}>
                 <SelectionIndicator isSelected={isSelected}>
-                  <AgentState status={agent.status}/> {visibleLabel}
+                  <AgentState status={agent.status} stopping={agent.stopping} offset={actualIndex - 1}/> {visibleLabel}
                   <Text {...theme.muted}>{suffix}</Text>
                 </SelectionIndicator>
               </Clickable>

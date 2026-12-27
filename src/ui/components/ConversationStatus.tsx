@@ -15,7 +15,9 @@ import { joined } from '@utils/format.js';
 
 const selectStatus = (view: ConversationSnapshot) => {
   const { isThinking: isProcessing, ...activity } = selectActivity(view);
-  return { ...activity, isProcessing, workingSince: view.workingSince, isUnanswered: view.request?.answered === false, activity: view.progress?.message, retryAt: view.progress?.until, activeToolCalls: view.activeToolCalls };
+  return { ...activity, isProcessing, workingSince: view.workingSince, isUnanswered: view.request?.answered === false,
+    streaming: view.request?.answered && view.streamingContent !== undefined,
+    activity: view.progress?.message, retryAt: view.progress?.until, activeToolCalls: view.activeToolCalls };
 };
 type Props = Omit<React.ComponentProps<typeof StatusIndicator>, keyof ReturnType<typeof selectStatus> | 'getQuietSince'> & {
   source: ConversationSource;

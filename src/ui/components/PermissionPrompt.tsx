@@ -8,6 +8,7 @@ import type { ModelClient } from '../../llm/ModelClient.js';
 import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
 import { footerHints, hint } from '../keys/KeyHints.js';
 import { useTheme } from '../theme/ThemeProvider.js';
+import { ProgressIndicator } from './ProgressIndicator.js';
 import { InteractiveSurface } from './InteractiveSurface.js';
 import { TextLines } from './TextLines.js';
 import { ReportBodyView } from '../pages/ReportBodyView.js';
@@ -192,6 +193,8 @@ export function PermissionPrompt({
   const ready = typeof explanation === 'object';
   const mayMakeChanges = ready && explanation.mayMakeChanges;
   const effect = ready ? explanation.text : explanation === 'unavailable' ? 'Unavailable' : 'Summarizing…';
+  const summarizing = canExplain && !ready && explanation !== 'unavailable';
+  const summaryMark = summarizing && effectWidth >= visibleLength(effect) + 2 && <> <ProgressIndicator kind="thinking" role="muted"/></>;
   const warning = mayMakeChanges && <Text {...theme.warning} bold>{CHANGE_WARNING}</Text>;
 
   useKeys('request', (action, press) => {
@@ -203,6 +206,7 @@ export function PermissionPrompt({
   if (choices.leaving) return <DiscardQuestion effect="The request is denied." verb="Deny" onStay={choices.stay} onDiscard={deny}/>;
   return (
     <InteractiveSurface
+      indicator={canExplain ? undefined : 'attention'}
       title={visibleLength(title) <= width ? title : tool}
       tone="warning"
       meta={[asker && showControls(asker), ...queueFacts(queueLength)]}
@@ -219,7 +223,7 @@ export function PermissionPrompt({
         {pinEffect && (
           <Box flexDirection="column" marginBottom={frame.gap}>
             <Text wrap="truncate-end"><Text bold>{EFFECT}</Text>{warning && <>{SEPARATOR}{warning}</>}</Text>
-            <Box height={effectRows}><Text {...(!ready && theme.muted)}>{selectorText(effect, effectWidth, effectRows)}</Text></Box>
+            <Box height={effectRows}><Text {...(!ready && theme.muted)}>{selectorText(effect, effectWidth, effectRows)}{summaryMark}</Text></Box>
           </Box>
         )}
         <RequestChoices state={choices} rows={choiceRows}/>
@@ -239,7 +243,7 @@ export function PermissionPrompt({
       {details && <TextLines text={details} width={width} preserveWhitespace/>}
       {request.change && <ReportBodyView body={{ diffs: request.change }} config={config} width={width} named={namesFile}/>}
       {canExplain && !pinEffect && (
-        <Text {...(!ready && theme.muted)}>{warning || EFFECT}{SEPARATOR}{effect}</Text>
+        <Text {...(!ready && theme.muted)}>{warning || EFFECT}{SEPARATOR}{effect}{summaryMark}</Text>
       )}
     </InteractiveSurface>
   );

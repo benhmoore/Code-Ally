@@ -8,6 +8,7 @@ import { ConversationPane } from '../ConversationPane.js';
 import { ConversationStatus, IdleStatus } from '../ConversationStatus.js';
 import { Prompt } from './helpers/prompt.js';
 import { TerminalProvider } from '../../contexts/TerminalContext.js';
+import { MOTION } from '../../theme/glyphs.js';
 import { selectThinking, useConversationSelector } from '../../hooks/useConversationSelector.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ConversationViewStore } from '@services/ConversationViewStore.js';
@@ -102,7 +103,8 @@ async function openConversation() {
 /** Rows above the status row; tool rows animate, so they cannot serve as landmarks. */
 function transcriptRows(frame: readonly string[]): string[] {
   const footer = frame.findLastIndex(line => /esc interrupt|pgup history/.test(line));
-  return frame.slice(0, footer < 0 ? undefined : footer).filter(line => !/[◜◠◝◞◡◟━]/.test(line) || line === '');
+  const moving = new RegExp(`^[\\s│]*[${MOTION.active}${MOTION.scan}${MOTION.flow}${MOTION.waiting}━]|[─━]+ \\d+/\\d+`);
+  return frame.slice(0, footer < 0 ? undefined : footer).filter(line => !moving.test(line));
 }
 
 const REPLY = ['## Result', '', 'The fix is **done** and `keeps` behaviour. '.repeat(5), '', '- one', '- two', '',

@@ -156,11 +156,14 @@ also clear or shorten the filter of a list and the text to find.
 | `tab/shift+tab` | Go to the next or previous field, or the next waiting request. |
 | `esc` | Go back one step. From the first step it closes a menu, and denies or cancels what an agent asks. |
 
-### Color
+### Color and motion
 
 Ally asks the terminal for its background color and follows it. If it cannot tell, it draws no filled
 areas. Choose with `/config set theme=light` or `theme=dark`. `NO_COLOR=1` turns colors off, and
 `FORCE_COLOR` turns them on where Ally would not use them. Nothing on screen is shown by color alone.
+
+Set `ALLY_REDUCED_MOTION=1` to keep activity indicators still. Status changes, elapsed time,
+retry countdowns and completed work remain visible. Screen reader mode uses reduced motion automatically.
 
 ## Commands
 

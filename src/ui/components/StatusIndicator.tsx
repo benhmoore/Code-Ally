@@ -4,7 +4,6 @@ import { Box, Text } from 'ink';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
 import { TodoItem } from '@services/TodoManager.js';
 import { ActivityEventType, ToolCallState } from '@shared/index.js';
-import { ProgressIndicator } from './ProgressIndicator.js';
 import { FreshnessLabel } from './FreshnessLabel.js';
 import { formatElapsed } from '@utils/time.js';
 import { useSecondsLeft } from '../hooks/useSecondsLeft.js';
@@ -19,7 +18,6 @@ import { useKeyOwner, useLiveHints } from '../keys/KeyRouter.js';
 import { padAnsiToWidth, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { joined, SEPARATOR } from '@utils/format.js';
 import { AWAITING_USER } from '@utils/toolStatus.js';
-import { GLYPHS } from '../theme/glyphs.js';
 
 interface StatusIndicatorProps {
   isProcessing: boolean;
@@ -27,6 +25,7 @@ interface StatusIndicatorProps {
   workingSince?: number;
   /** A request is out, or about to be, and nothing has come back. */
   isUnanswered?: boolean;
+  streaming?: boolean;
   /** Since when the model has sent nothing, while it owes something. */
   getQuietSince?: () => number | undefined;
   activity?: string;
@@ -107,6 +106,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   isProcessing,
   workingSince,
   isUnanswered = false,
+  streaming = false,
   getQuietSince,
   activity,
   retryAt,
@@ -143,9 +143,9 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   /** Tools and the user may take minutes without a word, so then the silence says nothing. */
   const getSilenceMs = React.useCallback(() => {
     const quietSince = getQuietSince?.();
-    return quietSince === undefined || foregroundWorkLabel(toolCallsRef.current, ownParentId)
+    return quietSince === undefined
       ? null : Date.now() - quietSince;
-  }, [getQuietSince, ownParentId]);
+  }, [getQuietSince]);
 
   useEffect(() => {
     if (active) setPhaseStartedAt(Date.now());
@@ -211,9 +211,10 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
       ? 'Compacting conversation'
       : (reviewing ? 'Reviewing operation' : retrying ?? activity ?? workLabel ?? (isProcessing ? 'Thinking' : 'Running command'));
 
-  // A hollow circle flashing on and off while the request is out with nothing
-  // back; the arc means output is actually arriving.
-  const showBlink = isUnanswered && !activity && !reviewing && !workLabel && !isCancelling && !isCompacting;
+  const model = isProcessing && !isCancelling && !isCompacting && !reviewing && !retrying && !activity && !workLabel;
+  const kind = isCancelling ? 'stop' : isCompacting ? 'compact' : reviewing ? 'scan' : retrying ? 'retry'
+    : model ? isUnanswered ? 'waiting' : streaming ? 'flow' : 'thinking'
+    : state === AWAITING_USER ? 'attention' : workLabel?.startsWith('Waiting') ? 'waiting' : 'active';
   const time = formatElapsed(elapsedSeconds);
   // One padding cell, one indicator and FreshnessLabel's leading space form
   // the same label gutter as the idle shell row. Metadata never pushes it out.
@@ -240,17 +241,12 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   return (
     <Box paddingLeft={1} paddingRight={RIGHT_GUTTER} width={width} justifyContent="space-between">
       <Box>
-        {state === AWAITING_USER ? <Text {...theme.warning}>{GLYPHS.needsYou}</Text> : (
-          <ProgressIndicator
-            type={showBlink ? 'blink' : 'arc'}
-            role={isCancelling ? 'danger' : showBlink ? 'muted' : 'accent'}
-          />
-        )}
         <FreshnessLabel
+          key={kind}
+          kind={kind}
           text={visibleLabel}
-          getSilenceMs={getSilenceMs}
-          tone={isCancelling ? theme.danger : undefined}
-          dimmed={showBlink}
+          getSilenceMs={model ? getSilenceMs : undefined}
+          dimmed={model && isUnanswered}
         />
         <Text {...theme.muted}>{suffix}</Text>
       </Box>

@@ -15,9 +15,9 @@ const STATES = {
 export const agentStateWord = (status: BackgroundAgentStatus, stopping = false): string =>
   status !== 'running' ? STATES[status].word : stopping ? 'Stopping' : 'Running';
 
-export function AgentState({ status }: { status: BackgroundAgentStatus }) {
+export function AgentState({ status, stopping, offset }: { status: BackgroundAgentStatus; stopping?: boolean; offset?: number }) {
   const theme = useTheme();
-  if (status === 'running') return <ProgressIndicator/>;
+  if (status === 'running') return <ProgressIndicator kind={stopping ? 'stop' : 'active'} offset={offset}/>;
   const { glyph, role } = STATES[status];
   return <Text {...theme[role]}>{glyph}</Text>;
 }

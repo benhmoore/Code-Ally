@@ -23,7 +23,9 @@ import { fitFacts, selectorText } from '../utils/formatters.js';
 import { surfaceFrame } from '../utils/layout.js';
 import { anchorAt, rowOf, topIn, type ScrollAnchor } from '../utils/scrollAnchor.js';
 
+import { ProgressIndicator } from './ProgressIndicator.js';
 export interface InteractiveSurfaceProps {
+  indicator?: 'attention' | 'waiting';
   title: string;
   /** How the title reads, when it says more than what the surface is. */
   tone?: Role;
@@ -68,13 +70,14 @@ function titleRows(text: string, meta: Facts, width: number, rows: number): { ti
 
 const heightOf = (node: DOMElement | null): number => node ? measureElement(node).height : 0;
 
-export function InteractiveSurface({ title, tone, meta = [], head, heading, children, choices, status, hints, dimmed }: InteractiveSurfaceProps) {
+export function InteractiveSurface({ title, indicator, tone, meta = [], head, heading, children, choices, status, hints, dimmed }: InteractiveSurfaceProps) {
   const theme = useTheme();
   const scope = useKeyScope() === 'request' ? 'request' : 'surface';
   const columns = Math.max(1, useContentWidth() - 2);
   const terminalRows = useTerminalRows();
   const rows = Math.max(4, terminalRows - 2);
   const frame = surfaceFrame(terminalRows);
+  const marked = indicator && visibleLength(title) + 2 <= columns && !meta.some(Boolean);
   const heads = titleRows(title, meta, columns, frame.divider ? 2 : 1);
   const above = useRef<DOMElement>(null);
   const below = useRef<DOMElement>(null);
@@ -153,6 +156,7 @@ export function InteractiveSurface({ title, tone, meta = [], head, heading, chil
         {frame.divider && <Text {...theme.muted}>{RULE.repeat(columns)}</Text>}
         {heads.map(({ title, meta }, index) => (
           <Text key={index} wrap="truncate-end">
+            {marked && index === 0 && <><ProgressIndicator kind={indicator}/> </>}
             <Text {...(tone && theme[tone])} bold>{title}</Text>
             {meta && <Text {...theme.muted}>{title && SEPARATOR}{meta}</Text>}
           </Text>

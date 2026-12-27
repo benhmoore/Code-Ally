@@ -53,6 +53,7 @@ export function PlanApprovalPrompt({ request, config, queueLength = 1, armed = t
   if (choices.leaving) return <DiscardQuestion effect="The plan is rejected." verb="Reject" onStay={choices.stay} onDiscard={reject}/>;
   return (
     <InteractiveSurface
+      indicator="attention"
       title="Plan ready for review"
       tone="accent"
       meta={queueFacts(queueLength)}

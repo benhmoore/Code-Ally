@@ -7,7 +7,7 @@ import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { formatDuration } from '@utils/time.js';
 import { visibleLength } from '@utils/terminalText.js';
 import { Clickable } from '../components/Clickable.js';
-import { ProgressIndicator } from '../components/ProgressIndicator.js';
+import { ProgressIndicator, toolMotion } from '../components/ProgressIndicator.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { CallView } from './Details.js';
@@ -20,7 +20,8 @@ function ActiveLabel({ call, label }: { call: ToolCallTreeNode; label: string })
   const elapsed = useExecutionTime(call);
   return (
     <Text {...theme.accent}>
-      <ProgressIndicator/> {label}
+      {call.status === 'executing' ? <ProgressIndicator kind={toolMotion(call.toolName)}/>
+        : call.status === 'awaiting_user' ? GLYPHS.needsYou : GLYPHS.waiting} {label}
       {elapsed >= SHOW_TIME_AFTER_MS && <Text {...theme.muted}>{SEPARATOR}{formatDuration(elapsed)}</Text>}
     </Text>
   );
@@ -47,7 +48,7 @@ export function GroupView({ group, open, width, config, onToggle, onToggleCall }
     <Box flexDirection="column" width={width} flexShrink={0}>
       <Clickable flexShrink={0} width={width} onPress={onToggle}>
         <Text wrap="truncate-end">
-          {current ? <ActiveLabel key={current.id} call={current} label={label}/> : GLYPHS.done}
+          {current ? open ? `${GLYPHS.waiting} ${label}` : <ActiveLabel key={current.id} call={current} label={label}/> : GLYPHS.done}
           <Text {...theme.muted}>{current ? text && SEPARATOR : ' '}{before}</Text>
           {failures && <><Text {...theme.danger}>{failures}</Text><Text {...theme.muted}>{after}</Text></>}
           {named && <Text {...theme.muted}>{SEPARATOR}{named}</Text>}

@@ -180,11 +180,11 @@ describe('ConversationView terminal stability', () => {
       stdout: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
     const frame = () => (stdout.frames.at(-1) ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-    await vi.waitFor(() => expect(frame()).toMatch(/[◜◠◝◞◡◟] ─{12} 0\/4 {2}Bash · Step a/));
+    await vi.waitFor(() => expect(frame()).toMatch(/^\s*─{12} 0\/4 {2}Bash · Step a/m));
     expect(frame().match(/Bash/g)).toHaveLength(1);
 
     instance.rerender(view(['success', 'success', 'executing', 'pending']));
-    await vi.waitFor(() => expect(frame()).toMatch(/[◜◠◝◞◡◟] ━{6}─{6} 2\/4 {2}Bash · Step c/), { timeout: 3000 });
+    await vi.waitFor(() => expect(frame()).toMatch(/^\s*━{6}─{6} 2\/4 {2}Bash · Step c/m), { timeout: 3000 });
     expect(frame()).not.toContain('Ran 2 commands');
 
     instance.rerender(view(['success', 'error', 'executing', 'pending'], false, true));

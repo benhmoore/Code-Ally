@@ -8,7 +8,7 @@ import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalTe
 import { getToolCallTiming } from '@utils/toolTiming.js';
 import { Clickable } from '../components/Clickable.js';
 import { countDiffLines } from '../components/DiffDisplay.js';
-import { ProgressIndicator } from '../components/ProgressIndicator.js';
+import { ProgressIndicator, toolMotion } from '../components/ProgressIndicator.js';
 import { plural, SEPARATOR } from '@utils/format.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import type { Role } from '../theme/theme.js';
@@ -126,7 +126,7 @@ export const Row = React.memo(function Row({ call, width, nested = false, open =
   }, Math.max(1, width - 2));
   const file = hyperlinks ? callFile(call) : undefined;
   const style = role && theme[role];
-  const icon = running ? <ProgressIndicator/> : <Text {...style}>{glyph}</Text>;
+  const icon = running ? <ProgressIndicator kind={toolMotion(call.toolName)}/> : <Text {...style}>{glyph}</Text>;
   return (
     <Clickable flexDirection="column" flexShrink={0} width={width} onPress={onToggle && (() => onToggle(call.id))}>
       {split && <Text>{icon} <Text {...style}>{word}</Text></Text>}

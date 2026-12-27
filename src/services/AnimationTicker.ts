@@ -55,12 +55,8 @@ export class AnimationTicker {
     };
   }
 
-  /**
-   * Get current frame number (for calculating spinner position)
-   * Advances at ~12 fps for smooth animations synchronized with Ink rendering
-   */
+  /** Shared beat for synchronized Ink updates. */
   getFrame(): number {
-    // Frame advances on each tick (12 fps)
     return this.frame;
   }
 

@@ -34,6 +34,7 @@ export interface StartScreenProps {
   notices?: readonly string[];
 }
 
+import { ProgressIndicator } from '../components/ProgressIndicator.js';
 export function StartScreen({ width, config, connectionState, mcpServers, notices = [] }: StartScreenProps) {
   const theme = useTheme();
   const roomy = useTerminalRows() >= ROOMY_ROWS;
@@ -57,6 +58,7 @@ export function StartScreen({ width, config, connectionState, mcpServers, notice
       {roomy && <Text {...theme.muted}>{truncateMiddle(homePath(cwd), width - 1)}</Text>}
       {model ? (
         <Text wrap="truncate-end">
+          {connectionState === 'checking' && <><ProgressIndicator kind="scan" role="muted"/> </>}
           {model}{connection && <Text {...theme.muted}>{SEPARATOR}{connection}</Text>}
           {state && <><Text {...theme.muted}>{SEPARATOR}</Text><Text {...theme[state.role]}>{state.text}</Text></>}
         </Text>

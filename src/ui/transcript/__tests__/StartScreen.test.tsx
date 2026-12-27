@@ -33,7 +33,9 @@ describe('StartScreen', () => {
   });
 
   it.each([['checking', 'connecting…'], ['unreachable', 'cannot connect']] as const)('says when the connection is %s', (connectionState, text) => {
-    expect(drawn({ config: { model: 'llama' }, connectionState })).toContain(` llama · ${text}`);
+    const lines = drawn({ config: { model: 'llama' }, connectionState });
+    if (connectionState === 'checking') expect(lines).toContainEqual(expect.stringMatching(/^ \S+ llama · connecting…$/u));
+    else expect(lines).toContain(` llama · ${text}`);
   });
 
   it('says that no model is set and how to choose one', () => {

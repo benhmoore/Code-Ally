@@ -4,13 +4,13 @@ import { Box, Text } from 'ink';
 import { AnimationTicker } from '@services/AnimationTicker.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import { getToolCallTiming } from '@utils/toolTiming.js';
-import { SPINNERS } from '../theme/glyphs.js';
+import { useMotionEnabled } from '../components/ProgressIndicator.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { formatDuration } from '@utils/time.js';
 import { callName, callTarget } from './call.js';
 import { batchCells, isFailedCommand, type CallBatch } from './groups.js';
 import { outcomeOf } from './outcome.js';
-import { SHOW_TIME_AFTER_MS } from './Row.js';
+import { SHOW_TIME_AFTER_MS, useExecutionTime } from './Row.js';
 import { SEPARATOR } from '@utils/format.js';
 
 interface BatchProgressProps {
@@ -20,8 +20,15 @@ interface BatchProgressProps {
   animated?: boolean;
 }
 
+function StaticTime({ call }: { call: CallBatch['calls'][number] }) {
+  const theme = useTheme();
+  const elapsed = useExecutionTime(call);
+  return elapsed >= SHOW_TIME_AFTER_MS ? <Text {...theme.muted}>{SEPARATOR}{formatDuration(elapsed)}</Text> : null;
+}
+
 export function BatchProgress({ batch, width, animated = true }: BatchProgressProps) {
   const theme = useTheme();
+  const motion = useMotionEnabled() && animated;
   const cells = batchCells(batch.calls, width);
   const filled = cells.filter(call => isFinishedToolStatus(call.status)).length;
   const executing = cells.filter(call => call.status === 'executing').length;
@@ -29,13 +36,13 @@ export function BatchProgress({ batch, width, animated = true }: BatchProgressPr
   const [frame, setFrame] = useState(0);
 
   useEffect(() => {
-    if (!animated) return undefined;
+    if (!motion || !executing) return undefined;
     return AnimationTicker.getInstance().subscribe(() => {
       setFrame(previous => previous + 1);
       // Ease newly finished cells in instead of jumping.
       setShown(previous => previous >= filled ? filled : previous + Math.ceil((filled - previous) / 2));
     });
-  }, [animated, filled]);
+  }, [motion, filled, executing]);
 
   // A highlight travels through the executing cells, resting for one beat.
   const highlight = filled + frame % (executing + 1);
@@ -50,18 +57,18 @@ export function BatchProgress({ batch, width, animated = true }: BatchProgressPr
   return (
     <Box width={width} height={1} overflow="hidden">
       <Text wrap="truncate-end">
-        <Text {...theme.accent}>{SPINNERS.arc[frame % SPINNERS.arc.length]} </Text>
         {cells.map((call, index) => {
-          if (index < Math.min(shown, filled)) {
+          if (index < (motion && executing ? Math.min(shown, filled) : filled)) {
             return <Text key={index} {...theme[outcomeOf(call).role ?? 'accent']}>━</Text>;
           }
-          return index === highlight && index < filled + executing
+          return (!motion || index === highlight) && index >= filled && index < filled + executing
             ? <Text key={index} {...theme.accent}>─</Text>
             : <Text key={index} {...theme.muted}>─</Text>;
         })}
         <Text {...theme.muted}> {done}/{batch.calls.length}</Text>
         {failed > 0 && <Text {...theme.danger}> ({failed} failed)</Text>}
-        {elapsed >= SHOW_TIME_AFTER_MS && <Text {...theme.muted}>{SEPARATOR}{formatDuration(elapsed)}</Text>}
+        {animated && !motion && current ? <StaticTime key={current.id} call={current}/>
+          : elapsed >= SHOW_TIME_AFTER_MS && <Text {...theme.muted}>{SEPARATOR}{formatDuration(elapsed)}</Text>}
         {current && <Text>  {callName(current)}</Text>}
         {target && <Text {...theme.muted}>{SEPARATOR}{target}</Text>}
       </Text>
