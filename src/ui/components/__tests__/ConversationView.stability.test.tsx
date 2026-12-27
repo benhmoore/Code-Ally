@@ -52,12 +52,12 @@ describe('ConversationView terminal stability', () => {
       debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
     const frame = () => stdout.frames.at(-1) ?? '';
-    await vi.waitFor(() => expect(frame()).toContain('Example / Search · 2 calls'));
-    expect(frame()).toContain('Partial response');
-    expect(frame()).toContain('Made 1 Other call, made 2 Example calls');
+    await vi.waitFor(() => expect(frame()).toContain('1 warning'));
+    expect(frame()).toContain('made 4 Example calls, made 2 Other calls');
     expect(frame()).not.toContain('payload');
     instance.rerender(view(true));
     await vi.waitFor(() => expect(frame()).toContain('raw-detail'));
+    expect(frame()).toContain('Partial response');
     expect(frame()).not.toContain('2 calls');
   });
 
@@ -208,7 +208,7 @@ describe('ConversationView terminal stability', () => {
     expect(frame()).not.toMatch(/[━─]|4\/4/);
   });
 
-  test('keeps the same blank row before a running command when it finishes', async () => {
+  test('updates the failure count in place when a running command finishes', async () => {
     const stdout = new FakeStdout();
     stdout.rows = 32;
     const view = (status: 'executing' | 'error') => <ConversationView
@@ -222,10 +222,10 @@ describe('ConversationView terminal stability', () => {
       debug: true, exitOnCtrlC: false, patchConsole: false });
     mounted.push(instance);
     const frame = () => stdout.frames.at(-1) ?? '';
-    await vi.waitFor(() => expect(frame()).toMatch(/first failure\n[ ]*\n[^\n]*Bash/));
+    await vi.waitFor(() => expect(frame()).toMatch(/Bash.*1 failed/));
     instance.rerender(view('error'));
-    await vi.waitFor(() => expect(frame()).toContain('second failure'));
-    expect(frame()).toMatch(/first failure\n[ ]*\n[^\n]*Bash/);
+    await vi.waitFor(() => expect(frame()).toContain('2 failed'));
+    expect(frame()).not.toContain('second failure');
   });
 
   test('keeps completed work compact during the turn and opens details without exposing model messages', async () => {
@@ -282,7 +282,7 @@ describe('ConversationView terminal stability', () => {
     expect(messages[3]?.thinkingStartTime).toBe(8001);
   });
 
-  test.each(['pending', 'executing'] as const)('three %s parallel agents retain headers before and after the first completion', async status => {
+  test.each(['pending', 'executing'] as const)('three %s parallel agents share one row before and after the first completion', async status => {
     const stdout = new FakeStdout();
     stdout.rows = 30;
     const calls: ToolCallState[] = [true, false, true].map((read_only, index) => ({
@@ -311,8 +311,8 @@ describe('ConversationView terminal stability', () => {
     mounted.push(instance);
     await waitForInk();
     const initial = stdout.frames.at(-1) ?? '';
-    expect(initial.match(/Read-only agent/g)).toHaveLength(2);
-    expect(initial.match(/agent/gi)).toHaveLength(3);
+    expect(initial).toContain('3 tools');
+    expect(initial).not.toContain('Read-only agent');
     instance.rerender(
       view(
         calls.map((call, index) =>
@@ -322,8 +322,8 @@ describe('ConversationView terminal stability', () => {
     );
     await waitForInk();
     const settled = stdout.frames.at(-1) ?? '';
-    expect(settled.match(/Read-only agent/g)).toHaveLength(2);
-    expect(settled.match(/agent/gi)).toHaveLength(3);
+    expect(settled).toContain('2 tools');
+    expect(settled).not.toContain('Read-only agent');
   });
 
   test.each(['user', 'assistant'] as const)(

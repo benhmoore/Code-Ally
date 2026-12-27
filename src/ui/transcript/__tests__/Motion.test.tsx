@@ -5,11 +5,12 @@ import type { ToolCallTreeNode } from '@shared/index.js';
 import { renderToString } from '../../components/__tests__/helpers/keys.js';
 import { AgentState } from '../../components/AgentState.js';
 import { GLYPHS, MOTION } from '../../theme/glyphs.js';
+import { describeGroup } from '../groups.js';
 import { GroupView } from '../GroupView.js';
 
 it('moves the scan from the summary to the executing child when opened', () => {
   const call: ToolCallTreeNode = { id: 'a', toolName: 'grep', arguments: {}, status: 'executing', startTime: Date.now() };
-  const group = { id: 'a', calls: [call], targets: [], text: '' };
+  const group = describeGroup([call]);
   const draw = (open: boolean) => stripAnsi(renderToString(<GroupView group={group} open={open} width={60}/>));
   expect(MOTION.scan).toContain(draw(false)[0]);
   const expanded = draw(true);

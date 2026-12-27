@@ -58,7 +58,7 @@ describe('buildTimeline', () => {
   it('leaves waiting to the status line but keeps useful results and errors', () => {
     const agent = call('a', 1, { toolName: 'agent' });
     const wait = call('w', 2, { toolName: 'wait', arguments: { task_ids: ['agent-1'] } });
-    const rows = (more: Partial<ToolCallState>) => keys({ calls: [agent, { ...wait, ...more }] });
+    const rows = (more: Partial<ToolCallState>) => orderedKeys({ calls: [agent, { ...wait, ...more }] });
     for (const status of ['pending', 'validating', 'scheduled', 'executing'] as const)
       expect(rows({ status })).toEqual(['call-a']);
     expect(rows({ result: { success: true, error: '', display_content: '' } })).toEqual(['call-a']);
@@ -100,7 +100,7 @@ describe('buildTimeline', () => {
     expect(buildCallTree([shell, { ...wait, output: 'All tasks completed.\n\n' + output }]))
       .toMatchObject([{ id: 'b', output }]);
     for (const message of ['Timed out with 1 task still running.', 'Wait interrupted.']) {
-      expect(keys({ calls: [shell, { ...wait, output: message }] })).toEqual(['call-b', 'call-w']);
+      expect(orderedKeys({ calls: [shell, { ...wait, output: message }] })).toEqual(['call-b', 'call-w']);
     }
   });
 
@@ -152,7 +152,7 @@ describe('buildTimeline', () => {
     const rejection = { status: 'error', error: 'Unread lines', error_type: 'validation_error' } as const;
     const calls = [edit('a', 2, 'a.ts', rejection), edit('b', 3, 'b.ts', rejection), edit('nameless', 4, undefined, rejection), edit('a-again', 5, 'a.ts')];
     const messages = [user('Go', 1)];
-    expect(keys({ messages, calls })).toEqual(['message-1', 'call-b', 'call-a-again']);
+    expect(orderedKeys({ messages, calls })).toEqual(['message-1', 'call-b', 'call-a-again']);
     expect(keys({ messages, calls: calls.slice(0, 1) })).toEqual(['message-1', 'call-a']);
     // The agent may still correct it.
     expect(keys({ messages, calls: calls.slice(0, 1), turnRunning: true })).toEqual(['message-1']);
@@ -206,6 +206,24 @@ describe('buildTimeline', () => {
       }]);
     }
     expect(keys({ ...turn, expanded: true })).toEqual(['message-1', 'call-a', 'call-b', 'call-c', 'call-d']);
+  });
+
+  it('folds activity through arrivals and hidden reasoning until the next reply', () => {
+    const options = {
+      calls: [call('a', 1), call('b', 5, { toolName: 'format', arguments: { file_paths: ['a.ts', 'b.ts'] } }),
+        call('c', 6, { toolName: 'future-tool' }), call('d', 8)],
+      marks: placedMarks([markRecord({ kind: 'arrival', from: 'message', subject: 'Browser verification' }, 2)]),
+      messages: [thought(3, 4), reply('Done', 7)],
+    };
+    const entries = timeline(options);
+    expect(entries.map(entry => entry.type)).toEqual(['thought', 'group', 'message', 'call']);
+    expect(entries[1]).toMatchObject({ open: false, group: {
+      text: 'Ran 1 command, formatted 2 files, made 1 tool call, received 1 message',
+      items: [{ type: 'call' }, { type: 'mark' }, { type: 'call' }, { type: 'call' }],
+    } });
+    expect(searchText(entries[1]!)).toContain('Browser verification');
+    expect(timeline({ ...options, expanded: true }).map(entry => entry.type))
+      .toEqual(['thought', 'call', 'mark', 'call', 'call', 'message', 'call']);
   });
 
   it('gives a group the key and the place of its first call', () => {
@@ -337,7 +355,7 @@ describe('a resumed conversation', () => {
           <ConversationView messages={messages} activeToolCalls={activeToolCalls} marks={marks} transcriptViewKey={0} expandTools={expandTools}/>
         </TerminalContext.Provider>, { columns });
     };
-    expect(entriesOf(resumed, false).map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message', 'call', 'call', 'thought', 'message', 'message', 'call', 'mark']);
+    expect(entriesOf(resumed, false).map(entry => entry.type)).toEqual(['message', 'thought', 'group', 'message', 'thought', 'group', 'message', 'message', 'call', 'mark']);
     expect(drawn(resumed, 100, true)).toContain('begun');
     for (const expanded of [false, true]) {
       expect(entriesOf(resumed, expanded)).toEqual(entriesOf(live, expanded));

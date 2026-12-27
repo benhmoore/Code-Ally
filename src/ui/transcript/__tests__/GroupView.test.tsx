@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ToolCallTreeNode } from '@shared/index.js';
 import { stripAnsi } from '@utils/terminalText.js';
 import { renderToString } from '../../components/__tests__/helpers/keys.js';
+import { buildTimeline } from '../timeline.js';
 import { GroupView } from '../GroupView.js';
 import { describeGroup } from '../groups.js';
 
@@ -32,6 +33,20 @@ describe('GroupView', () => {
     }];
     expect(drawn(calls, 80)).toEqual(['✓ Ran 1 command (1 failed), read 1 file · application.ts']);
     expect(drawn(calls, 80, true).join('\n')).toContain('Command exited with code 2');
+  });
+
+  it('shows agent arrivals once each in order when the group opens', () => {
+    const [entry] = buildTimeline({
+      messages: [], calls: [read('a.ts'), read('b.ts', { startTime: 4 })],
+      marks: ['Browser verification', 'Review'].map((subject, i) => ({
+        id: subject, timestamp: i + 2, kind: 'arrival', from: 'message', subject,
+      })),
+    });
+    if (entry?.type !== 'group') throw new Error('Expected one activity group');
+    const draw = (open: boolean) => stripAnsi(renderToString(<GroupView group={entry.group} open={open} width={90}/>, { columns: 90 }));
+    expect(draw(false)).toBe('✓ Read 2 files, received 2 messages · a.ts, b.ts');
+    expect(draw(true)).toMatch(/Read · a.ts.*Message from Browser verification.*Message from Review.*Read · b.ts/s);
+    expect(draw(true).match(/Message from/g)).toHaveLength(2);
   });
 
   it('lists its calls once it is open, each to be opened by itself', () => {

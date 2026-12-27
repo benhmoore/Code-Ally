@@ -12,7 +12,7 @@ import type { AgentRun } from './AgentHeader.js';
 import { markText } from './marks.js';
 import { planImagePreviews, type ImagePreviews } from '../utils/imagePreviews.js';
 import { callSearchText } from './call.js';
-import { findCorrectedEdits, groupCalls, isInBar, isRoutine, type CallBatch, type CallGroup, type CallItem } from './groups.js';
+import { findCorrectedEdits, groupCalls, isInBar, isActivity, type MarkItem, type CallBatch, type CallGroup, type CallItem } from './groups.js';
 
 type Item =
   | CallItem
@@ -22,7 +22,7 @@ type Item =
   /** Time spent reasoning, as a message without text. */
   | { type: 'thought'; message: Message; timestamp: number }
   | { type: 'batch'; batch: CallBatch; timestamp: number }
-  | { type: 'mark'; mark: PlacedMark; more?: PlacedMark[]; timestamp: number }
+  | MarkItem
   | { type: 'notice'; notice: StatusMessage; timestamp: number };
 
 /** A run of calls in one row, with the calls below it while it is open. */
@@ -136,15 +136,7 @@ export function buildTimeline({
   const settled = items.filter(item => item.type !== 'call'
     || !(inBar.has(item.call.id) || (corrected.has(item.call.id) && !full && !item.call.expanded)));
   const thoughts = config?.show_thinking_in_chat ? settled : combineThoughts(settled);
-  const compact: Item[] = [];
-  for (const item of thoughts) {
-    const last = compact.at(-1);
-    if (item.type === 'mark' && item.mark.kind === 'arrival' && item.mark.from === 'message'
-      && last?.type === 'mark' && last.mark.kind === 'arrival' && last.mark.from === 'message') {
-      (last.more ??= []).push(item.mark);
-    } else compact.push(item);
-  }
-  const grouped = full ? thoughts : groupCalls(compact).map(item => item.type === 'group'
+  const grouped = full ? thoughts : groupCalls(thoughts).map(item => item.type === 'group'
     ? { ...item, open: openGroups?.has(item.group.id) === true || item.group.calls.some(call => call.expanded) } : item);
 
   const keys = new Map<string, number>();
@@ -200,7 +192,7 @@ function combineThoughts(items: readonly Item[]): Item[] {
   for (const item of items) {
     if (item.type !== 'thought') {
       result.push(item);
-      if (item.type !== 'call' || !isRoutine(item.call)) {
+      if (!isActivity(item)) {
         start = result.length;
         intervals = [];
       }
@@ -232,7 +224,7 @@ function keyOf(item: Item | GroupItem): string {
     case 'agent': return `agent-${item.run.id}`;
     case 'call': return `call-${item.call.id}`;
     // A second call joins the row of the first.
-    case 'group': return `call-${item.group.id}`;
+    case 'group': return keyOf(item.group.items[0]!);
     case 'message': return `message-${item.message.id ?? item.timestamp}`;
     case 'thought': return `thought-${item.timestamp}`;
     case 'batch': return item.batch.id;
@@ -255,11 +247,12 @@ export function searchText(entry: TimelineEntry, config?: Timeline['config']): s
   switch (entry.type) {
     case 'agent': return [entry.run.subject, entry.run.instruction].filter(Boolean).join('\n');
     case 'call': return callSearchText(entry.call, config);
-    case 'group': return [entry.group.text, ...entry.group.calls.map(call => callSearchText(call, config))].join('\n');
+    case 'group': return [entry.group.text, ...entry.group.items.map(item => item.type === 'call'
+      ? callSearchText(item.call, config) : markText(item.mark))].join('\n');
     case 'message': return entry.message.content;
     case 'thought': return config?.show_thinking_in_chat ? entry.message.thinking ?? '' : '';
     case 'notice': return entry.notice.message;
-    case 'mark': return [entry.mark, ...entry.more ?? []].map(mark => markText(mark)).join('\n');
+    case 'mark': return markText(entry.mark);
     case 'batch': return '';
   }
 }

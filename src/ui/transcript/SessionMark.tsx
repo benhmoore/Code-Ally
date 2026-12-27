@@ -12,7 +12,7 @@ import { markText } from './marks.js';
 
 const GUTTER = `${GLYPHS.child} `;
 
-export function SessionMark({ mark, more, width, expanded }: { mark: PlacedMark; more?: PlacedMark[]; width: number; expanded?: boolean }) {
+export function SessionMark({ mark, width, expanded }: { mark: PlacedMark; width: number; expanded?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const theme = useTheme();
   const marks = useCopyMarks();
@@ -21,12 +21,11 @@ export function SessionMark({ mark, more, width, expanded }: { mark: PlacedMark;
     case 'peer':
       return <Lines text={text} width={width} style={mark.record.status === 'failed' ? theme.danger : theme.muted}/>;
     case 'arrival':
-      if (expanded || open || more?.length || visibleLength(text) > 56 || visibleLength(text) + GUTTER.length > width) {
-        const label = more?.length ? `Received ${more.length + 1} messages` : mark.from === 'message' ? 'Received 1 message' : truncateAnsiToWidth(text, 56);
+      if (expanded || open || visibleLength(text) > 56 || visibleLength(text) + GUTTER.length > width) {
+        const label = mark.from === 'message' ? 'Received 1 message' : truncateAnsiToWidth(text, 56);
         return <Clickable flexDirection="column" width={width} onPress={expanded ? undefined : () => setOpen(value => !value)}>
           {!expanded && <Text {...theme.muted} wrap="truncate-end">{marks.decoration(GUTTER)}{label}</Text>}
-          {(expanded || open) && [mark, ...more ?? []].map(event =>
-            <Lines key={event.id} text={markText(event)} lead={GUTTER} width={width} style={theme.muted}/>)}
+          {(expanded || open) && <Lines text={text} lead={GUTTER} width={width} style={theme.muted}/>}
         </Clickable>;
       }
       return <Text {...theme.muted}>{marks.decoration(GUTTER)}{truncateAnsiToWidth(text, Math.max(1, width - GUTTER.length))}</Text>;

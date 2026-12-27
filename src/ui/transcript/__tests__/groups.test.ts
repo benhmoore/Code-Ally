@@ -38,23 +38,29 @@ describe('isRoutine', () => {
   });
 
   it.each<[string, ToolCallTreeNode]>([
-    ['an agent', call('a', 'agent')],
-    ['a failure', call('a', 'read', { status: 'error' })],
-    ['an error of a finished call', call('a', 'read', { error: 'failed' })],
     ['a hidden call', call('a', 'read', { visibleInChat: false })],
-    ['a transparent wrapper', call('a', 'read', { isTransparent: true })],
     ['output that is always shown', call('a', 'read', { alwaysShowFullOutput: true })],
     ['a direction from the user', call('a', 'read', { interjections: [{ message: 'Stop', timestamp: 1 }] })],
-    ['a change by a tool that is not an edit', call('a', 'read', {
-      diffPreview: { oldContent: 'a', newContent: 'b', filePath: 'file.ts', operationType: 'replace' } })],
-    ['a tool search that found nothing', call('a', 'tool-search', { output: 'No tools matched' })],
-    ['a warning from a server', call('a', 'x', { mcp: { label: 'Server / Tool', summary: 'done', warning: 'Partial' } })],
   ])('gives %s its own row', (_, node) => {
     expect(isRoutine(node)).toBe(false);
   });
 
-  it('depends on children that can be seen', () => {
-    expect(isRoutine(call('a', 'read', { children: [call('b', 'read')] }))).toBe(false);
+  it.each<[string, ToolCallTreeNode]>([
+    ['an agent', call('a', 'agent')],
+    ['a failure', call('a', 'read', { status: 'error' })],
+    ['an error of a finished call', call('a', 'read', { error: 'failed' })],
+    ['a transparent wrapper', call('a', 'read', { isTransparent: true })],
+    ['a change by a tool that is not an edit', call('a', 'read', {
+      diffPreview: { oldContent: 'a', newContent: 'b', filePath: 'file.ts', operationType: 'replace' } })],
+    ['a tool search that found nothing', call('a', 'tool-search', { output: 'No tools matched' })],
+    ['a warning from a server', call('a', 'x', { mcp: { label: 'Server / Tool', summary: 'done', warning: 'Partial' } })],
+  ])('groups %s', (_, node) => {
+    expect(isRoutine(node)).toBe(true);
+  });
+
+  it('keeps nested prompts visible while grouping ordinary children', () => {
+    expect(isRoutine(call('a', 'read', { children: [call('b', 'read')] }))).toBe(true);
+    expect(isRoutine(call('a', 'agent', { children: [call('b', 'read', { status: 'awaiting_user' })] }))).toBe(false);
     expect(isRoutine(call('a', 'read', { children: [call('b', 'read', { visibleInChat: false })] }))).toBe(true);
   });
 
@@ -131,7 +137,7 @@ describe('fitTargets', () => {
 });
 
 describe('groupCalls', () => {
-  it('joins routine calls until something else is said or fails', () => {
+  it('joins routine calls until something else is said', () => {
     const command = item(call('cmd-1', 'bash'));
     const failed = item(call('read-4', 'read', { status: 'error' }));
     const checked = (id: string, file_check: object) => item(call(id, 'apply-patch', { result: { success: true, error: '', file_check: file_check as never } }));
@@ -142,8 +148,8 @@ describe('groupCalls', () => {
       message(4), command, failed, checkSkipped, checkFailed, command, command,
     ])).toMatchObject([
       { type: 'group', group: { text: 'Ran 1 command, made 1 edit, read 1 file' } },
-      message(4), command, failed,
-      { type: 'group', group: { text: 'Ran 2 commands, made 2 edits' } },
+      message(4),
+      { type: 'group', group: { text: '(1 failed) · ran 3 commands, made 2 edits' } },
     ]);
   });
 
@@ -155,9 +161,7 @@ describe('groupCalls', () => {
       mcp('mcp-2', 'Studio / Begin Task'), mcp('mcp-3', 'Studio / Create Collection'), mcp('mcp-4', 'Tracker / Search'), warned,
       mcp('mcp-6', 'Studio / Search Catalog'), mcp('mcp-7', 'Studio / Search Catalog'), message(8), mcp('mcp-9', 'Studio / Finish Task'),
     ])).toMatchObject([
-      { type: 'group', group: { text: 'Loaded 10 tools, made 2 Studio calls, made 1 Tracker call' } },
-      warned,
-      { type: 'group', group: { text: 'Studio / Search Catalog · 2 calls' } },
+      { type: 'group', group: { text: '(1 warning) · loaded 10 tools, made 5 Studio calls, made 1 Tracker call' } },
       message(8),
       { type: 'call', call: { id: 'mcp-9' } },
     ]);
@@ -176,10 +180,10 @@ describe('failed commands', () => {
     expect(isInBar(failed)).toBe(true);
   });
 
-  it('keeps isolated failures, user commands, and validation errors visible', () => {
+  it('keeps isolated failures, and user commands visible but groups validation errors', () => {
     expect(groupCalls([item(failed), message(3), item(call('read-4', 'read'))])).toHaveLength(3);
     expect(isRoutine({ ...failed, userCommand: true })).toBe(false);
-    expect(isRoutine({ ...failed, error_type: 'validation_error' })).toBe(false);
+    expect(isRoutine({ ...failed, error_type: 'validation_error' })).toBe(true);
   });
 });
 
