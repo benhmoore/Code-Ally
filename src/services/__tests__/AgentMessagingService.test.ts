@@ -77,6 +77,21 @@ function fixture() {
 }
 
 describe('agent message ownership', () => {
+  it('keeps the delegation label for message completions and replies after the original task is removed', async () => {
+    const f = fixture();
+    const { taskId } = await f.launch();
+    await f.manager.getTask(taskId)!.promise;
+    f.manager.removeTask(taskId);
+    const receipt = await f.service.send(f.main.agent, 'child', 'follow up');
+    const task = f.manager.getTask(receipt.task_id!)!;
+    await task.promise;
+    expect(task.description).toBe('initial');
+    await f.service.send(f.child.agent, 'parent', 'done');
+    await f.main.queue.whenIdle();
+    expect(f.main.messages[0]!.context.agentMessage.arrival.subject).toBe('initial');
+    await f.service.cleanup();
+  });
+
   it('sends both directions through one channel without human provenance or reply loops', async () => {
     const f = fixture();
     const receipt = await f.service.send(f.main.agent, 'child', 'inspect this');

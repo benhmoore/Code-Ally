@@ -18,7 +18,7 @@ export interface AgentMessageDelivery {
   status: 'queued' | 'delivered' | 'cancelled' | 'failed';
   error?: string;
 }
-interface Route { agent: Agent; address: string; parent?: Agent; pooled: boolean; generation?: number; }
+interface Route { agent: Agent; address: string; parent?: Agent; pooled: boolean; generation?: number; label?: string; }
 
 /** One nonblocking channel; recipient session queues own turns and fleet tasks own pool leases. */
 export class AgentMessagingService {
@@ -36,14 +36,16 @@ export class AgentMessagingService {
     private readonly activityStream: ActivityStream,
   ) {}
 
-  register(agent: Agent, address: string, parent?: Agent, pooled = false): number | undefined {
+  register(agent: Agent, address: string, parent?: Agent, pooled = false, label?: string): number | undefined {
     if (this.closed) throw new Error('Agent messaging is closing');
     this.pruneRoutes();
     const metadata = pooled ? this.pool()?.getAgentMetadata(address) : undefined;
     const generation = metadata?.contextGeneration;
     const existing = this.routes.get(address);
     if (pooled) this.pool()?.retainConversation(address);
-    this.routes.set(address, { agent, address, parent: existing?.agent === agent && existing.generation === generation ? existing.parent : parent, pooled, generation });
+    const continuing = existing?.agent === agent && existing.generation === generation;
+    this.routes.set(address, { agent, address, parent: continuing ? existing.parent : parent, pooled, generation,
+      label: label ?? (continuing ? existing.label : undefined) });
     this.addresses.set(agent, address);
     return generation;
   }
@@ -55,8 +57,7 @@ export class AgentMessagingService {
 
   /** Whom a reader knows an agent as: by its work, since every agent has the same name. */
   private nameOf(agent: Agent): string {
-    const task = this.manager.listTasks().findLast(candidate => candidate.subAgent === agent);
-    return task ? agentArrival(task).subject : 'Ally';
+    return this.routes.get(this.addressOf(agent))?.label ?? 'Ally';
   }
 
   getDelivery(messageId: string): Readonly<AgentMessageDelivery> | undefined { return this.deliveries.get(messageId); }
@@ -102,7 +103,7 @@ export class AgentMessagingService {
       const lease = this.pool()?.reserveById(target.address);
       if (!lease || lease.agent !== target.agent) throw new Error('This persistent agent is no longer available.');
       const outcome = await runFleetDelegation({
-        manager: this.manager, activityStream: this.activityStream, agentType: 'message', taskPrompt: text,
+        manager: this.manager, activityStream: this.activityStream, agentType: 'message', taskPrompt: text, description: this.nameOf(target.agent),
         callId: source.messageId, subAgent: target.agent, pooledAgent: lease, agentId: target.address,
         parentAgent: sender, messaging: this, publishCompletion: false,
         run: () => target.agent.sendMessage(text, { agentMessage: source }), cleanup: () => lease.release(),
@@ -158,7 +159,7 @@ export class AgentMessagingService {
         let acknowledge!: (accepted: boolean) => void;
         const admitted = new Promise<boolean>(resolve => { acknowledge = resolve; });
         const outcome = await runFleetDelegation({ manager: this.manager, activityStream: this.activityStream,
-          agentType: 'message', taskPrompt: text, callId: source.messageId, subAgent: owner,
+          agentType: 'message', taskPrompt: text, description: this.nameOf(owner), callId: source.messageId, subAgent: owner,
           agentId: route.address, pooledAgent: lease, parentAgent: task.subAgent, messaging: this, publishCompletion: false,
           run: () => owner.sendMessage(text, { agentMessage: source, onMessageAdmitted: () => { task.consumed = true; acknowledge(true); } }),
           cleanup: () => lease.release(),

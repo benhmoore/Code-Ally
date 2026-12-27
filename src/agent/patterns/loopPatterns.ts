@@ -25,11 +25,8 @@ import { findRepeatedProse, truncateText } from './textAnalysis.js';
  */
 const CHAR_REPETITION_MAX_LENGTH = 5; // Maximum character pattern length to check
 
-/**
- * Characters commonly used in markdown formatting that should not trigger
- * repetition detection when used alone (e.g., horizontal rules: ---, ===, ***)
- */
-const MARKDOWN_FORMATTING_CHARS = new Set(['-', '=', '_', '*', '#', '~']);
+/** Markdown rules, typographic dashes, and Unicode box-drawing borders. */
+const FORMATTING_CHAR = /[=_*#~\p{Dash_Punctuation}\u2500-\u257f]/u;
 
 /**
  * CharacterRepetitionPattern - Detects character/token glitches
@@ -41,8 +38,7 @@ const MARKDOWN_FORMATTING_CHARS = new Set(['-', '=', '_', '*', '#', '~']);
  * - Pattern: Same 1-5 chars repeated 30+ times consecutively
  * - Example: "2." repeated 30 times = "2.2.2.2.2.2.2.2.2.2..."
  * - Regex: `(.{1,5})\1{29,}` matches pattern repeated 30+ times
- * - Excludes: Single markdown formatting characters (-, =, _, *, #, ~)
- *   which are legitimately used for horizontal rules, headers, etc.
+ * - Excludes: Homogeneous formatting runs in headings, rules and diagrams.
  *   Whitespace-only units are layout, not evidence of a content loop.
  */
 export class CharacterRepetitionPattern implements LoopPattern {
@@ -76,7 +72,7 @@ export class CharacterRepetitionPattern implements LoopPattern {
 
         // A homogeneous formatting run stays formatting even when the same
         // text is encountered again at a larger candidate unit length.
-        if (MARKDOWN_FORMATTING_CHARS.has(repeatedUnit[0]!)
+        if (FORMATTING_CHAR.test(repeatedUnit[0]!)
           && repeatedUnit === repeatedUnit[0]!.repeat(unitLength)) {
           continue;
         }

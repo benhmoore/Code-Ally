@@ -7,7 +7,7 @@ describe('CharacterRepetitionPattern', () => {
     expect(pattern.check(`functionCall(firstArgument,\n${unit.repeat(60)}secondArgument)`)).toBeNull();
   });
 
-  it.each([' '.repeat(60), '-'.repeat(60)])('continues checking after a formatting match', layout => {
+  it.each([' '.repeat(60), '-'.repeat(60), '─'.repeat(57)])('continues checking after a formatting match', layout => {
     const pattern = new CharacterRepetitionPattern();
     expect(pattern.check(`${layout}\n${'x'.repeat(40)}`)).toEqual(
       expect.objectContaining({ patternName: 'character_repetition', repetitionCount: 40 }),
@@ -21,7 +21,11 @@ describe('CharacterRepetitionPattern', () => {
     );
   });
 
-  it.each(['-', '=', '_', '*', '#', '~'])('ignores long homogeneous formatting runs of %s', character => {
+  it('allows a partially streamed diagram before the closing corner arrives', () => {
+    expect(new CharacterRepetitionPattern().check(`Sessions\n┌${'─'.repeat(57)}`)).toBeNull();
+  });
+
+  it.each(['-', '=', '_', '*', '#', '~', '─', '━', '═', '┄', '—', '–'])('ignores long homogeneous formatting runs of %s', character => {
     expect(new CharacterRepetitionPattern().check(character.repeat(240))).toBeNull();
   });
 });

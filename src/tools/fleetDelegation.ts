@@ -4,7 +4,7 @@
  * Launch returns after admission; only an explicit wait joins the child run.
  */
 
-import { agentTaskEnd, BackgroundAgentManager, BackgroundAgentStatus, type BackgroundAgentTask } from '../services/BackgroundAgentManager.js';
+import { agentArrival, agentTaskEnd, BackgroundAgentManager, BackgroundAgentStatus, type BackgroundAgentTask } from '../services/BackgroundAgentManager.js';
 import { agentProgress } from '../services/agentProgress.js';
 import { Agent } from '../agent/Agent.js';
 import { PooledAgent } from '../services/AgentPoolService.js';
@@ -57,7 +57,8 @@ export async function runFleetDelegation(p: FleetDelegationParams): Promise<Flee
     task.agentAddress = p.agentId ?? undefined;
     p.manager.addTask(task);
     admittedTask = task;
-    task.contextGeneration = p.messaging?.register(p.subAgent, p.agentId ?? task.id, p.parentAgent, !!p.pooledAgent);
+    task.contextGeneration = p.messaging?.register(p.subAgent, p.agentId ?? task.id, p.parentAgent, !!p.pooledAgent,
+      p.agentType === 'message' ? undefined : agentArrival(task).subject);
   } catch (error) {
     try { await p.cleanup(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Delegation admission and cleanup failed', { cause: cleanupError }); }
