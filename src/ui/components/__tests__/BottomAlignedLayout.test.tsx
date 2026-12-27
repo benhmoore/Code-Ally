@@ -120,6 +120,20 @@ describe('bottom interaction layout', () => {
     expect(closed.split('\n').findIndex(line => line.includes('MODEL'))).toBe(12);
   });
 
+  it('pins the prompt for the turn being read even with a newer prompt below', async () => {
+    const { stdout, stdin, instance } = mount(surface([
+      { id: 'a', role: 'user', content: 'Earlier\nquestion', timestamp: 1 },
+      { id: 'b', role: 'assistant', content: 'Long reply text. '.repeat(500), timestamp: 2 },
+      { id: 'c', role: 'user', content: 'Latest question', timestamp: 3 },
+    ]));
+    await settle();
+    stdin.write('\x1b[5~');
+    await settle();
+    const frame = strip(stdout.frames.findLast(value => strip(value).trim().length > 0) ?? '');
+    expect(frame.trimStart().split('\n')[0]).toContain('Earlier question');
+    instance.unmount();
+  });
+
   it('keeps a history anchor across new replies and resizes, then returns to the live draft', async () => {
     const messages: Message[] = Array.from({ length: 100 }, (_, i) =>
       ({ role: 'user', content: 'ENTRY-' + String(i).padStart(3, '0'), id: String(i), timestamp: i + 1 }));

@@ -286,20 +286,18 @@ export const ConversationView = React.memo(function ConversationView({
   }, [width, config, onToggleToolCall, toggleGroup, theme, expandTools]);
   const searchEntry = React.useCallback((entry: Entry) => searchText(entry, config), [config]);
   const { width: terminalWidth } = useTerminalDimensions();
-  const prompt = React.useMemo(() => entries.findLast(entry => entry.type === 'message' &&
-    entry.message.role === 'user' && isActualUserMessage(entry.message)), [entries]);
-  const summary = prompt?.type === 'message' ? prompt.message.content.replace(/\s+/g, ' ').trim() : '';
+  const isPrompt = (entry: Entry) => entry.type === 'message' && entry.message.role === 'user' && isActualUserMessage(entry.message);
 
   return (
     <Box flexDirection="column">
       {starting && <StartScreen width={width} config={config} connectionState={connectionState} notices={startupNotices}
         mcpServers={{ active: activeMcpCount, total: totalMcpCount }}/>}
       <TranscriptViewport key={transcriptViewKey} entries={entries} width={width} renderItem={renderEntry} searchableText={searchEntry}
-        stickyKey={summary ? prompt?.key : undefined} stickyHeader={
+        isPrompt={isPrompt} stickyHeader={entry => entry.type === 'message' && entry.message.content.trim() ? (
           <Box width={terminalWidth} marginLeft={-LAYOUT.ROOT_PADDING_X} paddingX={LAYOUT.ROOT_PADDING_X} height={1} {...theme.userFill}>
-            <Text bold wrap="truncate-end"><Text {...theme.accent}>{GLYPHS.selected} </Text>{summary}</Text>
+            <Text bold wrap="truncate-end"><Text {...theme.accent}>{GLYPHS.selected} </Text>{entry.message.content.replace(/\s+/g, ' ').trim()}</Text>
           </Box>
-        }>
+        ) : null}>
         <ActiveContent
           runningToolCalls={liveRows}
           spacingBefore={entries.length > 0}
