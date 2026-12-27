@@ -14,14 +14,14 @@ async function lines(inputs: PendingConversationInput[], { rows = 34, columns = 
 }
 
 it('lists what waits, one row each', async () => {
-  expect(await lines(queued(2))).toEqual([expect.stringMatching(/^2 queued messages\s+alt\+↑ edits the last$/), '↳ message 1', '↳ message 2']);
+  expect(await lines(queued(2))).toEqual([expect.stringMatching(/^2 queued messages\s+↑ select · alt\+↑ edits the last$/), '↳ message 1', '↳ message 2']);
   expect(await lines(queued(1))).toEqual([expect.stringMatching(/^1 queued message /), '↳ message 1']);
   expect(await lines([])).toEqual([]);
 });
 
 it('says that it is paused, and what sends it', async () => {
   const [header] = await lines(queued(2, 'paused'));
-  expect(header).toMatch(/^2 queued messages · paused\s+enter sends · alt\+↑ edits the last$/);
+  expect(header).toMatch(/^2 queued messages · paused\s+enter sends · ↑ select · alt\+↑ edits the last$/);
   // The keys are about what is written then.
   expect((await lines(queued(2, 'paused'), { promptEmpty: false }))[0]).toBe('2 queued messages · paused');
 });
@@ -41,4 +41,13 @@ it('counts what does not fit', async () => {
   expect(short).toHaveLength(4);
   expect(short.at(-1)).toBe('↓ 5 more');
   expect(await lines(queued(7), { rows: 12, columns: 40 })).toHaveLength(1);
+});
+
+it('scrolls the selected message into view and shows how to cancel it', async () => {
+  const press = mount(<><Owner scope="queued"/>
+    <QueuedMessages inputs={queued(7)} promptEmpty selectedId="5"/></>);
+  await press();
+  expect(press.frame()).toContain('ctrl+c cancel');
+  expect(press.frame()).toContain('> message 6');
+  expect(press.frame()).toContain('↑ 2 more · ↓ 1 more');
 });

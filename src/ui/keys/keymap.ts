@@ -12,6 +12,7 @@ export const SCOPES = [
   'search',
   'fleet',
   'completion',
+  'queued',
   'browsing',
   'composer',
   'transcript',
@@ -102,6 +103,13 @@ export const KEYMAP = {
     complete: { keys: ['tab'], label: 'complete' },
     dismiss: { keys: ['esc'], label: 'dismiss' },
   },
+  queued: {
+    up: { keys: ['up'], label: 'move' },
+    down: { keys: ['down'], label: 'move' },
+    edit: { keys: ['enter'], label: 'edit' },
+    cancel: { keys: ['ctrl+c'], label: 'cancel' },
+    leave: { keys: ['esc'], label: 'back' },
+  },
   /** The transcript is scrolled back. */
   browsing: {
     latest: { keys: ['esc'], label: 'latest', help: 'Return to the latest output with your draft intact. Sending a message also returns; typing does not.' },
@@ -111,8 +119,8 @@ export const KEYMAP = {
     backgroundAndSend: { keys: ['ctrl+enter'], label: 'background and send', help: 'Move running commands to the background and send the message.' },
     queue: { keys: ['alt+enter'], label: 'queue', help: 'Queue the message as a follow-up for when the turn ends.' },
     recall: { keys: ['alt+up'], label: 'recall queued', help: 'Take back the last queued message to edit or discard it.' },
-    up: { keys: ['up'], label: 'history', help: 'Browse earlier prompts; your draft stays the newest. Down from an empty prompt opens the list of agents.' },
-    down: { keys: ['down'], label: 'history', help: 'Browse earlier prompts; your draft stays the newest. Down from an empty prompt opens the list of agents.' },
+    up: { keys: ['up'], label: 'history', help: 'Browse earlier prompts. From an empty prompt, Up selects queued messages first. Down opens the list of agents.' },
+    down: { keys: ['down'], label: 'history', help: 'Browse earlier prompts. From an empty prompt, Up selects queued messages first. Down opens the list of agents.' },
     complete: { keys: ['tab'], label: 'complete', help: 'Complete a command, path or argument.' },
     mode: { keys: ['shift+tab'], label: 'mode', help: 'Change the permission mode.' },
     background: { keys: ['ctrl+b'], label: 'background', help: 'Move running commands to the background.' },
@@ -126,7 +134,7 @@ export const KEYMAP = {
     pageDown: { keys: ['pagedown'], label: 'scroll', help: 'Browse the conversation. An open dialog or completion menu uses these keys for its own contents.' },
   },
   app: {
-    interrupt: { keys: ['ctrl+c'], label: 'interrupt', help: 'Clear the draft, then stop the current turn or the agent in view, then exit on a second press. In a menu it goes back one step.' },
+    interrupt: { keys: ['ctrl+c'], label: 'interrupt', help: 'Cancel the selected queued message or clear the draft, then stop the current turn or the agent in view, then exit on a second press. In a menu it goes back one step.' },
     details: { keys: ['ctrl+o'], label: 'details', help: 'Show or hide tool output, grouped reads, loaded tools and file diffs.' },
   },
 } as const satisfies Record<Scope, Record<string, Binding>>;

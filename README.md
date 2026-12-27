@@ -78,16 +78,19 @@ Resize the window at any point, including while editing a draft or reviewing an 
 | `ctrl+enter` | Move running commands to the background and send the message. |
 | `alt+enter` | Queue the message as a follow-up for when the turn ends. |
 | `alt+↑` | Take back the last queued message to edit or discard it. |
-| `↑↓` | Browse earlier prompts; your draft stays the newest. Down from an empty prompt opens the list of agents. |
+| `↑↓` | Browse earlier prompts. From an empty prompt, Up selects queued messages first. Down opens the list of agents. |
 | `tab` | Complete a command, path or argument. |
 | `shift+tab` | Change the permission mode. |
 | `ctrl+b` | Move running commands to the background. |
 | `esc` | Stop the current turn. Queued messages stay and wait for you. In the conversation of an agent, go back to main and let it work. |
 | `esc esc` | Go back to an earlier message while Ally is idle, like `/rewind`. |
-| `ctrl+c` | Clear the draft, then stop the current turn or the agent in view, then exit on a second press. In a menu it goes back one step. |
+| `ctrl+c` | Cancel the selected queued message or clear the draft, then stop the current turn or the agent in view, then exit on a second press. In a menu it goes back one step. |
 
 `shift+enter` adds a line in a terminal that supports the kitty keyboard protocol, such as iTerm2,
 Ghostty, kitty or WezTerm. `ctrl+j`, or `\` before `enter`, adds one in any terminal.
+
+From an empty prompt, press `↑` to preview the newest queued message. Move with `↑↓`, press
+`ctrl+c` to cancel just that message, `enter` to take it back for editing, or `esc` to leave it queued.
 
 `esc` pauses the messages you queued. They stay above the prompt until you press `enter` on an empty
 prompt, or until your next message is answered. `alt+↑` takes the last one back.

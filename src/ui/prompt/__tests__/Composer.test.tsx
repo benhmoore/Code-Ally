@@ -394,3 +394,10 @@ it('does not send a pasted text of several lines', async () => {
   expect(ui.sent).toEqual([]);
   expect(ui.text()).toBe('a\nb\n|');
 });
+
+it('previews a queued message without inserting it into the draft', async () => {
+  const ui = compose({ queuedPreview: '[Image #3] first\nsecond', focused: false });
+  await ui.press();
+  expect(ui.frame()).toContain('[Image #3] first second');
+  expect(ui.text()).toBe('|');
+});

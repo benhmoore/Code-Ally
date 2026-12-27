@@ -12,33 +12,46 @@ import { useTheme } from '../theme/ThemeProvider.js';
 
 const GAP = 2;
 
-export function QueuedMessages({ inputs, promptEmpty }: {
+export function QueuedMessages({ inputs, promptEmpty, selectedId }: {
   inputs: readonly PendingConversationInput[];
   /** Taking one back needs room for it, and Enter is about what is written. */
   promptEmpty: boolean;
+  selectedId?: string;
 }) {
   const theme = useTheme();
   const rows = useTerminalRows();
   const width = useInnerWidth() - 2;
   if (!inputs.length) return null;
   const { status } = inputs[0]!;
-  const state = status === 'not_sent' ? `${plural(inputs.length, 'message')} not sent`
+  const index = inputs.findIndex(input => input.id === selectedId);
+  const state = index >= 0 ? `${index + 1}/${inputs.length}` : status === 'not_sent' ? `${plural(inputs.length, 'message')} not sent`
     : joined(plural(inputs.length, 'queued message'), status === 'paused' && 'paused');
   const size = rows >= 30 ? 4 : rows >= 16 ? 2 : 0;
-  const more = inputs.length - size;
+  const start = Math.max(0, index + 1 - size);
+  const more = inputs.length - start - size;
   return (
     <Box flexDirection="column" paddingX={1}>
       <Box columnGap={GAP}>
         <Box flexShrink={0}><Text {...(status ? theme.warning : theme.muted)}>{state}</Text></Box>
-        {promptEmpty && <AmbientHints width={width - visibleLength(state) - GAP} hints={[
+        {promptEmpty && <AmbientHints width={width - visibleLength(state) - GAP} hints={index >= 0 ? [
+          hint('queued', 'cancel'),
+          hint('queued', 'edit'),
+          hint('queued', ['up', 'down']),
+          hint('queued', 'leave'),
+        ] : [
           ...(status === 'paused' ? [hint('composer', 'send', 'sends')] : []),
+          hint('composer', 'up', 'select'),
           hint('composer', 'recall', 'edits the last'),
         ]}/>}
       </Box>
-      {inputs.slice(0, size).map(({ id, text }) => (
-        <Text key={id} {...theme.muted} wrap="truncate-end">{GLYPHS.child} {text.replace(/\s+/g, ' ')}</Text>
+      {inputs.slice(start, start + size).map(({ id, text }) => (
+        <Text key={id} {...(id === selectedId ? theme.accent : theme.muted)} wrap="truncate-end">
+          {id === selectedId ? GLYPHS.selected : GLYPHS.child} {text.replace(/\s+/g, ' ')}
+        </Text>
       ))}
-      {size > 0 && more > 0 && <Text {...theme.muted}>  ↓ {more} more</Text>}
+      {size > 0 && inputs.length > size && <Text {...theme.muted}>
+        {'  '}{joined(start > 0 && `↑ ${start} more`, more > 0 && `↓ ${more} more`)}
+      </Text>}
     </Box>
   );
 }

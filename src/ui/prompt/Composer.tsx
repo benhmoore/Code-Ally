@@ -47,6 +47,8 @@ export interface ComposerProps {
   finished?: boolean;
   /** The keys are elsewhere for now; text still ends up here. */
   focused?: boolean;
+  /** Preview only. Browsing the queue does not put a second copy in the draft. */
+  queuedPreview?: string;
   permissionMode?: PermissionMode;
   /** The draft was put here, by a rewind, and is not edited yet. */
   inserted?: boolean;
@@ -67,7 +69,7 @@ export function DraftComposer({ drafts, conversationId, onWrite, ...props }: Omi
 
 export function Composer({
   draft, onDraftChange, onSubmit, onEmptySubmit, onOpenFleet, history, completions, agent,
-  child = false, finished = false, focused = true, permissionMode = 'manual', inserted = false,
+  child = false, finished = false, focused = true, queuedPreview, permissionMode = 'manual', inserted = false,
 }: ComposerProps) {
   const theme = useTheme();
   const layout = useBottomLayout();
@@ -147,7 +149,7 @@ export function Composer({
           atoms={imageTokenSpans}
           showCursor={focused}
           multiline
-          placeholder="Type a message…"
+          placeholder={queuedPreview?.replace(/\s+/g, ' ') ?? 'Type a message…'}
           bordered={rows >= BORDER_ROWS}
           tone={tone}
           maxVisibleRows={Math.max(1, Math.floor(rows / 3))}

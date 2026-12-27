@@ -175,14 +175,15 @@ const AppContentComponent: React.FC<AppContentProps> = ({
   const interrupt = () => interruptTurn(foregroundAgent, isChildSelected && !dialogs.requests.length ? undefined : activityStream);
   const hasPrompts = useConversationSelector(primaryAgent.getSession(), selectHasPrompts);
   const isRunning = () => !completedChild && foregroundAgent.getSession().isRunning();
-  const rewindArmed = useConversationKeys({
+  const { rewindArmed, selected } = useConversationKeys({
     isRunning, interrupt,
     leave: isChildSelected ? returnToMain : undefined,
     rewind: hasPrompts ? () => openSurface({ kind: 'rewind' }) : undefined,
     background: fleet.handleBackgroundCommand,
-    recall: () => {
-      const last = prompt.isEmpty ? queue.getSnapshot().at(-1) : undefined;
-      const text = last && queue.remove(last.id)?.text;
+    pending: prompt.isEmpty && !fleet.fleetFocused && !dialogOpen ? pendingInput : [],
+    cancel: id => queue.remove(id),
+    recall: id => {
+      const text = queue.remove(id)?.text;
       if (!text) return;
       fleet.handleExitFleet();
       // Nobody is left to send it to here, and the main prompt can hold a draft.
@@ -303,7 +304,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           <IdleStatus source={conversationSource} child={isChildSelected} noModel={!displayedModel}
             outcome={selectedTask?.status === 'running' ? undefined : selectedTask?.status}/>
         )}
-        <QueuedMessages inputs={pendingInput} promptEmpty={prompt.isEmpty}/>
+        <QueuedMessages inputs={pendingInput} selectedId={selected?.id} promptEmpty={prompt.isEmpty}/>
         <DraftComposer
           key={state.activeAgentId}
           drafts={prompt.drafts}
@@ -318,7 +319,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           agent={foregroundAgent}
           child={isChildSelected}
           finished={completedChild}
-          focused={!fleet.fleetFocused}
+          queuedPreview={selected?.text}
+          focused={!fleet.fleetFocused && !selected}
           permissionMode={permission.effectiveMode}
         />
         {/* Reachable with ↓ from an empty prompt */}
