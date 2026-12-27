@@ -9,9 +9,27 @@
  */
 
 import type { ActivityStream } from './ActivityStream.js';
-import { ActivityEventType, type ModelUsageActivityData } from '../types/index.js';
+import { ActivityEventType, type ModelUsageActivityData, type PermissionReviewData } from '../types/index.js';
+
+export const REVIEW_SCOPE = 'permission-review';
+
+const EMPTY_REVIEWS = {
+  allowed: 0, asked: 0, failed: 0, canceled: 0, shadowAllow: 0, shadowAsk: 0,
+  durationMs: 0, requests: 0, priced: 0, costUsd: 0,
+};
+type Reviews = typeof EMPTY_REVIEWS;
+type UsageRecord = (Partial<ModelUsageActivityData> & { reviewer?: boolean }) | PermissionReviewData;
+
+/** Reviewer spend is already included in the normal request totals. */
+export function sumReviews(a?: Reviews, b?: Reviews): Reviews | undefined {
+  if (!a || !b) return a ?? b;
+  const sum = { ...a };
+  for (const key of Object.keys(sum) as (keyof Reviews)[]) sum[key] += b[key];
+  return sum;
+}
 
 export interface SessionUsageTotals {
+  reviews?: Reviews;
   /** Billed provider requests recorded. */
   requests: number;
   inputTokens: number;
@@ -36,8 +54,24 @@ const amount = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
 /** Add one billed request. Unreported fields count as zero. */
-function addUsage(totals: SessionUsageTotals, data: Partial<ModelUsageActivityData>): SessionUsageTotals {
+export function addUsage(totals: SessionUsageTotals, data: UsageRecord): SessionUsageTotals {
+  if ('outcome' in data) {
+    const reviews = { ...EMPTY_REVIEWS, ...totals.reviews };
+    reviews[data.outcome]++;
+    reviews.durationMs += amount(data.durationMs);
+    return { ...totals, reviews };
+  }
+  let reviews = totals.reviews;
+  if (data.reviewer) {
+    reviews = { ...EMPTY_REVIEWS, ...reviews };
+    reviews.requests++;
+    if (typeof data.costUsd === 'number' && Number.isFinite(data.costUsd) && data.costUsd >= 0) {
+      reviews.priced++;
+      reviews.costUsd += data.costUsd;
+    }
+  }
   return {
+    ...(reviews && { reviews }),
     requests: totals.requests + 1,
     inputTokens: totals.inputTokens + amount(data.inputTokens),
     outputTokens: totals.outputTokens + amount(data.outputTokens),
@@ -63,10 +97,17 @@ export function normalizeUsage(value: unknown): SessionUsageTotals | undefined {
     cacheSavingsUsd: signedAmount(raw.cacheSavingsUsd),
     cacheRefreshCostUsd: amount(raw.cacheRefreshCostUsd),
   };
+  if (raw.reviews && typeof raw.reviews === 'object') {
+    const reviews = { ...EMPTY_REVIEWS };
+    for (const key of Object.keys(reviews) as (keyof Reviews)[])
+      reviews[key] = amount((raw.reviews as Record<string, unknown>)[key]);
+    totals.reviews = reviews;
+  }
+  if (totals.reviews) return totals;
   return Object.values(totals).some(v => v > 0) ? totals : undefined;
 }
 
-function formatMoney(value: number): string {
+export function formatMoney(value: number): string {
   return value < 0.005 ? '<$0.01' : `$${value.toFixed(2)}`;
 }
 
@@ -106,7 +147,7 @@ export class SessionUsageLedger {
   /** Make `name` current. `adopt` claims spend recorded before the session existed. */
   select(name: string | null, adopt = false): void {
     if (name === this.current) return;
-    if (adopt && name && this.current === null && this.unassigned.requests > 0) {
+    if (adopt && name && this.current === null && (this.unassigned.requests > 0 || this.unassigned.reviews)) {
       this.bySession.set(name, this.unassigned);
       this.unassigned = ZERO_USAGE;
     }
@@ -114,7 +155,7 @@ export class SessionUsageLedger {
     this.notify();
   }
 
-  record(data: Partial<ModelUsageActivityData>): void {
+  record(data: UsageRecord): void {
     this.write(this.current, addUsage(this.read(this.current), data));
   }
 
@@ -143,8 +184,13 @@ export class SessionUsageLedger {
  * so a request is counted once whether its transport emitted on the root stream
  * or on a scoped (delegated agent) stream, which has separate listeners.
  */
-export function trackModelUsage(stream: ActivityStream, record: (data: ModelUsageActivityData) => void): () => void {
+export function trackModelUsage(stream: ActivityStream, record: (data: (ModelUsageActivityData & { reviewer?: boolean }) | PermissionReviewData, time: number) => void): () => void {
   return stream.observeTree(event => {
-    if (event.type === ActivityEventType.MODEL_USAGE) record(event.data as ModelUsageActivityData);
+    if (event.type === ActivityEventType.MODEL_USAGE) {
+      const data = event.data as ModelUsageActivityData;
+      record(event.parentId === REVIEW_SCOPE ? { ...data, reviewer: true } : data, event.timestamp);
+    } else if (event.type === ActivityEventType.PERMISSION_REVIEW) {
+      record(event.data as PermissionReviewData, event.timestamp);
+    }
   });
 }

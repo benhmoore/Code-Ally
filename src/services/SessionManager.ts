@@ -1113,7 +1113,7 @@ export class SessionManager implements IService {
       this.capturePendingContext();
       this.pendingAutoSave = null;
       const usage = this.usage.get(pending.sessionName);
-      if (usage.requests > 0) pending.updates.usage = usage;
+      if (usage.requests > 0 || usage.reviews) pending.updates.usage = usage;
       if (this.debounceTimer) {
         clearTimeout(this.debounceTimer);
         this.debounceTimer = null;

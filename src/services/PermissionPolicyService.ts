@@ -2,6 +2,9 @@
 import { createPermissionReviewRequest, reviewAction } from '../security/PermissionReviewRequest.js';
 import type { ModelClient } from '../llm/ModelClient.js';
 import { API_TIMEOUTS } from '../config/constants.js';
+import { REVIEW_SCOPE } from './SessionUsage.js';
+import { ActivityStream } from './ActivityStream.js';
+import { ActivityEventType, type PermissionReviewData } from '../types/index.js';
 import type { Config } from '../types/index.js';
 import type { PermissionMode } from '../security/PermissionMode.js';
 import { classifyAutoAction } from '../security/AutoActionPolicy.js';
@@ -24,6 +27,8 @@ export interface PermissionEvaluation {
   reviewShell?: boolean;
   /** Original human instructions, never tool output or an agent's justification. */
   task?: string;
+  taskIsCurrent?: () => boolean;
+  reviewContext?: () => import('../security/PermissionReviewContext.js').PermissionReviewContext;
   signal?: AbortSignal;
   reviewModel?: Pick<ModelClient, 'send' | 'modelName'> & Partial<Pick<ModelClient, 'capabilities'>>;
 }
@@ -66,6 +71,13 @@ function describeRead(plan: ReadCommandPlan): string {
 }
 
 export class PermissionPolicyService {
+  private readonly reviews: ActivityStream;
+  private sequence = 0;
+
+  constructor(stream = new ActivityStream()) {
+    this.reviews = stream.createScoped(REVIEW_SCOPE);
+  }
+
   private snapshot: PermissionSnapshot = {
     requestedMode: 'manual',
     effectiveMode: 'manual',
@@ -153,11 +165,12 @@ export class PermissionPolicyService {
     if (!input.task?.trim()) return finish('ask', 'The full authorization context is unavailable.');
     if (!input.reviewModel) return finish('ask', 'The primary model is unavailable.');
     const reviewedArguments = shellArguments ?? JSON.stringify(input.args);
+    const context = input.reviewContext?.();
     const messages = createPermissionReviewRequest(
       input.task,
       input.toolName,
       shell ? { ...input.args, working_dir: policy.review?.workingDirectory } : input.args,
-      input.reviewModel.capabilities
+      input.reviewModel.capabilities, context
     );
     if (!messages)
       return finish('ask', 'The action and task exceed the 64 KiB automatic review limit.', 'policy', 'unavailable');
@@ -167,16 +180,26 @@ export class PermissionPolicyService {
       deadline,
       ...(input.signal ? [input.signal] : []),
     ]);
+    const started = Date.now();
+    const model = input.reviewModel.modelName;
+    let outcome: PermissionReviewData['outcome'] = 'failed';
     this.activeReviews++;
     this.publish({ reviewing: true });
     try {
-      const answer = await reviewAction(input.reviewModel, messages, signal, this.reviewerEffort);
+      const answer = await reviewAction(input.reviewModel, messages, signal, this.reviews, this.reviewerEffort);
       if (stale()) return finish('ask', 'Automatic review was canceled.', 'policy', 'unavailable');
       if (deadline.aborted)
         return finish('ask', 'Automatic review timed out after ' + API_TIMEOUTS.PERMISSION_REVIEW_TIMEOUT / 1000 + ' seconds.', 'policy', 'unavailable');
       if ('failure' in answer) return finish('ask', answer.failure, 'policy', 'unavailable');
       if (answer.decision === 'allow') {
         const currentPolicy = await classifyAutoAction(input);
+        if (input.taskIsCurrent && !input.taskIsCurrent())
+          return finish('ask', 'The task changed during review. Check the action against the latest request.', 'policy', 'unavailable');
+        if (context?.facts.runningShells.length) {
+          const live = input.reviewContext?.().facts.runningShells;
+          if (context.facts.runningShells.some(shell => !live?.some(p => p.id === shell.id && p.pid === shell.pid)))
+            return finish('ask', 'A shell used as review context is no longer running.', 'policy', 'unavailable');
+        }
         if (
           stale() ||
           signal.aborted ||
@@ -186,21 +209,21 @@ export class PermissionPolicyService {
         )
           return finish('ask', 'The reviewed action or target changed before approval.', 'policy', 'unavailable');
       }
-      const reason =
-        answer.decision === 'allow'
-          ? 'The primary model approved this action.'
-          : shell
-            ? answer.effect === 'may_change_state'
-              ? 'The reviewer flagged possible changes to files or system state.'
-              : 'The reviewer could not confirm this command is authorized by the task.'
-            : 'The reviewer could not confirm this edit is authorized by the task. Proposed: ' + answer.summary;
+      outcome = shadow ? (answer.decision === 'allow' ? 'shadowAllow' : 'shadowAsk')
+        : answer.decision === 'allow' ? 'allowed' : 'asked';
+      const reason = answer.decision === 'allow' ? 'The primary model approved this action.' : answer.reason;
       return finish(
         shadow ? 'ask' : answer.decision,
-        shadow ? `Shadow recommendation: ${answer.decision}. ${reason}` : reason,
+        shadow ? (answer.decision === 'allow' ? 'Shadow review recommends allowing this operation.' : 'Shadow review requests confirmation. ' + reason) : reason,
         shadow ? 'shadow' : 'reviewer',
         shell ? { text: answer.summary, mayMakeChanges: answer.effect === 'may_change_state' } : undefined
       );
     } finally {
+      const timestamp = Date.now();
+      this.reviews.emit({
+        type: ActivityEventType.PERMISSION_REVIEW, id: 'review-' + ++this.sequence, timestamp,
+        data: { model, outcome: stale() ? 'canceled' : outcome, durationMs: Math.max(0, timestamp - started) },
+      });
       if (generation === this.generation) {
         this.activeReviews--;
         this.publish({ reviewing: this.activeReviews > 0 });

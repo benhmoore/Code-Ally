@@ -10,7 +10,7 @@ import type { ModelClient } from '../../llm/ModelClient.js';
 
 const allowed = {
   role: 'assistant' as const,
-  content: '{"decision":"allow","summary":"Run project tests.","effect":"may_change_state"}',
+  content: '{"decision":"allow","reason":"","summary":"Run project tests.","effect":"may_change_state"}',
 };
 function fixture(overrides = {}) {
   const service = new PermissionPolicyService();
@@ -107,8 +107,8 @@ describe('primary model permission review', () => {
 
   it('constrains the reviewer output and honors a valid request for consent', async () => {
     const { service, send, action } = fixture();
-    send.mockResolvedValueOnce({ ...allowed, content: '{"decision":"ask","summary":"Run tests","effect":"unclear"}' });
-    expect(await service.evaluate(action)).toMatchObject({ verdict: 'ask', source: 'reviewer' });
+    send.mockResolvedValueOnce({ ...allowed, content: '{"decision":"ask","reason":"Tests would upload private fixtures.","summary":"Run tests","effect":"unclear"}' });
+    expect(await service.evaluate(action)).toMatchObject({ verdict: 'ask', source: 'reviewer', reason: 'Tests would upload private fixtures.' });
     expect(send.mock.calls[0]?.[1]?.responseSchema).toEqual({
       name: 'permission_review',
       strict: true,
@@ -117,29 +117,30 @@ describe('primary model permission review', () => {
         properties: {
           summary: { type: 'string' },
           effect: { type: 'string', enum: ['read_only', 'may_change_state', 'unclear'] },
+          reason: { type: 'string' },
           decision: { type: 'string', enum: ['allow', 'ask'] },
         },
-        required: ['summary', 'effect', 'decision'],
+        required: ['summary', 'effect', 'reason', 'decision'],
         additionalProperties: false,
       },
     });
     expect(send.mock.calls[0]?.[1]?.temperature).toBe(0);
     // Models emit fields in schema order, and must describe before they decide.
     const schema = send.mock.calls[0]![1]!.responseSchema!.schema as { properties: object };
-    expect(Object.keys(schema.properties)).toEqual(['summary', 'effect', 'decision']);
+    expect(Object.keys(schema.properties)).toEqual(['summary', 'effect', 'reason', 'decision']);
   });
 
   it.each([
     { content: 'APPROVE' },
     { content: 'Do not proceed.\n```json\n' + allowed.content + '\n```' },
-    { content: '{"decision":"allow","summary":"Test","effect":"read_only","extra":"ignored"}' },
+    { content: '{"decision":"allow","reason":"","summary":"Test","effect":"read_only","extra":"ignored"}' },
     { content: '{"decision":"deny"}' },
     { content: '{"decision":"ask"}' },
-    { content: '{"decision":"allow","summary":"extra"}' },
+    { content: '{"decision":"allow","reason":"","summary":"extra"}' },
     { interrupted: true },
     { partial: true },
     { content: '{"decision":"allow"}' },
-    { content: '{"decision":"ask","decision":"allow","summary":"Test","effect":"read_only"}' },
+    { content: '{"decision":"ask","decision":"allow","reason":"","summary":"Test","effect":"read_only"}' },
     { finishReason: 'max_tokens' },
     { finishReason: 'length' },
     { error: true },
@@ -223,5 +224,51 @@ describe('primary model permission review', () => {
     expect(observed).toEqual({ reviewing: true, aborted: change !== 'arguments' });
     expect(service.getSnapshot().reviewing).toBe(false);
     expect(send).toHaveBeenCalledOnce();
+  });
+});
+
+it('requires a fresh decision if user directions or process ownership change', async () => {
+  const { service, action } = fixture();
+  expect(await service.evaluate({ ...action, taskIsCurrent: () => false })).toMatchObject({
+    verdict: 'ask', reason: expect.stringContaining('task changed'),
+  });
+  let live = true;
+  const reviewContext = () => {
+    const runningShells = live ? [{ id: 'shell-1', pid: 123 }] : [];
+    live = false;
+    return { facts: { delegated: false, recentlyEditedPaths: [], runningShells }, agentNotes: {} };
+  };
+  expect(await service.evaluate({ ...action, reviewContext })).toMatchObject({
+    verdict: 'ask', reason: expect.stringContaining('no longer running'),
+  });
+});
+
+it('tracks automatic outcomes separately from shadow recommendations, failures and ordinary requests', async () => {
+  const { ActivityStream } = await import('../ActivityStream.js');
+  const { ActivityEventType } = await import('../../types/index.js');
+  const { SessionUsageLedger, trackModelUsage, normalizeUsage } = await import('../SessionUsage.js');
+  const stream = new ActivityStream();
+  const ledger = new SessionUsageLedger();
+  const stop = trackModelUsage(stream, data => ledger.record(data));
+  const policy = new PermissionPolicyService(stream);
+  policy.configure(DEFAULT_CONFIG);
+  const { action, send } = fixture();
+  const billed = { id: 'usage', type: ActivityEventType.MODEL_USAGE, timestamp: Date.now(),
+    data: { provider: 'test', model: 'primary', inputTokens: 10, outputTokens: 5, costUsd: 0.25 } } as const;
+  stream.emit({ ...billed });
+  send.mockImplementationOnce(async (_, options) => {
+    options.activityStream!.emit({ ...billed });
+    return allowed;
+  });
+  await policy.evaluate(action);
+  send.mockResolvedValueOnce({ ...allowed, content: 'invalid' });
+  await policy.evaluate(action);
+  policy.configure({ ...DEFAULT_CONFIG, reviewer_shadow: true });
+  expect(await policy.evaluate(action)).toMatchObject({ verdict: 'ask', source: 'shadow' });
+  await policy.evaluate({ ...action, args: { command: 'cat package.json' } });
+  stop();
+  expect(normalizeUsage(ledger.getSnapshot())).toMatchObject({
+    requests: 2, costUsd: 0.5,
+    reviews: { allowed: 1, asked: 0, failed: 1, shadowAllow: 1, shadowAsk: 0, requests: 1, priced: 1, costUsd: 0.25 },
   });
 });

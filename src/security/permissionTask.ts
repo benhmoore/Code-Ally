@@ -4,11 +4,11 @@ import type { SemanticCheckpointState } from '../agent/compaction/types.js';
 import { isActualUserMessage } from '../utils/messagePersistence.js';
 
 /** Exact human authority only. An oversize archive requires human review. */
-export function permissionTask(
+export function permissionAuthority(
   transcript: readonly Message[],
   checkpoint?: SemanticCheckpointState,
   limit = MAX_PERMISSION_REVIEW_BYTES,
-): string | undefined {
+): { humanTask: string; latestDirection?: string } | undefined {
   const parts: string[] = [];
   const seen = new Set<string>();
   let length = 0;
@@ -28,5 +28,5 @@ export function permissionTask(
     if (!isActualUserMessage(message)) continue;
     if (!append(message.metadata?.submittedContent ?? message.content, message.id ? [message.id] : [])) return undefined;
   }
-  return parts.length ? parts.join('\n') : undefined;
+  return parts.length ? { humanTask: parts.join('\n'), latestDirection: parts.length > 1 ? parts.at(-1) : undefined } : undefined;
 }

@@ -241,7 +241,7 @@ async function buildTools(context: WithModels): Promise<WithTools> {
 
 function buildPermissions(context: WithTools): WithPermissions {
   const { registry, activityStream, config, options, runPolicy } = context;
-  const policy = new PermissionPolicyService();
+  const policy = new PermissionPolicyService(activityStream);
   registry.registerInstance('permission_policy', policy);
   policy.configure(config);
   runPolicy.setTerminalAutoAllow(config.permission_mode === 'allow-all');

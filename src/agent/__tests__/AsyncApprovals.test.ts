@@ -14,7 +14,7 @@ import { ActivityStream } from '../../services/ActivityStream.js';
 import { DEFAULT_CONFIG } from '../../config/defaults.js';
 import { ActivityEventType as E, type Message, type ToolCall } from '../../types/index.js';
 import { reconstructToolCallsFromMessages } from '../../services/conversationTools.js';
-import { permissionTask } from '../../security/permissionTask.js';
+import { permissionAuthority } from '../../security/permissionTask.js';
 
 const write = (id: string, file = id): ToolCall => ({
   id,
@@ -144,7 +144,7 @@ it('continues with reads, sleeps on idle, and resumes the frozen request exactly
   const history = f.requests.at(-1)!;
   expect(history.filter(m => m.tool_call_id === 'a')).toHaveLength(1);
   expect(history.some(m => m.role === 'tool' && m.tool_call_id === 'a' && m.content.includes('evidence-a'))).toBe(true);
-  expect(permissionTask(history)).toBe('Work on separate files.');
+  expect(permissionAuthority(history)?.humanTask).toBe('Work on separate files.');
   expect(reconstructToolCallsFromMessages(history, { get: () => null }).find(t => t.id === 'a')?.status).toBe(
     'success'
   );

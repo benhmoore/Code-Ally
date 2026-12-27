@@ -30,6 +30,8 @@ export interface PermissionContext {
   requiresConfirmation: boolean;
   workspaceRoot: string;
   task?: string;
+  taskIsCurrent?: () => boolean;
+  reviewContext?: PermissionEvaluation['reviewContext'];
   signal?: AbortSignal;
   reviewModel?: PermissionEvaluation['reviewModel'];
 }
@@ -250,6 +252,8 @@ export class TrustManager {
         args,
         workspaceRoot: context?.workspaceRoot ?? process.cwd(),
         task: context?.task,
+        reviewContext: context?.reviewContext,
+        taskIsCurrent: context?.taskIsCurrent,
         signal: context?.signal,
         reviewShell,
         reviewModel: context?.reviewModel,

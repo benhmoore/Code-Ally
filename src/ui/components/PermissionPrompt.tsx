@@ -178,7 +178,8 @@ export function PermissionPrompt({
   };
   const showMode = admission.current.mode !== requestedPermissionMode && fits(wrapAnsiText(MODE_NOTE, width).length);
   const reason = showControls(request.decisionReason ?? '');
-  const reasonRows = [2, 1].find(rows => reason && wrapAnsiText(reason, width).length >= rows && fits(rows)) ?? 0;
+  const reasonHeight = reason ? wrapAnsiText(reason, width).length : 0;
+  const reasonRows = reasonHeight <= 3 && fits(reasonHeight) ? reasonHeight : 0;
   const phaseNote = request.phase && PHASE_NOTES[request.phase];
   const showPhase = phaseNote !== undefined && fits(1);
   const effectWidth = Math.min(EFFECT_COLUMNS, width);
@@ -232,6 +233,7 @@ export function PermissionPrompt({
         leave: choices.hasBack ? 'back' : 'deny',
       })}
     >
+      {reason && !reasonRows && <Text {...theme.warning}>{reason}</Text>}
       {command !== undefined && <Command command={command} width={width}/>}
       {settings && <Box paddingLeft={command !== undefined ? 2 : 0}><Text {...theme.muted}>{settings}</Text></Box>}
       {details && <TextLines text={details} width={width} preserveWhitespace/>}

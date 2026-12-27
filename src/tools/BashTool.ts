@@ -232,6 +232,10 @@ export class BashTool extends BaseTool {
                 + 'Check project dependencies first (e.g. python3 -c "import PIL" for Pillow). '
                 + `Up to ${MAX_COMMAND_BYTES} bytes.`,
             },
+            description: {
+              type: 'string',
+              description: 'Briefly explain why this command serves the task when its purpose is not obvious. Omit sensitive details.',
+            },
             timeout: {
               type: 'integer',
               description: `Foreground wait in seconds (default ${defaultTimeoutSeconds}, max ${TIMEOUT_LIMITS.MAX / 1000}, -1 disables). On expiry the same command continues supervised in the background.`,

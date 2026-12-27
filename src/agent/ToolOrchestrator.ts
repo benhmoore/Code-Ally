@@ -1,3 +1,4 @@
+import { ReviewActivity } from '../security/PermissionReviewContext.js';
 import { hasAutoReadCommand } from '../security/ReadCommandPlan.js';
 import { ApprovalQueue, ApprovalWithdrawn, CANCEL_APPROVAL, type ApprovalGate } from './ApprovalQueue.js';
 /**
@@ -183,13 +184,10 @@ export class ToolOrchestrator {
     logger.debug('[TOOL_ORCHESTRATOR] Created without invocation context');
   }
 
-  /**
-   * Update the parent call ID for nested tool calls
-   * Used to attach persistent-agent follow-ups to their current invocation
-   *
-   * @param parentCallId - New parent call ID
-   */
-  setParentCallId(parentCallId: string | undefined): void {
+  private reviewActivity = new ReviewActivity();
+
+  beginInvocation(parentCallId: string | undefined, assignment?: string): void {
+    this.reviewActivity = new ReviewActivity(assignment);
     this.parentCallId = parentCallId;
     logger.debug('[TOOL_ORCHESTRATOR] Updated parentCallId to:', this.parentCallId);
   }
@@ -1036,13 +1034,25 @@ export class ToolOrchestrator {
 
       let recheckPolicy: (() => void) | undefined;
       const approvalDirectory = process.cwd();
+      const activity = this.reviewActivity;
       // Check permissions if PermissionManager is available
       if (this.permissionManager && tool) {
         // TrustManager emits PERMISSION_REQUEST only when it actually needs a
         // human. Automatic policy decisions must not emit prompt-like events.
-        const rootAgent = ServiceRegistry.getInstance().get('agent');
+        const registry = ServiceRegistry.getInstance();
+        const rootAgent = registry.get('agent');
+        const authority = rootAgent?.getPermissionTask?.();
         await this.permissionManager.checkPermission(toolName, args, tool, {
-          task: rootAgent?.getPermissionTask?.(),
+          task: authority?.humanTask,
+          taskIsCurrent: () => activity === this.reviewActivity && rootAgent?.getPermissionTask?.()?.humanTask === authority?.humanTask,
+          reviewContext: () => activity.snapshot({
+            latestDirection: authority?.latestDirection,
+            delegated: !!this.config.isDelegatedAgent,
+            owner: this.agent.getInstanceId?.(),
+            processes: registry.get('bash_process_manager')?.listProcesses() ?? [],
+            objective: registry.get('todo_manager')?.getInProgressTodo()?.task ?? registry.get('run_supervisor')?.active?.objective,
+            rationale: typeof args.description === 'string' ? args.description : undefined,
+          }),
           agentId: this.agent.getInstanceId?.(),
           delegated: this.config.isDelegatedAgent,
           change: change?.files,
@@ -1148,6 +1158,8 @@ export class ToolOrchestrator {
       // Record progress after successful tool execution
       // This is the correct semantic: "The agent just made progress by completing a tool call"
       if (result.success) {
+        if (change && (toolName === 'write' || toolName === 'apply-patch'))
+          activity.edited(change.files.map(file => file.path));
         this.agent.resetToolCallActivity();
         logger.debug('[TOOL_ORCHESTRATOR]', 'Tool', toolName, 'completed - activity timer reset');
       }

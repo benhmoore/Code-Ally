@@ -1,3 +1,4 @@
+import { ActivityStream } from '../../services/ActivityStream.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { AnthropicClient } from '../AnthropicClient.js';
@@ -204,9 +205,9 @@ describe('AnthropicClient request shape', () => {
     const { client, queue, stream } = setup();
     const { createPermissionReviewRequest, reviewAction } = await import('../../security/PermissionReviewRequest.js');
     for (const command of ['npm test', 'npm run lint']) {
-      queue.push(reply([{ type: 'text', text: '{"decision":"ask","summary":"Run checks","effect":"unclear"}' }]));
+      queue.push(reply([{ type: 'text', text: '{"decision":"ask","reason":"The checks may publish results.","summary":"Run checks","effect":"unclear"}' }]));
       const request = createPermissionReviewRequest('Check project', 'bash', { command }, client.capabilities)!;
-      expect(await reviewAction(client, request, signal())).toMatchObject({ decision: 'ask' });
+      expect(await reviewAction(client, request, signal(), new ActivityStream())).toMatchObject({ decision: 'ask' });
       const payload = stream.mock.calls.at(-1)![0];
       expect(markers(payload.messages)).toEqual(['0.0:text']);
       const [task, action] = payload.messages[0].content;

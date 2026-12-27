@@ -48,7 +48,7 @@ describe('TrustManager', () => {
         { role: 'user', content: JSON.stringify({ humanTask: 'Remove the generated directory.', tool: 'bash',
           operation: { command: 'rm -rf ./generated', working_dir: process.cwd() } }) },
       ]);
-      f.reply.resolve({ role: 'assistant', content: '{"decision":"allow","summary":"Delete generated files.","effect":"may_change_state"}' });
+      f.reply.resolve({ role: 'assistant', content: '{"decision":"allow","reason":"","summary":"Delete generated files.","effect":"may_change_state"}' });
       await expect(pending).resolves.toBe(true);
       expect(f.prompt).not.toHaveBeenCalled();
       expect(f.onDecision).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reviewerModel: 'chat', verdict: 'allow' }));
@@ -60,9 +60,10 @@ describe('TrustManager', () => {
       const denied = expect(f.check()).rejects.toBeInstanceOf(PermissionDeniedError);
       await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce());
       expect(f.prompt).not.toHaveBeenCalled();
-      f.reply.resolve({ role: 'assistant', content: '{"decision":"ask","summary":"Delete generated files.","effect":"may_change_state"}' });
+      f.reply.resolve({ role: 'assistant', content: '{"decision":"ask","reason":"Existing files could be lost.","summary":"Delete generated files.","effect":"may_change_state"}' });
       await denied;
       expect(f.prompt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        decisionReason: 'Existing files could be lost.',
         explanation: { text: 'Delete generated files.', mayMakeChanges: true },
       }));
       expect(f.send).toHaveBeenCalledOnce();

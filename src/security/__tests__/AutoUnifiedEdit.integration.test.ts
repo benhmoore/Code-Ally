@@ -37,7 +37,7 @@ const reviewModel: NonNullable<PermissionEvaluation['reviewModel']> = {
   async send(messages) {
     reviewed.push(JSON.parse(String(messages[1]?.content)));
     if (mutateDuringReview) await writeFile(file, 'external author\n');
-    return { role: 'assistant', content: '{"decision":"allow","summary":"Update the file.","effect":"may_change_state"}' };
+    return { role: 'assistant', content: '{"decision":"allow","reason":"","summary":"Update the file.","effect":"may_change_state"}' };
   },
 };
 const input = () => ({

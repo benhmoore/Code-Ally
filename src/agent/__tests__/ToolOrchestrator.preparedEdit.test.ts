@@ -94,6 +94,26 @@ describe('prepared editor through real orchestration and permission', () => {
   });
   const previews = () => events.filter(event => event.type === ActivityEventType.DIFF_PREVIEW);
 
+  it('shares only successful edit paths within the current invocation', async () => {
+    const seen: string[][] = [];
+    trust.setPermissionPolicy({
+      getSnapshot: () => ({ requestedMode: 'auto', effectiveMode: 'auto' }),
+      evaluate: async ({ toolName, reviewContext }: import('../../services/PermissionPolicyService.js').PermissionEvaluation) => {
+        seen.push(reviewContext!().facts.recentlyEditedPaths);
+        return { toolName, verdict: 'allow', source: 'reviewer', reason: 'Fixture', timestamp: Date.now() };
+      },
+    } as any);
+    for (const i of [0, 1, 2]) {
+      if (i !== 1) orchestrator.beginInvocation(undefined);
+      const path = i ? join(directory, i + '.txt') : file;
+      await writeFile(path, original);
+      reads.trackRead(path, 1, 3, 'scoped-owner');
+      const [result] = await orchestrator.executeToolCalls([{ ...call(path), id: 'edit-' + i }]);
+      expect(result?.success).toBe(true);
+    }
+    expect(seen).toEqual([[], [file], []]);
+  });
+
   it('withdraws a prepared edit and releases it before any late approval can apply it', async () => {
     approve = async () => 'ask';
     const release = vi.spyOn(tool, 'releasePreparedInvocation');

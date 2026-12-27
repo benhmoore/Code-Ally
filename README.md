@@ -695,10 +695,16 @@ are validated by operation family, including common aliases and flag ordering.
 In interactive Auto and Allow-all, the primary model reviews eligible shell
 commands before any prompt appears. It receives the original human directions
 and the complete operation, including the working directory, in an isolated
-request without conversation history or tools. Approval runs the exact command
-immediately. Both outcomes include a short summary and likely effect in the
-same reply. Prompts also show the exact command for inspection. Only the user
-can approve an open prompt.
+request without tools. Ally highlights the latest direction and can include
+recent paths edited successfully by this agent and its running background
+shell IDs and PIDs from this turn. A task description, current to-do or
+command rationale can explain relevance. Only human directions authorize
+work. The reviewer receives no transcript or raw tool output. Optional
+context is dropped before it could crowd out the human directions or action.
+
+Approval runs the exact command immediately. When the reviewer asks for
+consent, the prompt shows its specific concern and the proposed operation.
+Only the user can approve an open prompt.
 Privileged and other high-impact commands still require explicit approval.
 Run policies and execution restrictions still apply.
 

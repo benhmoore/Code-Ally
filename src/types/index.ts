@@ -392,6 +392,7 @@ export enum ActivityEventType {
    * delegates, compaction, background services). Emitted by transports.
    */
   MODEL_USAGE = 'model_usage',
+  PERMISSION_REVIEW = 'permission_review',
   SYSTEM_PROMPT_DISPLAY = 'system_prompt_display',
   AGENT_START = 'agent_start',
   AGENT_END = 'agent_end',
@@ -457,6 +458,12 @@ export interface ToolCallEndActivityData {
   shouldCollapse?: boolean;
 }
 
+export interface PermissionReviewData {
+  model: string;
+  outcome: 'allowed' | 'asked' | 'failed' | 'canceled' | 'shadowAllow' | 'shadowAsk';
+  durationMs: number;
+}
+
 /** Usage of one billed provider request; token counts include cached prompt tokens. */
 export interface ModelUsageActivityData {
   provider: string;
@@ -488,6 +495,7 @@ export type ActivityEventData<T extends ActivityEventType> =
   T extends ActivityEventType.MODEL_REQUEST_START ? Record<string, never> :
   T extends ActivityEventType.MODEL_REQUEST_END ? Record<string, never> :
   T extends ActivityEventType.MODEL_STREAM_RESET ? { reason: string; attempt: number } :
+  T extends ActivityEventType.PERMISSION_REVIEW ? PermissionReviewData :
   T extends ActivityEventType.MODEL_USAGE ? ModelUsageActivityData :
   T extends ActivityEventType.THOUGHT_CHUNK ? { chunk?: string; thinking?: boolean } :
   T extends ActivityEventType.THOUGHT_COMPLETE ? { thinking: string } :

@@ -50,7 +50,7 @@ it('uses real policy and tool metadata, preserves raw reviews, and records autho
       done: true,
       message: {
         role: 'assistant',
-        content: '{"decision":"ask","summary":"Check the target.","effect":"unclear"}',
+        content: '{"decision":"ask","reason":"The target is unclear.","summary":"Check the target.","effect":"unclear"}',
       },
     });
   });

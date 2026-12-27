@@ -7,7 +7,7 @@ import { MCPTool } from '../../mcp/MCPTool.js';
 import type { MCPServerManager } from '../../mcp/MCPServerManager.js';
 import { ToolCapability } from '../../tools/ToolCapability.js';
 import { ActivityEventType, type Message, type Config } from '../../types/index.js';
-import { permissionTask } from '../../security/permissionTask.js';
+import { permissionAuthority } from '../../security/permissionTask.js';
 import { prepareMessageImages } from '../../llm/messageImages.js';
 import { VisionInspector } from '../VisionInspector.js';
 
@@ -90,7 +90,7 @@ it('analyzes a new MCP image once and sends only the observations back to the co
     expect(notices.some(n => n.includes('observer'))).toBe(true);
     const history = requests.at(-1)!;
     expect(history.some(m => m.metadata?.backgroundTaskResult && m.content.includes('monitor faces away'))).toBe(true);
-    expect(permissionTask(history)).not.toContain('monitor faces away');
+    expect(permissionAuthority(history)?.humanTask).not.toContain('monitor faces away');
     expect(JSON.stringify(history)).not.toContain(image);
     expect(agent.getMessages().some(m => m.images?.includes(image))).toBe(true);
     expect(JSON.stringify(prepareMessageImages(agent.getMessages()))).not.toContain(image);
