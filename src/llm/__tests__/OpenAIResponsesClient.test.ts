@@ -205,6 +205,28 @@ describe('OpenAIResponsesClient stateless replay', () => {
     expect(result.providerState.items).toEqual([compaction, after]);
   });
 
+  it('replays a resumed checkpoint without reporting it again until a new one arrives', () => {
+    const transport = client() as any;
+    const old = { type: 'compaction', encrypted_content: 'old' };
+    const next = { ...old, encrypted_content: 'next' };
+    const reply = { type: 'message', role: 'assistant', content: 'answer' };
+    let baseItems = [old];
+    for (const __streamed of [false, true]) {
+      const request = { role: 'user', content: 'continue' };
+      const result = transport.toResult({ output: [reply], __streamed }, {
+        baseItems, persistentInput: [request], coveredMessageIds: [],
+      });
+      expect(result.nativeCompaction).toBe(false);
+      expect(result.providerState.items).toEqual([...baseItems, request, reply]);
+      baseItems = structuredClone(result.providerState.items);
+    }
+    const result = transport.toResult({ output: [reply, next, reply], __streamed: true }, {
+      baseItems, persistentInput: [], coveredMessageIds: [],
+    });
+    expect(result.nativeCompaction).toBe(true);
+    expect(result.providerState.items).toEqual([next, reply]);
+  });
+
   it('omits temperature for reasoning models and omits reasoning controls for conventional models', () => {
     const reasoning = client('gpt-5.4') as any;
     const conventional = client('gpt-4.1') as any;

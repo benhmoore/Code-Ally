@@ -492,10 +492,11 @@ export class OpenAIResponsesClient extends ModelClient {
       .map((part: any) => part.text ?? '')
       .filter(Boolean)
       .join('\n');
-    // Persist the canonical replay stream without per-request ephemeral input.
-    let items = [...prepared.baseItems, ...prepared.persistentInput, ...output];
-    const lastCompaction = items.map((item: any) => item?.type).lastIndexOf('compaction');
-    if (lastCompaction >= 0) items = items.slice(lastCompaction);
+    // A replayed checkpoint is history, not a new provider event.
+    const lastCompaction = output.map((item: any) => item?.type).lastIndexOf('compaction');
+    const items = lastCompaction >= 0
+      ? output.slice(lastCompaction)
+      : [...prepared.baseItems, ...prepared.persistentInput, ...output];
 
     const content = response.output_text ?? '';
     const incompleteReason = response.incomplete_details?.reason;
