@@ -24,6 +24,13 @@ describe('Anthropic error classification', () => {
     }
   });
 
+  it('distinguishes hard billing limits from temporary throttling', () => {
+    expect(classifyHttpError({ status: 429, error: { code: 'insufficient_quota' } })).toBe('non_retryable');
+    expect(classifyHttpError({ status: 429, code: 'api_key_spend_limit_exceeded' })).toBe('non_retryable');
+    expect(classifyHttpError({ status: 429, code: 'rate_limit_exceeded' })).toBe('rate_limit');
+    expect(classifyHttpError({ status: 429, message: 'Too many requests' })).toBe('rate_limit');
+  });
+
   it('does not retry a low credit balance', () => {
     const error = Object.assign(new Error('400 Your credit balance is too low to access the API'), { status: 400 });
     expect(classifyHttpError(error)).toBe('non_retryable');

@@ -566,6 +566,15 @@ describe('AnthropicClient activity', () => {
     expect(events.some(e => e.type === ActivityEventType.MODEL_STREAM_RESET)).toBe(true);
   });
 
+  it('stops on a billing refusal inside an Anthropic stream', async () => {
+    const ctx = setup();
+    ctx.queue.push(Object.assign(new Error('Account error'), { type: 'billing_error' }));
+    await expect(ctx.client.send([{ role: 'user', content: 'x' }], base)).rejects.toMatchObject({
+      name: 'ModelRequestError', message: expect.stringContaining('billing and payment details'),
+    });
+    expect(ctx.stream).toHaveBeenCalledOnce();
+  });
+
   it('reports an abort as an interruption and explains a credit-balance error without retrying', async () => {
     const controller = new AbortController();
     const aborted = setup();

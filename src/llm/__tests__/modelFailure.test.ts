@@ -24,7 +24,6 @@ describe('explainModelFailure', () => {
   it.each([
     [429, '{"error":"provider limit"}', 'HTTP 429: provider limit. Wait until the limit resets, or choose another model with /model.'],
     [401, '{"error":{"message":"Bad key."}}', 'HTTP 401: Bad key. Check the API key with /connections.'],
-    [400, 'Your credit balance is too low', 'HTTP 400: Your credit balance is too low. Add credits to the account, then send the message again.'],
     [404, '', 'HTTP 404. Choose a model that the server has with /model.'],
     [500, 'model "a" not found', 'HTTP 500: model "a" not found. Choose a model that the server has with /model.'],
     [502, '<html>\n<title>Bad gateway</title>', `HTTP 502. ${AGAIN}`],
@@ -34,6 +33,33 @@ describe('explainModelFailure', () => {
     expect(explainModelFailure(new RetryDeadlineExceededError(1000, new RetryBudgetExceededError(error)), SERVER)).toBe(`${SERVER} answered with ${text}`);
     // The official SDKs name the status differently.
     expect(explainModelFailure(Object.assign(new Error(`${status} ${body}`), { status }), SERVER)).toBe(`${SERVER} answered with ${text}`);
+  });
+
+  it('explains a streamed key limit without showing the account link', () => {
+    const error = new Error('Your API key has reached its configured spend limit. Update your limit at https://example.org/key_private?target_org_id=private');
+    const text = explainModelFailure(error, 'https://api.openai.com');
+    expect(text).toContain('API key reached its spending limit');
+    expect(text).toContain('/connections');
+    expect(text + brokenReply(error)).not.toMatch(/private|https|could not use/);
+  });
+
+  it.each([
+    ['api_key_spend_limit_exceeded', 'API key'],
+    ['project_spend_limit_exceeded', 'project'],
+    ['organization_spend_limit_exceeded', 'organization'],
+    ['organization_usage_limit_exceeded', 'quota'],
+    ['credit_balance_exhausted', 'credits'],
+  ])('uses the specific OpenAI code %s before the broader quota type', (code, detail) => {
+    const error = createHttpResponseError(429, JSON.stringify({ error: { code, type: 'insufficient_quota' } }));
+    expect(error.retryable).toBe(false);
+    expect(explainModelFailure(new Error('wrapped', { cause: error }), 'https://api.openai.com')).toContain(detail);
+  });
+
+  it('handles Anthropic billing errors in a stream and over HTTP', () => {
+    for (const error of [{ status: 402 }, { error: { error: { type: 'billing_error' } } }]) {
+      expect(explainModelFailure(error, 'https://api.anthropic.com')).toMatch(/Anthropic.*billing/);
+    }
+    expect(explainModelFailure(new Error('Your credit balance is too low'), 'https://api.anthropic.com')).toMatch(/Anthropic.*Add credits/);
   });
 
   it('keeps keys and a cause that contains itself out of it', () => {

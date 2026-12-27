@@ -1,4 +1,5 @@
 /** What the user reads when a request to a model fails, whichever client made it. */
+import { billingIssue, billingMessage } from './billingFailure.js';
 import { causesOf, connectionProblem, formatError, NO_ANSWER } from '../utils/errorUtils.js';
 import { redactSensitiveText } from '../utils/redaction.js';
 import { extractHttpErrorDetail, isStreamTimeoutError, RetryDeadlineExceededError } from './httpTransport.js';
@@ -22,7 +23,6 @@ const statusOf = ({ httpStatus, status, statusCode }: Failure): number | undefin
   [httpStatus, status, statusCode].find(value => typeof value === 'number');
 
 function adviceFor(status: number, detail: string): string {
-  if (/credit balance/i.test(detail)) return 'Add credits to the account, then send the message again.';
   if (status === 401 || status === 403) return 'Check the API key with /connections.';
   if (status === 429) return 'Wait until the limit resets, or choose another model with /model.';
   if (status === 404 || /model .*(?:not found|does not exist)/i.test(detail)) return 'Choose a model that the server has with /model.';
@@ -40,6 +40,8 @@ function detailOf({ message = '' }: Failure, status: number): string {
 }
 
 function describe(error: unknown, endpoint: string): string {
+  const issue = billingIssue(error);
+  if (issue) return billingMessage(issue, endpoint);
   const chain = causesOf(error) as Failure[];
   // What gave up after several attempts has the last of them inside.
   const answered = chain.findLast(statusOf);
@@ -74,5 +76,7 @@ export class ModelRequestError extends Error {
 }
 
 /** Why a reply that had begun did not get to its end. */
-export const brokenReply = (error: unknown): string =>
-  redactSensitiveText(isStreamTimeoutError(error) ? NO_ANSWER : connectionProblem(error));
+export function brokenReply(error: unknown): string {
+  const issue = billingIssue(error);
+  return issue ? billingMessage(issue) : redactSensitiveText(isStreamTimeoutError(error) ? NO_ANSWER : connectionProblem(error));
+}

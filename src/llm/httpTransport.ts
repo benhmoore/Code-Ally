@@ -7,6 +7,7 @@
  * clients share one battle-tested implementation instead of diverging copies.
  */
 
+import { billingIssue } from './billingFailure.js';
 import { API_TIMEOUTS, RETRY_CONFIG } from '../config/constants.js';
 
 export class ConnectionUnavailable extends Error {}
@@ -43,7 +44,7 @@ export class HttpResponseError extends Error {
     this.name = 'HttpResponseError';
     this.httpStatus = httpStatus;
     this.responseBody = responseBody;
-    this.retryable = isRetryableHttpResponse(httpStatus, responseBody);
+    this.retryable = !billingIssue(this) && isRetryableHttpResponse(httpStatus, responseBody);
     this.retryAfterMs = parseRetryAfter(retryAfter);
   }
 }
@@ -124,7 +125,7 @@ export function createHttpResponseError(
 export function classifyHttpError(error: any): ErrorClass {
   if (error?.name === 'AbortError') return 'non_retryable';
 
-  if (error?.retryable === false) return 'non_retryable';
+  if (error?.retryable === false || billingIssue(error)) return 'non_retryable';
 
   const status = error?.httpStatus ?? error?.status ?? error?.statusCode;
   if (status === 429) return 'rate_limit';

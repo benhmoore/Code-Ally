@@ -40,6 +40,24 @@ describe('OpenAI Responses authentication', () => {
     expect(body).not.toHaveProperty('temperature');
   });
 
+  it.each(['http', 'stream', 'failed'])('stops at a spending limit reported by %s', async mode => {
+    const error = {
+      code: 'api_key_spend_limit_exceeded', type: 'insufficient_quota',
+      message: 'Your API key has reached its configured spend limit. See https://example.org/key_private',
+    };
+    http.mockResolvedValueOnce(mode === 'http' ? Response.json({ error }, { status: 429 })
+      : mode === 'stream' ? new Response(`event: error\ndata: ${JSON.stringify({ type: 'error', error })}\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      }) : Response.json({ object: 'response', status: 'failed', error, output: [] }));
+    const client = new OpenAIResponsesClient({
+      endpoint: config.endpoint, modelName: config.model, contextSize: 32768, maxTokens: 4096,
+    });
+    await expect(client.send([{ role: 'user', content: 'Hi' }], {
+      stream: mode === 'stream', signal: new AbortController().signal,
+    })).rejects.toMatchObject({ name: 'ModelRequestError', message: expect.stringMatching(/^This API key reached its spending limit.*connections\.$/) });
+    expect(http).toHaveBeenCalledOnce();
+  });
+
   it('explains missing and rejected credentials without echoing secrets', async () => {
     vi.stubEnv('OPENAI_API_KEY', undefined);
     expect((await validateProvider(config)).error).toContain('OPENAI_API_KEY');

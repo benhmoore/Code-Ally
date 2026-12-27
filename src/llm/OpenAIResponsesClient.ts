@@ -146,6 +146,10 @@ export class OpenAIResponsesClient extends ModelClient {
           const response = options.stream
             ? await this.streamResponse(payload, options)
             : await this.client.responses.create(payload as any, { signal: options.signal });
+          // A terminal response.failed can arrive over an otherwise successful stream.
+          if (response.status === 'failed') {
+            throw Object.assign(new Error(response.error?.message || 'The model request failed.'), { error: response.error });
+          }
           const result = this.toResult(response as any, prepared);
           emitOpenAIUsage(options.activityStream ?? this.activityStream, requestId, options.parentId,
             this.providerId, this.modelName, result.usage);
