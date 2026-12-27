@@ -128,9 +128,13 @@ Returns results inline once they finish (or partial state on timeout).`;
         ? `Wait interrupted: ${describeInterruptionCause(cause)}.`
         : 'Wait interrupted.'
       : null;
+    // The agent rows already show their outcomes. Preserve other tasks' output
+    // and anything that prevented a normal handoff.
+    const agentsDone = !interruption && results.length > 0
+      && results.every(task => task.kind === 'agent' && task.status === 'done');
     return this.formatSuccessResponse({
       content: this.renderResults(results, interruption, false),
-      display_content: this.renderResults(results, interruption, true),
+      display_content: agentsDone ? '' : this.renderResults(results, interruption, true),
       waited_count: results.length,
       all_settled: results.every((t) => t.status !== 'running'),
       ...(cause ? { interrupted_by: cause.kind } : {}),

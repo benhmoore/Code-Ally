@@ -66,6 +66,12 @@ export function buildCallTree(calls: readonly ToolCallState[]): ToolCallTreeNode
   // A transparent wrapper stands for what it calls.
   const visible = (level: readonly ToolCallTreeNode[]): ToolCallTreeNode[] => level.flatMap(call => {
     if (call.visibleInChat === false) return [];
+    // The status line covers an active wait. A completed wait may still
+    // carry shell output, an interruption, a timeout or a failure.
+    if (call.toolName === 'wait' && !call.expanded && !call.userCommand && !call.interjections?.length) {
+      if (['pending', 'validating', 'scheduled', 'executing'].includes(call.status)) return [];
+      if (call.status === 'success' && (call.result?.display_content ?? call.output) === '') return [];
+    }
     const children = visible(call.children ?? []);
     return call.isTransparent && children.length ? children : [{ ...call, children }];
   });

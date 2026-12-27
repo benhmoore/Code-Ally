@@ -24,6 +24,16 @@ describe('WaitTool', () => {
     await ServiceRegistry.getInstance().shutdown();
   });
 
+  it('leaves successful agent reports to the agent rows and the model', async () => {
+    ServiceRegistry.getInstance().registerInstance('background_task_registry', {
+      join: async () => [{ id: 'agent-1', label: 'Reviewer', kind: 'agent', status: 'done',
+        startTime: 100, endTime: 200, result: 'Detailed report' }],
+    } as any);
+    const result = await new WaitTool(new ActivityStream()).execute({ all: true });
+    expect(result.content).toContain('Detailed report');
+    expect(result.display_content).toBe('');
+  });
+
   it('keeps the agent report in model context and preserves unrelated shell output', async () => {
     const task = { status: 'done', startTime: 100, endTime: 200 };
     ServiceRegistry.getInstance().registerInstance('background_task_registry', {

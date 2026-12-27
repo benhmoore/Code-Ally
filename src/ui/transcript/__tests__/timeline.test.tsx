@@ -38,6 +38,19 @@ const timeline = ({ calls = [], messages = [], ...more }: Partial<Omit<Timeline,
 const keys = (options: Parameters<typeof timeline>[0]) => timeline(options).map(entry => entry.key);
 
 describe('buildTimeline', () => {
+  it('leaves waiting to the status line but keeps useful results and errors', () => {
+    const agent = call('a', 1, { toolName: 'agent' });
+    const wait = call('w', 2, { toolName: 'wait', arguments: { task_ids: ['agent-1'] } });
+    const rows = (more: Partial<ToolCallState>) => keys({ calls: [agent, { ...wait, ...more }] });
+    for (const status of ['pending', 'validating', 'scheduled', 'executing'] as const)
+      expect(rows({ status })).toEqual(['call-a']);
+    expect(rows({ result: { success: true, error: '', display_content: '' } })).toEqual(['call-a']);
+    expect(rows({ output: '' })).toEqual(['call-a']);
+    expect(rows({ output: 'Tests passed' })).toEqual(['call-a', 'call-w']);
+    expect(rows({ status: 'error', error: 'Task missing' })).toEqual(['call-a', 'call-w']);
+    expect(rows({ status: 'executing', expanded: true })).toEqual(['call-a', 'call-w']);
+  });
+
   it('puts messages, calls and notices in the order they began', () => {
     expect(keys({
       messages: [user('Go', 1), reply('Done', 6)],
