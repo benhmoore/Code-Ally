@@ -21,7 +21,7 @@ export const ConversationPane = React.memo(function ConversationPane({ source, .
   const width = useContentWidth();
   return <Box width={width}>
     <ErrorBoundary label="ConversationView" resetKey={props.transcriptViewKey}>
-      <ConversationView {...props} {...view}/>
+      <ConversationView key={props.transcriptViewKey} {...props} {...view}/>
     </ErrorBoundary>
   </Box>;
 });

@@ -248,7 +248,7 @@ const MAX_CELLS_PER_CALL = 3;
 
 /** Whether an unfinished call has details to show that the progress row cannot. */
 const needsOwnRow = (call: ToolCallTreeNode): boolean =>
-  !!(call.diffPreview || call.interjections?.length || call.children?.length || call.alwaysShowFullOutput);
+  !!(call.interjections?.length || call.children?.length || call.alwaysShowFullOutput);
 
 /** Whether the progress row stands for a call. One that went wrong is told on its own as well. */
 export const isInBar = (call: ToolCallTreeNode, recoveredFailures?: ReadonlySet<string>): boolean =>

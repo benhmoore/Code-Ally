@@ -23,11 +23,9 @@ import { Row } from './Row.js';
 
 const INDENT = 2;
 const GUTTER = `${GLYPHS.child} `;
-/** Changed lines of each region shown while an edit is being applied. */
-const DIFF_PREVIEW_LINES = 10;
 const DETAILS_HINT = hintText(hint('app', 'details'));
-/** Rows of a `!` command's output that show without being asked for. */
-const USER_COMMAND_ROWS = 12;
+/** Limit inline excerpts by screen rows, including wrapped lines. */
+const PREVIEW_ROWS = 12;
 
 export interface CallViewProps {
   call: ToolCallTreeNode;
@@ -35,6 +33,8 @@ export interface CallViewProps {
   config?: Partial<Config>;
   /** Below the row of another call. */
   nested?: boolean;
+  /** A call opened within a group. Full details are still available with Ctrl+O. */
+  preview?: boolean;
   onToggle?: (id: string) => void;
 }
 
@@ -57,9 +57,9 @@ function Details(props: CallViewProps) {
   const contentWidth = useContentWidth();
   const open = isOpen(call, config);
   const agent = isAgentDelegationTool(call.toolName);
-  const output = open ? callOutput(call) : '';
-  // What the user ran themselves was run to be read.
-  const read = !open && call.userCommand === true && call.expanded !== false;
+  // Commands the user ran have a preview even before they open the row.
+  const preview = open ? props.preview && !config?.show_full_tool_output : call.userCommand && call.expanded !== false;
+  const output = open || preview ? callOutput(call) : '';
   const line = (text: string, style: Style = theme.muted) => <Lines text={text} width={width} gutter={GUTTER} style={style}/>;
 
   const review = permissionDecisionText(call.permissionDecision);
@@ -68,8 +68,6 @@ function Details(props: CallViewProps) {
   const check = checkFinding(call.result?.file_check);
   const prompt = open && agent ? stripAnsi(String(call.arguments?.task_prompt ?? call.arguments?.task ?? '')).trim() : '';
   const parameters = config?.show_tool_parameters_in_chat && !call.hideToolName ? callParameters(call) : '';
-  // The dialog shows what it asks about, and an answered call has nothing new to show until it runs.
-  const applying = !outcomeOf(call).finished && call.status !== 'awaiting_user' && call.status !== 'scheduled';
 
   return <>
     {call.mcp?.warning && line(stripAnsi(call.mcp.warning), theme.warning)}
@@ -79,31 +77,28 @@ function Details(props: CallViewProps) {
     {/* A skipped check may need the user's config fixed. Failed checks are the model's to fix. */}
     {check?.skipped ? line(`File check skipped: ${stripAnsi(check.skipped)}`, theme.warning)
       : open && check?.errors && line(`${GLYPHS.failed} File check failed: ${stripAnsi(check.errors[0]!.message)}`, theme.danger)}
-    {call.diffPreview && config?.diff_display_enabled !== false && (open || applying) && (
+    {call.diffPreview && config?.diff_display_enabled !== false && open && (
       <Box>
         <Box flexShrink={0}><Text>{marks.decoration(' '.repeat(GUTTER.length))}</Text></Box>
-        <DiffDisplay {...diffSettings(config)} {...call.diffPreview} maxLinesPerHunk={open ? 0 : DIFF_PREVIEW_LINES} wrapLines={open}
+        <DiffDisplay {...diffSettings(config)} {...call.diffPreview} maxLinesPerHunk={preview ? PREVIEW_ROWS : 0} firstHunkOnly={preview} wrapLines={!preview}
           reservedColumns={Math.max(0, contentWidth - width + GUTTER.length)} hyperlinks={terminalHyperlinksEnabled(config)}/>
       </Box>
     )}
-    {output && line(output)}
-    {read && <UserCommandOutput call={call} width={width}/>}
-    <FailureView call={call} open={open} shown={read ? callOutput(call) : output} width={width}/>
+    {output && (preview ? <OutputPreview output={output} width={width}/> : line(output))}
+    <FailureView call={call} open={open} shown={output} width={width}/>
     <Below {...props} open={open}/>
     {open && agent && !!call.toolUseCount && line(plural(call.toolUseCount, 'tool use'))}
   </>;
 }
 
 /** The beginning of the output, and how much more there is. */
-function UserCommandOutput({ call, width }: { call: ToolCallTreeNode; width: number }) {
+function OutputPreview({ output, width }: { output: string; width: number }) {
   const theme = useTheme();
   const marks = useCopyMarks();
-  const output = callOutput(call);
-  if (!output) return null;
   const rows = layoutLines(output, { width, gutter: GUTTER }, marks);
-  const hidden = rows.length - USER_COMMAND_ROWS;
+  const hidden = rows.length - PREVIEW_ROWS;
   return <>
-    <Text {...theme.muted}>{rows.slice(0, USER_COMMAND_ROWS).join('\n')}</Text>
+    <Text {...theme.muted}>{rows.slice(0, PREVIEW_ROWS).join('\n')}</Text>
     {hidden > 0 && <Text {...theme.muted} wrap="truncate-end">
       {marks.rule(joined(`${' '.repeat(GUTTER.length)}↓ ${hidden} more`, hintText(hint('app', 'details', 'shows all'))))}
     </Text>}

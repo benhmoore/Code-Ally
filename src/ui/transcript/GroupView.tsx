@@ -33,7 +33,7 @@ export function GroupView({ group, open, width, config, onToggle, onToggleCall }
       </Clickable>
       {open && (
         <Box flexDirection="column" paddingLeft={2}>
-          {calls.map(call => <CallView key={call.id} call={call} width={Math.max(1, width - 2)} config={config} nested onToggle={onToggleCall}/>)}
+          {calls.map(call => <CallView key={call.id} call={call} width={Math.max(1, width - 2)} config={config} nested preview onToggle={onToggleCall}/>)}
         </Box>
       )}
     </Box>

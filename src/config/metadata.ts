@@ -190,7 +190,7 @@ export const CONFIG_DESCRIPTIONS: Readonly<Record<keyof Config, string>> = {
   enable_session_title_generation: 'Name each session after what it is about',
 
   // Diffs
-  diff_display_enabled: 'Show changes to files in the conversation. A request to approve one always shows it.',
+  diff_display_enabled: 'Show file changes in tool details. Approval requests always show the changes.',
   diff_display_layout: 'Old and new below each other or side by side. Auto uses two columns where there is room.',
   diff_display_context_lines: 'How much to show around each change',
   diff_display_theme: 'The colors of the code in a diff. Minimal has none.',

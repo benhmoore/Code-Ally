@@ -65,6 +65,7 @@ Resize the window at any point, including while editing a draft or reviewing an 
 
 | Mouse | Action |
 | --- | --- |
+| Click | Open a tool group, then click a row to preview its output. Click again to close it. Use `ctrl+o` for full details. |
 | Wheel | Browse the conversation, also while a dialog is open. The prompt stays in place. |
 | Drag | Select conversation text and copy it when you let go. Hold the pointer at the top edge or below the conversation to keep scrolling. |
 | Double-click / triple-click | Select and copy a word or path, or a whole line even if it wraps. |

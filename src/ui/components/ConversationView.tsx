@@ -188,16 +188,30 @@ export const ConversationView = React.memo(function ConversationView({
   totalMcpCount = 0,
   startupNotices,
   run,
-  onToggleToolCall,
+  onToggleToolCall: toggleLiveCall,
 }: ConversationViewProps) {
   const width = useContentWidth();
   const theme = useTheme();
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
   const starting = !run && messages.length === 0;
 
-  const calls = React.useMemo(() => buildCallTree(
-    expandTools ? activeToolCalls.map(call => ({ ...call, expanded: true })) : activeToolCalls,
-  ), [activeToolCalls, expandTools]);
+  // Finished agents have a frozen transcript. Keep their clicks in this view
+  // without changing the snapshot or requiring a live conversation store.
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  const toggleLocalCall = React.useCallback((id: string) => {
+    setToggled(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const onToggleToolCall = toggleLiveCall ?? toggleLocalCall;
+  const calls = React.useMemo(() => buildCallTree(activeToolCalls.map(call => {
+    if (expandTools) return { ...call, expanded: true };
+    if (!toggleLiveCall && toggled.has(call.id)) return { ...call, expanded: !call.expanded };
+    return call;
+  })), [activeToolCalls, expandTools, toggleLiveCall, toggled]);
   const batch = React.useMemo(() => config?.show_full_tool_output ? undefined : findActiveBatch(messages, calls),
     [messages, calls, config?.show_full_tool_output]);
   const placed = React.useMemo(() => buildTimeline({

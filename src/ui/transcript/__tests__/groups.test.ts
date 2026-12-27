@@ -218,6 +218,10 @@ describe('a running batch', () => {
   it('gives calls with something to show a row beside it', () => {
     expect(calls.map(node => isInBar(node))).toEqual([true, true, true]);
     expect(isInBar({ ...calls[0]!, status: 'error' })).toBe(false);
+    const edit = { ...calls[1]!, toolName: 'apply-patch',
+      diffPreview: { filePath: 'a.ts', operationType: 'apply-patch', oldContent: 'a', newContent: 'b' } };
+    expect(findActiveBatch(asking(['a-1', 'b-2']), [calls[0]!, edit])).toBeDefined();
+    expect(isInBar(edit)).toBe(true);
   });
 
   it('fills the bar with finished calls, then running ones', () => {

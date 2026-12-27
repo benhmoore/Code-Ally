@@ -45,6 +45,8 @@ export interface DiffDisplayProps {
   fileCount?: number;
   /** Maximum lines to display per hunk/edit (0 = no limit) */
   maxLinesPerHunk?: number;
+  /** A brief preview inside a group of tool calls. */
+  firstHunkOnly?: boolean;
   /** Continue long lines below themselves instead of cutting them. */
   wrapLines?: boolean;
   /** Number of edits being applied */
@@ -180,6 +182,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   named = false,
   fileCount = 1,
   maxLinesPerHunk = 10,
+  firstHunkOnly = false,
   wrapLines = false,
   editsCount,
   contextLines = DEFAULT_CONTEXT_LINES,
@@ -215,6 +218,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
 
   // Group lines into hunks
   const hunks = useMemo(() => groupIntoHunks(diffLines), [diffLines]);
+  const shownHunks = firstHunkOnly ? hunks.slice(0, 1) : hunks;
   const styles = useMemo(
     () => createDiffStyles(theme, addedColor, removedColor, modifiedColor),
     [theme, addedColor, removedColor, modifiedColor]
@@ -244,12 +248,12 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
 
       {/* Render each hunk separately */}
       <Box flexDirection="column">
-        {hunks.map((hunk, hunkIdx) => (
+        {shownHunks.map((hunk, hunkIdx) => (
           <DiffHunkDisplay
             key={hunkIdx}
             hunk={hunk}
             maxLines={maxLinesPerHunk}
-            isLast={hunkIdx === hunks.length - 1}
+            isLast={hunkIdx === shownHunks.length - 1}
             showHeader={hunks.length > 1}
             contentWidth={renderWidth}
             styles={styles}
@@ -257,6 +261,9 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
             wrap={wrapLines}
           />
         ))}
+        {shownHunks.length < hunks.length && <Text {...theme.muted}>
+          … {plural(hunks.length - shownHunks.length, 'more region')}
+        </Text>}
       </Box>
     </Box>
   );

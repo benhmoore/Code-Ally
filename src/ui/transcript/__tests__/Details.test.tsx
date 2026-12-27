@@ -73,6 +73,15 @@ describe('CallView', () => {
     expect(drawn(call({ expanded: true, output: '\n  indented\nnot\n\n' })).split('\n').slice(1)).toEqual(['  ↳   indented', '    not']);
   });
 
+  it('limits previews by wrapped rows and leaves full details available', () => {
+    const search = call({ toolName: 'grep', expanded: true, output: 'match '.repeat(150) + 'last match' });
+    const preview = stripAnsi(renderToString(<CallView call={search} width={38} preview/>, { columns: 38 }));
+    expect(preview.trimEnd().split('\n')).toHaveLength(14); // header, 12 rows, hint
+    expect(preview).toContain('ctrl+o shows all');
+    expect(preview).not.toContain('last match');
+    expect(drawn(search)).toContain('last match');
+  });
+
   it('shows all of a long output once it is open', () => {
     const output = Array.from({ length: 300 }, (_, index) => `line ${index}`).join('\n');
     expect(drawn(call({ expanded: true, output })).split('\n')).toHaveLength(301);
@@ -136,11 +145,23 @@ describe('CallView', () => {
     const edit = (more: Partial<ToolCallTreeNode> = {}) => call({ toolName: 'write', output: undefined, arguments: { file_path: 'a.ts' },
       diffPreview: { oldContent: '', newContent: lines('added'), filePath: 'a.ts', operationType: 'write' }, ...more });
 
-    it('previews its beginning while it is applied and shows every line once it is open', () => {
-      expect(drawn(edit({ status: 'executing', executionStartTime: Date.now() }))).toContain('added 0');
-      expect(drawn(edit({ status: 'executing', executionStartTime: Date.now() }))).not.toContain('added 39');
+    it.each(['write', 'apply-patch'])('keeps %s on one row while applying it unless opened', toolName => {
+      const running = edit({ toolName, status: 'executing', executionStartTime: Date.now() });
+      expect(drawn(running).split('\n')).toEqual([expect.stringContaining('+40 −0')]);
+      expect(drawn({ ...running, expanded: true })).toContain('added 39');
       expect(drawn(edit())).toBe('✓ Write · a.ts · +40 −0');
       expect(drawn(edit({ expanded: true }))).toContain('added 39');
+    });
+
+    it('previews the first changed region of a grouped edit', () => {
+      const unchanged = lines('context');
+      const change = edit({ expanded: true, diffPreview: { filePath: 'a.ts', operationType: 'write',
+        oldContent: unchanged, newContent: 'first change\n' + unchanged + 'second change\n' } });
+      const preview = stripAnsi(renderToString(<CallView call={change} width={80} preview/>, { columns: 80 }));
+      expect(preview).toContain('first change');
+      expect(preview).toContain('1 more region');
+      expect(preview).not.toContain('second change');
+      expect(drawn(change)).toContain('second change');
     });
 
     it('says what a check found that the edit is to blame for, and nothing about errors from before', () => {

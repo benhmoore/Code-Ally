@@ -9,6 +9,7 @@ import type { Message, ToolCallState } from '@shared/index.js';
 import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
 import { ConversationView } from '../ConversationView.js';
 import { Prompt } from './helpers/prompt.js';
+import { PointerProvider } from '../../contexts/PointerContext.js';
 import { TerminalProvider } from '../../contexts/TerminalContext.js';
 import { TerminalKeyboard, TerminalScreen } from './helpers/TerminalScreen.js';
 
@@ -19,7 +20,7 @@ class Source extends EventEmitter {
   ref = () => this;
   unref = () => this;
 }
-interface State { messages: Message[]; stream?: string; tools?: ToolCallState[]; expandTools?: boolean }
+interface State { messages: Message[]; stream?: string; tools?: ToolCallState[]; expandTools?: boolean; frozen?: boolean }
 
 const settle = (ms = 100) => new Promise(resolve => setTimeout(resolve, ms));
 const cleanups: Array<() => void> = [];
@@ -34,13 +35,17 @@ async function open(initial: State, columns = 60, rows = 30) {
   const input = new TerminalInputStream(source as unknown as NodeJS.ReadStream);
   const onSelect = vi.fn<(text: string | null) => void>();
   const onToggle = vi.fn();
-  const view = ({ messages, stream, tools, expandTools }: State) => <TerminalProvider>
-    <BottomAlignedLayout historyKey={0} mouseInput={input} onSelect={onSelect} footer={<Box flexDirection="column">
-      <Prompt/><Text>STATUS</Text>
-    </Box>}>
-      <ConversationView messages={messages} streamingContent={stream} streamingKey="reply" activeToolCalls={tools}
-        expandTools={expandTools} onToggleToolCall={onToggle} transcriptViewKey={0} config={{ model: 'test' }}/>
-    </BottomAlignedLayout>
+  const view = ({ messages, stream, tools, expandTools, frozen }: State) => <TerminalProvider>
+    <PointerProvider input={input} tracking={!!frozen} terminalRows={() => rows} write={sequence => {
+      if (sequence === '\x1b[6n') queueMicrotask(() => source.emit('data', `\x1b[${rows};1R`));
+    }}>
+      <BottomAlignedLayout historyKey={0} mouseInput={input} onSelect={onSelect} footer={<Box flexDirection="column">
+        <Prompt/><Text>STATUS</Text>
+      </Box>}>
+        <ConversationView messages={messages} streamingContent={stream} streamingKey="reply" activeToolCalls={tools}
+          expandTools={expandTools} onToggleToolCall={frozen ? undefined : onToggle} transcriptViewKey={0} config={{ model: 'test' }}/>
+      </BottomAlignedLayout>
+    </PointerProvider>
   </TerminalProvider>;
   const screen = new TerminalScreen(columns, rows);
   const keyboard = new TerminalKeyboard();
@@ -204,6 +209,37 @@ describe('selecting conversation text', () => {
     view.update({ messages: [reply(0, 'other beta')] });
     await settle();
     expect(view.highlighted()).toEqual([]);
+  });
+
+  it('previews individual calls in a finished agent group without a live store', async () => {
+    const tools: ToolCallState[] = [
+      { id: 'read', toolName: 'read', status: 'success', startTime: 2, endTime: 3,
+        arguments: { file_path: 'main.ts' }, output: Array.from({ length: 35 }, (_, i) => `${i + 40}\tcode ${i}`).join('\n') },
+      { id: 'bash', toolName: 'bash', status: 'success', startTime: 4, endTime: 5,
+        arguments: { description: 'Test the build' }, output: 'Tests passed' },
+    ];
+    const state = { messages: [reply(0, 'Inspecting')], tools, frozen: true };
+    const view = await open(state, 80, 32);
+    const text = () => view.screen.screen.join('\n');
+    const click = async (label: string) => {
+      const at = view.find(label);
+      view.press(at);
+      view.release(at);
+      await settle();
+    };
+    await click('Ran 1 command');
+    await click('Read');
+    expect(text()).toMatch(/40\s+code 0/);
+    expect(text()).toContain('code 11');
+    expect(text()).toContain('23 more');
+    expect(text()).not.toMatch(/code 12|Tests passed/);
+    await click('Read');
+    expect(text()).not.toContain('code 0');
+    await click('Bash');
+    expect(text()).toContain('Tests passed');
+    expect(tools.every(tool => tool.expanded === undefined)).toBe(true);
+    view.update({ ...state, expandTools: true });
+    await vi.waitFor(() => expect(text()).toContain('code 34'));
   });
 
   it('copies tool output without its arrow and reports a drag outside the conversation', async () => {
