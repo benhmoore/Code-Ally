@@ -39,6 +39,8 @@ interface Props<T> {
   width: number;
   renderItem: (entry: T) => React.ReactNode;
   searchableText: (entry: T) => string;
+  stickyKey?: string;
+  stickyHeader?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -66,7 +68,7 @@ const EntryContent = React.memo(function EntryContent<T>({ entry, renderItem }: 
  * entry is laid out at its row and later ones flow below it. Entries above it
  * are mounted a page ahead: painted off screen once to measure, then hidden. */
 export function TranscriptViewport<T extends { key: string }>({
-  entries, width, renderItem, searchableText, children,
+  entries, width, renderItem, searchableText, children, stickyKey, stickyHeader,
 }: Props<T>) {
   const layout = useBottomLayout();
   const theme = useTheme();
@@ -74,7 +76,7 @@ export function TranscriptViewport<T extends { key: string }>({
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   // Selecting text holds the latest output still, without the row that browsing uses for its hint.
   const [held, setHeld] = useState(false);
-  const height = Math.max(1, (layout?.liveRows ?? rows) - Number(!held));
+  const [aboveFold, setAboveFold] = useState<string>();
   const textOf = useRenderedEntries(width, renderItem);
   const selection = useTranscriptSelection({ input: layout?.mouseInput, width, textOf, onSelect: layout?.onSelect });
   const [query, setQuery] = useState<string | null>(null);
@@ -105,6 +107,10 @@ export function TranscriptViewport<T extends { key: string }>({
   const position = anchor && survivingAnchor(anchor, entries, memory.keys);
   const index = position ? entries.findIndex(entry => entry.key === position.key) : -1;
   const browsing = index >= 0;
+  const stickyIndex = stickyKey ? entries.findIndex(entry => entry.key === stickyKey) : -1;
+  const pinned = layout && layout.liveRows > 3 && stickyIndex >= 0 &&
+    (browsing ? stickyIndex < index : aboveFold === stickyKey);
+  const height = Math.max(1, (layout?.liveRows ?? rows) - Number(!held) - Number(Boolean(pinned)));
   const typing = useKeyOwner('enter') === 'search';
 
   const knownRows = (entry: T): number | undefined => {
@@ -157,6 +163,9 @@ export function TranscriptViewport<T extends { key: string }>({
         setWindowSize(size => size / 2);
       }
       setOverflows(total + active > layout.liveRows);
+      // Count only rows after the prompt, so a partially visible prompt isn't duplicated.
+      const below = heights.slice(Math.max(0, stickyIndex + 1 - start)).reduce((sum, h) => sum + h, active);
+      setAboveFold(stickyIndex >= 0 && below >= layout.liveRows ? stickyKey : undefined);
       memory.newestKey = entries.at(-1)?.key;
       memory.seenPeers = new Set(entries.filter(entry => entry.key.startsWith('mark-peer-incoming-')).map(entry => entry.key));
     }
@@ -366,8 +375,10 @@ export function TranscriptViewport<T extends { key: string }>({
 
   // Both modes share one tree, so entering and leaving history remounts nothing.
   return <Box width={width} flexDirection="column" flexShrink={0}>
+    {pinned && stickyHeader}
     <FollowingLatest.Provider value={layout !== null && !browsing}>
-      <Box flexDirection="column" flexShrink={0} height={browsing ? height : 'auto'} overflow={browsing ? 'hidden' : 'visible'}>
+      <Box flexDirection="column" flexShrink={0} height={browsing ? height : pinned ? layout.liveRows - 1 : 'auto'}
+        justifyContent={browsing ? 'flex-start' : 'flex-end'} overflowY={browsing || pinned ? 'hidden' : 'visible'}>
         <Box flexDirection="column" flexShrink={0} width={width} marginTop={-row}>
           {items}
           <Box ref={live} flexDirection="column" flexShrink={0} width={width}

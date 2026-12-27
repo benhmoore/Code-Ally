@@ -78,7 +78,7 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
   return (
     <LayoutContext.Provider value={context}>
       <Box ref={root} width={width} height={rows} flexDirection="column" paddingX={LAYOUT.ROOT_PADDING_X} overflow="hidden">
-        <Box flexDirection="column" flexShrink={1} justifyContent="flex-end" overflow="hidden">
+        <Box flexDirection="column" flexShrink={1} justifyContent="flex-end" overflowY="hidden">
           <Box key={historyKey} flexDirection="column" flexShrink={0}>{children}</Box>
         </Box>
         <Box flexGrow={1} />

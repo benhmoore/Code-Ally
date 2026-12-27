@@ -2,6 +2,9 @@ import React, { useState, useLayoutEffect, useRef } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
 import type { Config, Message, ToolCallState, ToolCallTreeNode } from '@shared/index.js';
 import { LAYOUT } from '@config/constants.js';
+import { isActualUserMessage } from '@utils/messagePersistence.js';
+import { GLYPHS } from '../theme/glyphs.js';
+import { useTerminalDimensions } from '../contexts/TerminalContext.js';
 import { isModelOnlyMessage } from '@services/conversationBounds.js';
 import { isFinishedToolStatus } from '@utils/toolStatus.js';
 import type { PlacedMark } from '@utils/conversationMarks.js';
@@ -282,12 +285,21 @@ export const ConversationView = React.memo(function ConversationView({
     );
   }, [width, config, onToggleToolCall, toggleGroup, theme, expandTools]);
   const searchEntry = React.useCallback((entry: Entry) => searchText(entry, config), [config]);
+  const { width: terminalWidth } = useTerminalDimensions();
+  const prompt = React.useMemo(() => entries.findLast(entry => entry.type === 'message' &&
+    entry.message.role === 'user' && isActualUserMessage(entry.message)), [entries]);
+  const summary = prompt?.type === 'message' ? prompt.message.content.replace(/\s+/g, ' ').trim() : '';
 
   return (
     <Box flexDirection="column">
       {starting && <StartScreen width={width} config={config} connectionState={connectionState} notices={startupNotices}
         mcpServers={{ active: activeMcpCount, total: totalMcpCount }}/>}
-      <TranscriptViewport key={transcriptViewKey} entries={entries} width={width} renderItem={renderEntry} searchableText={searchEntry}>
+      <TranscriptViewport key={transcriptViewKey} entries={entries} width={width} renderItem={renderEntry} searchableText={searchEntry}
+        stickyKey={summary ? prompt?.key : undefined} stickyHeader={
+          <Box width={terminalWidth} marginLeft={-LAYOUT.ROOT_PADDING_X} paddingX={LAYOUT.ROOT_PADDING_X} height={1} {...theme.userFill}>
+            <Text bold wrap="truncate-end"><Text {...theme.accent}>{GLYPHS.selected} </Text>{summary}</Text>
+          </Box>
+        }>
         <ActiveContent
           runningToolCalls={liveRows}
           spacingBefore={entries.length > 0}

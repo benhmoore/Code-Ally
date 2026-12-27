@@ -5,6 +5,8 @@ import { isActualUserMessage } from '@utils/messagePersistence.js';
 import { ImageStrip } from './ImageStrip.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
 import { useContentWidth } from '../hooks/useContentWidth.js';
+import { useTerminalDimensions } from '../contexts/TerminalContext.js';
+import { LAYOUT } from '@config/constants.js';
 import { GLYPHS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { Lines } from '../transcript/Lines.js';
@@ -25,6 +27,7 @@ interface MessageDisplayProps {
 export const MessageDisplay = React.memo(function MessageDisplay({ message, config, width, streaming }: MessageDisplayProps) {
   const { role, content } = message;
   const contentWidth = useContentWidth();
+  const { width: terminalWidth } = useTerminalDimensions();
   const columns = width ?? contentWidth;
   const marks = useCopyMarks();
   const theme = useTheme();
@@ -33,7 +36,8 @@ export const MessageDisplay = React.memo(function MessageDisplay({ message, conf
     if (!isActualUserMessage(message)) return <Lines text={content} lead={`${GLYPHS.child} `} width={columns} style={theme.muted}/>;
     return (
       // The rows above and below the text belong to the fill.
-      <Box width={columns} paddingY={theme.userFill.backgroundColor ? 1 : 0} flexDirection="column" {...theme.userFill}>
+      <Box width={terminalWidth} marginLeft={-LAYOUT.ROOT_PADDING_X} paddingLeft={LAYOUT.ROOT_PADDING_X}
+        flexShrink={0} paddingY={theme.userFill.backgroundColor ? 1 : 0} flexDirection="column" {...theme.userFill}>
         {message.images && <ImageStrip images={message.images} width={columns} paddingLeft={2} marginBottom={1}/>}
         <Box>
           <Box flexShrink={0}><Text {...theme.accent} bold>{marks.decoration(`${GLYPHS.selected} `)}</Text></Box>
