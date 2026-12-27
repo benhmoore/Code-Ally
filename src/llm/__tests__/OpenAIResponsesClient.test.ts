@@ -42,6 +42,34 @@ describe('OpenAIResponsesClient stateless replay', () => {
     expect(next.input).toEqual(result.providerState.items);
   });
 
+  it('removes SDK parsing fields from new output and previously saved tool calls', () => {
+    const transport = client() as any;
+    const call = {
+      type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'agent',
+      arguments: '{"parsed_arguments":"keep"}', status: 'completed',
+    };
+    const text = { type: 'output_text', text: 'Working', annotations: [] };
+    const message = { type: 'message', role: 'assistant', phase: 'commentary', content: [text] };
+    const reasoning = { type: 'reasoning', encrypted_content: 'opaque', summary: [] };
+    const output = [
+      reasoning, { ...call, parsed_arguments: null },
+      { ...message, content: [{ ...text, parsed: { value: 1 } }] },
+    ];
+    const result = transport.toResult({ output, output_text: 'Working' }, transport.prepareInput([]));
+    expect(result.providerState.items).toStrictEqual([reasoning, call, message]);
+
+    const saved = { ...result.providerState, items: output };
+    const next = transport.prepareInput([
+      { role: 'tool', tool_call_id: 'call_1', content: 'done' },
+    ], saved);
+    expect(next.input).toStrictEqual([
+      reasoning, call, message, { type: 'function_call_output', call_id: 'call_1', output: 'done' },
+    ]);
+    expect(next.baseItems).toStrictEqual([reasoning, call, message]);
+    expect(saved.items[1]).toHaveProperty('parsed_arguments', null);
+    expect(saved.items[2]).toHaveProperty('content.0.parsed', { value: 1 });
+  });
+
   it('never persists ephemeral request items into canonical provider state', () => {
     const transport = client() as any;
     const prepared = transport.prepareInput([

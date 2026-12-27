@@ -31,6 +31,20 @@ interface PreparedInput {
   instructions?: string;
 }
 
+// The SDK decorates streamed output even when parsing is disabled. These
+// fields are invalid Responses input, including when replaying old sessions.
+function replayItem(item: any): any {
+  if (item?.type === 'function_call' && 'parsed_arguments' in item) {
+    const { parsed_arguments: _, ...call } = item;
+    return call;
+  }
+  if (item?.type === 'message' && Array.isArray(item.content)
+    && item.content.some((part: any) => part?.parsed !== undefined)) {
+    return { ...item, content: item.content.map(({ parsed: _, ...part }: any) => part) };
+  }
+  return item;
+}
+
 function assistantMatches(
   message: Message,
   pending: { content: string; toolCallIds: string[] },
@@ -192,7 +206,7 @@ export class OpenAIResponsesClient extends ModelClient {
       provider: 'openai-responses',
       model: this._modelName,
       // Standalone compact output is the canonical next window; never prune it.
-      items: structuredClone((compacted as any).output ?? []),
+      items: structuredClone((compacted.output ?? []).map(replayItem)),
       coveredMessageIds: prepared.coveredMessageIds,
       ...(prepared.pendingAssistant ? { pendingAssistant: prepared.pendingAssistant } : {}),
     };
@@ -320,9 +334,10 @@ export class OpenAIResponsesClient extends ModelClient {
       }
     }
 
+    const baseItems = state.items.map(replayItem);
     return {
-      input: [...state.items, ...persistentInput, ...ephemeralInput],
-      baseItems: state.items,
+      input: [...baseItems, ...persistentInput, ...ephemeralInput],
+      baseItems,
       persistentInput,
       coveredMessageIds: [...covered],
       ...(pending ? { pendingAssistant: pending } : {}),
@@ -396,7 +411,7 @@ export class OpenAIResponsesClient extends ModelClient {
   }
 
   private toResult(response: any, prepared: PreparedInput): LLMResponse {
-    const output = Array.isArray(response.output) ? response.output : [];
+    const output = Array.isArray(response.output) ? response.output.map(replayItem) : [];
     const toolCalls = output
       .filter((item: any) => item?.type === 'function_call')
       .map((item: any) => ({
