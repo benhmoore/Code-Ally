@@ -45,6 +45,7 @@ const READ: Kind = {
 /** In the order they are told: first what the agent did, then where it looked. */
 const ACTIONS: Readonly<Record<string, Kind>> = {
   bash: COMMAND,
+  'send-message': { verb: 'sent', noun: ['message'] },
   write: EDIT,
   'apply-patch': EDIT,
   'read-history': { verb: 'read', noun: ['history page'] },

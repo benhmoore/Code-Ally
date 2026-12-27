@@ -43,7 +43,7 @@ export function GroupView({ group, open, width, config, onToggle, onToggleCall }
   const label = current ? active.length === 1 ? callName(current) : plural(active.length, 'tool') : '';
   // Leave room for the running time so a tick doesn't displace a target.
   const reserve = current ? visibleLength(label + SEPARATOR + '1m 00s' + SEPARATOR) : 0;
-  const named = fitTargets(targets, width - reserve - visibleLength(`${GLYPHS.done} ${text}${SEPARATOR}`));
+  const named = fitTargets(targets, Math.min(42, width - reserve - visibleLength(`${GLYPHS.done} ${text}${SEPARATOR}`)));
   return (
     <Box flexDirection="column" width={width} flexShrink={0}>
       <Clickable flexShrink={0} width={width} onPress={onToggle}>

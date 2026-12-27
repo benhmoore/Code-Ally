@@ -268,7 +268,7 @@ export const ConversationView = React.memo(function ConversationView({
           return <GroupView group={entry.group} open={entry.open} width={columns} config={config}
             onToggle={() => toggleGroup(entry.group, entry.open)} onToggleCall={onToggleToolCall}/>;
         case 'batch': return <BatchProgress batch={entry.batch} width={columns}/>;
-        case 'mark': return <SessionMark mark={entry.mark} width={columns}/>;
+        case 'mark': return <SessionMark mark={entry.mark} more={entry.more} width={columns} expanded={expandTools}/>;
         case 'notice': return <Lines text={entry.notice.message} width={columns} style={theme[noticeRole(entry.notice.severity)]}/>;
       }
     };
@@ -280,7 +280,7 @@ export const ConversationView = React.memo(function ConversationView({
         </ErrorBoundary>
       </Box>
     );
-  }, [width, config, onToggleToolCall, toggleGroup, theme]);
+  }, [width, config, onToggleToolCall, toggleGroup, theme, expandTools]);
   const searchEntry = React.useCallback((entry: Entry) => searchText(entry, config), [config]);
 
   return (

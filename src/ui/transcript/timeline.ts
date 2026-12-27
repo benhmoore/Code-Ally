@@ -22,7 +22,7 @@ type Item =
   /** Time spent reasoning, as a message without text. */
   | { type: 'thought'; message: Message; timestamp: number }
   | { type: 'batch'; batch: CallBatch; timestamp: number }
-  | { type: 'mark'; mark: PlacedMark; timestamp: number }
+  | { type: 'mark'; mark: PlacedMark; more?: PlacedMark[]; timestamp: number }
   | { type: 'notice'; notice: StatusMessage; timestamp: number };
 
 /** A run of calls in one row, with the calls below it while it is open. */
@@ -136,7 +136,15 @@ export function buildTimeline({
   const settled = items.filter(item => item.type !== 'call'
     || !(inBar.has(item.call.id) || (corrected.has(item.call.id) && !full && !item.call.expanded)));
   const thoughts = config?.show_thinking_in_chat ? settled : combineThoughts(settled);
-  const grouped = full ? thoughts : groupCalls(thoughts).map(item => item.type === 'group'
+  const compact: Item[] = [];
+  for (const item of thoughts) {
+    const last = compact.at(-1);
+    if (item.type === 'mark' && item.mark.kind === 'arrival' && item.mark.from === 'message'
+      && last?.type === 'mark' && last.mark.kind === 'arrival' && last.mark.from === 'message') {
+      (last.more ??= []).push(item.mark);
+    } else compact.push(item);
+  }
+  const grouped = full ? thoughts : groupCalls(compact).map(item => item.type === 'group'
     ? { ...item, open: openGroups?.has(item.group.id) === true || item.group.calls.some(call => call.expanded) } : item);
 
   const keys = new Map<string, number>();
@@ -251,7 +259,7 @@ export function searchText(entry: TimelineEntry, config?: Timeline['config']): s
     case 'message': return entry.message.content;
     case 'thought': return config?.show_thinking_in_chat ? entry.message.thinking ?? '' : '';
     case 'notice': return entry.notice.message;
-    case 'mark': return markText(entry.mark);
+    case 'mark': return [entry.mark, ...entry.more ?? []].map(mark => markText(mark)).join('\n');
     case 'batch': return '';
   }
 }
