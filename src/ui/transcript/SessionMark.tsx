@@ -21,8 +21,6 @@ export function SessionMark({ mark, more, width, expanded }: { mark: PlacedMark;
     case 'peer':
       return <Lines text={text} width={width} style={mark.record.status === 'failed' ? theme.danger : theme.muted}/>;
     case 'arrival':
-      return <Text {...theme.muted}>{marks.decoration(GUTTER)}{truncateAnsiToWidth(text, Math.max(1, width - GUTTER.length))}</Text>;
-    case 'interrupted':
       if (expanded || open || more?.length || visibleLength(text) > 56 || visibleLength(text) + GUTTER.length > width) {
         const label = more?.length ? `Received ${more.length + 1} messages` : mark.from === 'message' ? 'Received 1 message' : truncateAnsiToWidth(text, 56);
         return <Clickable flexDirection="column" width={width} onPress={expanded ? undefined : () => setOpen(value => !value)}>
@@ -31,6 +29,8 @@ export function SessionMark({ mark, more, width, expanded }: { mark: PlacedMark;
             <Lines key={event.id} text={markText(event)} lead={GUTTER} width={width} style={theme.muted}/>)}
         </Clickable>;
       }
+      return <Text {...theme.muted}>{marks.decoration(GUTTER)}{truncateAnsiToWidth(text, Math.max(1, width - GUTTER.length))}</Text>;
+    case 'interrupted':
       return <Lines text={text} lead={`${mark.failed ? GLYPHS.failed : GLYPHS.canceled} `} width={width}
         style={mark.failed ? theme.danger : theme.muted}/>;
     case 'compaction':
