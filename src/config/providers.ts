@@ -38,6 +38,11 @@ export function getModelProvider(provider: ModelProvider = 'ollama') {
   return entry;
 }
 
+/** Only the official Responses endpoint may inherit OpenAI credentials. */
+export function isOpenAIEndpoint(endpoint: string): boolean {
+  return endpoint.replace(/\/+$/, '').replace(/\/v1$/, '') === getModelProvider('openai-responses').endpoint;
+}
+
 /**
  * Providers whose conversations replay provider-native state (signed reasoning,
  * compaction items) that no other connection can read. Such conversations stay

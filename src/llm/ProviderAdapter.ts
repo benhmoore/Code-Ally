@@ -1,7 +1,8 @@
 import type { Config } from '../types/index.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { testModelCapabilities } from './ModelValidation.js';
-import { getModelProvider } from '../config/providers.js';
+import { apiBase, openAIClient } from './openAIClient.js';
+import { getModelProvider, isOpenAIEndpoint } from '../config/providers.js';
 import { defaultOfferedEfforts, RESPONSES_REASONING_MODEL } from '../config/reasoningEffort.js';
 import { connectionProblem, NO_ANSWER } from '../utils/errorUtils.js';
 import { resolveModelProfile } from './modelProfile.js';
@@ -52,11 +53,6 @@ export const connectionReport = (endpoint: string, { error, reached }: Pick<Prov
 
 function provider(config: Pick<Config, 'provider'>) {
   return getModelProvider(config.provider).transport;
-}
-
-function apiBase(endpoint: string): string {
-  const base = endpoint.replace(/\/+$/, '');
-  return /\/v1$/.test(base) ? base : `${base}/v1`;
 }
 
 function headers(config: Pick<Config, 'api_key'>): Record<string, string> {
@@ -114,6 +110,28 @@ async function listAnthropicModels(
   }
 }
 
+async function listOpenAIModels(
+  config: Pick<Config, 'endpoint' | 'api_key'>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ProviderDiscovery> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  try {
+    const client = openAIClient(config.endpoint, config.api_key, timeoutMs);
+    const models: ProviderModel[] = [];
+    for await (const model of client.models.list({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout })) {
+      if (typeof model.id === 'string' && validModelName(model.id)) models.push({ name: model.id });
+    }
+    return { supported: true, models };
+  } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (!status) return { supported: true, models: [], error: timeout.aborted ? NO_ANSWER : connectionProblem(error) };
+    return { supported: true, models: [], reached: true, error: status === 401
+      ? 'refused the API key (HTTP 401). Enter one, or set OPENAI_API_KEY'
+      : `answered with HTTP ${status}` };
+  }
+}
+
 export async function listProviderModels(
   config: Pick<Config, 'provider' | 'endpoint' | 'api_key'>,
   timeoutMs = 5000,
@@ -121,6 +139,9 @@ export async function listProviderModels(
 ): Promise<ProviderDiscovery> {
   const kind = provider(config);
   if (kind === 'anthropic') return listAnthropicModels(config, timeoutMs, signal);
+  // Custom servers may advertise additional capabilities in the generic model list.
+  if (kind === 'openai-responses' && isOpenAIEndpoint(config.endpoint))
+    return listOpenAIModels(config, timeoutMs, signal);
   const url = kind === 'ollama' ? `${config.endpoint.replace(/\/+$/, '')}/api/tags` : `${apiBase(config.endpoint)}/models`;
   try {
     const response = await fetch(url, {

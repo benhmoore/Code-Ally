@@ -490,7 +490,7 @@ to the original connection. Changing a destination clears its fallback approvals
 | `model` | (auto) | Primary model |
 | `provider` | `ollama` | `ollama`, `rapid-mlx`, `openai-compat`, `openai-responses`, or `anthropic` |
 | `endpoint` | `http://localhost:11434` | Provider base URL |
-| `api_key` | (none) | Bearer token for authenticated endpoints; Anthropic falls back to `ANTHROPIC_API_KEY` |
+| `api_key` | (none) | Bearer token for authenticated endpoints; OpenAI Responses at api.openai.com uses `OPENAI_API_KEY` and Anthropic uses `ANTHROPIC_API_KEY` when empty |
 | `context_size` | `32768` | Context window in tokens. Presets range from 32K to 512K (524288) where supported |
 | `temperature` | (model default) | Optional generation temperature override |
 | `max_tokens` | `16384` | Max tokens per response |
@@ -561,7 +561,14 @@ identity; conversations with provider-native replay state require a new session
 or rewind. An unavailable endpoint leaves the UI accessible for configuration.
 
 For OpenAI's Responses API, select `openai-responses` in `ally --init` (or set
-`provider=openai-responses` and `endpoint=https://api.openai.com`). This transport
+`provider=openai-responses` with the default endpoint `https://api.openai.com`).
+Enter an API key or leave the field empty to use `OPENAI_API_KEY` for both
+model discovery and requests. A saved key takes precedence. Custom Responses
+endpoints need their own key. Choose a model that supports function calling,
+such as `gpt-5.4`. OpenAI's model list also includes models for other tasks
+and does not report tool support, so Ally may ask you to confirm your choice.
+
+The Responses transport
 uses `store: false`, exact provider token counting, encrypted reasoning replay,
 and automatic native compaction. The complete transcript remains local.
 

@@ -198,7 +198,7 @@ describe('reasoning effort', () => {
 describe('the models of a single endpoint', () => {
   it('say in the conversation when nothing is known about their tools', async () => {
     answer(() => ({ data: [{ id: 'silent' }] }));
-    await manager.setValues({ provider: 'openai-responses' });
+    await manager.setValues({ provider: 'openai-responses', api_key: 'test-key' });
     const at = walk(modelPage({ registry }, 'ally'));
     await at.choose('model:silent');
     expect(at.close).toHaveBeenCalledOnce();

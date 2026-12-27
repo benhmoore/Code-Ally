@@ -148,7 +148,7 @@ export const CONFIG_DESCRIPTIONS: Readonly<Record<keyof Config, string>> = {
   model_connections: 'The model servers that Ally can use, and their backups',
   provider: 'The kind of server the primary model is on',
   endpoint: 'The address of the model server',
-  api_key: 'The key for the model server. It is stored encrypted. Without one, Anthropic uses ANTHROPIC_API_KEY.',
+  api_key: 'The key for the model server. It is stored encrypted. Without one, OpenAI Responses uses OPENAI_API_KEY at api.openai.com and Anthropic uses ANTHROPIC_API_KEY.',
   model: 'The model that Ally works with',
   service_model: 'The model for small jobs in the background, such as titles and summaries',
   context_size: 'How much of a conversation the model can see at once. Use at least 32768 for everyday coding. A smaller one is for stress testing.',

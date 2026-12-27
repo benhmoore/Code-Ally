@@ -230,3 +230,20 @@ it('goes back to the surface it was opened from', async () => {
   at.back();
   expect(at.close).not.toHaveBeenCalled();
 });
+
+it('discovers and saves an OpenAI connection without copying the environment key', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'environment-secret');
+  try {
+    const { at, config, setValues } = setup();
+    await connect(at, 'openai-responses');
+    await at.choose('model:saved-model', 'confirm', '32768', 'manual');
+    const review = await at.page();
+    expect(review).toMatchObject({ facts: expect.arrayContaining([{ label: 'API key', value: 'from OPENAI_API_KEY' }]) });
+    expect(JSON.stringify(review)).not.toContain('environment-secret');
+    await at.choose('save');
+    expect(config).toMatchObject({ provider: 'openai-responses', endpoint: 'https://api.openai.com', api_key: null });
+    expect(JSON.stringify(setValues.mock.calls)).not.toContain('environment-secret');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

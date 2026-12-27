@@ -31,8 +31,8 @@ export function defaultOfferedEfforts(transport: string): string[] {
   return [];
 }
 
-/** Responses API models that take a `reasoning` block (o-series and gpt-5 family). */
-export const RESPONSES_REASONING_MODEL = /^(?:o\d|gpt-5(?:\.|-|$))/i;
+/** Responses API models that take a `reasoning` block (o-series and GPT-5 and GPT-6 families). */
+export const RESPONSES_REASONING_MODEL = /^(?:o\d|gpt-[56](?:\.|-|$))/i;
 
 /** Split `/model effort` style input into a storable value, or undefined when invalid. */
 export function parseEffortInput(input: string, offered?: readonly string[]): string | undefined {

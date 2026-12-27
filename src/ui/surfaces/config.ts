@@ -57,7 +57,7 @@ function settingRow(registry: ServiceRegistry, { config, searchAvailable }: Curr
   switch (key) {
     case 'provider':
     case 'endpoint': return goTo(key, label, primaryConnectionPage({ registry }, key), meta);
-    case 'api_key': return goTo(key, label, primaryConnectionPage({ registry }, 'key'), [keyStatus({ provider: config.provider ?? 'ollama', api_key: config.api_key ?? null }), category]);
+    case 'api_key': return goTo(key, label, primaryConnectionPage({ registry }, 'key'), [keyStatus({ endpoint: config.endpoint, provider: config.provider ?? 'ollama', api_key: config.api_key ?? null }), category]);
     case 'model': return goTo(key, label, modelPage({ registry }, 'ally'), meta);
     case 'service_model': return goTo(key, label, modelPage({ registry }, 'service'), [config.service_model ?? FOLLOWS, category]);
     case 'model_efforts': return goTo(key, label, modelPage({ registry }, 'ally'), category);

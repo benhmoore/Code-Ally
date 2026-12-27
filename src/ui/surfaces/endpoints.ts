@@ -2,7 +2,7 @@
 import { ENDPOINT_RULE, parseEndpoint } from '@config/endpoint.js';
 import { formatConfigValue, settingName } from '@config/metadata.js';
 import { requireConnection, type Connection, type Target } from '@config/modelConnections.js';
-import type { ModelProvider } from '@config/providers.js';
+import { isOpenAIEndpoint, type ModelProvider } from '@config/providers.js';
 import { offeredEfforts } from '@llm/ProviderAdapter.js';
 import { discoverConnection, enabledConnections, problemOf, type Discovery } from '@services/modelCatalog.js';
 import type { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -127,13 +127,18 @@ export const validateEndpoint = (text: string): string | undefined =>
   parseEndpoint(text) === undefined ? ENDPOINT_RULE : undefined;
 
 /** Whether a server gets a key, and from where. */
-export const keyStatus = ({ provider, api_key }: Pick<Connection, 'provider' | 'api_key'>): string =>
-  !api_key && provider === 'anthropic' ? 'from ANTHROPIC_API_KEY' : formatConfigValue('api_key', api_key);
+export const keyStatus = ({ provider, endpoint, api_key }: Pick<Connection, 'provider' | 'endpoint' | 'api_key'>): string => {
+  if (!api_key && provider === 'anthropic') return 'from ANTHROPIC_API_KEY';
+  if (!api_key && provider === 'openai-responses' && isOpenAIEndpoint(endpoint) && process.env.OPENAI_API_KEY?.trim())
+    return 'from OPENAI_API_KEY';
+  return formatConfigValue('api_key', api_key);
+};
 
 /** The key of an endpoint is never shown, so an empty field has to say what it means. */
 export const keyField = (provider: ModelProvider, saved = false): TextField => ({
   kind: 'text', id: 'key', label: settingName('api_key'), secret: true, optional: true,
   hint: saved ? 'Leave empty to keep the saved key. A new address needs its own.'
+    : provider === 'openai-responses' ? 'Leave empty to use OPENAI_API_KEY at api.openai.com'
     : provider === 'anthropic' ? 'Leave empty to use ANTHROPIC_API_KEY'
     : 'Leave empty if the server needs none',
 });

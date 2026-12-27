@@ -1,6 +1,7 @@
 import { cacheTokens, emitOpenAIUsage, openAICost } from './openAIUsage.js';
 import { clampEffort, RESPONSES_REASONING_MODEL } from '../config/reasoningEffort.js';
-import OpenAI from 'openai';
+import type OpenAI from 'openai';
+import { apiBase, openAIClient } from './openAIClient.js';
 import {
   ModelClient,
   type LLMResponse,
@@ -28,11 +29,6 @@ interface PreparedInput {
   coveredMessageIds: string[];
   pendingAssistant?: { content: string; toolCallIds: string[] };
   instructions?: string;
-}
-
-function baseUrl(endpoint: string): string {
-  const trimmed = endpoint.replace(/\/+$/, '');
-  return /\/v1$/.test(trimmed) ? trimmed : `${trimmed}/v1`;
 }
 
 function assistantMatches(
@@ -105,12 +101,7 @@ export class OpenAIResponsesClient extends ModelClient {
   }
 
   private createClient(): OpenAI {
-    return new OpenAI({
-      ...(this.apiKey ? { apiKey: this.apiKey } : {}),
-      baseURL: baseUrl(this._endpoint),
-      maxRetries: 0,
-      timeout: RETRY_CONFIG.MAX_LLM_TIMEOUT,
-    });
+    return openAIClient(this._endpoint, this.apiKey, RETRY_CONFIG.MAX_LLM_TIMEOUT);
   }
 
   async send(messages: readonly Message[], options: SendOptions): Promise<LLMResponse> {
@@ -167,7 +158,7 @@ export class OpenAIResponsesClient extends ModelClient {
     const prepared = this.prepareInput(messages, options.providerState);
     return {
       provider: 'openai-responses',
-      url: `${baseUrl(this._endpoint)}/responses`,
+      url: `${apiBase(this._endpoint)}/responses`,
       payload: this.payload(prepared, options),
     };
   }
