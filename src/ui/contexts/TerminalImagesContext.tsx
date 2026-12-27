@@ -15,11 +15,11 @@ export function useTerminalImages(): TerminalImages | null {
 }
 
 /** Thumbnail for a base64 image, held while the caller is mounted. Undefined data is still loading. */
-export function useThumbnail(images: TerminalImages, data: string | undefined): Thumbnail {
+export function useThumbnail(images: TerminalImages, data: string | undefined, scale = 1): Thumbnail {
   const thumbnail = useSyncExternalStore(
     images.subscribe,
-    useCallback(() => data === undefined ? undefined : images.get(data), [images, data]),
+    useCallback(() => data === undefined ? undefined : images.get(data, scale), [images, data, scale]),
   );
-  useEffect(() => data === undefined ? undefined : images.acquire(data), [images, data]);
+  useEffect(() => data === undefined ? undefined : images.acquire(data, scale), [images, data, scale]);
   return thumbnail ?? { status: 'loading' };
 }

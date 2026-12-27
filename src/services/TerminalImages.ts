@@ -52,19 +52,21 @@ export class TerminalImages {
     this.notify();
   }
 
-  get(data: string): Thumbnail {
+  get(data: string, scale = 1): Thumbnail {
+    if (scale !== 1) data = `${scale}:${data}`;
     return this.entries.get(data)?.thumbnail ?? LOADING;
   }
 
   /** Keep an image available until the returned function is called. */
-  acquire(data: string): () => void {
+  acquire(source: string, scale = 1): () => void {
+    const data = scale === 1 ? source : `${scale}:${source}`;
     if (!this.isEnabled()) return () => undefined;
     let entry = this.entries.get(data);
     if (entry) {
       this.entries.delete(data);
     } else {
       entry = { id: this.nextId(), users: 0, thumbnail: LOADING };
-      void this.load(data, entry);
+      void this.load(data, entry, source, scale);
     }
     this.entries.set(data, entry);
     entry.users++;
@@ -88,12 +90,14 @@ export class TerminalImages {
     if (sequence) this.write(sequence);
   }
 
-  private async load(data: string, entry: Entry): Promise<void> {
+  private async load(data: string, entry: Entry, source: string, scale: number): Promise<void> {
     let thumbnail = FAILED;
     let sequence = '';
     try {
-      const { png, width, height } = await renderThumbnail(data);
-      const { ROWS, MIN_COLUMNS, MAX_COLUMNS, CELL_ASPECT } = IMAGE_PREVIEW;
+      const { png, width, height } = await renderThumbnail(source, scale);
+      const { MIN_COLUMNS, CELL_ASPECT } = IMAGE_PREVIEW;
+      const ROWS = IMAGE_PREVIEW.ROWS * scale;
+      const MAX_COLUMNS = IMAGE_PREVIEW.MAX_COLUMNS * scale;
       const columns = Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, Math.round(ROWS * CELL_ASPECT * width / height)));
       sequence = transmitImage(entry.id, png, columns, ROWS);
       thumbnail = { status: 'ready', columns, text: imagePlaceholder(entry.id, columns, ROWS) };

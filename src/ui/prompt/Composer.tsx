@@ -138,7 +138,7 @@ export function Composer({
     <Box flexDirection="column" width="100%">
       {/* Above the text that names them, aligned with it inside the border */}
       {rows >= IMAGE_PREVIEW.MIN_PROMPT_TERMINAL_ROWS && (
-        <ImageStrip images={attachedImages} width={innerWidth} paddingLeft={2} marginTop={1}/>
+        <ImageStrip expandable={false} images={attachedImages} width={innerWidth} paddingLeft={2} marginTop={1}/>
       )}
       <Box ref={input}>
         <TextInput
