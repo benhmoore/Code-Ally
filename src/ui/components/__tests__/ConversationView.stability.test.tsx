@@ -65,13 +65,13 @@ describe('ConversationView terminal stability', () => {
     'keeps a new %s inside the existing fold in every frame', async (toolName, label, finished) => {
       const stdout = new FakeStdout();
       stdout.rows = 32;
-      const view = (status?: ToolCallState['status']) => <ConversationView messages={[]} isThinking transcriptViewKey={0}
+      const view = (status?: ToolCallState['status'], age = 6000) => <ConversationView messages={[]} isThinking transcriptViewKey={0}
         activeToolCalls={[
           { id: 'a', toolName: 'bash', arguments: {}, status: 'success', startTime: 0 },
           { id: 'b', toolName: 'bash', arguments: {}, status: 'success', startTime: 1 },
           ...status ? [{
             id: 'c', toolName, status, startTime: 2, arguments: { description: 'standalone detail' },
-            ...(status === 'executing' && { executionStartTime: Date.now() - 3000 }),
+            ...(status === 'executing' && { executionStartTime: Date.now() - age }),
             ...(toolName === 'apply-patch' && status === 'executing' && {
               diffPreview: { filePath: 'test.ts', operationType: 'apply-patch', oldContent: 'before', newContent: 'after' },
             }),
@@ -82,13 +82,16 @@ describe('ConversationView terminal stability', () => {
       mounted.push(instance);
       const clean = (frame = '') => frame.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
       await vi.waitFor(() => expect(clean(stdout.frames.at(-1))).toContain('✓ Ran 2 commands'));
+      instance.rerender(view('executing', 3000));
+      await waitForInk();
+      expect(clean(stdout.frames.at(-1))).not.toContain(label);
       for (const status of ['pending', 'validating', 'scheduled', 'executing'] as const) {
         instance.rerender(view(status));
         await waitForInk();
         const row = clean(stdout.frames.at(-1)).split('\n').find(line => line.includes(label));
         expect(row).toContain('Ran 2 commands');
         expect(row).not.toContain('✓');
-        if (status === 'executing') expect(row).toContain('3s');
+        if (status === 'executing') expect(row).toContain('6s');
       }
       instance.rerender(view('success'));
       await vi.waitFor(() => expect(clean(stdout.frames.at(-1))).toContain('✓ ' + finished));
@@ -287,7 +290,7 @@ describe('ConversationView terminal stability', () => {
       toolName: 'agent',
       arguments: { read_only, task_prompt: ('Inspect the workspace carefully. '.repeat(12) + '\n').repeat(5) },
       status,
-      startTime: Date.now(),
+      startTime: Date.now() - 6000,
     }));
     const view = (activeToolCalls: ToolCallState[]) => (
       <ConversationView

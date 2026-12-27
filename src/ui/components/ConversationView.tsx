@@ -210,11 +210,31 @@ export const ConversationView = React.memo(function ConversationView({
     });
   }, []);
   const onToggleToolCall = toggleLiveCall ?? toggleLocalCall;
-  const calls = React.useMemo(() => buildCallTree(activeToolCalls.map(call => {
+  // Wake only at the next reveal deadline, even when no output is streaming.
+  const [tick, refresh] = React.useReducer(n => n + 1, 0);
+  const { visibleCalls, nextReveal } = React.useMemo(() => {
+    const now = Date.now();
+    let nextReveal = Infinity;
+    const visibleCalls = activeToolCalls.filter(call => {
+      if (call.userCommand || call.approvedByUser || call.expanded || expandTools ||
+          !['pending', 'validating', 'scheduled', 'executing'].includes(call.status)) return true;
+      const deadline = (call.executionStartTime ?? call.startTime) + 5000;
+      if (deadline <= now) return true;
+      nextReveal = Math.min(nextReveal, deadline);
+      return false;
+    });
+    return { visibleCalls, nextReveal };
+  }, [activeToolCalls, expandTools, tick]);
+  React.useEffect(() => {
+    if (!Number.isFinite(nextReveal)) return;
+    const timer = setTimeout(refresh, Math.max(0, nextReveal - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextReveal, tick]);
+  const calls = React.useMemo(() => buildCallTree(visibleCalls.map(call => {
     if (expandTools) return { ...call, expanded: true };
     if (!toggleLiveCall && toggled.has(call.id)) return { ...call, expanded: !call.expanded };
     return call;
-  })), [activeToolCalls, expandTools, toggleLiveCall, toggled]);
+  })), [visibleCalls, expandTools, toggleLiveCall, toggled]);
   const batch = React.useMemo(() => config?.show_full_tool_output ? undefined : findActiveBatch(messages, calls),
     [messages, calls, config?.show_full_tool_output]);
   const placed = React.useMemo(() => buildTimeline({
