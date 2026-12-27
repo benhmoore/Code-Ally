@@ -148,7 +148,7 @@ export const CONFIG_DESCRIPTIONS: Readonly<Record<keyof Config, string>> = {
   model_connections: 'The model servers that Ally can use, and their backups',
   provider: 'The kind of server the primary model is on',
   endpoint: 'The address of the model server',
-  api_key: 'The key for the model server. It is stored encrypted. Without one, OpenAI Responses uses OPENAI_API_KEY at api.openai.com and Anthropic uses ANTHROPIC_API_KEY.',
+  api_key: 'The key for the model server. It is stored encrypted. Without one, OpenAI uses OPENAI_API_KEY at api.openai.com and Anthropic uses ANTHROPIC_API_KEY.',
   model: 'The model that Ally works with',
   service_model: 'The model for small jobs in the background, such as titles and summaries',
   context_size: 'How much of a conversation the model can see at once. Use at least 32768 for everyday coding. A smaller one is for stress testing.',
@@ -164,7 +164,7 @@ export const CONFIG_DESCRIPTIONS: Readonly<Record<keyof Config, string>> = {
   stream_responses: 'Show an answer while it is being written',
   prompt_stability: 'Stable keeps the start of every request the same, so that a server can reuse it. Adaptive rebuilds it each time to save context. Auto decides by the server.',
   prompt_cache_keepalive_minutes: 'How long after the last request to keep what the server has read ready for the next one. Only for servers that would forget it, such as Anthropic.',
-  refresh_model_prices: 'Download public prices once a day to work out what a session costs. Only while an Anthropic or OpenAI Responses connection is enabled.',
+  refresh_model_prices: 'Download public prices once a day to work out what a session costs. Only while an Anthropic or OpenAI connection is enabled.',
 
   // Tools and permissions
   permission_mode: 'Manual asks before every change. Auto has the model review it and asks when in doubt. Allow-all asks only before the most dangerous commands.',

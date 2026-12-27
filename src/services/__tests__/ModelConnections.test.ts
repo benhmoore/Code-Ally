@@ -147,7 +147,7 @@ it('rejects fallbacks involving any conversation-pinning provider', () => {
   const anthropic: Connection = { name: 'A2', endpoint: 'https://api.anthropic.com', api_key: null, provider: 'anthropic' };
   const withAnthropic = { ...config, model_connections: { ...config.model_connections, others: [b, anthropic] } } as typeof config;
   expect(() => selection(withAnthropic, 'ally', { connection: 'A2', model: 'm' }, [backup])).toThrow(
-    /Anthropic and OpenAI Responses conversations must stay pinned/
+    /Anthropic and OpenAI conversations must stay pinned/
   );
   expect(() => selection(withAnthropic, 'ally', target, [{ connection: 'A2', model: 'm' }])).toThrow(/pinned/);
   expect(providerPinsConversation('anthropic')).toBe(true);

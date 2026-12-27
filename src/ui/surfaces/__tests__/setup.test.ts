@@ -58,6 +58,13 @@ it('reviews what was chosen, and keeps the other settings and the key', async ()
 
 it('shows the address in use, and the usual one of every other kind of server', async () => {
   const { rows } = await setup().at.page() as ListPage;
+  expect(rows.map(({ id, label }) => [id, label])).toEqual([
+    ['ollama', 'Ollama'],
+    ['rapid-mlx', 'Rapid-MLX'],
+    ['openai-responses', 'OpenAI'],
+    ['openai-compat', 'OpenAI-compatible server'],
+    ['anthropic', 'Anthropic'],
+  ]);
   const detail = (id: string) => rows.find(row => row.id === id)?.detail;
   expect(detail('rapid-mlx')).toBe('http://fixture:8888');
   expect(detail('ollama')).toBe('http://localhost:11434');

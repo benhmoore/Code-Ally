@@ -8,17 +8,17 @@ export const MODEL_PROVIDERS = [
     endpoint: 'http://127.0.0.1:8000',
   },
   {
-    value: 'openai-compat',
-    label: 'OpenAI-compatible',
-    transport: 'openai-compat',
-    endpoint: 'http://127.0.0.1:8000',
-  },
-  {
     value: 'openai-responses',
-    label: 'OpenAI Responses',
+    label: 'OpenAI',
     transport: 'openai-responses',
     endpoint: 'https://api.openai.com',
     pinsConversation: true,
+  },
+  {
+    value: 'openai-compat',
+    label: 'OpenAI-compatible server',
+    transport: 'openai-compat',
+    endpoint: 'http://127.0.0.1:8000',
   },
   {
     value: 'anthropic',
@@ -53,7 +53,7 @@ export function providerPinsConversation(provider: ModelProvider | undefined): b
   return 'pinsConversation' in entry && entry.pinsConversation === true;
 }
 
-/** Human-readable list of pinning providers, e.g. "Anthropic and OpenAI Responses". */
+/** Human-readable list of pinning providers, e.g. "Anthropic and OpenAI". */
 export function pinnedProviderLabels(): string {
   const labels = MODEL_PROVIDERS.filter(p => 'pinsConversation' in p && p.pinsConversation).map(p => p.label).sort();
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0] ?? '';

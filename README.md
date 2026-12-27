@@ -432,10 +432,10 @@ Models without an effort setting skip the page.
 Levels are `low`, `medium`, `high`, `xhigh` and `max`. Each model offers the
 levels its provider reports (Anthropic reports them per model). Ollama offers
 `low`, `medium` and `high` for models that report the `thinking` capability and
-take graded levels. OpenAI-compatible servers and OpenAI Responses reasoning
+take graded levels. OpenAI-compatible servers and OpenAI reasoning
 models offer `low`, `medium` and `high`. A transport sends the nearest level it
 supports: Ollama and OpenAI-compatible servers treat `xhigh` and `max` as
-`high`, and OpenAI Responses treats `max` as `xhigh`.
+`high`, and OpenAI treats `max` as `xhigh`.
 
 Ally remembers the choice for each connection and model, so switching models
 restores each one's effort. A model without a saved choice uses the global
@@ -480,7 +480,7 @@ On an initial connection failure or a transient HTTP 429, 502, 503 or 504,
 Ally tries approved backups in order and reports the switch. It deprioritizes
 failed connections for 30 seconds. Cancellation, authentication failures,
 ambiguous socket resets and interrupted streams never trigger a switch.
-Anthropic and OpenAI Responses stay pinned because their replay state belongs
+Anthropic and OpenAI stay pinned because their replay state belongs
 to the original connection. Changing a destination clears its fallback approvals.
 
 ### Model Settings
@@ -488,9 +488,9 @@ to the original connection. Changing a destination clears its fallback approvals
 | Option | Default | Description |
 |--------|---------|-------------|
 | `model` | (auto) | Primary model |
-| `provider` | `ollama` | `ollama`, `rapid-mlx`, `openai-compat`, `openai-responses`, or `anthropic` |
+| `provider` | `ollama` | `ollama`, `rapid-mlx`, `openai-responses`, `openai-compat`, or `anthropic` |
 | `endpoint` | `http://localhost:11434` | Provider base URL |
-| `api_key` | (none) | Bearer token for authenticated endpoints; OpenAI Responses at api.openai.com uses `OPENAI_API_KEY` and Anthropic uses `ANTHROPIC_API_KEY` when empty |
+| `api_key` | (none) | Bearer token for authenticated endpoints; OpenAI at api.openai.com uses `OPENAI_API_KEY` and Anthropic uses `ANTHROPIC_API_KEY` when empty |
 | `context_size` | `32768` | Context window in tokens. Presets range from 32K to 512K (524288) where supported |
 | `temperature` | (model default) | Optional generation temperature override |
 | `max_tokens` | `16384` | Max tokens per response |
@@ -534,10 +534,10 @@ ally --permission-mode allow-all # Allow ordinary non-shell work automatically
 ally --reasoning-effort high
 ```
 
-OpenAI-compatible servers use `/v1/chat/completions` and, when available,
-`/v1/models`. Servers without model discovery can be configured with a model
-name manually. API keys are encrypted in `config.json` and redacted from config
-and debug output.
+Select **OpenAI-compatible server** (`openai-compat`) for third-party servers
+that use `/v1/chat/completions` and, when available, `/v1/models`. If the server
+doesn't list its models, enter a model name manually. API keys are encrypted
+in `config.json` and redacted from config and debug output.
 
 Rapid-MLX is a built-in provider using this protocol. Select **Rapid-MLX** in
 setup, or configure it inside Ally:
@@ -560,7 +560,7 @@ the new connection together. Active turns must finish before switching model
 identity; conversations with provider-native replay state require a new session
 or rewind. An unavailable endpoint leaves the UI accessible for configuration.
 
-For OpenAI's Responses API, select `openai-responses` in `ally --init` (or set
+For OpenAI's Responses API, select **OpenAI** in `ally --init` (or set
 `provider=openai-responses` with the default endpoint `https://api.openai.com`).
 Enter an API key or leave the field empty to use `OPENAI_API_KEY` for both
 model discovery and requests. A saved key takes precedence. Custom Responses
@@ -572,12 +572,12 @@ The Responses transport
 uses `store: false`, exact provider token counting, encrypted reasoning replay,
 and automatic native compaction. The complete transcript remains local.
 
-For Anthropic's Messages API, select `anthropic` in `ally --init` (or set
+For Anthropic's Messages API, select **Anthropic** in `ally --init` (or set
 `provider=anthropic`; the endpoint defaults to `https://api.anthropic.com`).
 Set `api_key`, or leave it empty to use the `ANTHROPIC_API_KEY` environment
 variable. Model ids, context windows, image support and reasoning effort levels
 come from Anthropic's Models API, so pick the model from discovery rather than
-typing an alias. Like OpenAI Responses, Anthropic conversations are pinned to
+typing an alias. Like OpenAI, Anthropic conversations are pinned to
 one connection (no backups). Prompt caching and replay of signed thinking
 blocks are automatic.
 
@@ -592,7 +592,7 @@ saved choice. The status line shows estimated session cost and net cache
 savings. Ally subtracts cache write premiums and the full cost of idle
 refreshes. If those costs outweigh read discounts, it shows the extra cost.
 
-While an Anthropic or OpenAI Responses connection is enabled, Ally downloads
+While an Anthropic or OpenAI connection is enabled, Ally downloads
 public list prices once a day from LiteLLM's
 [price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json)
 on GitHub and keeps a copy in `~/.ally/model-prices.json`. The request carries
@@ -611,7 +611,7 @@ refresh until another successful request. A miss can incur a new write charge.
 Set the window to `0` to avoid idle requests entirely.
 
 Changing tool definitions or system instructions can invalidate the cached
-prefix on Anthropic and OpenAI Responses. With `prompt_stability=auto` (the
+prefix on Anthropic and OpenAI. With `prompt_stability=auto` (the
 default), Ally loads built-in tools that fit the schema budget up front on
 these providers. It advertises MCP tools through `tool-search` and
 loads their schemas when requested. Required tools stay available. Loading a
