@@ -136,8 +136,8 @@ describe('groupCalls', () => {
       message(4), command, failed, checkSkipped, checkFailed, command, command,
     ])).toMatchObject([
       { type: 'group', group: { text: 'Ran 1 command, made 1 edit, read 1 file' } },
-      message(4), command, failed, checkSkipped,
-      { type: 'group', group: { text: 'Ran 2 commands, made 1 edit' } },
+      message(4), command, failed,
+      { type: 'group', group: { text: 'Ran 2 commands, made 2 edits' } },
     ]);
   });
 

@@ -172,7 +172,9 @@ describe('CallView', () => {
       expect(checked({ passed: true, errors: [] })).toBe('✓ Write');
       expect(checked({ ...before, errors: [{ line: 2, message: "Cannot find name 'x'" }, { line: 3, message: 'More' }] }))
         .toBe("✓ Write\n  ↳ ✕ File check failed: Cannot find name 'x'");
-      expect(checked({ passed: false, skipped: 'No tsconfig.json', errors: [] })).toBe('✓ Write\n  ↳ File check skipped: No tsconfig.json');
+      const skipped = { passed: false, skipped: 'No tsconfig.json', errors: [] };
+      expect(drawn(edit({ result: { success: true, error: '', file_check: skipped as never } }))).not.toContain('File check');
+      expect(checked(skipped)).toBe('✓ Write\n  ↳ File check skipped: No tsconfig.json');
     });
 
     it('is copied without line numbers and gutters, and long lines in one piece', () => {

@@ -149,7 +149,6 @@ export function isRoutine(call: ToolCallTreeNode, recoveredFailures?: ReadonlySe
     && !call.task && !call.userCommand && !call.interjections?.length && !call.acknowledgments?.length
     && call.visibleInChat !== false && !call.isTransparent && !call.alwaysShowFullOutput
     && (!call.diffPreview || KINDS[call.toolName] === EDIT)
-    && !call.result?.file_check?.skipped
     && !permissionDecisionText(call.permissionDecision)
     && !call.children?.some(child => child.visibleInChat !== false);
 }

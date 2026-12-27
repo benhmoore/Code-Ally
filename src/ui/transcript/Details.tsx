@@ -74,8 +74,7 @@ function Details(props: CallViewProps) {
     {review && (open || decided) && line(open ? review : truncateAnsiToWidth(review, Math.max(1, width - GUTTER.length)))}
     {parameters && line(parameters)}
     {prompt && prompt !== callTarget(call) && line(prompt)}
-    {/* A skipped check may need the user's config fixed. Failed checks are the model's to fix. */}
-    {check?.skipped ? line(`File check skipped: ${stripAnsi(check.skipped)}`, theme.warning)
+    {open && check?.skipped ? line(`File check skipped: ${stripAnsi(check.skipped)}`, theme.warning)
       : open && check?.errors && line(`${GLYPHS.failed} File check failed: ${stripAnsi(check.errors[0]!.message)}`, theme.danger)}
     {call.diffPreview && config?.diff_display_enabled !== false && open && (
       <Box>
