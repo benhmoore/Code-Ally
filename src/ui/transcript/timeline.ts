@@ -55,9 +55,42 @@ export interface Timeline {
   config?: Pick<Partial<Config>, 'show_thinking_in_chat' | 'show_full_tool_output'>;
 }
 
+// Older sessions kept a single display string. Only a single explicit shell
+// target can safely claim it, and only when the wait completed normally.
+function shellOutputs(call: ToolCallState) {
+  if (call.result?._shellOutputs) return call.result._shellOutputs;
+  const ids = call.arguments?.task_ids;
+  const text = call.result?.display_content ?? call.output;
+  const prefix = 'All tasks completed.\n\n';
+  if (Array.isArray(ids) && ids.length === 1 && typeof ids[0] === 'string' && ids[0].startsWith('shell-')
+    && text?.startsWith(prefix)) {
+    return [{ id: ids[0], output: text.slice(prefix.length) }];
+  }
+  return [];
+}
+
 /** Arrange calls below the ones that made them, without those nobody should see. */
 export function buildCallTree(calls: readonly ToolCallState[]): ToolCallTreeNode[] {
   const nodes = new Map(calls.map(call => [call.id, { ...call, children: [] as ToolCallTreeNode[] }]));
+  // Attach output before building the tree: the command usually precedes the wait.
+  const shells = new Map<string, ToolCallTreeNode>();
+  for (const call of nodes.values()) {
+    if (call.toolName === 'bash' && call.task && call.visibleInChat !== false) shells.set(call.task.id, call);
+  }
+  for (const call of nodes.values()) {
+    if (call.toolName !== 'wait' || call.status !== 'success' || call.userCommand || call.visibleInChat === false) continue;
+    const outputs = shellOutputs(call);
+    if (!outputs.length) continue;
+    // A transcript page may not include the command that started the work.
+    const remaining: string[] = [];
+    for (const { id, output } of outputs) {
+      const shell = shells.get(id);
+      if (!shell) remaining.push(output || 'No output');
+      else if (output) shell.output = output;
+    }
+    call.output = remaining.join('\n\n');
+    if (call.result) call.result = { ...call.result, display_content: call.output };
+  }
   const roots: ToolCallTreeNode[] = [];
   for (const node of nodes.values()) {
     const parent = node.parentId ? nodes.get(node.parentId) : undefined;
@@ -68,8 +101,8 @@ export function buildCallTree(calls: readonly ToolCallState[]): ToolCallTreeNode
     if (call.visibleInChat === false) return [];
     // The status line covers an active wait. A completed wait may still
     // carry shell output, an interruption, a timeout or a failure.
-    if (call.toolName === 'wait' && !call.expanded && !call.userCommand && !call.interjections?.length) {
-      if (['pending', 'validating', 'scheduled', 'executing'].includes(call.status)) return [];
+    if (call.toolName === 'wait' && !call.userCommand && !call.interjections?.length && !call.acknowledgments?.length) {
+      if (!call.expanded && ['pending', 'validating', 'scheduled', 'executing'].includes(call.status)) return [];
       if (call.status === 'success' && (call.result?.display_content ?? call.output) === '') return [];
     }
     const children = visible(call.children ?? []);

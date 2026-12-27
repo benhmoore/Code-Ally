@@ -128,15 +128,17 @@ Returns results inline once they finish (or partial state on timeout).`;
         ? `Wait interrupted: ${describeInterruptionCause(cause)}.`
         : 'Wait interrupted.'
       : null;
-    // The agent rows already show their outcomes. Preserve other tasks' output
-    // and anything that prevented a normal handoff.
-    const agentsDone = !interruption && results.length > 0
-      && results.every(task => task.kind === 'agent' && task.status === 'done');
+    // A failed command is still a successful wait. Its own row shows the exit status.
+    const settled = results.every(task => task.status !== 'running');
+    const covered = !interruption && settled && results.length > 0 && results.every(task =>
+      task.kind === 'shell' || task.kind === 'agent');
+    const shells = covered ? results.filter(task => task.kind === 'shell') : [];
     return this.formatSuccessResponse({
       content: this.renderResults(results, interruption, false),
-      display_content: agentsDone ? '' : this.renderResults(results, interruption, true),
+      display_content: covered ? '' : this.renderResults(results, interruption, true),
+      ...(shells.length && { _shellOutputs: shells.map(task => ({ id: task.id, output: task.result ?? task.error ?? '' })) }),
       waited_count: results.length,
-      all_settled: results.every((t) => t.status !== 'running'),
+      all_settled: settled,
       ...(cause ? { interrupted_by: cause.kind } : {}),
     });
   }

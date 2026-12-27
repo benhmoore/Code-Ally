@@ -165,6 +165,14 @@ function boundTool(call: ToolCallState): ToolCallState {
   }
   const diffPreview = call.diffPreview && boundPreview(call.diffPreview);
   let result = diffPreview === call.diffPreview ? call : { ...call, diffPreview };
+  // A wait can contain several large logs and a second copy for the model.
+  // Bound the logs individually so generic truncation cannot sever their task IDs.
+  const logs = call.result?._shellOutputs;
+  if (logs?.length) {
+    const budget = Math.floor(TOOL_BYTES / 2 / logs.length);
+    const _shellOutputs = logs.map(({ id, output }) => ({ id, output: project(output, budget) as string }));
+    result = { ...result, result: { ...call.result!, content: undefined, _shellOutputs } };
+  }
   // The report is for the parent agent.
   if (call.output && isModelOnlyToolOutput(call.toolName)) result = { ...result, output: undefined };
   if (isAgentDelegationTool(call.toolName)) {

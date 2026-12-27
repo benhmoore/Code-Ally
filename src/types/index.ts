@@ -154,6 +154,7 @@ export interface MessageMetadata {
     total_matches?: number;
     /** The background task that the call started. */
     task?: string;
+    shellOutputs?: ToolResult['_shellOutputs'];
   }>;
   /** What happened with this message, or on its own where the message has no text. See `isMarkRecord`. */
   marks?: ConversationMark[];
@@ -322,6 +323,8 @@ export interface ToolResult {
   _mcp?: MCPPresentation;
   /** The background task that the call has started and left running. */
   _task?: string;
+  /** Output collected by a completed wait belongs on the calls that started the shells. */
+  _shellOutputs?: Array<{ id: string; output: string }>;
   approvalRequest?: string;
   success: boolean;
   error: string;

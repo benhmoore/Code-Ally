@@ -73,6 +73,7 @@ export function displayRecord(result: ToolResult): DisplayRecord {
     ...(error && { error }),
     ...(error_type !== undefined && { error_type }),
     ...(_task && { task: _task }),
+    ...(result._shellOutputs && { shellOutputs: result._shellOutputs }),
   };
 }
 

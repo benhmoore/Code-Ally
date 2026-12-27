@@ -10,6 +10,7 @@ import { DEFAULT_CONFIG } from '../../../config/defaults.js';
 import { PermissionManager } from '../../../security/PermissionManager.js';
 import { ActivityStream } from '../../../services/ActivityStream.js';
 import { prepareConversationResume } from '../../../services/ConversationResume.js';
+import { boundToolCalls } from '../../../services/conversationBounds.js';
 import { reconstructToolCallsFromMessages } from '../../../services/conversationTools.js';
 import { ConversationViewStore } from '../../../services/ConversationViewStore.js';
 import { ServiceRegistry } from '../../../services/ServiceRegistry.js';
@@ -49,6 +50,42 @@ describe('buildTimeline', () => {
     expect(rows({ output: 'Tests passed' })).toEqual(['call-a', 'call-w']);
     expect(rows({ status: 'error', error: 'Task missing' })).toEqual(['call-a', 'call-w']);
     expect(rows({ status: 'executing', expanded: true })).toEqual(['call-a', 'call-w']);
+  });
+
+  it('shows each settled shell output on its own command, including failures and repeated waits', () => {
+    const bash = call('b', 1, { task: { id: 'shell-b', status: 'error', error: 'Exit code 1' } });
+    const other = call('a', 2, { task: { id: 'shell-a', status: 'done' } });
+    const wait = call('w', 3, { toolName: 'wait', arguments: { all: true },
+      result: { success: true, error: '', display_content: '', _shellOutputs: [
+        { id: 'shell-a', output: 'passed' }, { id: 'shell-b', output: 'typecheck failed' },
+      ] } });
+    const tree = buildCallTree([bash, other, wait, { ...wait, id: 'again' }]);
+    expect(tree.map(node => [node.id, node.output])).toEqual([['b', 'typecheck failed'], ['a', 'passed']]);
+    expect(bash.output).toBeUndefined();
+    expect(buildCallTree([other, wait]).at(-1)).toMatchObject({ id: 'w', output: 'typecheck failed' });
+  });
+
+  it('keeps long output attached to the command when showing details', () => {
+    const output = 'first line\n' + 'x'.repeat(100_000) + '\nlast line';
+    const bash = call('b', 1, { task: { id: 'shell-1', status: 'done' }, expanded: true });
+    const wait = call('w', 2, { toolName: 'wait', expanded: true, result: {
+      success: true, error: '', display_content: '', content: 'model only',
+      _shellOutputs: [{ id: 'shell-1', output }],
+    } });
+    const tree = buildCallTree(boundToolCalls([bash, wait]));
+    expect(tree).toHaveLength(1);
+    expect(tree[0]?.output).toMatch(/^first line.*content omitted.*last line$/s);
+  });
+
+  it('restores a completed shell wait from an older session but leaves timeouts and interruptions visible', () => {
+    const shell = call('b', 1, { task: { id: 'shell-1', status: 'error' } });
+    const wait = call('w', 2, { toolName: 'wait', arguments: { task_ids: ['shell-1'] } });
+    const output = '[error] npm test (21s):\ncheck failed';
+    expect(buildCallTree([shell, { ...wait, output: 'All tasks completed.\n\n' + output }]))
+      .toMatchObject([{ id: 'b', output }]);
+    for (const message of ['Timed out with 1 task still running.', 'Wait interrupted.']) {
+      expect(keys({ calls: [shell, { ...wait, output: message }] })).toEqual(['call-b', 'call-w']);
+    }
   });
 
   const orderedKeys = (options: Parameters<typeof timeline>[0]) => timeline(options)
