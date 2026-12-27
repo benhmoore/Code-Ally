@@ -14,6 +14,9 @@ import { boundToolCalls } from '@services/conversationBounds.js';
 import { reconstructToolCallsFromMessages } from '@services/conversationTools.js';
 import { TerminalImagesContext } from '../../contexts/TerminalImagesContext.js';
 import { planImagePreviews } from '../../utils/imagePreviews.js';
+import { TerminalInputStream } from '@utils/terminalInput.js';
+import { PointerProvider } from '../../contexts/PointerContext.js';
+import { ImageStrip } from '../ImageStrip.js';
 import { ConversationView } from '../ConversationView.js';
 import { Prompt } from './helpers/prompt.js';
 
@@ -59,6 +62,29 @@ const conversation = (messages: Message[], calls: ToolCallState[]) =>
   <ConversationView messages={messages} activeToolCalls={calls} transcriptViewKey={0}/>;
 
 describe('conversation previews', () => {
+  it('draws the full expanded image and collapses from its far corner', async () => {
+    const source = new Stdin();
+    const input = new TerminalInputStream(source as unknown as NodeJS.ReadStream);
+    const data = (await sharp({ create: { width: 30, height: 10, channels: 3, background: 'red' } })
+      .png().toBuffer()).toString('base64');
+    const { stdout } = show(
+      <PointerProvider input={input} tracking terminalRows={() => 60} write={sequence => {
+        if (sequence === '\x1b[6n') source.emit('data', '\x1b[20;1R');
+      }}>
+        <ImageStrip images={[data]} width={100}/>
+      </PointerProvider>
+    );
+    // The bottom image row is immediately above the reported cursor.
+    const click = (column: number) => source.emit('data', `\x1b[<0;${column};19M\x1b[<0;${column};19m`);
+    const widths = () => stdout.frame.split('\n').map(line => line.split('\u{10EEEE}').length - 1).filter(Boolean);
+    await vi.waitFor(() => expect(widths()).toEqual(Array(4).fill(16)));
+    click(1);
+    await vi.waitFor(() => expect(widths()).toEqual(Array(16).fill(64)));
+    expect(stdout.frame).toContain('\u{10EEEE}\u0357\u0658');
+    click(64);
+    await vi.waitFor(() => expect(widths()).toEqual(Array(4).fill(16)));
+  });
+
   it('shows the message image above its text and new images from grouped reads below them', async () => {
     const { stdout } = show(conversation([user([samples[0]!])], [
       read(2, [samples[0]!]), read(3, [samples[1]!]), read(4, [samples[1]!]),
