@@ -37,6 +37,11 @@ const options = {
 // The version of the edited file that programs are currently built from. Every
 // other file is parsed once and shared, which makes the later programs cheap.
 let version = content;
+// A baseline-only invocation starts in the old snapshot. During importer
+// checks switch all edited sources together, never just the current target.
+/** @type {Map<string,string>} */
+const originals = workerData.originals ?? new Map();
+let baseline = previousContent === undefined;
 const { host, isTarget } = createHost();
 
 function createHost() {
@@ -47,10 +52,12 @@ function createHost() {
   const isTarget = /** @param {string} name */ name => getCanonicalFileName(path.resolve(cwd, name)) === canonical;
   /** @type {Map<string, ts.SourceFile | undefined>} */
   const parsed = new Map();
-  host.readFile = name => isTarget(name) ? version : readFile(name);
+  const overlay = new Map([...originals].map(([name, text]) => [getCanonicalFileName(name), text]));
+  const key = /** @param {string} name */ name => getCanonicalFileName(path.resolve(cwd, name));
+  host.readFile = name => isTarget(name) ? version : (baseline ? overlay.get(key(name)) : undefined) ?? readFile(name);
   host.fileExists = name => isTarget(name) || fileExists(name);
   host.getSourceFile = (name, languageVersion, onError) => {
-    if (isTarget(name)) return getSourceFile(name, languageVersion, onError);
+    if (isTarget(name) || overlay.has(key(name))) return getSourceFile(name, languageVersion, onError);
     if (!parsed.has(name)) parsed.set(name, getSourceFile(name, languageVersion, onError));
     return parsed.get(name);
   };
@@ -60,6 +67,7 @@ function createHost() {
 /** @param {string} text @param {ts.Program} [oldProgram] @param {ts.CompilerOptions} [overrides] */
 function createProgram(text, oldProgram, overrides) {
   version = text;
+  baseline = previousContent === undefined || text === previousContent;
   return ts.createProgram({
     rootNames: [filePath, ...(project?.fileNames ?? []).filter(name => !isTarget(name))],
     projectReferences: project?.projectReferences,
@@ -140,7 +148,7 @@ function importersOf(program, target) {
  */
 function checkDependents(program, previous) {
   const surface = publicSurface(content, program);
-  if (surface !== undefined && surface === publicSurface(previous, program))
+  if (!originals.size && surface !== undefined && surface === publicSurface(previous, program))
     return { dependentErrors: [], covers: 'types in this file; its exported API did not change' };
 
   // Imports resolve against the old version, which still has what was removed.

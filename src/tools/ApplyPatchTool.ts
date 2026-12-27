@@ -4,6 +4,9 @@ import { snapshotId } from '../services/ReadCache.js';
 import type { FunctionDefinition, ToolExecutionContext } from '../types/index.js';
 import { assertTextEditContent } from '../utils/textEditContent.js';
 import { applyModelPatch } from '../utils/patchApplier.js';
+import { randomUUID } from 'node:crypto';
+import { correctHunks } from './patchRetry.js';
+import { resolvePath } from '../utils/pathUtils.js';
 
 const MAX_PATCH_LENGTH = 1_000_000;
 
@@ -21,6 +24,19 @@ export class ApplyPatchTool extends PreparedTextEditTool {
           type: 'object',
           additionalProperties: false,
           properties: {
+            retry_id: { type: 'string', description: 'Retry an entire rejected edit in this session. Use alone after reading, or with corrections only. All files are checked again.' },
+            corrections: {
+              type: 'array', description: 'With retry_id only. Replace individual hunks; unlisted hunks and files are retained.',
+              items: {
+                type: 'object', additionalProperties: false,
+                properties: {
+                  file_index: { type: 'integer', description: 'One-based file ordinal (1 for a single file).' },
+                  hunk_index: { type: 'integer', description: 'One-based hunk ordinal within the file.' },
+                  patch: { type: 'string', description: 'One complete replacement @@ hunk, without file headers.' },
+                },
+                required: ['file_index', 'hunk_index', 'patch'],
+              },
+            },
             file_path: {
               type: 'string',
               format: 'local-path',
@@ -56,6 +72,43 @@ export class ApplyPatchTool extends PreparedTextEditTool {
         },
       },
     };
+  }
+
+  // Only input is retained, never prepared source, permission or read evidence.
+  private readonly retries = new Map<string, { scope: string; registry: object; args: Record<string, unknown> }>();
+
+  private retryScope(context?: ToolExecutionContext) {
+    const registry = this.getExecutionRegistry(context);
+    const scope = JSON.stringify([registry.get('session_manager')?.getCurrentSession(), this.getReadScopeId(context)]);
+    return { registry, scope };
+  }
+
+  protected override retryHint(args: Record<string, unknown>, context?: ToolExecutionContext, fileIndex?: number, error?: string) {
+    const hunk = error?.match(/^(?:Cannot apply hunk|Hunk) (\d+)\b/)?.[1];
+    if (args.replace_snapshot !== undefined || (fileIndex && !hunk)) return '';
+    const saved = structuredClone(args);
+    for (const edit of this.fileEdits(saved)) (edit as Record<string, unknown>).file_path = resolvePath(edit.file_path as string);
+    const id = randomUUID();
+    if (this.retries.size >= 8) this.retries.delete(this.retries.keys().next().value!);
+    this.retries.set(id, { ...this.retryScope(context), args: saved });
+    return `retry_id: ${id}. ` + (fileIndex
+      ? `Retry the entire edit with this retry_id and corrections: [{"file_index":${fileIndex},"hunk_index":${hunk},"patch":"<one corrected @@ hunk>"}]. `
+      : 'After inspection, retry the entire edit with just retry_id. ');
+  }
+
+  override resolveRetry(args: Record<string, unknown>, context?: ToolExecutionContext): Record<string, unknown> {
+    if (!args || (args.retry_id === undefined && args.corrections === undefined)) return args;
+    if (typeof args.retry_id !== 'string' || Object.keys(args).some(key => !['retry_id', 'corrections'].includes(key)))
+      throw new TextEditInputError('Use retry_id with optional corrections only.');
+    const entry = this.retries.get(args.retry_id);
+    const { scope, registry } = this.retryScope(context);
+    if (!entry || entry.scope !== scope || entry.registry !== registry)
+      throw new TextEditInputError('Unknown or expired retry_id. Resubmit the full edit.');
+    const resolved = structuredClone(entry.args);
+    if (args.corrections !== undefined)
+      correctHunks(this.fileEdits(resolved) as Array<{ file_path: string; patch: string }>, args.corrections, MAX_PATCH_LENGTH);
+    this.validateInput(resolved);
+    return resolved;
   }
 
   protected override fileEdits(args: Readonly<Record<string, unknown>>) {

@@ -193,7 +193,10 @@ export class WriteTool extends BaseTool {
 
       // Check file for syntax/parse errors after modification
       // Matches Python CodeAlly pattern exactly
-      const checkResult = await checkFileAfterModification(absolutePath);
+      const checkResult = await checkFileAfterModification(absolutePath, true, undefined, {
+        stream: this.currentExecutionContext?.activityStream ?? this.activityStream,
+        agentId: this.currentExecutionContext?.agentId,
+      });
       if (checkResult) {
         response.file_check = checkResult;
       }

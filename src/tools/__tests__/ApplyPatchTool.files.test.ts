@@ -67,6 +67,53 @@ it('changes nothing when one patch does not apply', async () => {
   expect(await text(a)).toBe('one\n');
 });
 
+function retryId(result: { error?: string }) {
+  const id = result.error?.match(/retry_id: ([\da-f-]+)/)?.[1];
+  expect(id).toBeTruthy();
+  return id!;
+}
+
+it('retains other files and hunks, previews all targets and rechecks them under the commit lock', async () => {
+  const a = await fixture('a.txt', 'one\n');
+  const b = await fixture('b.txt', 'two\nthree\nfour\n');
+  const files = [change(a, 'one', 'ONE'), { file_path: b, patch: '@@\n-two\n+TWO\n@@\n-wrong\n+THREE\n@@\n-four\n+FOUR' }];
+  const rejected = await tool.validateBeforePermission({ files });
+  expect(rejected?.error).toContain('"file_index":2,"hunk_index":2');
+  const retry_id = retryId(rejected!);
+  const correction = { file_index: 2, hunk_index: 2, patch: '@@\n-three\n+THREE' };
+  const retry = { retry_id, corrections: [correction] };
+  for (const corrections of [[], [correction, correction], [{ ...correction, hunk_index: 4 }],
+    [{ ...correction, file_index: 0 }], [{ ...correction, patch: correction.patch + '\n@@\n-four\n+4' }]]) {
+    expect((await tool.execute({ retry_id, corrections })).success).toBe(false);
+  }
+  expect((await tool.execute({ ...retry, files })).success).toBe(false);
+  const preview = await tool.runPreview(retry, 'retry');
+  expect(JSON.stringify(preview)).toContain('ONE');
+  expect(JSON.stringify(preview)).toContain('THREE');
+  await fs.writeFile(a, 'different\n');
+  expect((await tool.execute(retry)).success).toBe(false);
+  expect(await text(b)).toBe('two\nthree\nfour\n');
+  await fs.writeFile(a, 'one\n');
+  expect((await tool.execute({ ...retry })).success).toBe(true);
+  expect(await text(a)).toBe('ONE\n');
+  expect(await text(b)).toBe('TWO\nTHREE\nFOUR\n');
+});
+
+it('requires the same session and agent and fresh read evidence for an unchanged retry', async () => {
+  let session = 'first';
+  registry.registerInstance('session_manager', { getCurrentSession: () => session } as never);
+  const a = await fixture('a.txt', 'one\n', false);
+  const retry_id = retryId(await tool.execute(change(a, 'one', 'ONE')));
+  expect((await tool.execute({ retry_id })).error).toContain('unread');
+  expect(() => tool.resolveRetry({ retry_id }, { agentId: 'other' })).toThrow(/expired/);
+  session = 'second';
+  expect((await tool.execute({ retry_id })).error).toContain('expired');
+  session = 'first';
+  reads.trackRead(a, 1, 1);
+  expect((await tool.execute({ retry_id })).success).toBe(true);
+  expect(await text(a)).toBe('ONE\n');
+});
+
 it('changes nothing when one file changed after the edit was prepared', async () => {
   const a = await fixture('a.txt', 'one\n');
   const b = await fixture('b.txt', 'two\n');

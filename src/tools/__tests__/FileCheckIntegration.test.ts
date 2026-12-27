@@ -10,6 +10,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
 import { WriteTool } from '../WriteTool.js';
+import { checkFileAfterModification, checkFilesAfterModification } from '../../utils/fileCheckUtils.js';
 import { ApplyPatchTool } from '../ApplyPatchTool.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ServiceRegistry } from '@services/ServiceRegistry.js';
@@ -22,6 +23,26 @@ describe('Automatic File Checking After Modification', () => {
   let readStateManager: ReadStateManager;
   let registry: ServiceRegistry;
   let tmpDir: string;
+
+  it('compares coordinated edits against one original project and retains unresolved findings on repeat', async () => {
+    const a = path.join(tmpDir, 'a.ts');
+    const b = path.join(tmpDir, 'b.ts');
+    await fs.writeFile(path.join(tmpDir, 'tsconfig.json'), '{}');
+    await fs.writeFile(a, 'export const value = 1;');
+    const consumer = "import {value} from './a'; export const text: string = value;";
+    await fs.writeFile(b, consumer + '\n');
+    const files = [
+      { absolutePath: a, originalContent: "export const value = 'ok';" },
+      { absolutePath: b, originalContent: consumer },
+      { absolutePath: a, originalContent: 'export const value = 1;' },
+    ];
+    for (let i = 0; i < 2; i++) {
+      const result = await checkFilesAfterModification(files);
+      expect(result?.passed).toBe(false);
+      expect(result?.pre_existing_errors).toBeUndefined();
+      expect(result?.errors).toEqual([expect.objectContaining({ file: b, source: consumer })]);
+    }
+  }, 30000);
 
   // Helper function to track file read state
   const trackFullFile = async (filePath: string) => {
@@ -166,9 +187,27 @@ describe('Automatic File Checking After Modification', () => {
         covers: 'types in this file only',
         errors: [],
         pre_existing_errors: 2,
-        message: 'This edit introduced no new errors.',
+        repeated_errors: 1,
+        repeated_locations: [{ line: 4, column: 7 }],
+        message: expect.stringContaining('still unresolved'),
       });
     });
+
+    it('compresses only within one session and agent, prioritizes fresh errors and resets on clean', async () => {
+      const file = path.join(tmpDir, 'repeat.ts');
+      const check = (agentId = 'a', stream = activityStream) => checkFileAfterModification(file, true, undefined, { agentId, stream });
+      const bad = 'const a: number = "bad";';
+      await fs.writeFile(file, bad);
+      expect((await check())?.errors).toHaveLength(1);
+      expect((await check('b'))?.errors).toHaveLength(1);
+      expect((await check('a', new ActivityStream()))?.errors).toHaveLength(1);
+      await fs.writeFile(file, bad + '\nconst b: string = 1;');
+      expect(await check()).toMatchObject({ passed: false, errors: [{ line: 2 }], repeated_errors: 1, repeated_locations: [{ line: 1 }] });
+      await fs.writeFile(file, 'const a = 1;');
+      expect((await check())?.passed).toBe(true);
+      await fs.writeFile(file, bad);
+      expect((await check())?.errors).toHaveLength(1);
+    }, 30000);
 
     it('fails the check when an edit breaks a file that imports the edited one', async () => {
       const file = path.join(tmpDir, 'api.ts');

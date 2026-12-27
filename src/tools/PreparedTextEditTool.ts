@@ -40,7 +40,7 @@ export class TextEditInputError extends Error {
 
 export abstract class PreparedTextEditTool extends BaseTool {
   override readonly argumentCompaction = {
-    payloadPaths: [['patch'], ['files', '*', 'patch'], ['old_text'], ['new_text']],
+    payloadPaths: [['patch'], ['files', '*', 'patch'], ['corrections', '*', 'patch'], ['old_text'], ['new_text']],
     durableReceipt: 'successful-tool-result',
   } as const;
   readonly name = 'apply-patch';
@@ -155,7 +155,7 @@ export abstract class PreparedTextEditTool extends BaseTool {
       else if (patchNumbers.length) response.patch_numbers = patchNumbers;
 
       // Checked once everything is written, so callers changed along with an API are judged together.
-      const checkResult = await checkFilesAfterModification(prepared);
+      const checkResult = await checkFilesAfterModification(prepared, { stream: this.currentExecutionContext?.activityStream ?? this.activityStream, agentId: this.currentExecutionContext?.agentId });
       if (checkResult) response.file_check = checkResult;
       if (showUpdatedContext && single) {
         const candidate = {
@@ -201,15 +201,24 @@ export abstract class PreparedTextEditTool extends BaseTool {
     }
   }
 
+  resolveRetry(args: Record<string, unknown>, _context?: ToolExecutionContext): Record<string, unknown> {
+    return args;
+  }
+
+  protected retryHint(_args: Record<string, unknown>, _context?: ToolExecutionContext, _fileIndex?: number, _error?: string): string {
+    return '';
+  }
+
   private async prepare(
-    args: Record<string, unknown>,
+    invocation: Record<string, unknown>,
     executionContext?: ToolExecutionContext
   ): Promise<readonly Readonly<PreparedTextEdit>[]> {
+    const args = this.resolveRetry(invocation, executionContext);
     this.validateInput(args);
     const signature = JSON.stringify(args);
     const resolveAll = () => JSON.stringify(this.fileEdits(args).map(edit => resolvePath(edit.file_path as string)));
     const absolutePaths = resolveAll();
-    let entry = this.prepared.get(args);
+    let entry = this.prepared.get(invocation);
     if (entry && (entry.signature !== signature || entry.absolutePaths !== absolutePaths))
       throw new TextEditInputError('Edit arguments changed after preparation; submit a new action.');
     if (!entry) {
@@ -217,13 +226,15 @@ export abstract class PreparedTextEditTool extends BaseTool {
       const value = (async () => {
         const prepared: Readonly<PreparedTextEdit>[] = [];
         const edits = this.fileEdits(snapshot);
-        for (const edit of edits) {
+        for (const [index, edit] of edits.entries()) {
           let result: Readonly<PreparedTextEdit>;
           try {
             result = await this.prepareFile(edit, executionContext);
           } catch (error) {
-            if (edits.length === 1 || !(error instanceof TextEditInputError)) throw error;
-            throw new TextEditInputError(`${edit.file_path}: ${error.message} No files were changed.`, error.suggestion);
+            if (!(error instanceof TextEditInputError)) throw error;
+            const hint = this.retryHint(snapshot, executionContext, index + 1, error.message);
+            const message = edits.length === 1 ? error.message : `${edit.file_path}: ${error.message} No files were changed.`;
+            throw new TextEditInputError(hint + message, error.suggestion);
           }
           const duplicate = prepared.find(other => other.identity === result.identity);
           if (duplicate)
@@ -233,7 +244,7 @@ export abstract class PreparedTextEditTool extends BaseTool {
         return Object.freeze(prepared);
       })();
       entry = { signature, absolutePaths, value };
-      this.prepared.set(args, entry);
+      this.prepared.set(invocation, entry);
     }
     const prepared = await entry.value;
     if (JSON.stringify(args) !== entry.signature || resolveAll() !== entry.absolutePaths)
@@ -255,8 +266,8 @@ export abstract class PreparedTextEditTool extends BaseTool {
           `read(file_path="${range.absolutePath}", offset=${range.start}, limit=${range.end - range.start + 1})`
         ).join(', ');
         throw new TextEditInputError(
-          `Edit targets unread lines ${ranges}. Read ${unread.length === 1 ? 'that region' : 'those regions'} before editing.`,
-          `Use ${reads} before editing${this.unreadAlternative}.`
+          this.retryHint(args, executionContext) + `Edit targets unread lines ${ranges}. No complete, verified inspection of these lines is recorded for this agent.`,
+          `Use ${reads} before editing${this.unreadAlternative}. Only complete read or grep content lines and verified literal shell reads count; pipelines and transformed output do not.`
         );
       }
     }

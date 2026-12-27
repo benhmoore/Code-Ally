@@ -94,6 +94,23 @@ describe('prepared editor through real orchestration and permission', () => {
   });
   const previews = () => events.filter(event => event.type === ActivityEventType.DIFF_PREVIEW);
 
+  it('reviews the full edit again after inspection, not the retry receipt', async () => {
+    const path = join(directory, 'unseen.txt');
+    await writeFile(path, original);
+    const [failed] = await orchestrator.executeToolCalls([call(path)]);
+    const retry_id = failed?.error?.match(/retry_id: ([\w-]+)/)?.[1];
+    expect(retry_id).toBeTruthy();
+    reads.trackRead(path, 2, 2, 'scoped-owner');
+    const review = vi.fn(async () => 'allow' as const);
+    approve = review;
+    const [result] = await orchestrator.executeToolCalls([{
+      id: 'retry', type: 'function', function: { name: 'apply-patch', arguments: { retry_id } },
+    }]);
+    expect(result?.success, result?.error).toBe(true);
+    expect(review).toHaveBeenCalledWith(call(path).function.arguments);
+    expect(await readFile(path, 'utf8')).toBe(original.replace('beta', 'BETA'));
+  });
+
   it('shares only successful edit paths within the current invocation', async () => {
     const seen: string[][] = [];
     trust.setPermissionPolicy({

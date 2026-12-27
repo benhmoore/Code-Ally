@@ -17,6 +17,7 @@ import { ApprovalQueue, ApprovalWithdrawn, CANCEL_APPROVAL, type ApprovalGate } 
  */
 
 import { ToolManager } from '../tools/ToolManager.js';
+import { ApplyPatchTool } from '../tools/ApplyPatchTool.js';
 import { boundPreview } from '../services/conversationBounds.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityEventType, ToolExecutionContext, ToolResult, type ToolCallContext } from '../types/index.js';
@@ -721,6 +722,20 @@ export class ToolOrchestrator {
       );
     }
 
+    const scopedRegistry = this.agent.getScopedRegistry?.();
+    const owner = {
+      ...(scopedRegistry ? { registryScope: scopedRegistry } : {}),
+      agentId: this.agent.getInstanceId?.(),
+    };
+    // Policy, hooks and approval must see the complete action, never a receipt.
+    if (tool instanceof ApplyPatchTool && args.retry_id !== undefined) {
+      try {
+        args = tool.resolveRetry(args, owner);
+      } catch (error) {
+        return createStructuredError(formatError(error), 'validation_error', toolName, args);
+      }
+    }
+
     // The scope was fixed at delegation, so a refusal needs no prompt.
     const outside = await this.config.writeScope?.firstOutside(editTargets(toolName, args));
     if (outside) {
@@ -867,10 +882,8 @@ export class ToolOrchestrator {
     let hookBlocked = false; // Track if a PreToolUse hook blocked (already emitted TOOL_CALL_END)
     let executionStartTime: number | undefined; // Track execution start time for session persistence
     const { run } = this;
-    const scopedRegistry = this.agent.getScopedRegistry?.();
     const executionContext: ToolExecutionContext = {
-      ...(scopedRegistry ? { registryScope: scopedRegistry } : {}),
-      agentId: this.agent.getInstanceId?.(),
+      ...owner,
       agentName: this.agent.getAgentName(),
       readScope: this.config.readScope,
       // Route tool-emitted events to this agent's (possibly scoped) stream so a
@@ -990,6 +1003,17 @@ export class ToolOrchestrator {
       // Resolve hook/form input first, then pin one immutable invocation for
       // preview, validation, approval and execution. Prepared source must remain
       // bound to the exact action shown before permission was requested.
+      if (tool instanceof ApplyPatchTool && args.retry_id !== undefined) {
+        result = createStructuredError('A hook cannot introduce a patch retry.', 'validation_error', toolName, args);
+        return result;
+      }
+      if (args !== func.arguments && this.config.writeScope) {
+        const target = await this.config.writeScope.firstOutside(editTargets(toolName, args));
+        if (target) {
+          result = createStructuredError(`${target} is outside this agent's write scope.`, 'permission_error', toolName, args);
+          return result;
+        }
+      }
       args = snapshotToolArguments(args);
       if (this.approvals.size && this.approvals.hasPendingEdit(toolCall, args)) {
         result = this.approvals.blocked(toolCall);

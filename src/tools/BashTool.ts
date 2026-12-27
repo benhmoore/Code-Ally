@@ -16,6 +16,7 @@ import { formatError } from '../utils/errorUtils.js';
 import { CircularBuffer, commandFailure, processOutcome } from '../services/BashProcessManager.js';
 import { spawnBashCommand, waitForBashClose, waitForBashSpawn } from '../utils/bashProcess.js';
 import { safeShellEnvironment } from '../utils/shellEnvironment.js';
+import { observeShellRead } from './shellInspection.js';
 
 const MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_CHUNK_BYTES = 64 * 1024;
@@ -123,7 +124,7 @@ export class BashTool extends BaseTool {
 - Do not create, delete, overwrite, or rewrite project source files through shell commands. Use write for new files and apply-patch for every existing text-file change.
 - Never terminate a process merely because it occupies a desired port. Stop only a process handle or PID created and recorded by the current session; otherwise choose another free endpoint.
 - For a server or watcher, set run_in_background=true and leave shell background operators such as & out of the command; the tool owns the process lifecycle.
-- If apply-patch fails, re-read the exact target and retry with a smaller bounded edit. Never delete and recreate a file to bypass patch validation.`;
+- If apply-patch rejects an edit, inspect the affected lines with read. Use retry_id with only the corrected hunks, or retry_id alone after a missing read. Never delete and recreate a file to bypass patch validation.`;
   readonly capabilities = [ToolCapability.ShellExec] as const;
   override companionTools(result: ToolResult): readonly string[] {
     return result.shell_id ? ['bash-output', 'kill-shell'] : [];
@@ -301,6 +302,13 @@ export class BashTool extends BaseTool {
       // Existing foreground execution
       try {
         const result = await this.executeCommand(command, workingDir, timeout, this.currentAbortSignal, readPlan, false, false, args.description);
+        if (result.success && result.return_code === 0 && !result.stderr && typeof result.content === 'string'
+          && result.content.length <= 64 * 1024 && /^(?:(?:\/usr)?\/bin\/)?(?:cat|head|tail|sed)\s/.test(command.trimStart())) {
+          const reads = this.getExecutionRegistry().get('read_state_manager');
+          const admitted = reads && this.admitCompleteResult(result, this.getOutputTokenAllowance(4096));
+          if (reads && admitted && await observeShellRead(command, workingDir, result.content, reads,
+            this.getReadScopeId(), this.currentExecutionContext?.readScope)) return admitted;
+        }
         return result;
       } catch (error) {
         return this.formatErrorResponse(

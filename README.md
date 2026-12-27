@@ -256,6 +256,16 @@ The agent has access to these built-in tools:
 - `apply-patch` — Edit one or more existing files; several files change together or not at all
 - `stage-changes` — Stage only this session's edits in git, leaving other changes in the same files alone
 
+Group related edits in one `apply-patch` call with `files`. Ally checks the resulting files together.
+If a hunk fails, use the returned `retry_id` with `corrections` containing the one-based `file_index`,
+`hunk_index` and replacement `patch` for each correction. After an unread-lines rejection, inspect
+the requested lines and send `retry_id` alone. A retry checks the whole edit again, including permissions.
+
+For ambiguous edits, Ally needs evidence that the same agent saw the target lines. Prefer `read` or
+`grep` in content mode. Small foreground `cat`, `head`, `tail` and `sed -n 'N,Mp'` results also count
+when the complete output matches the current workspace file. Pipelines, transformations and truncated
+results don't establish that evidence. Inspection never grants permission to write.
+
 **Search & Discovery**
 - `glob` — Find files by pattern (`*.ts`, `**/*.test.js`)
 - `grep` — Search file contents with regex

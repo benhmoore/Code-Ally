@@ -83,5 +83,5 @@ export interface FileChecker {
    * @param previousContent - Content before an edit, to also find importers the edit broke
    * @returns Check result with errors/warnings
    */
-  check(filePath: string, content: string, previousContent?: string): Promise<CheckResult>;
+  check(filePath: string, content: string, previousContent?: string, originals?: ReadonlyMap<string, string>): Promise<CheckResult>;
 }

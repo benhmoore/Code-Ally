@@ -22,13 +22,13 @@ export class TypeScriptChecker implements FileChecker {
   // Parallel file edits must not load multiple copies of a large project.
   private static pending = Promise.resolve();
 
-  check(filePath: string, content: string, previousContent?: string): Promise<CheckResult> {
-    const next = TypeScriptChecker.pending.then(() => this.run(filePath, content, previousContent));
+  check(filePath: string, content: string, previousContent?: string, originals?: ReadonlyMap<string, string>): Promise<CheckResult> {
+    const next = TypeScriptChecker.pending.then(() => this.run(filePath, content, previousContent, originals));
     TypeScriptChecker.pending = next.then(() => {}, () => {});
     return next;
   }
 
-  private async run(filePath: string, content: string, previousContent?: string): Promise<CheckResult> {
+  private async run(filePath: string, content: string, previousContent?: string, originals?: ReadonlyMap<string, string>): Promise<CheckResult> {
     const start = performance.now();
     const timeoutMs = this.useProjectConfig ? API_TIMEOUTS.TSC_PROJECT_CHECK_TIMEOUT : API_TIMEOUTS.TSC_STANDALONE_CHECK_TIMEOUT;
     const result = (report: Partial<WorkerReport> & { errors: CheckIssue[] }, skipped?: string): CheckResult => ({
@@ -39,7 +39,7 @@ export class TypeScriptChecker implements FileChecker {
       const report = await new Promise<WorkerReport>((accept, reject) => {
         const worker = new Worker(new URL('./typeScriptWorker.js', import.meta.url), {
           workerData: {
-            filePath: resolve(filePath), content, previousContent, useProjectConfig: this.useProjectConfig,
+            filePath: resolve(filePath), content, previousContent, originals, useProjectConfig: this.useProjectConfig,
             dependentsBudgetMs: timeoutMs * DEPENDENTS_BUDGET_SHARE,
           },
           resourceLimits: { maxOldGenerationSizeMb: 4096 },
