@@ -75,6 +75,8 @@ export const KEYMAP = {
   },
   surface: {
     ...LIST,
+    tabLeft: { keys: ['left'], label: 'period' },
+    tabRight: { keys: ['right'], label: 'period' },
     retry: { keys: ['r'], label: 'retry' },
     back: { keys: ['esc'], label: 'back', help: 'Go back one step. From the first step it closes a menu, and denies or cancels what an agent asks.' },
   },

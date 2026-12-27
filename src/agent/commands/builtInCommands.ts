@@ -19,6 +19,7 @@ import { resumeCommand } from './ResumeCommand.js';
 import { rewindCommand } from './RewindCommand.js';
 import { skillCommand } from './SkillCommand.js';
 import { todoCommand } from './TodoCommand.js';
+import { usageCommand } from './UsageCommand.js';
 import { undoCommand } from './UndoCommand.js';
 
 export const createCommandRegistry = (): CommandRegistry => new CommandRegistry([
@@ -43,4 +44,5 @@ export const createCommandRegistry = (): CommandRegistry => new CommandRegistry(
   skillCommand,
   todoCommand,
   undoCommand,
+  usageCommand,
 ]);

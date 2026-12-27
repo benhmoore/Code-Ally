@@ -199,6 +199,7 @@ Type to filter a long list: in `/config` that finds single settings, and in
 | `/model [primary\|background\|vision] [model]` | Choose the primary, background or vision model. Takes `--connection <name>`, `--effort <level>` and `--reset` |
 | `/model effort [level\|default]` | Set the reasoning effort of the primary model |
 | `/instructions` | Read and edit your own instructions, which apply to every project |
+| `/usage` | Compare estimated costs, tokens and activity across projects |
 | `/debug` | Look into what Ally did: recent tool calls, errors, and files to attach to a report |
 
 ### Project
@@ -592,6 +593,27 @@ the global `reasoning_effort` default of `low` applies to models without a
 saved choice. The status line shows estimated session cost and net cache
 savings. Ally subtracts cache write premiums and the full cost of idle
 refreshes. If those costs outweigh read discounts, it shows the extra cost.
+
+Open `/usage` to compare this session with today, the last 7 or 30 days,
+and all recorded usage across projects. Click a tab or use ← and → to
+switch periods. Scroll with ↑ and ↓ to see costs by model,
+token counts, cache savings and daily or monthly charts. Jump straight to a
+report with `/usage session`, `/usage today`, `/usage week`, `/usage month`
+or `/usage all`. Week and month include today in local time.
+
+Each period with model reviews shows **Approval reviews**. The automatic
+approval rate is the share of completed, non-shadow decisions that allowed
+the operation. Local policy decisions and your responses to prompts are
+excluded. Shadow recommendations, failed reviews and cancellations appear
+separately. Average time includes all review attempts. Review costs are
+already included in the period total. Older sessions have no review breakdown.
+
+Ally counts requests that report usage, including delegated work. Only known
+prices contribute to cost estimates. These figures can differ from your bill.
+Daily totals by model are kept in `~/.ally/usage/` even after a session is
+deleted. They contain no prompts or file contents. On first use, Ally counts
+older saved totals on each session's last saved date and skips copies made by
+rewinding. Runs with `--no-session` do not add to this history.
 
 While an Anthropic or OpenAI connection is enabled, Ally downloads
 public list prices once a day from LiteLLM's

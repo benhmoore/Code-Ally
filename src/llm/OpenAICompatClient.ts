@@ -10,7 +10,8 @@
  * tool-call arguments are JSON *strings* (not objects) in both directions.
  */
 
-import { cacheTokens, emitOpenAIUsage } from './openAIUsage.js';
+import { emitModelUsage } from './emitModelUsage.js';
+import { cacheTokens } from './openAIUsage.js';
 import { clampEffort } from '../config/reasoningEffort.js';
 import {
   ModelClient,
@@ -199,7 +200,7 @@ export class OpenAICompatClient extends ModelClient {
           }
         },
       });
-      emitOpenAIUsage(eventStream, requestId, parentId, 'openai-compatible', this.modelName, result.usage);
+      emitModelUsage(eventStream, requestId, parentId, 'openai-compatible', this.modelName, result.usage);
       return result;
     } finally {
       this.activeRequests.delete(requestId);

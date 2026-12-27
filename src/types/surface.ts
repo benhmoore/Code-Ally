@@ -2,8 +2,11 @@
 import type { ModelRole } from '@config/modelConnections.js';
 import type { FileDiff } from '@utils/diffUtils.js';
 
+export type UsagePeriod = 'session' | 'today' | 'week' | 'month' | 'all';
+
 /** The surfaces a command or key can open. */
 export type SurfaceRequest =
+  | { kind: 'usage'; period?: UsagePeriod }
   | { kind: 'sessions' }
   | { kind: 'model'; role: ModelRole }
   | { kind: 'connections'; add?: boolean }

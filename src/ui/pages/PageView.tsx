@@ -14,6 +14,7 @@ import { typedOnto } from '../prompt/typedText.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { selectorText } from '../utils/formatters.js';
 import { surfaceFrame } from '../utils/layout.js';
+import { UsageView } from './UsageView.js';
 import { Fields, formHints, stepOf } from './Fields.js';
 import type { ListPage, Page, PageSource } from './page.js';
 import { clean, Labeled, prose, ReportBodyView } from './ReportBodyView.js';
@@ -47,6 +48,7 @@ export function PageView({ sources, config, ...host }: PageViewProps) {
   }
 
   const shown: Page = page ?? unreadable(state);
+  if (shown.kind === 'usage') return <UsageView key={state.id} page={shown} width={width}/>;
   const view = rowsInView(shown, state.filter, state.selected);
   const step = shown.kind === 'form' && state.draft ? stepOf(shown, state.draft) : undefined;
   const meta = [shown.meta && clean(shown.meta), ...step ?? [placeIn(view, state.filter)]];

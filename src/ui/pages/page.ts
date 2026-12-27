@@ -50,7 +50,12 @@ export interface FormPage extends PageBase {
   layout: 'stack' | 'steps';
   submit: Verb<Values>;
 }
-export type Page = ListPage | ReportPage | FormPage;
+export interface UsagePage extends PageBase {
+  kind: 'usage';
+  rows?: never;
+  data: import('../surfaces/usage.js').UsageData;
+}
+export type Page = ListPage | ReportPage | FormPage | UsagePage;
 
 interface FieldBase {
   id: string;

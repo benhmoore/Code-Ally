@@ -15,10 +15,12 @@ import { sessionsPage } from './sessions.js';
 import { setupPage } from './setup.js';
 import { skillsPage } from './skills.js';
 import { todosPage } from './todos.js';
+import { usagePage } from './usage.js';
 import { undoPage } from './undo.js';
 
 export function surfacePages(request: OpenRequest, context: SurfaceContext): readonly PageSource[] {
   switch (request.kind) {
+    case 'usage': return [usagePage(context, request.period)];
     case 'sessions': return [sessionsPage(context)];
     case 'model': return [modelPage(context, request.role)];
     case 'connections': return request.add ? [connectionsPage(context), addConnectionPage(context)] : [connectionsPage(context)];

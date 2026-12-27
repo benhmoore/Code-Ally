@@ -49,6 +49,21 @@ describe('OllamaClient', () => {
   });
 
   describe('Non-streaming responses', () => {
+    it('reports token counts without assigning a price to a local model', async () => {
+      const stream = new ActivityStream();
+      const usage = vi.fn();
+      stream.subscribe(ActivityEventType.MODEL_USAGE, event => usage(event.data));
+      mockFetch.mockResolvedValueOnce(Response.json({
+        message: { role: 'assistant', content: 'ok' }, prompt_eval_count: 42, eval_count: 2,
+      }));
+      await client.send([{ role: 'user', content: 'test' }], {
+        stream: false, signal: new AbortController().signal, activityStream: stream,
+      });
+      expect(usage).toHaveBeenCalledExactlyOnceWith({
+        provider: 'ollama', model: client.modelName, inputTokens: 42, outputTokens: 2,
+      });
+    });
+
     it('preserves the provider stop reason for output-limit recovery', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,

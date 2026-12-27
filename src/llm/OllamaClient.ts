@@ -27,6 +27,7 @@ import { logger } from '../services/Logger.js';
 import { API_TIMEOUTS, ID_GENERATION, RETRY_CONFIG } from '../config/constants.js';
 import { reasoningRequestFields, resolveModelProfile } from './modelProfile.js';
 import { buildRequestHeaders } from './requestHeaders.js';
+import { emitModelUsage } from './emitModelUsage.js';
 import { createHttpResponseError, isStreamTimeoutError, readResponseJsonWithTimeout, readResponseTextWithTimeout, readWithTimeout, runWithRetries, StreamProgressDeadline } from './httpTransport.js';
 import { brokenReply, failedResponse } from './modelFailure.js';
 import { normalizeOllamaMessages, type OllamaMessage } from './ollamaMessages.js';
@@ -329,6 +330,7 @@ export class OllamaClient extends ModelClient {
         attempt: async (attempt) => {
           const execute = async (): Promise<LLMResponse> => {
             const result = await this.executeRequestWithCancellation(requestId, payload, stream, attempt, signal, parentId, suppressThinking, eventStream);
+            emitModelUsage(eventStream, requestId, parentId, 'ollama', this.modelName, result.usage);
             // Extracting an embedded object could turn an ambiguous reply into an approval.
             if (responseSchema && !responseSchema.strict && result.content) {
               result.content = normalizeStructuredJson(result.content);

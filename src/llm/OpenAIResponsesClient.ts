@@ -1,4 +1,5 @@
-import { cacheTokens, emitOpenAIUsage, openAICost } from './openAIUsage.js';
+import { emitModelUsage } from './emitModelUsage.js';
+import { cacheTokens, openAICost } from './openAIUsage.js';
 import { clampEffort, RESPONSES_REASONING_MODEL } from '../config/reasoningEffort.js';
 import type OpenAI from 'openai';
 import { apiBase, openAIClient } from './openAIClient.js';
@@ -211,7 +212,7 @@ export class OpenAIResponsesClient extends ModelClient {
             throw Object.assign(new Error(response.error?.message || 'The model request failed.'), { error: response.error });
           }
           const result = this.toResult(response as any, prepared);
-          emitOpenAIUsage(options.activityStream ?? this.activityStream, requestId, options.parentId,
+          emitModelUsage(options.activityStream ?? this.activityStream, requestId, options.parentId,
             this.providerId, this.modelName, result.usage);
           return result;
         };

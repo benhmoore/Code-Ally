@@ -52,6 +52,7 @@ import type { ToolActivationRegistry } from './ToolActivationRegistry.js';
 import type { ReadStateManager } from './ReadStateManager.js';
 import type { RunPolicyManager } from './RunPolicyManager.js';
 import type { RunSupervisor } from './RunSupervisor.js';
+import type { UsageHistory } from './UsageHistory.js';
 import type { SessionManager } from './SessionManager.js';
 import type { SessionTitleGenerator } from './SessionTitleGenerator.js';
 import type { SkillManager } from './SkillManager.js';
@@ -84,6 +85,7 @@ export interface ServiceMap {
 
   // --- Sessions & persistence ---
   session_manager: SessionManager;
+  usage_history: UsageHistory;
   session_title_generator: SessionTitleGenerator;
   patch_manager: PatchManager;
   tool_result_persistence: ToolResultPersistence;

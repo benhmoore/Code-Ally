@@ -44,7 +44,7 @@ describe('in the conversation of an agent', () => {
     const { run, registry, commands } = commandSession();
     const provider = new CompletionProvider(registry);
     const complete = async (input: string) => (await provider.getCompletions(input, input.length, true)).map(({ value }) => value);
-    expect(await complete('/')).toEqual(['clear', 'compact', 'exit', 'help']);
+    expect(await complete('/')).toEqual(['clear', 'compact', 'exit', 'help', 'usage']);
     expect(await complete('/config ')).toEqual([]);
     expect(await complete('/help ')).not.toContain('config');
     expect(commands.searchHelp('config', true)).toEqual([]);

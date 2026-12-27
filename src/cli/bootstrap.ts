@@ -41,6 +41,7 @@ import { ReadStateManager } from '../services/ReadStateManager.js';
 import { RunPolicyManager } from '../services/RunPolicyManager.js';
 import { RunSupervisor } from '../services/RunSupervisor.js';
 import { ServiceRegistry } from '../services/ServiceRegistry.js';
+import { UsageHistory } from '../services/UsageHistory.js';
 import { SessionContext } from '../services/SessionContext.js';
 import type { SessionManager } from '../services/SessionManager.js';
 import { SessionTitleGenerator } from '../services/SessionTitleGenerator.js';
@@ -130,6 +131,9 @@ async function buildFoundation(launch: Launch): Promise<Foundation> {
   registry.registerInstance('activity_stream', activityStream);
   // Session cost: every MODEL_USAGE in the stream tree (delegates included) is counted once.
   sessionManager.trackUsage(activityStream);
+  const history = new UsageHistory();
+  registry.registerInstance('usage_history', history);
+  if (options.session !== false) await history.start(activityStream);
 
   // One authority for every surface. A run without a terminal can never ask.
   const headless = isHeadlessRun(options);
