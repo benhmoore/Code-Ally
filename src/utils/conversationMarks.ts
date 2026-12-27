@@ -26,6 +26,14 @@ const TASK_ENDS: ReadonlySet<unknown> = new Set<TaskEnd['status']>(['done', 'err
 const SENDERS: ReadonlySet<unknown> = new Set<Extract<ConversationMark, { kind: 'arrival' }>['from']>(['agent', 'command', 'watch', 'message']);
 
 const READABLE: { [Kind in ConversationMark['kind']]: (mark: Record<string, unknown>) => boolean } = {
+  peer: ({ record }) => {
+    if (!record || typeof record !== 'object') return false;
+    const r = record as Record<string, unknown>;
+    return [r.id, r.peerId, r.alias, r.text].every(isText) && isOptional(r.error, isText)
+      && typeof r.timestamp === 'number' && Number.isFinite(new Date(r.timestamp).getTime())
+      && (r.direction === 'incoming' || r.direction === 'outgoing')
+      && ['queued', 'accepted', 'failed', 'unconfirmed'].some(status => status === r.status);
+  },
   interrupted: ({ text }) => isText(text),
   compaction: () => true,
   rewind: ({ undoneFiles, failedRestorations }) => isOptional(undoneFiles, areUndoneFiles) && isOptional(failedRestorations, isTexts),
@@ -50,6 +58,26 @@ export type PlacedMark = Exclude<ConversationMark, { kind: 'task' }> & { id: str
 
 /** The marks to show between messages. The end of a task is shown by the call that started it. */
 export function placedMarks(messages: readonly Message[]): PlacedMark[] {
-  return messages.flatMap(message => marksOf(message).flatMap((mark, index) =>
-    mark.kind === 'task' ? [] : [{ ...mark, id: `${message.id ?? ''}-${index}`, timestamp: message.timestamp ?? 0 }]));
+  return mergeMarks([], messages.flatMap(message => marksOf(message).flatMap((mark, index) =>
+    mark.kind === 'task' ? [] : [{ ...mark, id: mark.kind === 'peer'
+      ? `peer-${mark.record.direction}-${mark.record.id}` : `${message.id ?? ''}-${index}`, timestamp: message.timestamp ?? 0 }])));
+}
+
+/** Transcript segments are append-only. Fold receipts into the original row without moving it. */
+export function mergeMarks(previous: readonly PlacedMark[], additions: readonly PlacedMark[]): PlacedMark[] {
+  const rows = [...previous];
+  const peers = new Map<string, number>();
+  rows.forEach((mark, index) => { if (mark.kind === 'peer') peers.set(mark.id, index); });
+  for (const mark of additions) {
+    if (mark.kind === 'peer') {
+      const index = peers.get(mark.id);
+      if (index !== undefined) {
+        if (mark.record.status !== 'queued') rows[index] = mark;
+        continue;
+      }
+      peers.set(mark.id, rows.length);
+    }
+    rows.push(mark);
+  }
+  return rows;
 }

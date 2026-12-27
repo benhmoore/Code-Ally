@@ -27,6 +27,7 @@ import { useInterruptKey } from './hooks/useInterruptKey.js';
 import { interruptTurn } from './utils/interruptTurn.js';
 import { DraftComposer } from './prompt/Composer.js';
 import { QueuedMessages } from './prompt/QueuedMessages.js';
+import { PeerList } from './prompt/PeerList.js';
 import { usePrompt } from './prompt/usePrompt.js';
 import { AgentFleetView } from './components/AgentFleetView.js';
 import { ConversationPane } from './components/ConversationPane.js';
@@ -167,7 +168,8 @@ const AppContentComponent: React.FC<AppContentProps> = ({
 
   // Auto-wake the idle main agent when a watched task completes.
   const primaryThinking = useConversationSelector(primaryAgent.getSession(), selectThinking);
-  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, transcriptViewKey: state.transcriptViewKey, submit: prompt.wake });
+  useTaskWake({ isThinking: primaryThinking, activeAgentId: state.activeAgentId, transcriptViewKey: state.transcriptViewKey,
+    submit: prompt.wake, allowPeerWake: prompt.isEmpty && !dialogOpen });
 
   const displayed = useConversationSelector(conversationSource, selectActivity, shallowEqual);
 
@@ -304,6 +306,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
           <IdleStatus source={conversationSource} child={isChildSelected} noModel={!displayedModel}
             outcome={selectedTask?.status === 'running' ? undefined : selectedTask?.status}/>
         )}
+        <PeerList service={ServiceRegistry.getInstance().get('peer_service')}/>
         <QueuedMessages inputs={pendingInput} selectedId={selected?.id} promptEmpty={prompt.isEmpty}/>
         <DraftComposer
           key={state.activeAgentId}

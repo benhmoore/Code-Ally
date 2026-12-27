@@ -1,6 +1,7 @@
 import type { Config } from '../types/index.js';
 import type { ActivityStream } from '../services/ActivityStream.js';
 import type { BaseTool } from './BaseTool.js';
+import { ListPeersTool } from './ListPeersTool.js';
 import { SendMessageTool } from './SendMessageTool.js';
 import { AgentTool } from './AgentTool.js';
 import { AskUserQuestionTool } from './AskUserQuestionTool.js';
@@ -76,6 +77,7 @@ export function createBuiltInTools(
     new TreeTool(activityStream),
     new AgentTool(activityStream),
     new ListModelsTool(activityStream),
+    new ListPeersTool(activityStream),
     new SendMessageTool(activityStream),
     new CleanupCallTool(activityStream),
     new TodoWriteTool(activityStream),

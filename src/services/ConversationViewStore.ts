@@ -7,7 +7,7 @@ import { PERMISSION_INTERRUPTED } from '../security/PathSecurity.js';
 import { resolveDisplayContent } from '../utils/toolResultContent.js';
 import { generateMessageId } from '../utils/id.js';
 import { isFinishedToolStatus, toolEndStatus } from '../utils/toolStatus.js';
-import { isMarkRecord, placedMarks, type PlacedMark } from '../utils/conversationMarks.js';
+import { isMarkRecord, mergeMarks, placedMarks, type PlacedMark } from '../utils/conversationMarks.js';
 import { mergeToolAnnotations, taskEndsIn, withTaskEnd } from './conversationTools.js';
 import { confirmActivity } from './confirmActivity.js';
 
@@ -162,7 +162,7 @@ export class ConversationViewStore {
       this.publish({ activeToolCalls: boundToolCalls(withTaskEnd(this.snapshot.activeToolCalls, callId, end)) });
     }
     const marks = placedMarks([message]);
-    if (marks.length) this.publish({ marks: [...this.snapshot.marks, ...marks].slice(-500) });
+    if (marks.length) this.publish({ marks: mergeMarks(this.snapshot.marks, marks).slice(-500) });
     if (isMarkRecord(message)) return;
     let entries: ToolCallState[] = [];
     if (message.role === 'assistant' && message.tool_calls?.length) {

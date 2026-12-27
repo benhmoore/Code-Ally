@@ -18,6 +18,17 @@ export type { PermissionDecision } from '../security/PermissionDecision.js';
 
 export type MessageRole = 'system' | 'user' | 'assistant' | 'tool';
 
+export interface PeerRecord {
+  id: string;
+  peerId: string;
+  alias: string;
+  text: string;
+  timestamp: number;
+  direction: 'incoming' | 'outgoing';
+  status: 'queued' | 'accepted' | 'failed' | 'unconfirmed';
+  error?: string;
+}
+
 export interface Message {
   id?: string; // Unique identifier for deduplication
   role: MessageRole;
@@ -173,6 +184,7 @@ export interface UndoneFile {
 
 /** Something that happened in a conversation besides what was said and done. It is saved, and the model never sees it. */
 export type ConversationMark =
+  | { kind: 'peer'; record: PeerRecord }
   /** The turn stopped before its end, on the user's word unless it failed. */
   | { kind: 'interrupted'; text: string; failed?: true; changedFiles?: true }
   | { kind: 'compaction' }

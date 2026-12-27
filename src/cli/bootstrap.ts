@@ -17,6 +17,8 @@ import { PermissionManager } from '../security/PermissionManager.js';
 import { policyFromFlags } from '../security/RunAuthorizationPolicy.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { AdditionalDirectoriesManager } from '../services/AdditionalDirectoriesManager.js';
+import { PeerService } from '../services/PeerService.js';
+import { peerPanel } from '../agent/commands/PeerCommands.js';
 import { AgentMessagingService } from '../services/AgentMessagingService.js';
 import { AgentPoolService } from '../services/AgentPoolService.js';
 import { AutoToolCleanupService } from '../services/AutoToolCleanupService.js';
@@ -113,7 +115,10 @@ export async function bootstrap(launch: Launch): Promise<Application> {
   // wire event that follows it.
   const headlessSession = isHeadlessRun(launch.options) ? await openHeadlessSession(launch.options, launch.sessionManager) : null;
   const notices = await startHooks(withPermissions);
-  return { ...withPermissions, headlessSession, notices, agent: buildAgent(withPermissions) };
+  const agent = buildAgent(withPermissions);
+  const peers = withPermissions.registry.get('peer_service');
+  if (peers && !isHeadlessRun(launch.options)) await peerPanel(peers).initialize();
+  return { ...withPermissions, headlessSession, notices, agent };
 }
 
 /** What the run may do, and the stream that everything reports to. */
@@ -194,14 +199,17 @@ async function buildModels(foundation: Foundation): Promise<WithModels> {
 }
 
 /** Commands and agents that run beside the conversation. Agents share them, so they are found in the root registry. */
-async function buildBackgroundWork({ registry, activityStream }: WithModels): Promise<void> {
+async function buildBackgroundWork({ registry, activityStream, options, sessionManager }: WithModels): Promise<void> {
   const commands = new BashProcessManager(MAX_BACKGROUND_COMMANDS);
   registry.registerInstance('bash_process_manager', commands);
   registry.registerInstance('terminal_sessions', new TerminalSessions());
   const agents = new BackgroundAgentManager();
   registry.registerInstance('background_agent_manager', agents);
+  const peers = isHeadlessRun(options) ? undefined : new PeerService(() => sessionManager.getCurrentSession());
+  peers?.onRecord(record => registry.get('agent')?.recordPeer(record));
+  if (peers) registry.registerInstance('peer_service', peers);
   registry.registerInstance('agent_messaging', new AgentMessagingService(
-    () => registry.get('agent'), () => registry.get('agent_pool'), agents, activityStream,
+    () => registry.get('agent'), () => registry.get('agent_pool'), agents, activityStream, peers,
   ));
   const tasks = new BackgroundTaskRegistry(agents, commands, activityStream);
   registry.registerInstance('background_task_registry', tasks);

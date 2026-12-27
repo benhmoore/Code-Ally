@@ -1,4 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { setPeerUnread } from '../hooks/usePeerUnread.js';
+import { joined } from '@utils/format.js';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
 import stringWidth from 'string-width';
 import { useBottomLayout } from './BottomAlignedLayout.js';
@@ -90,6 +92,7 @@ export function TranscriptViewport<T extends { key: string }>({
     keys: [] as string[],
     /** Newest entry when browsing began. */
     newestKey: undefined as string | undefined,
+    seenPeers: new Set<string>(),
     /** Rows still to scroll once the entries in the way have been measured. */
     carry: 0,
     /** Follow the latest output again after a selection that did not scroll. */
@@ -155,6 +158,7 @@ export function TranscriptViewport<T extends { key: string }>({
       }
       setOverflows(total + active > layout.liveRows);
       memory.newestKey = entries.at(-1)?.key;
+      memory.seenPeers = new Set(entries.filter(entry => entry.key.startsWith('mark-peer-incoming-')).map(entry => entry.key));
     }
     memory.keys = entries.map(entry => entry.key);
     if (memory.heights.size > entries.length * 2) {
@@ -354,7 +358,11 @@ export function TranscriptViewport<T extends { key: string }>({
     );
   });
   const showLive = !browsing || end === entries.length;
-  const hasNewer = browsing && entries.at(-1)?.key !== memory.newestKey;
+  const unread = browsing ? entries.filter(entry => entry.key.startsWith('mark-peer-incoming-') && !memory.seenPeers.has(entry.key)).length : 0;
+  const hasNewer = browsing && (unread > 0 || entries.at(-1)?.key !== memory.newestKey);
+  useLayoutEffect(() => { setPeerUnread(unread); }, [unread]);
+  useLayoutEffect(() => () => setPeerUnread(0), []);
+  const activity = unread ? joined(`${unread} unread`, NEW_ACTIVITY) : NEW_ACTIVITY;
 
   // Both modes share one tree, so entering and leaving history remounts nothing.
   return <Box width={width} flexDirection="column" flexShrink={0}>
@@ -376,8 +384,8 @@ export function TranscriptViewport<T extends { key: string }>({
         <Box flexShrink={0}><AmbientHints hints={matches.length > 1 ? FIND_HINTS : FEW_HINTS} width={Math.floor(width / 2)}/></Box>
       </Box>
     ) : browsing && !held && <Box columnGap={HINT_GAP} width={width} height={1} paddingX={1}>
-      {hasNewer && <Box flexShrink={1}><Text {...theme.info} wrap="truncate-end">{NEW_ACTIVITY}</Text></Box>}
-      <AmbientHints hints={BROWSING_HINTS} width={width - 2 - (hasNewer ? NEW_ACTIVITY.length + HINT_GAP : 0)}/>
+      {hasNewer && <Box flexShrink={1}><Text {...theme.info} wrap="truncate-end">{activity}</Text></Box>}
+      <AmbientHints hints={BROWSING_HINTS} width={width - 2 - (hasNewer ? activity.length + HINT_GAP : 0)}/>
     </Box>}
   </Box>;
 }

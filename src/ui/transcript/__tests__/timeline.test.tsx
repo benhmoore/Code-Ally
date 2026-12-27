@@ -24,6 +24,22 @@ import { ConversationView } from '../../components/ConversationView.js';
 import { renderToString } from '../../components/__tests__/helpers/keys.js';
 import { TerminalContext, deriveWidths } from '../../contexts/TerminalContext.js';
 import { buildCallTree, buildTimeline, searchText, type Timeline } from '../timeline.js';
+import { markRecord, mergeMarks, placedMarks } from '@utils/conversationMarks.js';
+import { markText } from '../marks.js';
+
+it('folds peer receipts on replay and live, keeping compact status and safe expanded detail', () => {
+  const record = { id: 'a', peerId: 'peer-1', timestamp: 1, alias: 'API', text: '\x1b[31mSchema ready\nsecond line',
+    direction: 'outgoing', status: 'queued' } as const;
+  const sent = markRecord({ kind: 'peer', record }, 1);
+  const received = markRecord({ kind: 'peer', record: { ...record, direction: 'incoming', status: 'accepted' } }, 2);
+  const failed = markRecord({ kind: 'peer', record: { ...record, status: 'failed', error: 'offline' } }, 1);
+  const live = mergeMarks(placedMarks([sent, received]), placedMarks([failed]));
+  expect(placedMarks(JSON.parse(JSON.stringify([sent, received, failed, failed])))).toEqual(live);
+  expect(live).toHaveLength(2);
+  expect(markText(live[0]!, 24)).toMatch(/^↗ API .* · failed$/);
+  expect(markText(live[1]!, 60)).toBe('↙ API · Schema ready second line');
+  expect(markText(live[0]!)).toBe('↗ API (peer-1) · 1970-01-01T00:00:00.001Z · failed\nSchema ready\nsecond line\noffline');
+});
 
 const user = (content: string, timestamp: number, more: Partial<Message> = {}): Message => ({ role: 'user', content, timestamp, ...more });
 const reply = (content: string, timestamp: number, more: Partial<Message> = {}): Message => ({ role: 'assistant', content, timestamp, ...more });

@@ -168,6 +168,22 @@ describe('transcript scrolling', () => {
     expect(view.screen.screen.join('\n')).toContain('entry-120-row-0');
   });
 
+  it('counts incoming peer rows while reading without stealing the draft', async () => {
+    const view = await open();
+    view.wheel(up.repeat(4));
+    await settle();
+    const reading = view.first();
+    view.keyboard.write('still typing');
+    view.update([...history, { ...entry(120), key: 'mark-peer-incoming-a' }, { ...entry(121), key: 'mark-peer-outgoing-b' }]);
+    await settle();
+    expect(view.first()).toBe(reading);
+    expect(view.screen.screen.join('\n')).toContain('1 unread');
+    view.keyboard.write('\r');
+    await settle();
+    expect(view.submitted).toEqual(['still typing']);
+    expect(view.screen.screen.join('\n')).not.toContain('unread');
+  });
+
   it('stays nearby when the entry being read merges into an earlier one', async () => {
     const view = await open();
     view.wheel(up.repeat(12));

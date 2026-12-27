@@ -16,6 +16,7 @@ describe('runtime tool selection', () => {
     })).toEqual([
       'write-plan',
       'exit-plan-mode',
+      'list-peers',
       'send-message',
       'cleanup-call',
       'memory',

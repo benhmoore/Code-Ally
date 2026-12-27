@@ -18,6 +18,7 @@ export interface RuntimeToolSelectionContext {
   planModeActive: boolean;
   latestUserText?: string;
   backgroundTasks?: readonly Pick<BackgroundTask, 'kind' | 'status'>[];
+  peersEnabled?: boolean;
   hasPersistentAgent?: boolean;
   hasToolResults?: boolean;
   hasCheckpoint?: boolean;
@@ -34,7 +35,8 @@ export function getRuntimeToolEligibilityExclusions(context: RuntimeToolSelectio
   const tasks = context.backgroundTasks ?? [];
 
   if (!context.planModeActive) exclusions.push('write-plan', 'exit-plan-mode');
-  if (!context.hasPersistentAgent) exclusions.push('send-message');
+  if (!context.peersEnabled) exclusions.push('list-peers');
+  if (!context.hasPersistentAgent && !context.peersEnabled) exclusions.push('send-message');
   if (!context.hasToolResults) exclusions.push('cleanup-call');
   if (!context.hasMemory) exclusions.push('memory');
   if (!context.hasCheckpoint) exclusions.push('read-checkpoint', 'read-history');

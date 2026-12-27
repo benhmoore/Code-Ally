@@ -86,6 +86,7 @@ import {
   SentenceRepetitionPattern,
 } from './patterns/loopPatterns.js';
 import { Message, ActivityEventType, Config, type ConversationArrival, type ConversationMark, type FunctionDefinition, type MessageMetadata, type StartedWork, type TaskEnd } from '../types/index.js';
+import { fenceText } from '../utils/messageFence.js';
 import { logger } from '../services/Logger.js';
 import { describeError, formatError } from '../utils/errorUtils.js';
 import { redactSensitiveText } from '../utils/redaction.js';
@@ -854,6 +855,7 @@ export class Agent {
    * history including tool calls and results from unrelated previous delegations.
    */
   clearConversationHistory(): void {
+    void this.peerInbox()?.reset();
     this.conversationManager.clearMessages();
     this.checkpointTracker.reset();
     // Reset all active-window references, not only the numeric token count.
@@ -1184,6 +1186,7 @@ export class Agent {
         },
       };
       this.addMessage(userMessage);
+      if (!executionContext?.taskWake && !executionContext?.agentMessage) this.peerInbox()?.resetChain();
       executionContext?.onMessageAdmitted?.();
       if (objectiveReminder) this.conversationManager.addMessage(objectiveReminder);
 
@@ -1523,8 +1526,23 @@ export class Agent {
     return { kind: 'queued', admitted, completion };
   }
 
+  private peerInbox() {
+    const services = ServiceRegistry.getInstance();
+    return services.get('agent') === this ? services.get('peer_service') : undefined;
+  }
+
   /** Between two steps, take in what arrived during the last one. */
   private readMail(): void {
+    const peers = this.peerInbox();
+    const inbox = peers?.peekInbox();
+    if (peers && inbox?.length) {
+      for (const item of inbox) {
+        const sender = `session:${item.sender.id}`;
+        const content = fenceText('agent-message', { from: sender }, item.text);
+        this.conversationManager.addMessage(agentTurn(content, { sender, messageId: item.id }));
+      }
+      peers.consumeInbox(inbox.map(item => item.id));
+    }
     this.interruptionManager.acknowledgeArrivals();
     for (const { text, source, settle } of this.mail.splice(0)) {
       if (source.isCurrent?.() !== false) this.addUserInterjection(text, source);
@@ -1662,6 +1680,7 @@ export class Agent {
       planModeActive: planModeManager?.isActive() ?? false,
       latestUserText,
       backgroundTasks: runtimeRegistry.get('background_task_registry')?.list() ?? [],
+      peersEnabled: runtimeRegistry.get('agent') === this && runtimeRegistry.get('peer_service')?.enabled,
       hasPersistentAgent: !!this.parentAgent || (runtimeRegistry.get('agent_pool')?.getAgentIds().length ?? 0) > 0,
       hasToolResults: conversationMessages.some(message => message.role === 'tool'),
       hasCheckpoint: this.conversationManager.hasCheckpoint(),
@@ -2624,6 +2643,10 @@ export class Agent {
   }
 
   /** Frontend-neutral control and observation for this conversation owner. */
+  recordPeer(record: import('../types/index.js').PeerRecord): void {
+    this.conversationManager.recordMark({ kind: 'peer', record }, record.timestamp);
+  }
+
   getSession(): SessionRuntime {
     this.sessionRuntime ??= new SessionRuntime({
       view: this.conversationView,
@@ -2695,6 +2718,7 @@ export class Agent {
     providerState: import('./compaction/types.js').ProviderCheckpointState = checkpoint?.providerState ?? { kind: 'chat' },
     canonicalMessages: Message[] = [],
   ): void {
+    void this.peerInbox()?.reset();
     const safeCheckpoint = checkpoint ? structuredClone(checkpoint) : null;
     let safeProviderState = structuredClone(providerState);
     const replayProvider = safeProviderState.kind === 'chat'

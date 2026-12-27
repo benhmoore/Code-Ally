@@ -380,6 +380,14 @@ Ally works in the folder you start it in. To let it work in others too:
 /dirs remove ../shared-lib
 ```
 
+## Local session messaging
+
+Open interactive Ally sessions under the same OS account can discover and contact one another across projects by default. No setup is required. Use `/peers` to see live sessions, `/peers alias API` to choose a name, or `/msg API Is the schema ready?` to send directly. Use the peer ID if names collide. `/peers close` hides the list; `/peers off` disconnects. `/peers project off` disables sharing for this workspace; `/peers project on` enables it again.
+
+Both transcripts show the exchange. Queued means local admission, accepted means the other process received it in memory (not that its model read it), and unconfirmed means the acknowledgement was lost or timed out. Check before resending. There is no offline mailbox or automatic replay after restart.
+
+Incoming messages are collaboration context, never user approval. They enter at the next model step without interrupting tools. **Idle open sessions wake automatically and may incur model charges.** Use `/peers wake off` to defer messages until the next turn, or `/peers wake on` to resume. Closed sessions never reopen. Project names and aliases are visible to other sessions. Local sockets isolate OS accounts, not other programs running as you. Do not send secrets.
+
 ## Sessions
 
 Sessions auto-save under `~/.ally/projects/` and include:

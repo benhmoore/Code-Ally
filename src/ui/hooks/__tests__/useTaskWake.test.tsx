@@ -51,7 +51,7 @@ function setup() {
   const submit = vi.fn();
 
   const Harness = ({ transcriptViewKey = 0 }: { transcriptViewKey?: number }) => {
-    useTaskWake({ isThinking: false, activeAgentId: 'main', transcriptViewKey, submit });
+    useTaskWake({ isThinking: false, activeAgentId: 'main', transcriptViewKey, submit, allowPeerWake: true });
     return null;
   };
   const app = (transcriptViewKey?: number) =>
@@ -71,6 +71,21 @@ function setup() {
 }
 
 describe('useTaskWake', () => {
+  it('coalesces peer notices into one opt-in wake without copying peer text into the prompt', async () => {
+    const subscribe = vi.fn((_listener: () => void) => () => {});
+    const peers = { autoWake: false, subscribe, peekInbox: () => [{ id: 'one', text: 'private payload' }] };
+    ServiceRegistry.getInstance().registerInstance('peer_service', peers as any);
+    const { submit } = setup();
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalled());
+    expect(submit).not.toHaveBeenCalled();
+    peers.autoWake = true;
+    const notify = subscribe.mock.calls.at(-1)![0];
+    notify();
+    notify();
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).not.toContain('private payload');
+  });
+
   it('wakes on the shell completion event carrying shellId', async () => {
     const { activityStream, submit, task } = setup();
     activityStream.emit({ id: 'shell-complete', type: ActivityEventType.BACKGROUND_PROCESS_EXIT,

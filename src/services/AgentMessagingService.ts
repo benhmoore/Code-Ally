@@ -34,6 +34,7 @@ export class AgentMessagingService {
     private readonly pool: () => AgentPoolService | null | undefined,
     private readonly manager: BackgroundAgentManager,
     private readonly activityStream: ActivityStream,
+    private readonly peers?: import('./PeerService.js').PeerService,
   ) {}
 
   register(agent: Agent, address: string, parent?: Agent, pooled = false, label?: string): number | undefined {
@@ -49,6 +50,8 @@ export class AgentMessagingService {
     this.addresses.set(agent, address);
     return generation;
   }
+
+  isRoot(agent?: Agent | null): boolean { return !!agent && agent === this.root(); }
 
   addressOf(agent: Agent): string {
     if (agent === this.root()) return 'main';
@@ -70,6 +73,11 @@ export class AgentMessagingService {
   }
 
   private async sendOwned(sender: Agent, recipient: string, message: string): Promise<AgentMessageReceipt> {
+    if (recipient.startsWith('session:')) {
+      if (sender !== this.root() || !this.peers) throw new Error('Only the interactive main agent can message sessions.');
+      const { id } = this.peers.send(recipient, message, true);
+      return { message_id: id, recipient_id: recipient, status: 'queued' };
+    }
     this.pruneRoutes();
     this.pruneDeliveries();
     if (this.deliveries.size >= 256) throw new Error('Agent message queue is full. Wait for pending messages before sending more.');

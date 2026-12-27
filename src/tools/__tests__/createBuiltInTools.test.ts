@@ -12,7 +12,7 @@ describe('createBuiltInTools', () => {
       'bash', 'bash-output', 'kill-shell', 'terminal', 'cancel-agent', 'wait', 'watch',
       'complete-objective', 'block-objective', 'read', 'read-checkpoint', 'read-history', 'write',
       'apply-patch', 'glob', 'grep', 'ls', 'tool-search', 'tree', 'agent',
-      'list-models', 'send-message', 'cleanup-call', 'todo-write', 'sessions',
+      'list-models', 'list-peers', 'send-message', 'cleanup-call', 'todo-write', 'sessions',
       'lint', 'format', 'stage-changes', 'ask-user-question', 'web-fetch', 'web-search',
       'skill', 'memory', 'enter-plan-mode', 'exit-plan-mode',
       'write-plan', 'mcp-setup',
@@ -25,7 +25,7 @@ describe('createBuiltInTools', () => {
       ['complete-objective', 'block-objective'],
     );
 
-    expect(definitions).toHaveLength(35);
+    expect(definitions).toHaveLength(36);
     expect(definitions.map(definition => definition.function.name)).toContain('web-search');
     expect(definitions.map(definition => definition.function.name)).toContain('memory');
     expect(definitions.map(definition => definition.function.name)).toContain('apply-patch');

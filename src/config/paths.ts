@@ -65,7 +65,7 @@ function getProjectKey(projectDir: string = process.cwd()): string {
  * @param projectDir - Absolute path to the project root (defaults to cwd)
  * @returns Path to the project's data directory
  */
-function getProjectDataDir(projectDir: string = process.cwd()): string {
+export function getProjectDataDir(projectDir: string = process.cwd()): string {
   return join(PROJECTS_DIR, getProjectKey(projectDir));
 }
 

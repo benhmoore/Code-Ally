@@ -69,6 +69,7 @@ export interface ServiceMap {
   token_manager: TokenManager;
   agent_pool: AgentPoolService;
   background_agent_manager: BackgroundAgentManager;
+  peer_service: import('./PeerService.js').PeerService;
   agent_messaging: AgentMessagingService;
   background_task_registry: BackgroundTaskRegistry;
 

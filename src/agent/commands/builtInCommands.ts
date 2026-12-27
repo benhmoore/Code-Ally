@@ -12,6 +12,7 @@ import { mcpCommand } from './MCPCommand.js';
 import { memoryCommand } from './MemoryCommand.js';
 import { modelCommand } from './ModelCommand.js';
 import { openCommand } from './OpenCommand.js';
+import { peersCommand, msgCommand } from './PeerCommands.js';
 import { processesCommand } from './ProcessesCommand.js';
 import { projectCommand } from './ProjectCommand.js';
 import { renameCommand } from './RenameCommand.js';
@@ -36,6 +37,8 @@ export const createCommandRegistry = (): CommandRegistry => new CommandRegistry(
   memoryCommand,
   modelCommand,
   openCommand,
+  peersCommand,
+  msgCommand,
   processesCommand,
   projectCommand,
   renameCommand,
