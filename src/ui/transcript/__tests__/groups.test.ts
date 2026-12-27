@@ -14,6 +14,12 @@ interface Text { type: 'message'; timestamp: number; from: string }
 const message = (timestamp: number, from = 'assistant'): Text => ({ type: 'message', timestamp, from });
 
 describe('isRoutine', () => {
+  it('keeps approvals and user commands separate while work is in progress', () => {
+    expect(isRoutine(call('a', 'bash', { status: 'awaiting_user' }))).toBe(false);
+    expect(isRoutine(call('a', 'bash', { status: 'executing', approvedByUser: true }))).toBe(false);
+    expect(isRoutine(call('a', 'bash', { status: 'pending', userCommand: true }))).toBe(false);
+  });
+
   it('never folds a command of the user', () => {
     expect(isRoutine(call('a', 'read', { userCommand: true }))).toBe(false);
   });
@@ -172,6 +178,7 @@ describe('findRecoveredFailures', () => {
 
   it('leaves the last failure of a turn alone', () => {
     expect(recovered([failure('cmd-10')])).toEqual([]);
+    expect(recovered([failure('cmd-10'), item(call('bash-20', 'bash', { status: 'executing' }))])).toEqual([]);
     expect(recovered([failure('cmd-10'), message(20), message(30, 'user'), next])).toEqual([]);
   });
 

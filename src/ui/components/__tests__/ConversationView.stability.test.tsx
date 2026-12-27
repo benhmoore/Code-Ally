@@ -61,6 +61,44 @@ describe('ConversationView terminal stability', () => {
     expect(frame()).not.toContain('2 calls');
   });
 
+  test.each([['bash', 'Bash', 'Ran 3 commands'], ['apply-patch', 'Apply Patch', 'Ran 2 commands, made 1 edit']])(
+    'keeps a new %s inside the existing fold in every frame', async (toolName, label, finished) => {
+      const stdout = new FakeStdout();
+      stdout.rows = 32;
+      const view = (status?: ToolCallState['status']) => <ConversationView messages={[]} isThinking transcriptViewKey={0}
+        activeToolCalls={[
+          { id: 'a', toolName: 'bash', arguments: {}, status: 'success', startTime: 0 },
+          { id: 'b', toolName: 'bash', arguments: {}, status: 'success', startTime: 1 },
+          ...status ? [{
+            id: 'c', toolName, status, startTime: 2, arguments: { description: 'standalone detail' },
+            ...(status === 'executing' && { executionStartTime: Date.now() - 3000 }),
+            ...(toolName === 'apply-patch' && status === 'executing' && {
+              diffPreview: { filePath: 'test.ts', operationType: 'apply-patch', oldContent: 'before', newContent: 'after' },
+            }),
+          }] : [],
+        ]}/>;
+      const instance = render(view(), { stdout: stdout as unknown as NodeJS.WriteStream,
+        debug: true, exitOnCtrlC: false, patchConsole: false });
+      mounted.push(instance);
+      const clean = (frame = '') => frame.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+      await vi.waitFor(() => expect(clean(stdout.frames.at(-1))).toContain('✓ Ran 2 commands'));
+      for (const status of ['pending', 'validating', 'scheduled', 'executing'] as const) {
+        instance.rerender(view(status));
+        await waitForInk();
+        const row = clean(stdout.frames.at(-1)).split('\n').find(line => line.includes(label));
+        expect(row).toContain('Ran 2 commands');
+        expect(row).not.toContain('✓');
+        if (status === 'executing') expect(row).toContain('3s');
+      }
+      instance.rerender(view('success'));
+      await vi.waitFor(() => expect(clean(stdout.frames.at(-1))).toContain('✓ ' + finished));
+      for (const frame of stdout.frames) {
+        const lines = clean(frame).split('\n');
+        expect(lines.filter(line => line.includes(label)).every(line => line.includes('Ran 2 commands'))).toBe(true);
+      }
+    },
+  );
+
   test('groups commands without showing model-only shell warnings', async () => {
     const stdout = new FakeStdout();
     stdout.rows = 32;

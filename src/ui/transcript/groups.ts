@@ -1,4 +1,4 @@
-/** Calls told together: a finished run of routine ones in a sentence, a running batch as one bar. */
+/** Calls told together: routine ones in a sentence, a running batch as one bar. */
 import { basename, resolve } from 'node:path';
 import type { Message, ToolCallTreeNode } from '@shared/index.js';
 import { isAgentDelegationTool } from '@config/constants.js';
@@ -84,7 +84,7 @@ const isCall = (item: CallItem | OtherItem): item is CallItem => item.type === '
 
 /**
  * Commands that failed before the agent started another call in the same turn.
- * Calls that already ran beside the failure do not count as moving on. During
+ * Calls still running or already underway at failure do not count. During
  * the turn nothing has recovered yet: a failure keeps its place until it ends.
  */
 export function findRecoveredFailures<Other extends OtherItem>(
@@ -103,7 +103,7 @@ export function findRecoveredFailures<Other extends OtherItem>(
     }
     const { call } = item;
     if (ended && isFailedCommand(call) && call.endTime !== undefined && latestStart >= call.endTime) recovered.add(call.id);
-    latestStart = Math.max(latestStart, call.startTime);
+    if (isFinishedToolStatus(call.status)) latestStart = Math.max(latestStart, call.startTime);
   }
   return recovered;
 }
@@ -140,12 +140,13 @@ export function findCorrectedEdits<Other extends OtherItem>(
   return corrected;
 }
 
-/** Whether a call ended with nothing of its own to say. */
+/** Routine calls join their neighbours from the first frame, unless they need attention. */
 export function isRoutine(call: ToolCallTreeNode, recoveredFailures?: ReadonlySet<string>): boolean {
   const recovered = recoveredFailures?.has(call.id) === true;
-  return (call.status === 'success' || recovered)
+  const active = !isFinishedToolStatus(call.status) && call.status !== 'awaiting_user' && !call.approvedByUser;
+  return (active || call.status === 'success' || recovered)
     && (recovered || (!call.error && !call.result?.error && call.result?.success !== false))
-    && (call.mcp ? !call.mcp.warning : call.toolName === 'tool-search' ? loadedTools(call) > 0 : call.toolName in KINDS)
+    && (call.mcp ? !call.mcp.warning : call.toolName === 'tool-search' ? active || loadedTools(call) > 0 : call.toolName in KINDS)
     && !call.task && !call.userCommand && !call.interjections?.length && !call.acknowledgments?.length
     && call.visibleInChat !== false && !call.isTransparent && !call.alwaysShowFullOutput
     && (!call.diffPreview || KINDS[call.toolName] === EDIT)
@@ -165,11 +166,14 @@ export interface CallGroup {
   targets: string[];
 }
 
-export function describeGroup(calls: ToolCallTreeNode[]): CallGroup {
-  const { id, mcp } = calls[0]!;
+export function describeGroup(members: ToolCallTreeNode[]): CallGroup {
+  const { id } = members[0]!;
+  // Keep unfinished members available for expansion without claiming their work is done.
+  const calls = members.filter(call => isFinishedToolStatus(call.status));
+  const mcp = calls[0]?.mcp;
   // A run of one MCP tool can still name it.
   if (mcp && calls.every(call => call.mcp?.label === mcp.label)) {
-    return { id, calls, text: joined(mcp.label, plural(calls.length, 'call')), targets: [] };
+    return { id, calls: members, text: joined(mcp.label, plural(calls.length, 'call')), targets: [] };
   }
 
   const servers = new Map<string, Kind>();
@@ -198,7 +202,7 @@ export function describeGroup(calls: ToolCallTreeNode[]): CallGroup {
   const targets = [...new Set(calls.flatMap(call => call.mcp ? [] : KINDS[call.toolName]?.targets?.(call.arguments ?? {}, call) ?? [])
     .map(target => stripAnsi(String(target)).replace(/\s+/g, ' ').trim()).filter(Boolean))];
   const text = phrases.join(', ');
-  return { id, calls, text: text.charAt(0).toUpperCase() + text.slice(1), failures, targets };
+  return { id, calls: members, text: text.charAt(0).toUpperCase() + text.slice(1), failures, targets };
 }
 
 /** Up to three names and the number of the others, in the cells there are. */
