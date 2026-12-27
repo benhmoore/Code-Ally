@@ -6,7 +6,7 @@ import {Registry} from './registry.js';
 import {channel,identity,sign,validate,verify,type PeerIdentity,type PeerMessage,type PeerReceipt} from './wire.js';
 export type {PeerIdentity,PeerMessage} from './wire.js';
 
-interface Options {sessionId:string;cwd:string;alias:string;activity?:()=>string;runtimeDir?:string;onMessage:(message:PeerMessage)=>boolean}
+interface Options {sessionId:string;cwd:string;alias:string;activity?:(crossProject:boolean)=>string;runtimeDir?:string;onMessage:(message:PeerMessage)=>boolean}
 const nonce=()=>randomBytes(16).toString('hex');
 export class PeerTransport {
  private readonly id=nonce();
@@ -18,7 +18,8 @@ export class PeerTransport {
  private started=false;
  private alias:string;
  constructor(private readonly options:Options){this.alias=options.alias;this.server.maxConnections=32}
- get self():PeerIdentity{return identity({id:this.id,alias:this.alias,project:this.registry.project,sessionId:this.options.sessionId,activity:this.options.activity?.()},this.id)}
+ get self():PeerIdentity{return this.describe(false)}
+ private describe(crossProject:boolean):PeerIdentity{return identity({id:this.id,alias:this.alias,project:this.registry.project,sessionId:this.options.sessionId,activity:this.options.activity?.(crossProject)},this.id)}
  setAlias(alias:string){identity({...this.self,alias},this.id);this.alias=alias}
  async start(){
  if(this.started)throw Error('Peer launch already used');this.started=true;
@@ -37,7 +38,7 @@ export class PeerTransport {
  private async receive(socket:Socket){
  const io=channel(socket);const hello=await io.read();const from=hello.from;
  if(!this.active||from===this.id)throw Error('Unavailable');
- const {key,crossProject}=await this.registry.lookup(from);const challenge=nonce();const self=this.self;
+ const {key,crossProject}=await this.registry.lookup(from);const challenge=nonce();const self=this.describe(crossProject);
  const context=[from,this.id,hello.nonce,challenge];
  io.write({challenge,self,proof:sign(this.registry.key,'server',context,self)});
  const request=await io.read();verify(sign(key,'client',context,request.self,request.message),request.proof);
@@ -54,7 +55,7 @@ export class PeerTransport {
  verify(sign(key,'server',context,response.self),response.proof);const peer=identity(response.self,id,crossProject);
  if(delivery&&peer.crossProject!==delivery.peer.crossProject)throw Error('Peer scope changed');
  if(!this.active||delivery&&peer.sessionId!==delivery.peer.sessionId)throw Error('Session changed');
- const self=this.self;const message=delivery?validate(delivery.message,self):undefined;
+ const self=this.describe(crossProject);const message=delivery?validate(delivery.message,self):undefined;
  const proof=sign(this.registry.key,'client',context,self,message);
  if(delivery)delivery.sent=true;io.write({self,message,proof});const ack=await io.read();if(typeof ack.accepted!=='boolean')throw Error('Invalid receipt');return {peer,accepted:ack.accepted as boolean};
  }finally{socket.destroy();this.connections.delete(socket)}

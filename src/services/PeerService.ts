@@ -22,7 +22,8 @@ export class PeerService {
   private readonly records = new Set<(record: PeerRecord) => void>();
   private lifecycle = Promise.resolve();
 
-  constructor(private readonly session: () => string | null | undefined, private readonly runtimeDir?: string) {}
+  constructor(private readonly session: () => string | null | undefined, private readonly runtimeDir?: string,
+    private readonly presence?: () => { busy: boolean; title?: string }) {}
 
   get enabled() { return !!this.transport; }
   get self() { return this.transport?.self; }
@@ -72,7 +73,12 @@ export class PeerService {
       };
       const transport: PeerTransport = new PeerTransport({ sessionId: session || randomUUID(), cwd: this.workspace,
         runtimeDir: this.runtimeDir, alias: this.name,
-        activity: () => this.inbox.length ? 'queued' : 'online',
+        activity: crossProject => {
+          const presence = this.presence?.();
+          const state = this.inbox.length ? 'queued' : presence?.busy ? 'working' : 'idle';
+          const title = !crossProject && presence?.title?.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim();
+          return title ? `${state}: ${title.slice(0, 110)}` : state;
+        },
         onMessage: message => this.transport === transport && isCurrent() && this.receive(message),
       });
       try { await transport.start(); }

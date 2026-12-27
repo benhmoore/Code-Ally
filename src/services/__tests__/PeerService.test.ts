@@ -17,7 +17,7 @@ describe('PeerService', () => {
     const dir = await mkdtemp('/tmp/ally-app-');
     let session: string | null = null;
     const a = new PeerService(() => session, dir);
-    const b = new PeerService(() => 'second', dir);
+    const b = new PeerService(() => 'second', dir, () => ({ busy: true, title: 'Image previews' }));
     const c = new PeerService(() => 'third', dir);
     const records: PeerRecord[] = [];
     a.onRecord(record => records.push(record));
@@ -28,6 +28,7 @@ describe('PeerService', () => {
       await Promise.all([a, b, c].map(peer => peer.setEnabled(true)));
       expect(a.autoWake).toBe(true);
       await a.refresh();
+      expect(a.peers.find(peer => peer.id === b.self!.id)?.activity).toBe('working: Image previews');
       expect(() => a.send('api', 'hello')).toThrow(/Ambiguous/);
       const target = `session:${b.self!.id}`;
       expect(() => a.send(target, '😂'.repeat(2049))).toThrow(/8192/);

@@ -88,6 +88,12 @@ export class SessionManager implements IService {
   // Cache is invalidated after CACHE_TTL_MS or on operations that might change the file
   /** Billed usage per session; the display and persistence both read this. */
   readonly usage = new SessionUsageLedger();
+  private activeTitle?: { name: string; title?: string };
+
+  getCurrentTitle(): string | undefined {
+    return this.activeTitle?.name === this.currentSession ? this.activeTitle?.title : undefined;
+  }
+
   private sessionCache: Map<string, { session: Session; loadedAt: number }> = new Map();
   private readonly CACHE_TTL_MS = 1000; // 1 second - cache is fresh for this duration
   private readonly MAX_CACHE_ENTRIES = 4; // Hydrated sessions are potentially huge; keep only a tiny hot set.
@@ -461,6 +467,7 @@ export class SessionManager implements IService {
     const manifest = await this.loadSessionManifest(sessionName);
     if (!manifest) return null;
     const session = await this.hydrateTranscript(sessionName, manifest);
+    if (sessionName === this.currentSession) this.activeTitle = { name: sessionName, title: session.metadata?.title };
     this.sessionCache.set(sessionName, {
       session: structuredClone(session),
       loadedAt: Date.now(),
@@ -715,6 +722,7 @@ export class SessionManager implements IService {
       }
     }
     // Callers always see the hydrated shape, regardless of cache vs disk path.
+    if (sessionName === this.currentSession) this.activeTitle = { name: sessionName, title: manifest.metadata?.title };
     if (transcript) {
       this.sessionCache.set(sessionName, {
         session: structuredClone({ ...manifest, transcript }),
@@ -855,6 +863,7 @@ export class SessionManager implements IService {
   setCurrentSession(sessionName: string | null): void {
     if (sessionName !== null) this.getSessionDirectory(sessionName);
     this.currentSession = sessionName;
+    this.activeTitle = sessionName ? { name: sessionName, title: this.sessionCache.get(sessionName)?.session.metadata?.title } : undefined;
     this.usage.select(sessionName);
   }
 

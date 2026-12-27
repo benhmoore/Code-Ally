@@ -205,7 +205,8 @@ async function buildBackgroundWork({ registry, activityStream, options, sessionM
   registry.registerInstance('terminal_sessions', new TerminalSessions());
   const agents = new BackgroundAgentManager();
   registry.registerInstance('background_agent_manager', agents);
-  const peers = isHeadlessRun(options) ? undefined : new PeerService(() => sessionManager.getCurrentSession());
+  const peers = isHeadlessRun(options) ? undefined : new PeerService(() => sessionManager.getCurrentSession(), undefined,
+    () => ({ busy: registry.get('agent')?.isProcessing() ?? false, title: sessionManager.getCurrentTitle() }));
   peers?.onRecord(record => registry.get('agent')?.recordPeer(record));
   if (peers) registry.registerInstance('peer_service', peers);
   registry.registerInstance('agent_messaging', new AgentMessagingService(
