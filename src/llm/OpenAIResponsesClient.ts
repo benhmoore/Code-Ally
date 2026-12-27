@@ -31,6 +31,63 @@ interface PreparedInput {
   instructions?: string;
 }
 
+function cacheMode(model: string) {
+  const version = /^gpt-(5|6)(?:\.(\d+))?(?:-|$)/i.exec(model);
+  const minor = Number(version?.[2] ?? 0);
+  if (!version || (version[1] === '5' && minor < 6)) return undefined;
+  return version[1] === '6' && minor >= 2 ? 'developer' : 'explicit';
+}
+
+// Only mark durable boundaries. The default implicit write lands on the
+// trailing user-role reminder, which disappears before the next tool turn.
+// Keep the previous boundary for lookup and add one for the new batch.
+// https://developers.openai.com/api/docs/guides/prompt-caching
+function requestInput(model: string, prepared: PreparedInput, counting: boolean) {
+  const cache = cacheMode(model);
+  const input = [...prepared.input];
+  let instructions = prepared.instructions;
+  if (cache) {
+    const baseEnd = prepared.baseItems.length;
+    const durableEnd = baseEnd + prepared.persistentInput.length;
+    // Walk each batch backwards so only its last eligible block is marked.
+    // Normalize older strings too, keeping their representation stable as
+    // breakpoints move. Never mutate canonical replay or ephemeral payloads.
+    for (const [start, end] of [[0, baseEnd], [baseEnd, durableEnd]] as const) {
+      let mark = !counting;
+      for (let i = end - 1; i >= start; i--) {
+        const item = input[i];
+        if (item.type !== 'function_call_output' && item.role !== 'user') continue;
+        const key = item.type === 'function_call_output' ? 'output' : 'content';
+        const value = item[key];
+        const parts = typeof value === 'string' && value ? [{ type: 'input_text', text: value }] : value;
+        if (!Array.isArray(parts) || !parts.length) continue;
+        if (mark) {
+          const last = { ...parts.at(-1), prompt_cache_breakpoint: { mode: 'explicit' } };
+          input[i] = { ...item, [key]: [...parts.slice(0, -1), last] };
+          mark = false;
+        } else if (parts !== value) {
+          input[i] = { ...item, [key]: parts };
+        }
+      }
+    }
+
+    // GPT-6.2+ bills top-level instructions uncached. Rebuild the developer
+    // prefix on every request so it never accumulates in saved history.
+    if (cache === 'developer' && instructions) {
+      input.unshift({ type: 'message', role: 'developer', content: [{
+        type: 'input_text', text: instructions,
+        ...(!counting ? { prompt_cache_breakpoint: { mode: 'explicit' } } : {}),
+      }] });
+      instructions = undefined;
+    }
+  }
+  return {
+    input,
+    ...(instructions ? { instructions } : {}),
+    ...(cache && !counting ? { prompt_cache_options: { mode: 'explicit' } } : {}),
+  };
+}
+
 // The SDK decorates streamed output even when parsing is disabled. These
 // fields are invalid Responses input, including when replaying old sessions.
 function replayItem(item: any): any {
@@ -90,8 +147,11 @@ export class OpenAIResponsesClient extends ModelClient {
   }
 
   override get capabilities(): ModelClientCapabilities {
-    // OpenAI caches request prefixes (tools first) automatically; it exposes no refresh.
-    return { nativeCompaction: true, exactInputTokens: true, opaqueReasoningReplay: true, stablePromptPrefix: true };
+    // OpenAI exposes no separate cache refresh operation.
+    return {
+      nativeCompaction: true, exactInputTokens: true, opaqueReasoningReplay: true, stablePromptPrefix: true,
+      ...(cacheMode(this._modelName) && { uncachedUserTail: true }),
+    };
   }
 
   get modelName(): string { return this._modelName; }
@@ -183,7 +243,7 @@ export class OpenAIResponsesClient extends ModelClient {
 
   override async countInput(messages: readonly Message[], options: SendOptions): Promise<number | null> {
     const prepared = this.prepareInput(messages, options.providerState);
-    const payload = this.payload(prepared, { ...options, stream: false });
+    const payload = this.payload(prepared, { ...options, stream: false }, true);
     const { stream: _stream, store: _store, context_management: _context, max_output_tokens: _max, ...countable } = payload as any;
     const response = await this.runAuxiliary(
       () => this.client.responses.inputTokens.count(countable, { signal: options.signal }),
@@ -231,7 +291,7 @@ export class OpenAIResponsesClient extends ModelClient {
     });
   }
 
-  private payload(prepared: PreparedInput, options: SendOptions): Record<string, unknown> {
+  private payload(prepared: PreparedInput, options: SendOptions, counting = false): Record<string, unknown> {
     const tools = this.tools(options.functions);
     const reasoningModel = RESPONSES_REASONING_MODEL.test(this._modelName);
     const outputReserve = Math.min(this._maxTokens, Math.max(2048, Math.floor(this.contextWindow * 0.12)));
@@ -242,13 +302,12 @@ export class OpenAIResponsesClient extends ModelClient {
     ));
     return {
       model: this._modelName,
-      input: prepared.input,
+      ...requestInput(this._modelName, prepared, counting),
       store: false,
       stream: Boolean(options.stream),
       max_output_tokens: options.dynamicMaxTokens ?? this._maxTokens,
       context_management: [{ type: 'compaction', compact_threshold: compactThreshold }],
       ...(reasoningModel ? { include: ['reasoning.encrypted_content'] } : {}),
-      ...(prepared.instructions ? { instructions: prepared.instructions } : {}),
       ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
       ...(options.responseSchema ? {
         text: {
@@ -330,7 +389,7 @@ export class OpenAIResponsesClient extends ModelClient {
         continue;
       }
       const items = this.messageItems(message);
-      if (message.metadata?.ephemeral) {
+      if (message.metadata?.ephemeral || message.metadata?.uncachedTail) {
         ephemeralInput.push(...items);
       } else {
         persistentInput.push(...items);

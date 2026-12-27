@@ -18,6 +18,83 @@ function client(modelName = 'gpt-5.4') {
 }
 
 describe('OpenAIResponsesClient stateless replay', () => {
+  it('keeps explicit writes before volatile reminders across stateless tool turns', async () => {
+    const http = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', http);
+    try {
+      const transport = client('gpt-6.3-astra');
+      const messages: Message[] = [
+        { id: 'sys', role: 'system', content: 'Stable guidance' },
+        { id: 'user', role: 'user', content: 'Go' },
+      ];
+      const options = { stream: false, signal: new AbortController().signal };
+      let state;
+      const requests = [];
+      for (let i = 0; i < 3; i++) {
+        const call = { type: 'function_call', call_id: 'call-' + i, name: 'read', arguments: '{}' };
+        http.mockResolvedValueOnce(Response.json({ object: 'response', output: [call] }));
+        const reply = await transport.send([
+          ...messages,
+          { role: 'system', content: 'Reminder ' + i, metadata: { ephemeral: true } },
+        ], { ...options, providerState: state });
+        requests.push(JSON.parse(String(http.mock.calls[i]![1]?.body)));
+        state = JSON.parse(JSON.stringify(reply.providerState));
+        expect(JSON.stringify(state)).not.toMatch(/Reminder|prompt_cache|Stable guidance/);
+        messages.push(
+          { id: 'assistant-' + i, role: 'assistant', content: '', tool_calls: reply.tool_calls },
+          { id: 'result-' + i, role: 'tool', tool_call_id: call.call_id, content: 'Result ' + i },
+        );
+      }
+      const mark = { mode: 'explicit' };
+      for (const [i, body] of requests.entries()) {
+        expect(body.prompt_cache_options).toEqual(mark);
+        expect(body).not.toHaveProperty('instructions');
+        expect(body.input[0]).toMatchObject({ role: 'developer', content: [
+          { type: 'input_text', text: 'Stable guidance', prompt_cache_breakpoint: mark },
+        ] });
+        expect(body.input.at(-1)).toEqual({ type: 'message', role: 'user', content: 'Reminder ' + i });
+      }
+      expect(requests[0].input[1].content[0].prompt_cache_breakpoint).toEqual(mark);
+      expect(requests[1].input.slice(0, 2)).toEqual(requests[0].input.slice(0, 2));
+      expect(requests[2].input[1].content[0]).not.toHaveProperty('prompt_cache_breakpoint');
+      expect(requests[2].input[3]).toEqual(requests[1].input[3]);
+      for (const i of [0, 1]) {
+        expect(requests[2].input[3 + 2 * i].output).toEqual([
+          { type: 'input_text', text: 'Result ' + i, prompt_cache_breakpoint: mark },
+        ]);
+      }
+      http.mockResolvedValueOnce(Response.json({ input_tokens: 100 }));
+      await transport.countInput(messages, { ...options, providerState: state });
+      const count = JSON.parse(String(http.mock.calls[3]![1]?.body));
+      expect(count.input[0].role).toBe('developer');
+      expect(JSON.stringify(count)).not.toContain('prompt_cache');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['gpt-5.4', 'gpt-5.6', 'gpt-6-astra', 'gpt-6.2-sol'])('gates cache features for %s', model => {
+    const body = client(model).previewRequest([
+      { role: 'system', content: 'Stable' }, { role: 'user', content: 'Hello' },
+    ], { signal: new AbortController().signal }).payload as any;
+    expect(body.instructions).toBe(model === 'gpt-6.2-sol' ? undefined : 'Stable');
+    expect(body.prompt_cache_options?.mode).toBe(model === 'gpt-5.4' ? undefined : 'explicit');
+  });
+
+  it('caches the review policy and human directions without writing the changing operation', async () => {
+    const { createPermissionReviewRequest } = await import('../../security/PermissionReviewRequest.js');
+    const transport = client('gpt-6.3-astra');
+    const requests = ['npm test', 'npm run lint'].map(command => {
+      const messages = createPermissionReviewRequest('Check project', 'bash', { command }, transport.capabilities)!;
+      return transport.previewRequest(messages, { signal: new AbortController().signal }).payload as any;
+    });
+    expect(requests[0].input.slice(0, 2)).toEqual(requests[1].input.slice(0, 2));
+    for (const request of requests) {
+      expect(request.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: 'explicit' });
+      expect(JSON.parse(request.input[2].content).operation.command).toMatch(/^npm /);
+    }
+  });
+
   it('deduplicates covered messages and pending assistant output', () => {
     const transport = client() as any;
     const first: Message[] = [
