@@ -127,6 +127,9 @@ describe('bottom interaction layout', () => {
       { id: 'c', role: 'user', content: 'Latest question', timestamp: 3 },
     ]));
     await settle();
+    const latest = strip(stdout.frames.findLast(value => strip(value).trim().length > 0) ?? '');
+    expect(latest).toContain('Latest question');
+    expect(latest.trimStart().split('\n')[0]).toContain('Earlier question');
     stdin.write('\x1b[5~');
     await settle();
     const frame = strip(stdout.frames.findLast(value => strip(value).trim().length > 0) ?? '');

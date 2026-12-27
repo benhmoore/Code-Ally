@@ -108,7 +108,7 @@ export function TranscriptViewport<T extends { key: string }>({
   const index = position ? entries.findIndex(entry => entry.key === position.key) : -1;
   const browsing = index >= 0;
   // Follow the turn at the top of history, not the newest prompt below it.
-  let stickyIndex = browsing ? index : entries.length - 1;
+  let stickyIndex = browsing ? index : aboveFold ? entries.findIndex(entry => entry.key === aboveFold) : -1;
   while (stickyIndex >= 0 && !isPrompt?.(entries[stickyIndex]!)) stickyIndex--;
   const prompt = entries[stickyIndex];
   const pinned = layout && layout.liveRows > 3 && prompt &&
@@ -166,9 +166,14 @@ export function TranscriptViewport<T extends { key: string }>({
         setWindowSize(size => size / 2);
       }
       setOverflows(total + active > layout.liveRows);
-      // Count only rows after the prompt, so a partially visible prompt isn't duplicated.
-      const below = heights.slice(Math.max(0, stickyIndex + 1 - start)).reduce((sum, h) => sum + h, active);
-      setAboveFold(below >= layout.liveRows ? prompt?.key : undefined);
+      // At the live end, newer prompts can be visible below an earlier reply.
+      let first = entries.length;
+      for (let visible = active; first > start && visible < layout.liveRows;) {
+        visible += heights[--first - start]!;
+      }
+      let turn = Math.min(first, entries.length - 1);
+      while (turn >= 0 && !isPrompt?.(entries[turn]!)) turn--;
+      setAboveFold(total + active >= layout.liveRows && turn < first ? entries[turn]?.key : undefined);
       memory.newestKey = entries.at(-1)?.key;
       memory.seenPeers = new Set(entries.filter(entry => entry.key.startsWith('mark-peer-incoming-')).map(entry => entry.key));
     }
