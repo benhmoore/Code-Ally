@@ -25,6 +25,15 @@ describe('GroupView', () => {
     expect(drawn(files, width)).toEqual([row]);
   });
 
+  it('keeps the failure count visible and reveals the exit error inside the fold', () => {
+    const calls = [files[0]!, {
+      id: 'check', toolName: 'bash', arguments: { command: 'npm test' }, status: 'error' as const,
+      startTime: 2, error_type: 'command_failed' as const, error: 'Command exited with code 2',
+    }];
+    expect(drawn(calls, 80)).toEqual(['✓ Ran 1 command (1 failed), read 1 file · application.ts']);
+    expect(drawn(calls, 80, true).join('\n')).toContain('Command exited with code 2');
+  });
+
   it('lists its calls once it is open, each to be opened by itself', () => {
     expect(drawn([files[0]!, { ...files[1]!, expanded: true }], 60, true)).toEqual([
       '✓ Read 2 files · application.ts, view.ts', '  ✓ Read · application.ts', '  ✓ Read · view.ts', '    ↳ text of view.ts',

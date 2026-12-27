@@ -74,39 +74,13 @@ const LOOKUPS: Readonly<Record<string, Kind>> = {
 };
 const KINDS: Readonly<Record<string, Kind>> = { ...ACTIONS, ...LOOKUPS };
 
-const isFailedCommand = (call: ToolCallTreeNode): boolean =>
+export const isFailedCommand = (call: ToolCallTreeNode): boolean =>
   call.toolName === 'bash' && call.status === 'error' && call.error_type === 'command_failed';
 
 /** Only what the grouping has to know about the entries around the calls. */
 export interface CallItem { type: 'call'; call: ToolCallTreeNode; timestamp: number }
 type OtherItem = { type: string; timestamp: number };
 const isCall = (item: CallItem | OtherItem): item is CallItem => item.type === 'call';
-
-/**
- * Commands that failed before the agent started another call in the same turn.
- * Calls still running or already underway at failure do not count. During
- * the turn nothing has recovered yet: a failure keeps its place until it ends.
- */
-export function findRecoveredFailures<Other extends OtherItem>(
-  items: readonly (CallItem | Other)[], startsTurn: (item: Other) => boolean, turnRunning: boolean,
-): Set<string> {
-  const recovered = new Set<string>();
-  let latestStart = -Infinity;
-  let ended = !turnRunning;
-  for (const item of [...items].reverse()) {
-    if (!isCall(item)) {
-      if (startsTurn(item as Other)) {
-        latestStart = -Infinity;
-        ended = true;
-      }
-      continue;
-    }
-    const { call } = item;
-    if (ended && isFailedCommand(call) && call.endTime !== undefined && latestStart >= call.endTime) recovered.add(call.id);
-    if (isFinishedToolStatus(call.status)) latestStart = Math.max(latestStart, call.startTime);
-  }
-  return recovered;
-}
 
 const EDIT_TOOLS = new Set(Object.keys(ACTIONS).filter(name => ACTIONS[name] === EDIT));
 const editedFiles = (call: ToolCallTreeNode): string[] => editTargets(call.toolName, call.arguments).map(file => resolve(file));
@@ -141,11 +115,11 @@ export function findCorrectedEdits<Other extends OtherItem>(
 }
 
 /** Routine calls join their neighbours from the first frame, unless they need attention. */
-export function isRoutine(call: ToolCallTreeNode, recoveredFailures?: ReadonlySet<string>): boolean {
-  const recovered = recoveredFailures?.has(call.id) === true;
+export function isRoutine(call: ToolCallTreeNode): boolean {
+  const failed = isFailedCommand(call);
   const active = !isFinishedToolStatus(call.status) && call.status !== 'awaiting_user' && !call.approvedByUser;
-  return (active || call.status === 'success' || recovered)
-    && (recovered || (!call.error && !call.result?.error && call.result?.success !== false))
+  return (active || call.status === 'success' || failed)
+    && (failed || (!call.error && !call.result?.error && call.result?.success !== false))
     && (call.mcp ? !call.mcp.warning : call.toolName === 'tool-search' ? active || loadedTools(call) > 0 : call.toolName in KINDS)
     && !call.task && !call.userCommand && !call.interjections?.length && !call.acknowledgments?.length
     && call.visibleInChat !== false && !call.isTransparent && !call.alwaysShowFullOutput
@@ -220,7 +194,7 @@ export function fitTargets(targets: readonly string[], width: number): string {
 
 /** Fold runs of routine calls into groups. A single call stays a call. */
 export function groupCalls<Other extends OtherItem>(
-  items: readonly (CallItem | Other)[], recoveredFailures?: ReadonlySet<string>,
+  items: readonly (CallItem | Other)[],
 ): (CallItem | Other | { type: 'group'; group: CallGroup; timestamp: number })[] {
   const result: ReturnType<typeof groupCalls<Other>> = [];
   let run: CallItem[] = [];
@@ -230,7 +204,7 @@ export function groupCalls<Other extends OtherItem>(
     run = [];
   };
   for (const item of items) {
-    if (isCall(item) && isRoutine(item.call, recoveredFailures)) run.push(item);
+    if (isCall(item) && isRoutine(item.call)) run.push(item);
     else {
       flush();
       result.push(item);
@@ -253,9 +227,9 @@ const MAX_CELLS_PER_CALL = 3;
 const needsOwnRow = (call: ToolCallTreeNode): boolean =>
   !!(call.interjections?.length || call.children?.length || call.alwaysShowFullOutput);
 
-/** Whether the progress row stands for a call. One that went wrong is told on its own as well. */
-export const isInBar = (call: ToolCallTreeNode, recoveredFailures?: ReadonlySet<string>): boolean =>
-  isFinishedToolStatus(call.status) ? isRoutine(call, recoveredFailures) : !needsOwnRow(call);
+/** Whether the progress row stands for a call. Non-command errors keep their own row. */
+export const isInBar = (call: ToolCallTreeNode): boolean =>
+  isFinishedToolStatus(call.status) ? isRoutine(call) : !needsOwnRow(call);
 
 /** The latest calls requested together, while at least one of them still has work that only the progress row shows. */
 export function findActiveBatch(messages: readonly Message[], calls: readonly ToolCallTreeNode[]): CallBatch | undefined {

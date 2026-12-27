@@ -8,7 +8,7 @@ import { SPINNERS } from '../theme/glyphs.js';
 import { useTheme } from '../theme/ThemeProvider.js';
 import { formatDuration } from '@utils/time.js';
 import { callName, callTarget } from './call.js';
-import { batchCells, type CallBatch } from './groups.js';
+import { batchCells, isFailedCommand, type CallBatch } from './groups.js';
 import { outcomeOf } from './outcome.js';
 import { SHOW_TIME_AFTER_MS } from './Row.js';
 import { SEPARATOR } from '@utils/format.js';
@@ -40,6 +40,7 @@ export function BatchProgress({ batch, width, animated = true }: BatchProgressPr
   // A highlight travels through the executing cells, resting for one beat.
   const highlight = filled + frame % (executing + 1);
   const done = batch.calls.filter(call => isFinishedToolStatus(call.status)).length;
+  const failed = batch.calls.filter(isFailedCommand).length;
   const current = batch.calls.find(call => call.status === 'executing')
     ?? batch.calls.find(call => !isFinishedToolStatus(call.status));
   const target = current && callTarget(current);
@@ -59,6 +60,7 @@ export function BatchProgress({ batch, width, animated = true }: BatchProgressPr
             : <Text key={index} {...theme.muted}>─</Text>;
         })}
         <Text {...theme.muted}> {done}/{batch.calls.length}</Text>
+        {failed > 0 && <Text {...theme.danger}> ({failed} failed)</Text>}
         {elapsed >= SHOW_TIME_AFTER_MS && <Text {...theme.muted}>{SEPARATOR}{formatDuration(elapsed)}</Text>}
         {current && <Text>  {callName(current)}</Text>}
         {target && <Text {...theme.muted}>{SEPARATOR}{target}</Text>}

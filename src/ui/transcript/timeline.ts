@@ -12,7 +12,7 @@ import type { AgentRun } from './AgentHeader.js';
 import { markText } from './marks.js';
 import { planImagePreviews, type ImagePreviews } from '../utils/imagePreviews.js';
 import { callSearchText } from './call.js';
-import { findCorrectedEdits, findRecoveredFailures, groupCalls, isInBar, isRoutine, type CallBatch, type CallGroup, type CallItem } from './groups.js';
+import { findCorrectedEdits, groupCalls, isInBar, isRoutine, type CallBatch, type CallGroup, type CallItem } from './groups.js';
 
 type Item =
   | CallItem
@@ -98,13 +98,12 @@ export function buildTimeline({
   ];
   items.sort((a, b) => a.timestamp - b.timestamp);
 
-  const recovered = findRecoveredFailures(items, startsTurn, turnRunning);
   const corrected = findCorrectedEdits(items, startsTurn, turnRunning);
-  const inBar = new Set(batch?.calls.filter(call => isInBar(call, recovered)).map(call => call.id));
+  const inBar = new Set(batch?.calls.filter(isInBar).map(call => call.id));
   const settled = items.filter(item => item.type !== 'call'
     || !(inBar.has(item.call.id) || (corrected.has(item.call.id) && !full && !item.call.expanded)));
-  const thoughts = config?.show_thinking_in_chat ? settled : combineThoughts(settled, recovered);
-  const grouped = full ? thoughts : groupCalls(thoughts, recovered).map(item => item.type === 'group'
+  const thoughts = config?.show_thinking_in_chat ? settled : combineThoughts(settled);
+  const grouped = full ? thoughts : groupCalls(thoughts).map(item => item.type === 'group'
     ? { ...item, open: openGroups?.has(item.group.id) === true || item.group.calls.some(call => call.expanded) } : item);
 
   const keys = new Map<string, number>();
@@ -152,7 +151,7 @@ function splitMessage(message: Message): Item[] {
  * does not split them and stays in place as more follows. Overlapping times
  * count once and idle time not at all.
  */
-function combineThoughts(items: readonly Item[], recovered: ReadonlySet<string>): Item[] {
+function combineThoughts(items: readonly Item[]): Item[] {
   const result: Item[] = [];
   /** Where the current run of routine calls and thoughts begins. */
   let start = 0;
@@ -160,7 +159,7 @@ function combineThoughts(items: readonly Item[], recovered: ReadonlySet<string>)
   for (const item of items) {
     if (item.type !== 'thought') {
       result.push(item);
-      if (item.type !== 'call' || !isRoutine(item.call, recovered)) {
+      if (item.type !== 'call' || !isRoutine(item.call)) {
         start = result.length;
         intervals = [];
       }

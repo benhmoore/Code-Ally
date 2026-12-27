@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, ToolCallTreeNode } from '@shared/index.js';
 import {
-  batchCells, describeGroup, findActiveBatch, findRecoveredFailures, fitTargets, groupCalls, isInBar, isRoutine, type CallItem,
+  batchCells, describeGroup, findActiveBatch, fitTargets, groupCalls, isInBar, isRoutine, type CallItem,
 } from '../groups.js';
 
 /** The number in the ID is the time. */
@@ -164,32 +164,22 @@ describe('groupCalls', () => {
   });
 });
 
-describe('findRecoveredFailures', () => {
-  const failure = (id: string, more: Partial<ToolCallTreeNode> = {}) => item(call(id, 'bash', {
-    status: 'error', error: 'Exit code 1', error_type: 'command_failed', result: { success: false, error: 'Exit code 1' }, ...more,
-  }));
-  const recovered = (items: (CallItem | Text)[], turnRunning = false) =>
-    [...findRecoveredFailures<Text>(items, other => other.from === 'user', turnRunning)];
-  const next = item(call('read-40', 'read'));
-
-  it('finds commands after which the agent went on', () => {
-    expect(recovered([failure('cmd-10'), message(20), next])).toEqual(['cmd-10']);
+describe('failed commands', () => {
+  const failed = call('cmd-2', 'bash', {
+    status: 'error', error: 'Exit code 1', error_type: 'command_failed', result: { success: false, error: 'Exit code 1' },
   });
 
-  it('leaves the last failure of a turn alone', () => {
-    expect(recovered([failure('cmd-10')])).toEqual([]);
-    expect(recovered([failure('cmd-10'), item(call('bash-20', 'bash', { status: 'executing' }))])).toEqual([]);
-    expect(recovered([failure('cmd-10'), message(20), message(30, 'user'), next])).toEqual([]);
+  it('counts nonzero exits in the fold even when every command failed', () => {
+    expect(groupCalls([item(failed), item({ ...failed, id: 'cmd-3' })])).toMatchObject([
+      { type: 'group', group: { text: 'Ran 2 commands (2 failed)' } },
+    ]);
+    expect(isInBar(failed)).toBe(true);
   });
 
-  it('leaves every failure of the running turn alone, and only those', () => {
-    expect(recovered([failure('cmd-10'), next], true)).toEqual([]);
-    expect(recovered([failure('cmd-10'), item(call('cmd-20', 'bash')), message(30, 'user'), failure('cmd-32'), next], true)).toEqual(['cmd-10']);
-  });
-
-  it('does not take a call that ran beside the failure for a recovery, nor other kinds of error', () => {
-    expect(recovered([failure('cmd-10', { endTime: 50 }), next])).toEqual([]);
-    expect(recovered([failure('cmd-10', { error_type: 'validation_error' }), next])).toEqual([]);
+  it('keeps isolated failures, user commands, and validation errors visible', () => {
+    expect(groupCalls([item(failed), message(3), item(call('read-4', 'read'))])).toHaveLength(3);
+    expect(isRoutine({ ...failed, userCommand: true })).toBe(false);
+    expect(isRoutine({ ...failed, error_type: 'validation_error' })).toBe(false);
   });
 });
 

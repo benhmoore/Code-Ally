@@ -51,8 +51,11 @@ describe('buildTimeline', () => {
     expect(rows({ status: 'executing', expanded: true })).toEqual(['call-a', 'call-w']);
   });
 
+  const orderedKeys = (options: Parameters<typeof timeline>[0]) => timeline(options)
+    .flatMap(entry => entry.type === 'group' ? entry.group.calls.map(member => 'call-' + member.id) : entry.key);
+
   it('puts messages, calls and notices in the order they began', () => {
-    expect(keys({
+    expect(orderedKeys({
       messages: [user('Go', 1), reply('Done', 6)],
       calls: [failed('b', 4), call('a', 2, { toolName: 'agent' }), call('running', 5, { status: 'executing' })],
       statusMessages: [{ id: 'offline', timestamp: 3, message: 'Offline' }],
@@ -108,7 +111,7 @@ describe('buildTimeline', () => {
   it('keeps a call where it began, whatever comes after it and whatever becomes of it', () => {
     const others = [call('read', 1, { toolName: 'read', status: 'error' }), failed('b', 3)];
     const states = (['pending', 'awaiting_user', 'scheduled', 'executing', 'success', 'denied'] as const)
-      .map(status => keys({ calls: [...others, call('slow', 2, { status })], turnRunning: true }));
+      .map(status => orderedKeys({ calls: [...others, call('slow', 2, { status })], turnRunning: true }));
     expect(new Set(states.map(String))).toEqual(new Set(['call-read,call-slow,call-b']));
   });
 
@@ -142,10 +145,14 @@ describe('buildTimeline', () => {
     }).map(entry => entry.type)).toEqual(['thought', 'call', 'thought', 'call']);
   });
 
-  it('keeps a failed command in its place until the turn has ended', () => {
-    const turn = { messages: [user('Go', 1)], calls: [failed('a', 2), call('b', 4), call('c', 6)] };
-    expect(keys({ ...turn, turnRunning: true })).toEqual(['message-1', 'call-a', 'call-b']);
-    expect(timeline(turn)).toMatchObject([{}, { type: 'group', group: { failures: '(1 failed)' } }]);
+  it('folds nonzero exits immediately, including the final command of a turn', () => {
+    const turn = { messages: [user('Go', 1)], calls: [call('a', 2), failed('b', 4), call('c', 6), failed('d', 8)] };
+    for (const turnRunning of [true, false]) {
+      expect(timeline({ ...turn, turnRunning })).toMatchObject([{}, {
+        type: 'group', key: 'call-a', group: { text: 'Ran 4 commands (2 failed)' },
+      }]);
+    }
+    expect(keys({ ...turn, expanded: true })).toEqual(['message-1', 'call-a', 'call-b', 'call-c', 'call-d']);
   });
 
   it('gives a group the key and the place of its first call', () => {
@@ -168,7 +175,7 @@ describe('buildTimeline', () => {
 
   it('has one row for the routine calls of a running batch, where the first of them began', () => {
     const calls = [call('a', 1), failed('b', 2), call('c', 3, { status: 'executing' })];
-    expect(keys({ calls, turnRunning: true, batch: { id: 'batch', calls } })).toEqual(['batch', 'call-b']);
+    expect(keys({ calls, turnRunning: true, batch: { id: 'batch', calls } })).toEqual(['batch']);
   });
 
   it('gives entries that would share a key different ones', () => {

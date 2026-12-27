@@ -113,7 +113,7 @@ describe('ConversationView terminal stability', () => {
     expect(stdout.frames.at(-1)).not.toMatch(/Earlier step returned nonzero|⚠/);
   });
 
-  test('folds a failed command once the agent moves on and restores its error when expanded', async () => {
+  test('folds a failed command with its neighbour and restores its error when expanded', async () => {
     const stdout = new FakeStdout();
     stdout.rows = 32;
     const failed: ToolCallState = { id: 'a', toolName: 'bash', arguments: {}, status: 'error', startTime: 2, endTime: 3,
@@ -171,10 +171,10 @@ describe('ConversationView terminal stability', () => {
       { role: 'assistant', content: 'Checking.', timestamp: 2,
         tool_calls: ids.map(id => ({ id, type: 'function', function: { name: 'bash', arguments: {} } })) },
     ];
-    const view = (statuses: ToolCallState['status'][], expandTools = false) => <ConversationView messages={messages}
+    const view = (statuses: ToolCallState['status'][], expandTools = false, commandFailed = false) => <ConversationView messages={messages}
       transcriptViewKey={0} isThinking expandTools={expandTools} activeToolCalls={ids.map((id, index) => ({
         id, toolName: 'bash', arguments: { description: `Step ${id}` }, status: statuses[index]!, startTime: 3 + index,
-        ...(statuses[index] === 'error' && { error: 'Unexpected failure' }),
+        ...(statuses[index] === 'error' && { error: 'Unexpected failure', error_type: commandFailed ? 'command_failed' as const : undefined }),
       }))}/>;
     const instance = render(view(['executing', 'pending', 'pending', 'pending']), {
       stdout: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
@@ -187,7 +187,11 @@ describe('ConversationView terminal stability', () => {
     await vi.waitFor(() => expect(frame()).toMatch(/[◜◠◝◞◡◟] ━{6}─{6} 2\/4 {2}Bash · Step c/), { timeout: 3000 });
     expect(frame()).not.toContain('Ran 2 commands');
 
-    // Failures keep their own row while the rest of the batch continues.
+    instance.rerender(view(['success', 'error', 'executing', 'pending'], false, true));
+    await vi.waitFor(() => expect(frame()).toContain('2/4 (1 failed)'));
+    expect(frame()).not.toContain('Unexpected failure');
+
+    // Other errors still need their own row.
     instance.rerender(view(['success', 'error', 'executing', 'pending']));
     await vi.waitFor(() => expect(frame()).toContain('Unexpected failure'));
     expect(frame()).toContain('2/4');
