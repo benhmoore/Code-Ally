@@ -1,17 +1,20 @@
 import type { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
+import { carryStyles } from '@utils/terminalText.js';
 
 const MIN_TAIL_LINES = 20;
+const CONTEXT_LINES = 4;
 /** The tail may reach this share of the highlighted part before both are highlighted together. */
 const TAIL_SHARE = 1 / 4;
 
 /**
  * Highlights a growing code block without redoing all of it for every update.
- * Lines added since the last full pass are highlighted on their own, so a
- * construct spanning that boundary is colored correctly at the next full pass.
+ * Replay a few complete lines with the tail to retain nearby opening delimiters.
+ * Longer constructs are reconciled on the next full pass.
  */
 export class IncrementalHighlight {
   private source = '';
   private highlighted = '';
+  private context = '';
   private lineCount = 0;
   private language?: string;
 
@@ -27,7 +30,9 @@ export class IncrementalHighlight {
       this.rebase(wholeLines, this.run(wholeLines.slice(0, -1), resolved, highlighter) + '\n', resolved);
     }
     const tail = code.slice(this.source.length);
-    return this.highlighted + (tail && this.run(tail, resolved, highlighter));
+    if (!tail) return this.highlighted;
+    const painted = this.run(this.context + tail, resolved, highlighter);
+    return this.highlighted + (this.context ? carryStyles(painted.split('\n')).slice(CONTEXT_LINES).join('\n') : painted);
   }
 
   private run(code: string, language: string, highlighter: SyntaxHighlighter): string {
@@ -36,6 +41,7 @@ export class IncrementalHighlight {
 
   private rebase(source: string, highlighted: string, language: string): void {
     this.source = source;
+    this.context = source.split('\n').slice(-CONTEXT_LINES - 1).join('\n');
     this.highlighted = highlighted;
     this.lineCount = countLines(source);
     this.language = language;

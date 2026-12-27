@@ -22,7 +22,7 @@ import { useCommandExplanation } from '../hooks/useCommandExplanation.js';
 import { surfaceFrame } from '../utils/layout.js';
 import { commandSummary, permissionChoiceLabel, permissionChoiceVerb } from '../utils/permissionPresentation.js';
 import { selectorText } from '../utils/formatters.js';
-import { showControls, stripAnsi, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
+import { carryStyles, showControls, stripAnsi, visibleLength, wrapAnsiText } from '@utils/terminalText.js';
 import type { FileDiff } from '@utils/diffUtils.js';
 import { displayPath } from '@utils/pathUtils.js';
 import { joined, SEPARATOR } from '@utils/format.js';
@@ -107,12 +107,14 @@ function operationDetails(request: PermissionRequest, hasCommand: boolean): { se
 const Command = React.memo(function Command({ command, width }: { command: string; width: number }) {
   const theme = useTheme();
   const gutter = width >= 4 ? '│ ' : '';
-  return showControls(command).split('\n').map((line, index) => (
+  const text = showControls(command);
+  const highlighted = SyntaxHighlighter.getInstance().highlight(text, { language: 'bash' });
+  const source = stripAnsi(highlighted) === text ? highlighted : text;
+  return carryStyles(source.split('\n')).map((line, index) => (
     <Box key={index} flexDirection="column">
-      {wrapAnsiText(line, width - gutter.length, { preserveWhitespace: true }).map((part, row) => {
-        const highlighted = SyntaxHighlighter.getInstance().highlight(part, { language: 'bash' });
-        return <Text key={row}><Text {...theme.muted}>{gutter}</Text>{(stripAnsi(highlighted) === part ? highlighted : part) || ' '}</Text>;
-      })}
+      {wrapAnsiText(line, width - gutter.length, { preserveWhitespace: true }).map((part, row) => (
+        <Text key={row}><Text {...theme.muted}>{gutter}</Text>{part || ' '}</Text>
+      ))}
     </Box>
   ));
 });

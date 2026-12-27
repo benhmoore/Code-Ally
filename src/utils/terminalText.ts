@@ -315,7 +315,7 @@ function closingCode(code: number): number | undefined {
 }
 
 /** End styles and links at each break and start them again below it, since rows are painted apart. */
-function carryStyles(rows: string[]): string[] {
+export function carryStyles(rows: string[]): string[] {
   if (rows.length < 2 || !rows.some(row => row.includes('\x1b'))) return rows;
   const styles = new Map<string, number>();
   let link = '';

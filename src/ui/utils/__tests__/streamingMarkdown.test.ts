@@ -61,6 +61,17 @@ describe('presentableMarkdown', () => {
 });
 
 describe('IncrementalHighlight', () => {
+  it('keeps a comment open across a cached boundary without repeating the prefix', () => {
+    const highlighter = new SyntaxHighlighter();
+    vi.spyOn(highlighter, 'highlight').mockImplementation(code => code.replace('/*', '\x1b[32m/*').replace('*/', '*/\x1b[39m'));
+    const incremental = new IncrementalHighlight();
+    const prefix = 'line\n'.repeat(20) + '/* start\n';
+    incremental.highlight(prefix, 'ts', highlighter);
+    const painted = incremental.highlight(prefix + 'end */', 'ts', highlighter);
+    expect(stripAnsi(painted)).toBe(prefix + 'end */');
+    expect(painted).toContain('\n\x1b[32mend */\x1b[39m');
+  });
+
   it('keeps the code intact, bounds repeated work and leaves the shared cache alone', () => {
     const highlighter = new SyntaxHighlighter();
     const run = vi.spyOn(highlighter, 'highlight');

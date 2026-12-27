@@ -1,5 +1,6 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
+import { SyntaxHighlighter } from '@services/SyntaxHighlighter.js';
 import { PassThrough } from 'node:stream';
 import { Text } from 'ink';
 import { render } from './helpers/keys.js';
@@ -61,6 +62,18 @@ function mount(request: PermissionRequest, modelClient?: ModelClient, columns = 
   const frame = () => stripAnsi(stdout.frames.findLast(value => value.trim()) ?? '');
   return { stdout, stdin, frame, rerender: (next: PermissionRequest) => instance.rerender(tree(next)) };
 }
+
+it('tokenizes a quoted command before physical and visual line breaks', async () => {
+  const command = `git commit -m '${'word '.repeat(12)}\nsecond paragraph'`;
+  const highlight = vi.spyOn(SyntaxHighlighter.getInstance(), 'highlight');
+  try {
+    const f = mount({ ...base, command }, undefined, 40, 30);
+    await vi.waitFor(() => expect(f.frame()).toContain('second paragraph'));
+    expect(highlight).toHaveBeenCalledWith(command, { language: 'bash' });
+  } finally {
+    highlight.mockRestore();
+  }
+});
 
 it('names what Enter does with the selected row, and nothing while it would do nothing', async () => {
   const f = mount({ ...base, options: [PermissionChoice.ALLOW, PermissionChoice.DENY, PermissionChoice.INSTRUCT] }, undefined, 100, 30);
