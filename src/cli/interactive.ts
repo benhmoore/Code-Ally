@@ -9,7 +9,7 @@ import { BACKGROUND_COLOR_REQUEST, setTerminalTitle } from '../utils/terminal.js
 import { detectImageSupport } from '../utils/terminalGraphics.js';
 import { TerminalInputStream } from '../utils/terminalInput.js';
 import type { Application } from './bootstrap.js';
-import { endProcess } from './exit.js';
+import { endProcess, watchTerminalInput } from './exit.js';
 import { claimScreen, writeTerminal } from './terminal.js';
 
 export interface Appearance {
@@ -20,6 +20,7 @@ export interface Appearance {
 
 export async function runInteractive(application: Application, { color, setup }: Appearance): Promise<void> {
   const { config, activityStream, agent, options, resumed, notices, mcpServers } = application;
+  watchTerminalInput();
   setTerminalTitle('New Session');
 
   // Terminal reports (mouse, cursor position) are split off before Ink

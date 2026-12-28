@@ -101,6 +101,13 @@ export function installErrorHandlers(): void {
   process.on('SIGCONT', reassertScreen);
 }
 
+/** A shell can receive the hangup alone. Ink does not exit on input EOF. */
+export function watchTerminalInput(): void {
+  const hangup = () => { void endProcess(SIGNAL_EXIT_CODES.SIGHUP); };
+  process.stdin.once('end', hangup);
+  process.stdin.once('close', hangup);
+}
+
 /** Once there is something to close. Until then a signal ends Ally as it ends any program. */
 export function installSignalHandlers(): void {
   for (const [signal, code] of Object.entries(SIGNAL_EXIT_CODES)) {

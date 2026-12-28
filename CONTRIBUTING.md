@@ -39,6 +39,14 @@ replies. A failure names what was expected and prints the screen.
 - `npm run test:terminal -- work keys` runs the checks with these words in their name.
 - `--output /tmp/screens` keeps every screen that was looked at.
 - `--seed 7` presses other random keys.
+- `npm run test:terminal -- hangup` checks that the interactive CLI exits when
+  its terminal disappears without a signal.
+
+For scripted UI checks, use the `with Ally(...)` fixture in
+`scripts/ux_fuzz/terminal.py`. It owns a private tmux server and tears it down
+even when a check fails. Detaching from a shared tmux server leaves every pane
+running. If a manual check needs its own panes, use a unique session name and
+close that session in a cleanup handler.
 
 To try something by hand, start the model server yourself and point Ally at it.
 Its header lists the prompts it knows, such as `UX:permission`.

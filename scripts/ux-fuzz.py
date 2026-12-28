@@ -13,7 +13,7 @@ import shutil
 import sys
 import time
 
-from ux_fuzz import keys, menus, resize, work
+from ux_fuzz import hangup, keys, menus, resize, work
 from ux_fuzz.terminal import Ally, CLI, Failure
 
 SIZES = [(100, 34), (44, 16)]
@@ -22,6 +22,7 @@ SMALL = (40, 12)
 
 def checks(seed):
     """Name, size and what to do."""
+    yield "hangup", (100, 34), hangup.without_signal
     yield "resize-conversation", (100, 40), resize.conversation
     yield "resize-requests", (100, 36), resize.requests
     for size in [*SIZES, SMALL]:
