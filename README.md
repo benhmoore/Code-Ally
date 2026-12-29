@@ -435,7 +435,9 @@ disabling or removing it. Launch without temporary endpoint or provider override
 
 `/model` lists models across enabled connections as each server responds.
 With one connection, choosing a model uses it. With several, choose where it
-runs, on its own or with backups in order. **Enter a model name…** takes an exact
+runs, on its own or with backups in order. Ally skips that step when a model is
+on one connection that cannot have backups, such as Anthropic.
+**Enter a model name…** takes an exact
 model ID that no server lists, and Ally asks once before using it. Use
 `/model background` for background work such as titles, or choose **Follow the
 primary model and its backups** to restore inheritance.

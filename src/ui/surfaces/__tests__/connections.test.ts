@@ -151,6 +151,20 @@ it('saves a list of backups only when it is asked to', async () => {
   expect(at.notices).toHaveLength(1);
 });
 
+it('does not ask where to run a model that has one place to run and cannot have backups', async () => {
+  answer(url => url.includes('second.test')
+    ? { data: [{ id: 'pinned-model' }] }
+    : { models: [{ name: 'local-model', capabilities: ['tools'] }] });
+  await manager.setValues({ model_connections: { ...two, others: [{ ...two.others[0]!, provider: 'openai-responses', api_key: 'test-key' }] } });
+  const at = walk(modelPage({ registry }, 'ally'));
+  await vi.waitFor(async () => expect(await at.ids()).toEqual(expect.arrayContaining(['model:pinned-model', 'model:local-model'])));
+  expect((await at.row('model:pinned-model')).open).toBeUndefined();
+  expect((await at.row('model:local-model')).open).toBeDefined();
+  await at.choose('model:pinned-model');
+  expect(route(manager.getConfig(), 'ally')).toMatchObject({ model: 'pinned-model', preferred: { name: 'second' } });
+  expect(at.close).toHaveBeenCalledOnce();
+});
+
 it('says where images go before it uses a vision model, and can go back to the primary one', async () => {
   answer(() => ({ models: [{ name: 'text-only', capabilities: ['tools'] }, { name: 'observer', capabilities: ['vision'] }] }));
   const at = walk(modelPage({ registry }, 'vision'));

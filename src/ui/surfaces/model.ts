@@ -96,9 +96,14 @@ export function modelsPage({ only, more = [], ...choice }: ModelsPageOptions): P
     if (inUse && !waiting.length && !groups.some(([model]) => model === inUse.model)) groups.unshift([inUse.model, [inUse.connection]]);
     const sizeOf = (model: string) => answers.flatMap(({ models }) => models).find(({ name, size }) => name === model && size)?.size;
 
-    /** With one place to run and nothing to be told about it, choosing the model is all there is. */
+    /** With one place to run, no backups to offer and nothing to be told about it, choosing the model is all there is. */
+    const settled = (on: string[]): boolean => {
+      if (role === 'vision') return false;
+      if (enabled.length === 1) return true;
+      return on.length === 1 && providerPinsConversation(enabled.find(({ name }) => name === on[0])?.provider);
+    };
     const modelRow = (row: Pick<Row, 'id' | 'label' | 'meta' | 'current'>, model: string, on: string[]): Row =>
-      enabled.length === 1 && role !== 'vision'
+      settled(on)
         ? targetRow(choice, row, { connection: on[0]!, model })
         : { ...row, open: { verb: 'choose', page: whereToRunPage(choice, model, on) } };
     const rows: Row[] = groups.map(([model, names]) => {
@@ -116,7 +121,7 @@ export function modelsPage({ only, more = [], ...choice }: ModelsPageOptions): P
     const actions: Row[] = [{ id: 'manual', label: 'Enter a model name…', open: { verb: 'type', page: question(
       'Model name', { example: MODEL_EXAMPLE }, { ...USE, run: async (model, signal) => {
         const on = asked.map(({ name }) => name);
-        return enabled.length === 1 && role !== 'vision'
+        return settled(on)
           ? pick(choice, { connection: on[0]!, model }, [], signal)
           : { to: 'page', page: whereToRunPage(choice, model, on) };
       } }) } }];
@@ -177,12 +182,13 @@ const whereToRunPage = (choice: Choice, model: string, names: string[]): PageSou
   return {
     kind: 'list',
     title: model,
+    text: 'Choose the connection that runs this model.',
     rows: names.flatMap((connection): Row[] => {
       const target = { connection, model };
       const entry = entryOf(connection);
       const active = current.preferred.name === connection && current.model === model;
       return [
-        targetRow(choice, { id: connection, label: `Use on ${connection} only`, detail: entry?.endpoint }, target),
+        targetRow(choice, { id: connection, label: `Use on ${connection}`, detail: entry?.endpoint }, target),
         ...(providerPinsConversation(entry?.provider) ? [] : [{
           id: `backups:${connection}`, label: `Use on ${connection} with backups…`,
           detail: 'When it does not answer, Ally goes on with the next one.',
@@ -249,7 +255,7 @@ function backupsPage(choice: Choice, target: Target, initial: Target[]): PageSou
           open: { verb: 'add', page: modelOnPage(entry) },
         })),
       ],
-      actions: [targetRow(choice, { id: 'save', label: backups.length ? 'Save this order' : `Use on ${target.connection} only` }, target, backups)],
+      actions: [targetRow(choice, { id: 'save', label: backups.length ? 'Save this order' : `Use on ${target.connection} without backups` }, target, backups)],
     };
   });
 }
