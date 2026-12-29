@@ -34,11 +34,14 @@ export interface AutoActionDecision {
   reason: string;
   effect?: 'workspace_read' | 'workspace_edit' | 'shell';
   review?: Record<string, unknown>;
+  /** Shown to the reviewer, but expected to change while it decides. */
+  observed?: Record<string, unknown>;
   readCommand?: ReadCommandPlan;
   grepRead?: AutoGrepReadPlan;
 }
 const MAX_REVIEW_BYTES = 32 * 1024;
 const READ_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'tree']);
+const SHELL_REVIEW_REASON = 'Shell execution can have effects beyond the verified read rules. Check the exact operation against the human task and require a person for significant or uncertain consequences.';
 
 // A web read sends its input off-machine. Keep credential-like values, large
 // payloads and nonstandard endpoints on the interactive approval path.
@@ -87,12 +90,14 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
       return {
         kind: 'review',
         effect: 'shell',
-        reason: 'Shell execution can have effects beyond the verified read rules. Check the exact operation against the human task and require a person for significant or uncertain consequences.',
+        reason: SHELL_REVIEW_REASON,
         review: { workingDirectory },
       };
     }
     return ask(assessment?.reason ?? 'Auto could not verify this command as read-only. Review it before allowing.');
   }
+  if (toolName === 'terminal' && metadata?.capabilities.includes(ToolCapability.ShellExec))
+    return classifyTerminal(input, metadata);
   if (READ_TOOLS.has(toolName)) {
     const values =
       toolName === 'read' ? [args.file_path] : toolName === 'tree' ? (args.paths ?? ['.']) : [args.path ?? '.'];
@@ -178,6 +183,26 @@ export async function classifyAutoAction(input: AutoActionInput): Promise<AutoAc
     reason: 'Bounded, ordinary workspace text edits.',
     review: { toolName, targets, arguments: structuredClone(args), bytes },
   };
+}
+
+/** Starting a program and typing into it are each judged like the shell command they amount to. */
+function classifyTerminal(input: AutoActionInput, metadata: ToolPermissionMetadata): AutoActionDecision {
+  const { args, workspaceRoot } = input;
+  const review = (details: Record<string, unknown>, observed?: Record<string, unknown>): AutoActionDecision =>
+    input.reviewShell
+      ? { kind: 'review', effect: 'shell', reason: SHELL_REVIEW_REASON, review: details, observed }
+      : ask('Running programs and typing into them needs approval.');
+  if (args.action === 'start') {
+    if (typeof args.command !== 'string' || !args.command.trim()) return ask('The terminal command is missing.');
+    if (args.working_dir !== undefined && typeof args.working_dir !== 'string')
+      return ask('The command working directory is not a literal path.');
+    return review({ workingDirectory: path.resolve(workspaceRoot, args.working_dir ?? '.') });
+  }
+  if (args.action !== 'send') return ask('Auto could not verify this terminal action.');
+  const target = metadata.terminalInput;
+  if (!target?.running) return { kind: 'allow', reason: 'No running program would receive this input.' };
+  if (!target.owned) return ask('This input goes to a terminal that this agent did not start.');
+  return review({ receivingProgram: target.command }, { screen: target.screen });
 }
 
 /** Whether one file's edit is complete, in the workspace and ordinary enough for model review. */

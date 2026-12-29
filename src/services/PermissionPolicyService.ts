@@ -7,7 +7,7 @@ import { ActivityStream } from './ActivityStream.js';
 import { ActivityEventType, type PermissionReviewData } from '../types/index.js';
 import type { Config } from '../types/index.js';
 import type { PermissionMode } from '../security/PermissionMode.js';
-import { classifyAutoAction } from '../security/AutoActionPolicy.js';
+import { classifyAutoAction, type AutoActionDecision } from '../security/AutoActionPolicy.js';
 import { authorizeAutoReadCommand, type ReadCommandPlan } from '../security/ReadCommandPlan.js';
 import { authorizeAutoGrepRead } from '../security/GrepReadBoundary.js';
 
@@ -68,6 +68,17 @@ function describeRead(plan: ReadCommandPlan): string {
     })
   );
   return parts.join(SEPARATOR).slice(0, 240);
+}
+
+/** The arguments as they will take effect, with what the host knows about their target. */
+function reviewedOperation(args: Record<string, unknown>, policy: AutoActionDecision): Record<string, unknown> {
+  const { workingDirectory, ...details } = policy.review ?? {};
+  return {
+    ...args,
+    ...(workingDirectory !== undefined && { working_dir: workingDirectory }),
+    ...details,
+    ...policy.observed,
+  };
 }
 
 export class PermissionPolicyService {
@@ -141,7 +152,7 @@ export class PermissionPolicyService {
     const stale = () => generation !== this.generation || this.closed || input.signal?.aborted;
     if (stale()) return finish('ask', 'Permission review was canceled.');
     const mode = this.snapshot.requestedMode;
-    const shell = input.toolName === 'bash' && input.reviewShell === true;
+    const shell = input.reviewShell === true;
     const shadow = this.shadow;
     if (mode === 'manual' || (mode === 'allow-all' && !shell)) return finish('ask', 'Manual approval is required.');
     // Capture shell arguments before asynchronous classification as well as model review.
@@ -169,7 +180,7 @@ export class PermissionPolicyService {
     const messages = createPermissionReviewRequest(
       input.task,
       input.toolName,
-      shell ? { ...input.args, working_dir: policy.review?.workingDirectory } : input.args,
+      shell ? reviewedOperation(input.args, policy) : input.args,
       input.reviewModel.capabilities, context
     );
     if (!messages)

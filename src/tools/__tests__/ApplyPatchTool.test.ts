@@ -195,7 +195,9 @@ describe('ApplyPatchTool', () => {
         '@@ -1,3 +1,3 @@\n first anchor\n-second line\n+SECOND\n third anchor\n@@ -3,2 +3,2 @@\n third anchor\n-fourth line\n+FOURTH',
     });
     expect(result.success).toBe(false);
-    expect(result.error).toContain('overlaps or precedes');
+    expect(result.error).toContain('Resubmit the whole patch');
+    // Correcting one hunk cannot merge two.
+    expect(result.error).not.toContain('retry_id');
     expect(await fs.readFile(file, 'utf8')).toBe(original);
   });
 

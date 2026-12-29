@@ -168,6 +168,12 @@ type Entry = TimelineEntry & { spacingBefore: boolean };
 const liveRowOf = (entry: Entry): LiveRow | undefined =>
   entry.type === 'batch' ? entry.batch : entry.type === 'call' && !isFinishedToolStatus(entry.call.status) ? entry.call : undefined;
 
+/** When a call earns a row. Quick calls finish first and never flash one; -Infinity shows it at once. */
+const revealTime = (call: ToolCallState, expandTools: boolean): number =>
+  call.userCommand || call.approvedByUser || call.expanded || expandTools ||
+  !['pending', 'validating', 'scheduled', 'executing'].includes(call.status)
+    ? -Infinity : (call.executionStartTime ?? call.startTime) + 5000;
+
 /**
  * The transcript, then running tools.
  * A streaming reply is a transcript entry from its first line, so finishing it
@@ -212,19 +218,10 @@ export const ConversationView = React.memo(function ConversationView({
   const onToggleToolCall = toggleLiveCall ?? toggleLocalCall;
   // Wake only at the next reveal deadline, even when no output is streaming.
   const [tick, refresh] = React.useReducer(n => n + 1, 0);
-  const { visibleCalls, nextReveal } = React.useMemo(() => {
-    const now = Date.now();
-    let nextReveal = Infinity;
-    const visibleCalls = activeToolCalls.filter(call => {
-      if (call.userCommand || call.approvedByUser || call.expanded || expandTools ||
-          !['pending', 'validating', 'scheduled', 'executing'].includes(call.status)) return true;
-      const deadline = (call.executionStartTime ?? call.startTime) + 5000;
-      if (deadline <= now) return true;
-      nextReveal = Math.min(nextReveal, deadline);
-      return false;
-    });
-    return { visibleCalls, nextReveal };
-  }, [activeToolCalls, expandTools, tick]);
+  const now = Date.now();
+  const nextReveal = Math.min(...activeToolCalls.map(call => revealTime(call, expandTools)).filter(time => time > now));
+  const visibleCalls = React.useMemo(() => activeToolCalls.filter(call => revealTime(call, expandTools) < nextReveal),
+    [activeToolCalls, expandTools, nextReveal]);
   React.useEffect(() => {
     if (!Number.isFinite(nextReveal)) return;
     const timer = setTimeout(refresh, Math.max(0, nextReveal - Date.now()));

@@ -220,7 +220,9 @@ export class TrustManager {
     if (this.taskTools.has(toolName) && await this.isCoveredByTask(toolName, args, path, workspaceRoot)) return true;
     if (context?.signal?.aborted) throw new PermissionInterruptedError();
     const mode = this.currentPermissionMode();
-    const interactiveShell = toolName === 'bash' && Boolean(context && this.permissionPolicy && this.activityStream)
+    const terminalCommand = toolName === 'terminal' && mode === 'auto' && typeof path === 'object' ? path?.command : undefined;
+    const interactiveShell = (toolName === 'bash' || Boolean(terminalCommand))
+      && Boolean(context && this.permissionPolicy && this.activityStream)
       && (this.runPolicyManager?.isPermissionPromptAvailable() ?? true);
     if (mode === 'allow-all' && !interactiveShell) {
       // Allow-all covers ordinary work. A catastrophic-tier operation is still
@@ -244,7 +246,7 @@ export class TrustManager {
       const startedInManual = this.permissionPolicy.getSnapshot().effectiveMode === 'manual';
       const policyRevision = this.permissionPolicy.getRevision?.();
       const runEpoch = this.runPolicyManager?.getEpoch?.();
-      const shellCommand = typeof args.command === 'string' ? args.command : undefined;
+      const shellCommand = terminalCommand ?? (typeof args.command === 'string' ? args.command : undefined);
       const reviewShell = interactiveShell && Boolean(shellCommand && !requiresExplicitShellApproval(shellCommand));
       const input: PermissionEvaluation = {
         toolMetadata: context?.toolMetadata,

@@ -16,7 +16,7 @@ import { reconstructToolCallsFromMessages } from '@services/conversationTools.js
 import { ActivityEventType as E, type Message } from '@shared/index.js';
 import { TerminalKeyboard, TerminalScreen, verticalShift } from './helpers/TerminalScreen.js';
 
-const settle = (ms = 150) => new Promise(resolve => setTimeout(resolve, ms));
+const settle = (ms = 150) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const cleanups: Array<() => void> = [];
 afterEach(() => cleanups.splice(0).forEach(cleanup => cleanup()));
 
@@ -130,11 +130,12 @@ describe('transcript movement', () => {
     }
   });
 
-  it('paints a new tool at its final height', async () => {
+  it('holds back a new tool, then paints it at its final height', async () => {
     const turn = await openConversation();
     await turn.movement(turn.submit);
-    expect(await turn.movement(() => turn.start('one', ['bash']))).toEqual([-2]);
-  });
+    expect(await turn.movement(() => turn.start('one', ['bash']))).toEqual([]);
+    expect(await turn.movement(() => settle(5_000))).toEqual([-2]);
+  }, 15_000);
 
   it('streams a reply upward in its final form and changes nothing when it completes', async () => {
     const turn = await openConversation();

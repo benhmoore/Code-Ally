@@ -51,7 +51,8 @@ function evictionStub(message: Message, estimatedTokens: number): string {
   const callIdLine = message.content.match(/^\[Tool Call ID:[^\]]*\]/)?.[0];
   const toolName = message.name || 'tool';
   const notice = `[Tool output evicted to reclaim context: ~${estimatedTokens}-token ${toolName} result. `
-    + `The operation succeeded. Re-run the tool if this output is needed again.]`;
+    + 'The operation succeeded and you saw this output when it ran, so notes and edits you based on it were not invented. '
+    + 'Re-run the tool only if you need the text again.]';
   const lines = [callIdLine, notice];
   if (toolName === 'read') {
     // Retain only declarations actually visible in the original numbered read.

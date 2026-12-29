@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, ToolCallTreeNode } from '@shared/index.js';
 import {
-  batchCells, describeGroup, findActiveBatch, fitTargets, groupCalls, isInBar, isRoutine, type CallItem,
+  batchCells, findActiveBatch, fitTargets, groupCalls, isInBar, isRoutine, type CallItem,
 } from '../groups.js';
+import { groupOf } from './helpers/groupOf.js';
 
 /** The number in the ID is the time. */
 function call(id: string, toolName: string, more: Partial<ToolCallTreeNode> = {}): ToolCallTreeNode {
@@ -69,9 +70,9 @@ describe('isRoutine', () => {
   });
 });
 
-describe('describeGroup', () => {
+describe('the text of a group', () => {
   it('counts what was done and names what it was done to', () => {
-    expect(describeGroup([
+    expect(groupOf([
       call('grep-1', 'grep', { arguments: { pattern: 'ToolCall' } }),
       call('grep-2', 'grep', { arguments: { pattern: 'Conversation' } }),
       call('glob-3', 'glob', { arguments: { patterns: ['**/*.tsx'] }, result: { success: true, error: '', total_matches: 12 } }),
@@ -89,31 +90,34 @@ describe('describeGroup', () => {
     const glob = (id: string, total_matches?: number) => call(id, 'glob', {
       arguments: { patterns: ['**/*.ts'] }, result: { success: true, error: '', ...(total_matches !== undefined && { total_matches }) },
     });
-    expect(describeGroup([glob('a-1', 0), glob('b-2', 0)]).text).toBe('Looked for files (no matches)');
-    expect(describeGroup([glob('a-1', 0), glob('b-2', 3)]).text).toBe('Looked for files (3 found)');
+    expect(groupOf([glob('a-1', 0), glob('b-2', 0)]).text).toBe('Looked for files (no matches)');
+    expect(groupOf([glob('a-1', 0), glob('b-2', 3)]).text).toBe('Looked for files (3 found)');
     // One of them still runs.
-    expect(describeGroup([glob('a-1'), glob('b-2', 3)]).text).toBe('Looked for files');
+    expect(groupOf([glob('a-1'), glob('b-2', 3)]).text).toBe('Looked for files');
   });
 
   it('counts files from the arguments when the result has no number', () => {
-    expect(describeGroup([call('a', 'read', { arguments: { file_path: ['a.ts', 'b.ts'] } })]).text).toBe('Read 2 files');
+    expect(groupOf([
+      call('a', 'read', { arguments: { file_path: ['a.ts', 'b.ts'] } }), call('b', 'read', { arguments: { file_path: 'c.ts' } }),
+    ]).text).toBe('Read 3 files');
   });
 
   it('names edited files and hosts, each once', () => {
-    expect(describeGroup([
+    expect(groupOf([
       call('a', 'write', { arguments: { file_path: '/x/a.ts' } }), call('b', 'write', { arguments: { file_path: '/x/a.ts' } }),
       call('c', 'web-fetch', { arguments: { url: 'https://example.com/docs' } }), call('d', 'web-fetch', { arguments: { url: 'not a url' } }),
     ])).toMatchObject({ text: 'Made 2 edits, fetched 2 web pages', targets: ['a.ts', 'example.com'] });
   });
 
   it('sets failures apart in the text', () => {
-    const { text, failures } = describeGroup([call('a', 'bash'), call('b', 'bash', { status: 'error', error_type: 'command_failed' })]);
+    const { text, failures } = groupOf([call('a', 'bash'), call('b', 'bash', { status: 'error', error_type: 'command_failed' })]);
     expect(text).toBe('Ran 2 commands (1 failed)');
     expect(failures).toBe('(1 failed)');
   });
 
   it('takes no terminal codes from arguments', () => {
-    expect(describeGroup([call('a', 'grep', { arguments: { pattern: '\x1b[2Jx\ny' } })]).targets).toEqual(['x y']);
+    const grep = (id: string) => call(id, 'grep', { arguments: { pattern: '\x1b[2Jx\ny' } });
+    expect(groupOf([grep('a'), grep('b')]).targets).toEqual(['x y']);
   });
 });
 

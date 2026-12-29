@@ -116,7 +116,7 @@ Continue independent work after launching an agent; use wait only when you need 
           properties: {
             read_only: {
               type: 'boolean',
-              description: 'Limit tools to inspection, web lookup and internal messages. Plan mode forces local inspection only.',
+              description: 'Limit tools to inspection, web lookup and internal messages. The agent has no shell, so it cannot run tests or other commands. Plan mode forces local inspection only.',
             },
             write_paths: {
               type: 'array',

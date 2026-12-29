@@ -48,7 +48,7 @@ describe('exact edit candidate', () => {
       'old_text'
     );
     expect(tool.argumentCompaction).toEqual({
-      payloadPaths: [['patch'], ['files', '*', 'patch'], ['old_text'], ['new_text']],
+      payloadPaths: [['patch'], ['files', '*', 'patch'], ['corrections', '*', 'patch'], ['old_text'], ['new_text']],
       durableReceipt: 'successful-tool-result',
     });
   });

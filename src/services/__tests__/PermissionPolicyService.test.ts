@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PermissionPolicyService } from '../PermissionPolicyService.js';
+import { ToolCapability } from '../../tools/ToolCapability.js';
 import { MAX_PERMISSION_REVIEW_BYTES } from '../../security/PermissionReviewLimits.js';
 import { DEFAULT_CONFIG } from '../../config/defaults.js';
 import { consumeAutoReadCommand } from '../../security/ReadCommandPlan.js';
@@ -198,6 +199,44 @@ describe('primary model permission review', () => {
     const { service, action, send } = fixture();
     send.mockResolvedValueOnce({ ...allowed, ...response } as typeof allowed);
     expect(await service.evaluate(action)).toMatchObject({ verdict: 'ask', reason: expect.stringContaining(reason) });
+  });
+
+  const answer = (fields: object) => ({ ...allowed, content: JSON.stringify({ ...JSON.parse(allowed.content), ...fields }) });
+
+  it('uses a complete decision whatever the length or presence of its explanation', async () => {
+    const { service, send, action } = fixture();
+    send.mockResolvedValueOnce(answer({ reason: 'The task asks for it.' }));
+    expect(await service.evaluate(action)).toMatchObject({ verdict: 'allow' });
+    send.mockResolvedValueOnce(answer({ summary: 'a'.repeat(300) }));
+    expect(await service.evaluate(action)).toMatchObject({ verdict: 'allow', explanation: { text: 'a'.repeat(239) + '…' } });
+    // Cut first, this key would be too short to recognize.
+    send.mockResolvedValueOnce(answer({ decision: 'ask', reason: 'b'.repeat(235) + ' sk-' + 'c'.repeat(40) }));
+    const asked = await service.evaluate(action);
+    expect(asked).toMatchObject({ verdict: 'ask', reason: expect.stringContaining('…') });
+    expect(asked.reason).not.toContain('sk-');
+    send.mockResolvedValueOnce(answer({ decision: 'ask', reason: ' ' }));
+    expect(await service.evaluate(action)).toMatchObject({ verdict: 'ask', explanation: 'unavailable' });
+  });
+
+  it('reviews terminal input with its program and screen, which may change meanwhile', async () => {
+    const { service, send, action } = fixture();
+    const terminalInput = { running: true, owned: true, command: 'npm init', screen: 'package name:' };
+    const input = {
+      ...action, toolName: 'terminal', args: { action: 'send', terminal_id: 't1', text: 'demo', keys: ['Enter'] },
+      toolMetadata: { capabilities: [ToolCapability.ShellExec], localPaths: [], terminalInput },
+    };
+    send.mockImplementationOnce(async () => {
+      terminalInput.screen = 'package name: (demo)';
+      return allowed;
+    });
+    expect(await service.evaluate(input)).toMatchObject({ verdict: 'allow' });
+    expect(JSON.parse(send.mock.calls[0]![0].at(-1)!.content as string)).toMatchObject({
+      tool: 'terminal',
+      operation: { text: 'demo', keys: ['Enter'], receivingProgram: 'npm init', screen: 'package name:' },
+    });
+    terminalInput.owned = false;
+    expect(await service.evaluate(input)).toMatchObject({ verdict: 'ask', source: 'policy' });
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it('asks on failure without disabling future review', async () => {

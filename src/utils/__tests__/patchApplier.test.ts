@@ -8,6 +8,11 @@ import { createUnifiedDiff } from '../diffUtils.js';
 
 describe('patchApplier', () => {
 describe('applyModelPatch', () => {
+  it('says how a hunk line must start when one has no marker', () => {
+    const result = applyModelPatch('@@\n-one\n+ONE\n two\nclass Three:\n', 'one\ntwo\nclass Three:\n');
+    expect(result.error).toMatch(/invalid line class Three:.*Start every line of a hunk with a space/);
+  });
+
   it('applies adjacent ordered hunks without duplicating source', () => {
     const result = applyModelPatch(
       '@@ -1,1 +1,2 @@\n-first\n+FIRST\n+INSERTED\n@@ -2,1 +3,1 @@\n-second\n+SECOND',
@@ -27,14 +32,27 @@ describe('applyModelPatch', () => {
     expect(result.error).toContain('one combined hunk');
   });
 
+  it('applies hunks written in any order', () => {
+    const result = applyModelPatch(
+      '@@ -3,2 +3,2 @@\n third anchor\n-fourth line\n+FOURTH\n@@\n first anchor\n-second line\n+SECOND\n+added',
+      'first anchor\nsecond line\nthird anchor\nfourth line\n',
+    );
+    expect(result.success, result.error).toBe(true);
+    expect(result.content).toBe('first anchor\nSECOND\nadded\nthird anchor\nFOURTH\n');
+    expect(result.editRanges).toEqual([
+      { oldStart: 1, oldEnd: 2, newStart: 1, newEnd: 3 },
+      { oldStart: 3, oldEnd: 4, newStart: 4, newEnd: 5 },
+    ]);
+  });
+
   it.each([
-    '@@ -3,2 +3,2 @@\n third anchor\n-fourth line\n+FOURTH\n@@ -1,2 +1,2 @@\n first anchor\n-second line\n+SECOND',
     '@@ -1,3 +1,3 @@\n first anchor\n-second line\n+SECOND\n third anchor\n@@ -3,2 +3,2 @@\n third anchor\n-fourth line\n+FOURTH',
-  ])('rejects overlapping or reversed source ranges before applying a patch', patch => {
+    '@@ -3,2 +3,2 @@\n third anchor\n-fourth line\n+FOURTH\n@@ -1,3 +1,3 @@\n first anchor\n-second line\n+SECOND\n third anchor',
+  ])('rejects overlapping source ranges before applying a patch', patch => {
     const result = applyModelPatch(patch, 'first anchor\nsecond line\nthird anchor\nfourth line\n');
     expect(result.success).toBe(false);
     expect(result.content).toBeUndefined();
-    expect(result.error).toContain('overlaps or precedes');
+    expect(result.error).toContain('Hunks 1 and 2 both cover original line 3.');
   });
 
   it('locates bare @@ hunks by unique context and derives their counts', () => {

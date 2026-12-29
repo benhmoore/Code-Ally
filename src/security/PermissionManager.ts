@@ -17,6 +17,7 @@ import { isPathWithinAllowedDirectories } from './PathSecurity.js';
 import { logger } from '../services/Logger.js';
 import { WebFetchTool } from '../tools/WebFetchTool.js';
 import { WebSearchTool } from '../tools/WebSearchTool.js';
+import { TerminalTool } from '../tools/TerminalTool.js';
 import type { BaseTool } from '../tools/BaseTool.js';
 import { analyzeShellCommandPaths } from './shellCommandPaths.js';
 import { collectLocalPaths } from '../tools/schemaPaths.js';
@@ -58,6 +59,7 @@ export class PermissionManager {
   ): Promise<boolean> {
     // Get permission path based on the tool and arguments
     const permissionPath = await this.getPermissionPath(args, tool);
+    const terminalInput = tool instanceof TerminalTool ? tool.inputTarget(args, context?.agentId) : undefined;
 
     // Auto receives host-owned effects and schema paths, never declarations
     // supplied by the model. BaseTool independently enforces allowed filesystem
@@ -72,6 +74,7 @@ export class PermissionManager {
         ...(tool instanceof WebSearchTool || tool instanceof WebFetchTool ? { webReader: tool.name } : {}),
         localPaths: collectLocalPaths(args, tool.getFunctionDefinition().function.parameters),
         ...(context?.agentId && tool.controlsOwnWork(args, context.agentId) ? { ownWork: true } : {}),
+        ...(terminalInput ? { terminalInput } : {}),
       },
     });
   }

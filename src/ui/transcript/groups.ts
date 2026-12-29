@@ -153,10 +153,6 @@ export interface CallGroup {
   targets: string[];
 }
 
-export function describeGroup(members: ToolCallTreeNode[]): CallGroup {
-  return describeActivity(members.map(call => ({ type: 'call', call, timestamp: call.startTime })));
-}
-
 function describeActivity(items: Activity[]): CallGroup {
   const members = items.filter(isCall).map(item => item.call);
   const first = items[0]!;

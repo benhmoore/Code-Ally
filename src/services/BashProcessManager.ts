@@ -9,7 +9,7 @@ import { ChildProcess } from 'child_process';
 import { logger } from './Logger.js';
 import type { StatusReminder, TaskEnd } from '../types/index.js';
 import { formatDuration } from '../utils/time.js';
-import { signalBashProcess, waitForBashClose } from '../utils/bashProcess.js';
+import { SIGPIPE_STATUS, signalBashProcess, waitForBashClose } from '../utils/bashProcess.js';
 
 /**
  * Circular buffer for storing lines of output with automatic overflow handling
@@ -154,8 +154,14 @@ export function processOutcome(info: ProcessInfo): { status: 'running' } | TaskE
 }
 
 /** Why a command that ran to its end counts as failed. */
-export const commandFailure = (exitCode: number | null): string =>
-  exitCode === null ? 'Command terminated without an exit code' : `Command exited with code ${exitCode}`;
+export const commandFailure = (exitCode: number | null): string => {
+  if (exitCode === null) return 'Command terminated without an exit code';
+  const failure = `Command exited with code ${exitCode}`;
+  return exitCode === SIGPIPE_STATUS
+    ? `${failure} (SIGPIPE: a program was still writing when a later pipeline stage, such as head, stopped reading). `
+      + 'That program was cut short, and steps that depended on the pipeline succeeding did not run.'
+    : failure;
+};
 
 /**
  * Manages a collection of background bash processes

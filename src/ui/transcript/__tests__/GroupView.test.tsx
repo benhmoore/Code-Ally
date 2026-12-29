@@ -5,13 +5,13 @@ import { stripAnsi } from '@utils/terminalText.js';
 import { renderToString } from '../../components/__tests__/helpers/keys.js';
 import { buildTimeline } from '../timeline.js';
 import { GroupView } from '../GroupView.js';
-import { describeGroup } from '../groups.js';
+import { groupOf } from './helpers/groupOf.js';
 
 const read = (name: string, more: Partial<ToolCallTreeNode> = {}): ToolCallTreeNode => ({
   id: name, toolName: 'read', arguments: { file_path: `src/${name}` }, target: name, status: 'success', startTime: 1, output: `text of ${name}`, ...more,
 });
 const drawn = (calls: ToolCallTreeNode[], width: number, open = false) =>
-  stripAnsi(renderToString(<GroupView group={describeGroup(calls)} open={open} width={width}/>, { columns: width }))
+  stripAnsi(renderToString(<GroupView group={groupOf(calls)} open={open} width={width}/>, { columns: width }))
     .split('\n').map(line => line.trimEnd());
 
 describe('GroupView', () => {

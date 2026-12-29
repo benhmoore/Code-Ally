@@ -62,6 +62,19 @@ describe.skipIf(process.platform === 'win32')('terminal programs', () => {
     expect(last.status).toBe('exited with code 3');
   });
 
+  it('tells a permission reviewer what input would reach', async () => {
+    const started = await tool.execute(
+      { action: 'start', command: 'echo token=abc123def; cat', wait_for: 'token' }, 'call', undefined, false, false, { agentId: 'agent-1' });
+    const send = { action: 'send', terminal_id: started.terminal_id, text: 'x' };
+    expect(tool.inputTarget(send, 'agent-1')).toMatchObject({
+      running: true, owned: true, command: expect.stringContaining('cat'), screen: expect.stringContaining('[REDACTED]'),
+    });
+    expect(tool.inputTarget(send, 'agent-2')?.owned).toBe(false);
+    expect(tool.inputTarget({ ...send, terminal_id: 'unknown' }, 'agent-1')).toBeUndefined();
+    await run({ action: 'stop', terminal_id: started.terminal_id });
+    expect(tool.inputTarget(send, 'agent-1')?.running).not.toBe(true);
+  });
+
   it('types, presses keys, resizes and stops', async () => {
     const script = [
       'process.stdin.setRawMode(true);',

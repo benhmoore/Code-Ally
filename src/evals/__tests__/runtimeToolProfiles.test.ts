@@ -26,7 +26,8 @@ describe('runtime tool profiles', () => {
     expect(profile.names).not.toContain('cleanup-call');
     expect(profile.characters).toBeGreaterThan(6_000);
     expect(profile.estimatedTokens).toBeGreaterThan(1_500);
-    expect(profile.estimatedTokens).toBeLessThan(2_400);
+    // Includes about 160 tokens for retrying a rejected patch by sending only its corrected hunks.
+    expect(profile.estimatedTokens).toBeLessThan(2_600);
     expect(profile.sha256).toMatch(/^[a-f0-9]{64}$/);
   });
 

@@ -63,6 +63,27 @@ it.each([
   expect(decision.kind).toBe(kind);
 });
 
+const input = { running: true, owned: true, command: 'node', screen: '> ' };
+it.each([
+  ['starting a program', { action: 'start', command: 'node', working_dir: 'src' }, undefined, 'review'],
+  ['starting nothing', { action: 'start' }, undefined, 'ask'],
+  ['input to its own program', { action: 'send', text: '1' }, input, 'review'],
+  ["input to another agent's program", { action: 'send', text: '1' }, { ...input, owned: false }, 'ask'],
+  ['input to an exited program', { action: 'send', text: '1' }, { ...input, running: false }, 'allow'],
+  ['input to an unknown terminal', { action: 'send', text: '1' }, undefined, 'allow'],
+  ['an unknown action', { action: 'jump' }, input, 'ask'],
+] as const)('judges %s', async (_, args, terminalInput, kind) => {
+  const action = {
+    toolName: 'terminal', args, workspaceRoot: root,
+    toolMetadata: { capabilities: [C.ShellExec], localPaths: [], terminalInput },
+  };
+  const decision = await classifyAutoAction({ ...action, reviewShell: true });
+  expect(decision.kind).toBe(kind);
+  if (args.action === 'start' && kind === 'review') expect(decision.review).toEqual({ workingDirectory: path.join(root, 'src') });
+  // Without a reviewer, whatever it would have judged goes to a person.
+  expect((await classifyAutoAction(action)).kind).toBe(kind === 'review' ? 'ask' : kind);
+});
+
 it('does not trust the name of a web reader or a model-supplied marker', async () => {
   const decision = await classifyAutoAction({
     toolName: 'web-search',

@@ -198,6 +198,14 @@ export class TerminalSessions {
     return [...this.sessions.values()].filter(session => !session.exit).map(session => session.command);
   }
 
+  /** What a terminal is running and showing, without counting as use of it. */
+  inspect(id: string): { command: string; ownerId?: string; running: boolean; screen: string } | undefined {
+    const session = this.sessions.get(id);
+    return session && {
+      command: session.command, ownerId: session.ownerId, running: !session.exit, screen: screenText(session.terminal),
+    };
+  }
+
   async stop(id: string): Promise<void> {
     const session = this.get(id);
     if (session.exit) return;

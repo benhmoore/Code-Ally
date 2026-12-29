@@ -2,10 +2,12 @@
  * Comprehensive tests for file checkers
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { API_TIMEOUTS } from '../../config/constants.js';
 import { TypeScriptChecker } from '../TypeScriptChecker.js';
 import { JavaScriptChecker } from '../JavaScriptChecker.js';
 import { JSONChecker } from '../JSONChecker.js';
@@ -84,6 +86,75 @@ describe('TypeScriptChecker', () => {
         await rm(dir, { recursive: true, force: true });
       }
     }, 20000);
+
+    describe('in a project', () => {
+      let dir: string;
+      const project = new TypeScriptChecker();
+      const put = (name: string, text: string) => writeFile(join(dir, name), text);
+      beforeEach(async () => {
+        dir = await mkdtemp(join(tmpdir(), 'ally-ts-'));
+        // Composite projects reject files that are missing from the program.
+        await put('tsconfig.json', JSON.stringify({ compilerOptions: {
+          strict: true, composite: true, module: 'esnext', moduleResolution: 'bundler', types: [],
+        } }));
+      });
+      afterEach(async () => {
+        vi.restoreAllMocks();
+        await rm(dir, { recursive: true, force: true });
+      });
+
+      it('applies declarations that nothing imports', async () => {
+        await put('globals.ts', 'export {};\ndeclare global { interface FromModule { a: number } }');
+        await put('script.ts', 'interface FromScript { b: number }');
+        await put('types.d.ts', "declare module 'virtual' { export const c: number; }");
+        const target = join(dir, 'target.ts');
+        const result = await project.check(target,
+          "import { c } from 'virtual';\nexport const x: FromModule & FromScript = { a: 1, b: c };\nexport const y: FromModule = { a: '' };");
+        expect(result.skipped).toBeUndefined();
+        expect(result.errors.map(({ line, code }) => [line, code])).toEqual([[3, 'TS2322']]);
+      }, 15000);
+
+      it('sees files that changed on disk since the last check', async () => {
+        const target = join(dir, 'target.ts');
+        const code = "import { value } from './api.js';\nexport const x: number = value;";
+        await put('api.ts', 'export const value = 1;');
+        expect((await project.check(target, code)).errors).toEqual([]);
+        await put('api.ts', "export const value = 'text';");
+        expect((await project.check(target, code)).errors.map(error => error.code)).toEqual(['TS2322']);
+        await put('user.ts', "import { x } from './target.js';\nexport default x;");
+        expect((await project.check(target, 'export const z = 1;', 'export const x = 1;')).dependentErrors).toHaveLength(1);
+        await rm(join(dir, 'user.ts'));
+        expect((await project.check(target, 'export const z = 1;', 'export const x = 1;')).covers).toContain('nothing within');
+      }, 20000);
+
+      it.skipIf(process.platform === 'win32')('skips the check when the compiler dies, and recovers', async () => {
+        const target = join(dir, 'target.ts');
+        const checking = project.check(target, 'export const x: string = 1;');
+        await vi.waitFor(() => {
+          const { stdout } = spawnSync('pgrep', ['-P', String(process.pid), '-f', 'typeScriptWorker'], { encoding: 'utf8' });
+          expect(stdout.trim()).not.toBe('');
+          for (const pid of stdout.trim().split('\n')) process.kill(Number(pid), 'SIGKILL');
+        }, { timeout: 5000, interval: 5 });
+        expect(await checking).toMatchObject({ passed: false, errors: [], skipped: expect.stringContaining('SIGKILL') });
+        expect((await project.check(target, 'export const x: string = 1;')).errors).toHaveLength(1);
+      }, 20000);
+
+      it("keeps the file's own errors when checking its importers takes too long", async () => {
+        // Each of these runs until the compiler's own instantiation limit.
+        await put('slow.ts', [
+          "import type { Seed } from './target.js';",
+          'type Grow<T, D extends unknown[] = []> = D["length"] extends 24 ? T : Grow<[T, 0], [...D, 0]> | Grow<[T, 1], [...D, 0]>;',
+          ...Array.from({ length: 60 }, (_, i) => `export const v${i}: Grow<[Seed, ${i}]> = 0;`),
+        ].join('\n'));
+        vi.spyOn(API_TIMEOUTS, 'TSC_PROJECT_CHECK_TIMEOUT', 'get').mockReturnValue(4000 as never);
+        const result = await project.check(join(dir, 'target.ts'),
+          'export type Seed = 2;\nexport const x: string = 1;', 'export type Seed = 1;');
+        expect(result).toMatchObject({
+          passed: false, errors: [{ line: 2, code: 'TS2322' }], covers: expect.stringContaining('did not finish'),
+        });
+        expect(result.skipped).toBeUndefined();
+      }, 20000);
+    });
 
     it('should pass valid TypeScript code', async () => {
       const code = `

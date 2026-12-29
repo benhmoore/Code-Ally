@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` runs full-screen and interactive programs in a real terminal. Ally
   can type, press keys, resize the window, read the screen as text and record
   each screen drawn, for example to check a terminal app for flicker. Starting a
-  program and typing into it ask for permission like other commands. It needs
-  the optional `node-pty` package.
+  program and typing into it need permission like other commands, and Auto
+  reviews them the same way. It needs the optional `node-pty` package.
 - `apply-patch` can change several files in one call (`files`). If any patch
   fails, none of the files change.
 - Approve a tool until the task ends. Permission prompts for ordinary commands
@@ -309,6 +309,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tool_call_verbose_errors`.
 
 ### Fixed
+- A crash of the TypeScript check after an edit no longer ends Ally. The check
+  runs in its own process, needs much less memory in large projects, and still
+  reports the errors in the edited file when checking its importers fails.
+- Auto asked you about commands its reviewer had already decided, when the answer
+  was not written exactly as expected.
+- Auto asks less often about tests and temporary files because one agent told
+  another not to edit. Only your own restrictions count.
+- A search cut short by a later step, as in `grep … | head`, is no longer reported
+  as a failed command. A `watch` on `… | grep -q text` now ends when the text
+  is found.
+- After an edit was resent with `retry_id`, Ally told the model that another agent had
+  changed the file. A patch line without its leading space, `-` or `+` now gets an
+  error that says so.
+- The changes of a patch can be given in any order. When two of them cover the same
+  lines, the error names both and the lines.
 - A question or a plan that waits for an answer shows `◌ Waiting for you`, as an
   approval does, instead of looking like work in progress.
 - `tool-search` ranks tools by the words of the query. Before, a word such as "a"

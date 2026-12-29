@@ -1,10 +1,12 @@
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { disallowedPattern } from '../security/disallowedCommands.js';
+import type { TerminalInputTarget } from '../security/ToolPermissionMetadata.js';
 import { KEY_HELP } from '../services/terminalKeys.js';
 import type { TerminalFrame, TerminalSessions } from '../services/TerminalSessions.js';
 import type { FunctionDefinition, ToolResult } from '../types/index.js';
 import { formatError } from '../utils/errorUtils.js';
+import { redactSensitiveText } from '../utils/redaction.js';
 import { plural, joined } from '../utils/format.js';
 
 const ACTIONS = ['start', 'send', 'screen', 'resize', 'stop'] as const;
@@ -15,6 +17,8 @@ const DEFAULT_WAIT_SECONDS = 5;
 const MAX_WAIT_SECONDS = 120;
 const MAX_FRAMES_SHOWN = 12;
 const FALLBACK_OUTPUT_TOKENS = 8000;
+/** Enough of the screen for a permission reviewer to see what the input answers. */
+const MAX_REVIEWED_SCREEN = 6000;
 
 interface TerminalArgs {
   action: Action;
@@ -48,6 +52,18 @@ export class TerminalTool extends BaseTool {
     if (args.action !== 'send') return null;
     const keys = Array.isArray(args.keys) ? args.keys.join(' ') : '';
     return (typeof args.text === 'string' ? args.text : '') || keys || null;
+  }
+
+  /** What would receive this input, or undefined when nothing known would. */
+  inputTarget(args: Record<string, unknown>, agentId?: string): TerminalInputTarget | undefined {
+    if (args.action !== 'send' || typeof args.terminal_id !== 'string') return undefined;
+    const session = this.getExecutionRegistry().get('terminal_sessions')?.inspect(args.terminal_id);
+    return session && {
+      running: session.running,
+      owned: agentId !== undefined && session.ownerId === agentId,
+      command: session.command,
+      screen: redactSensitiveText(session.screen).slice(-MAX_REVIEWED_SCREEN),
+    };
   }
 
   getFunctionDefinition(): FunctionDefinition {
@@ -112,7 +128,7 @@ export class TerminalTool extends BaseTool {
           directory: args.working_dir ?? process.cwd(),
           columns: args.columns ?? DEFAULT_SIZE.columns,
           rows: args.rows ?? DEFAULT_SIZE.rows,
-          ownerId: this.getExecutionRegistry().get('agent')?.getInstanceId(),
+          ownerId: this.currentExecutionContext?.agentId ?? this.getExecutionRegistry().get('agent')?.getInstanceId(),
         });
       }
       if (args.record) terminals.startRecording(id);

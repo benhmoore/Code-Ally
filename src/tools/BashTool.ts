@@ -14,7 +14,7 @@ import { ChildProcess } from 'child_process';
 import { TIMEOUT_LIMITS } from '../config/toolDefaults.js';
 import { formatError } from '../utils/errorUtils.js';
 import { CircularBuffer, commandFailure, processOutcome } from '../services/BashProcessManager.js';
-import { spawnBashCommand, waitForBashClose, waitForBashSpawn } from '../utils/bashProcess.js';
+import { SIGPIPE_STATUS, spawnBashCommand, waitForBashClose, waitForBashSpawn, type StepObservation } from '../utils/bashProcess.js';
 import { safeShellEnvironment } from '../utils/shellEnvironment.js';
 import { observeShellRead } from './shellInspection.js';
 
@@ -437,12 +437,10 @@ export class BashTool extends BaseTool {
         detached: process.platform !== 'win32',
         env: this.getSafeEnvironment(),
       };
-      let intermediateNonzero: { status: number; step: string } | undefined;
+      const steps: StepObservation = {};
       const child: ChildProcess = readPlan
         ? spawnReadCommand(readPlan, spawnOptions)
-        : spawnBashCommand(command, spawnOptions, initiallyBackground ? undefined : observed => {
-            intermediateNonzero ??= observed;
-          });
+        : spawnBashCommand(command, spawnOptions, initiallyBackground ? undefined : steps);
 
       const cancellation = new AbortController();
       const abortHandler = () => cancellation.abort();
@@ -607,6 +605,9 @@ export class BashTool extends BaseTool {
         const stdout = stdoutBuffer.toString();
         const stderr = stderrBuffer.toString();
 
+        // `cat big | head` did its whole job. Report the status Bash gives it without pipefail.
+        if (returnCode === SIGPIPE_STATUS && steps.endedWithCutReader) returnCode = 0;
+
         // Only an observed zero exit code establishes success.
         if (returnCode !== 0) {
           const reason = returnCode === null && child.signalCode
@@ -634,8 +635,8 @@ export class BashTool extends BaseTool {
               stderr: stderr, // Warnings/info that appeared on stderr
               ...(stderr && { display_content: shownOutput(stdout, stderr) }),
               return_code: returnCode ?? 0,
-              ...(intermediateNonzero && {
-                warning: `An earlier step returned nonzero (${intermediateNonzero.status}, at or after \`${intermediateNonzero.step}\`) ` +
+              ...(steps.firstNonzero && {
+                warning: `An earlier step returned nonzero (${steps.firstNonzero.status}, at or after \`${steps.firstNonzero.step}\`) ` +
                   'before Bash exited 0. Verify which steps ran.',
               }),
             })

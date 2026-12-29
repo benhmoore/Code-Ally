@@ -197,8 +197,10 @@ function applyModelPatchExact(
     bareHunks = normalized.bareHunks;
     patches = parsePatch(normalized.text);
   } catch (error) {
+    const message = error instanceof Error ? error.message : 'unable to parse patch';
     return createPatchError(
-      `Invalid unified diff: ${error instanceof Error ? error.message : 'unable to parse patch'}`,
+      `Invalid unified diff: ${message}`
+        + (message.includes('contained invalid line') ? '. Start every line of a hunk with a space (unchanged), - or +.' : ''),
       'applyModelPatch'
     );
   }
@@ -223,8 +225,7 @@ function applyModelPatchExact(
   const contextualMatches: number[] = [];
   const readRanges: Array<{ start: number; end: number }> = [];
   const editRanges: NonNullable<AppliedModelPatch['editRanges']> = [];
-  let precedingLineDelta = 0;
-  let previousSourceEnd = 0;
+  const located: Array<{ hunk: StructuredPatch['hunks'][number]; ordinal: number; start: number; end: number; unique: boolean }> = [];
 
   for (const [index, hunk] of patch.hunks.entries()) {
     const oldLines = hunk.lines
@@ -243,7 +244,6 @@ function applyModelPatchExact(
       }
       const addedLines = hunk.lines.filter(line => line.startsWith('+')).length;
       editRanges.push({ oldStart: 1, oldEnd: 0, newStart: 1, newEnd: addedLines });
-      precedingLineDelta += hunk.newLines;
       continue;
     }
 
@@ -330,40 +330,49 @@ function applyModelPatchExact(
       );
     }
 
-    // The diff engine consumes source in ascending order. Exact individual
-    // matches do not make overlapping or reversed hunks safe: passing them
-    // through can duplicate already-consumed source instead of rejecting it.
-    if (actualStart < previousSourceEnd) {
+    located.push({
+      hunk, ordinal: index + 1, start: actualStart, end: actualStart + oldLines.length, unique: candidates.length === 1,
+    });
+  }
+
+  // Every hunk is located against the original file, so the order they were
+  // written in carries no meaning. The diff engine consumes source in ascending
+  // order, and would duplicate source that two hunks both claim.
+  located.sort((a, b) => a.start - b.start);
+  if (located.length > 0) patch.hunks = located.map(({ hunk }) => hunk);
+  let precedingLineDelta = 0;
+  for (const [position, { hunk, ordinal, start, end, unique }] of located.entries()) {
+    const previous = located[position - 1];
+    if (previous && start < previous.end) {
+      const [first, second] = [previous.ordinal, ordinal].sort((a, b) => a - b);
+      const last = Math.min(previous.end, end);
+      // Merging changes the number of hunks, which correcting one hunk cannot do.
       return createPatchError(
-        `Hunk ${index + 1} overlaps or precedes an earlier hunk. Combine overlapping changes and order hunks by their source positions. No hunks were applied.`,
+        `Hunks ${first} and ${second} both cover original line${last === start + 1 ? ` ${last}` : `s ${start + 1}-${last}`}. Resubmit the whole patch with them combined into one hunk. No hunks were applied.`,
         'applyModelPatch',
       );
     }
-    previousSourceEnd = actualStart + oldLines.length;
     // A numeric hint alone never establishes that the model knows this region.
     // Quoting unique text exactly does, wherever the model saw it.
-    if (candidates.length === 1 && hunk.lines.some(line =>
+    if (unique && hunk.lines.some(line =>
       (line.startsWith(' ') && line.trim()) ||
       (line.startsWith('-') && line.slice(1).trim().length >= MIN_DISTINCTIVE_LENGTH)
     )) {
-      contextualMatches.push(actualStart + 1);
+      contextualMatches.push(start + 1);
     }
-    readRanges.push({
-      start: actualStart + 1,
-      end: actualStart + oldLines.length,
-    });
+    readRanges.push({ start: start + 1, end });
     const newLineCount = hunk.lines
       .filter(line => line.startsWith(' ') || line.startsWith('+'))
       .length;
-    const updatedStart = actualStart + 1 + precedingLineDelta;
+    const updatedStart = start + 1 + precedingLineDelta;
     editRanges.push({
-      oldStart: actualStart + 1,
-      oldEnd: actualStart + oldLines.length,
+      oldStart: start + 1,
+      oldEnd: end,
       newStart: updatedStart,
       newEnd: updatedStart + newLineCount - 1,
     });
-    hunk.oldStart = actualStart + 1;
-    hunk.newStart = actualStart + 1 + precedingLineDelta;
+    hunk.oldStart = start + 1;
+    hunk.newStart = updatedStart;
     precedingLineDelta += hunk.newLines - hunk.oldLines;
   }
 

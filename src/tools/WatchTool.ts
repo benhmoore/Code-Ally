@@ -28,6 +28,17 @@ const MAX_TIMEOUT_SECONDS = 30 * 24 * 60 * 60;
 
 type Condition = 'file_exists' | 'http_ok' | 'shell';
 
+/** A command whose last pipeline stage is a search. Quoted text may contain shell operators. */
+const ENDS_WITH_SEARCH = /\|\s*(?:grep|egrep|fgrep|rg)\s(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|\d?>&\d|&>|[^'"\\|;&\n])*;?\s*$/;
+
+/**
+ * A search that ends a pipeline answers the question by itself. It may stop
+ * reading at the first match, which makes the command before it fail, so under
+ * pipefail a match would count as a failure.
+ */
+const pollCommand = (command: string) =>
+  ENDS_WITH_SEARCH.test(command) ? `set +o pipefail; ${command}` : command;
+
 export class WatchTool extends BaseTool {
   readonly name = 'watch';
   readonly description = 'Watch for a condition (file appears, HTTP 200, or shell command succeeds) and be notified when met';
@@ -203,7 +214,7 @@ moment it's satisfied; otherwise check it with wait or on your next turn.`;
       case 'shell':
         return async (signal) => {
           if (signal.aborted) return false;
-          const child = spawnBashCommand(target, {
+          const child = spawnBashCommand(pollCommand(target), {
             stdio: 'ignore',
             detached: process.platform !== 'win32',
             env: {

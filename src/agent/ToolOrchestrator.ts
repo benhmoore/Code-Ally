@@ -154,6 +154,8 @@ export class ToolOrchestrator {
    * tool itself) stay embedded — their meaning is tied to that specific result.
    */
   private pendingBatchReminders: string[] = [];
+  /** What each call ran with, once a retry, hook or form has replaced the model's arguments. */
+  private readonly ranWith = new WeakMap<ToolCall, Readonly<Record<string, unknown>>>();
 
   /** Background work already listed in this epoch, so it is not repeated until something changes. */
   private shownStatus: { epoch: string; states: ReadonlySet<string> } = { epoch: '', states: new Set() };
@@ -1015,6 +1017,7 @@ export class ToolOrchestrator {
         }
       }
       args = snapshotToolArguments(args);
+      this.ranWith.set(toolCall, args);
       if (this.approvals.size && this.approvals.hasPendingEdit(toolCall, args)) {
         result = this.approvals.blocked(toolCall);
         return result;
@@ -1364,7 +1367,8 @@ export class ToolOrchestrator {
     );
 
     if (result.success) {
-      const { name, arguments: args } = toolCall.function;
+      const { name } = toolCall.function;
+      const args = this.ranWith.get(toolCall) ?? toolCall.function.arguments;
       const edited = editTargets(name, args);
       const files = edited.length ? edited : name === 'read' && typeof args.file_path === 'string' ? [args.file_path] : [];
       if (files.length) await this.agent.observeFiles?.(files);

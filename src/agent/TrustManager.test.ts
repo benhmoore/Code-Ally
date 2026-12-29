@@ -8,6 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { TrustManager, TrustScope, SensitivityTier, PermissionChoice } from './TrustManager';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { ActivityEventType } from '../types/index.js';
+import { ToolCapability } from '../tools/ToolCapability.js';
 import { PermissionDeniedError, PolicyDeniedError } from '../security/PathSecurity.js';
 import { RunPolicyManager } from '../services/RunPolicyManager.js';
 import type { ModelClient } from '../llm/ModelClient.js';
@@ -35,7 +36,7 @@ describe('TrustManager', () => {
         workspaceRoot: process.cwd(), requiresConfirmation: true, task: 'Remove the generated directory.',
         reviewModel: { send, modelName: 'chat' }, onDecision,
       });
-      return { check, reply, send, onDecision, prompt };
+      return { trust, check, reply, send, onDecision, prompt };
     }
 
     it.each(['auto', 'allow-all'] as const)('allows immediately in %s with one isolated call and a chat summary', async mode => {
@@ -67,6 +68,19 @@ describe('TrustManager', () => {
         explanation: { text: 'Delete generated files.', mayMakeChanges: true },
       }));
       expect(f.send).toHaveBeenCalledOnce();
+    });
+
+    it.each([['auto', 1], ['manual', 0]] as const)('reviews a program started in a terminal in %s', async (mode, reviews) => {
+      const f = setup(mode);
+      f.reply.resolve({ role: 'assistant', content: '{"decision":"allow","reason":"","summary":"Open the app.","effect":"may_change_state"}' });
+      const pending = f.trust.checkPermission('terminal', { action: 'start', command: 'npm start' }, { command: 'npm start', path: process.cwd() }, {
+        workspaceRoot: process.cwd(), requiresConfirmation: true, task: 'Try the app.',
+        reviewModel: { send: f.send, modelName: 'chat' },
+        toolMetadata: { capabilities: [ToolCapability.ShellExec], localPaths: [] },
+      });
+      if (reviews) await expect(pending).resolves.toBe(true);
+      else await expect(pending).rejects.toBeInstanceOf(PermissionDeniedError);
+      expect(f.send).toHaveBeenCalledTimes(reviews);
     });
 
     it.each([

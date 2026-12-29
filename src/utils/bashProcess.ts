@@ -1,16 +1,23 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 
 /** A nonzero status seen between steps. Subshells are invisible, so `step` may only be the last visible command. */
-export interface IntermediateStatus {
+interface IntermediateStatus {
   status: number;
   step: string;
+}
+
+/** What was seen while a command ran. Complete once the process closes. */
+export interface StepObservation {
+  firstNonzero?: IntermediateStatus;
+  /** The command ended with a pipeline whose only fault is that a reader was stopped once a later stage had enough. */
+  endedWithCutReader?: boolean;
 }
 
 /** Status 1 from these means "no match" or "different", not failure. */
 const PREDICATE = /^(?:(?:rg|grep|egrep|fgrep|diff|cmp|test|\[|\[\[)\s|git grep\s)/;
 /** SIGPIPE from these means a later stage, such as head, had enough output. */
 const READER = /^(?:rg|grep|egrep|fgrep|cat|sed|find|ls|sort|git (?:grep|log|diff|show|ls-files))(?:\s|$)/;
-const SIGPIPE_STATUS = 141;
+export const SIGPIPE_STATUS = 141;
 
 // Runs before each command, and may run midway through a pipeline. It must use
 // only compound commands: a simple command, even an assignment, overwrites the
@@ -34,20 +41,22 @@ const REPORT = 'if [[ -S /dev/fd/3 ]]; then builtin printf %s "${__ally_log-}" >
 
 const withoutSpaces = (text: string) => text.replace(/\s+/g, '');
 
-function parseIntermediateStatus(record: string, command: string): IntermediateStatus | undefined {
+function observeRecord(record: string, command: string, observation: StepObservation): void {
+  observation.endedWithCutReader = false;
   const [head, ...steps] = record.split('\x1f');
   const match = /^(\d+):([\d ]*)$/.exec(head!);
   if (!match) return;
-  const report = (status: number, step: string) => ({
-    status, step: step.replace(/\s+/g, ' ').trim().slice(0, 120),
-  });
+  const report = (status: number, step: string) => {
+    observation.firstNonzero ??= { status, step: step.replace(/\s+/g, ' ').trim().slice(0, 120) };
+  };
   const status = Number(match[1]);
   const stages = match[2]!.split(' ').map(Number);
   const names = steps.slice(-stages.length);
   // Subshell stages leave no step, so trust the pairing only when the command
   // really contains this pipeline.
+  const pipeline = withoutSpaces(names.join('|'));
   const paired = names.length === stages.length && names.every(Boolean) &&
-    withoutSpaces(command).includes(withoutSpaces(names.join('|')));
+    withoutSpaces(command).includes(pipeline);
   if (stages.length > 1 && !paired) return report(status, steps.at(-1) ?? '');
 
   // As with pipefail, the last failing stage is the one to name.
@@ -58,7 +67,9 @@ function parseIntermediateStatus(record: string, command: string): IntermediateS
     if (stage === SIGPIPE_STATUS && index < stages.length - 1 && READER.test(name)) continue;
     return report(stage, name);
   }
-  return;
+  // Only at the very end of the command is it certain that no later step was skipped.
+  observation.endedWithCutReader = status === SIGPIPE_STATUS &&
+    withoutSpaces(command).replace(/;$/, '').endsWith(pipeline);
 }
 
 /**
@@ -74,13 +85,13 @@ function parseIntermediateStatus(record: string, command: string): IntermediateS
 export function spawnBashCommand(
   command: string,
   options: SpawnOptions,
-  onIntermediateNonzero?: (status: IntermediateStatus) => void,
+  observation?: StepObservation,
 ): ChildProcess {
   // ERR and errexit both miss a failed non-final member of an && list.
   // DEBUG sees the previous status before the next top-level command runs.
   // Observe without changing cleanup, interpreting stderr, or overriding
   // an EXIT trap the caller sets. Node supplies a Unix socket for the extra pipe.
-  const observe = onIntermediateNonzero && process.platform !== 'win32' &&
+  const observe = observation && process.platform !== 'win32' &&
     Array.isArray(options.stdio) && options.stdio.length === 3;
   const script = observe
     ? `trap '${REPORT}' EXIT; trap '${OBSERVER}' DEBUG; ${command}`
@@ -97,10 +108,7 @@ export function spawnBashCommand(
       const records = (buffered + chunk.toString()).split('\x1e');
       // Records are short; never retain unbounded output from a command writing to this descriptor.
       buffered = records.pop()!.slice(0, 4_000);
-      for (const record of records) {
-        const status = parseIntermediateStatus(record, command);
-        if (status) onIntermediateNonzero!(status);
-      }
+      for (const record of records) observeRecord(record, command, observation!);
     });
     channel?.on('error', () => { /* Diagnostic only, e.g. a user-closed descriptor. */ });
   }

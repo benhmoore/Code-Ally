@@ -115,6 +115,30 @@ describe('BashTool', () => {
       expect(failure.warning).toBeUndefined();
     });
 
+    const big = 'cat package-lock.json package-lock.json package-lock.json';
+    it.each([
+      `${big} | head -1`,
+      `true && ${big} | grep . | head -1;`,
+    ])('succeeds when the last pipeline only stopped reading early: %s', async command => {
+      const result = await bashTool.execute({ command });
+      expect(result).toMatchObject({ success: true, return_code: 0, content: '{\n' });
+      expect(result.warning).toBeUndefined();
+    });
+
+    it.each([
+      ['a later step was skipped', `${big} | head -1 && echo skipped`],
+      ['the writer is not a plain reader', 'yes | head -1'],
+    ])('explains exit code 141 when %s', async (_case, command) => {
+      const result = await bashTool.execute({ command });
+      expect(result).toMatchObject({ success: false, return_code: 141 });
+      expect(result.error).toContain('SIGPIPE');
+      expect(result.content).not.toContain('skipped');
+    });
+
+    it('reports a failure status chosen by the command', async () => {
+      expect(await bashTool.execute({ command: 'exit 7' })).toMatchObject({ success: false, return_code: 7 });
+    });
+
     it('should handle command with non-zero exit code', async () => {
       const args = { command: 'exit 1' };
       const result = await bashTool.execute({

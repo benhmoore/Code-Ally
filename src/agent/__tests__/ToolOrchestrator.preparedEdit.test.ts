@@ -32,6 +32,7 @@ describe('prepared editor through real orchestration and permission', () => {
   let orchestrator: ToolOrchestrator;
   let events: ActivityEvent[];
   let approve: (args: Record<string, unknown>) => Promise<'allow' | 'deny' | 'ask'>;
+  let observed: string[][];
   const registry = ServiceRegistry.getInstance();
   beforeEach(async () => {
     registry['_services'].clear();
@@ -60,7 +61,9 @@ describe('prepared editor through real orchestration and permission', () => {
     } as any);
     permissions = new PermissionManager(trust);
     const messages: Message[] = [];
+    observed = [];
     const agent = {
+      observeFiles: async (files: string[]) => { observed.push(files); },
       getInstanceId: () => 'scoped-owner',
       getAgentName: () => 'test',
       addMessage: (message: Message) => messages.push(message),
@@ -109,6 +112,8 @@ describe('prepared editor through real orchestration and permission', () => {
     expect(result?.success, result?.error).toBe(true);
     expect(review).toHaveBeenCalledWith(call(path).function.arguments);
     expect(await readFile(path, 'utf8')).toBe(original.replace('beta', 'BETA'));
+    // Otherwise the agent is later told that someone else changed this file.
+    expect(observed).toEqual([[path]]);
   });
 
   it('shares only successful edit paths within the current invocation', async () => {
