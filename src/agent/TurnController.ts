@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export type TurnState =
   | 'idle'
   | 'preparing'
@@ -71,6 +73,22 @@ export class TurnController {
   /** Whether a budget has tripped and the turn is winding down. */
   isBudgetExhausted(): boolean {
     return this.terminationReason === 'model_budget' || this.terminationReason === 'tool_budget' || this.terminationReason === 'no_progress';
+  }
+
+  /** Search records can change without the query changing, and vice versa. */
+  recordToolProgress(
+    call: { name: string; arguments: Record<string, unknown> },
+    result: Record<string, unknown>,
+  ): boolean {
+    if (!result.success) return false;
+    const records = call.name === 'grep' || call.name === 'glob'
+      ? result.matches ?? result.files ?? result.file_counts : undefined;
+    // Keep distinct negative probes and count-only searches separate. Matching
+    // source lines already identify the files, positions and text observed.
+    const evidence = Array.isArray(result.matches) && result.matches.length && call.name === 'grep'
+      ? [result.matches, result.total_matches, result.total_files]
+      : [call.arguments, records ?? result.content ?? result.result ?? result.output ?? ''];
+    return this.recordProgress(createHash('sha256').update(JSON.stringify([call.name, evidence])).digest('hex'));
   }
 
   /** Only new successful tool evidence or external direction replenishes progress. */

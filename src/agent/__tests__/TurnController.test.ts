@@ -92,3 +92,22 @@ it('keeps no-progress admission bounded across renewed budgets and repeated succ
   expect(turn.recordProgress('read:changed')).toBe(true);
   expect(turn.snapshot().modelCallsWithoutProgress).toBe(0);
 });
+
+it('credits new structured search evidence and ignores reworded searches for the same lines', () => {
+  const turn = new TurnController({ maxModelCalls: 100, maxToolCalls: 100 });
+  turn.start();
+  const grep = (pattern: string, text: string) => turn.recordToolProgress(
+    { name: 'grep', arguments: { pattern } },
+    { success: true, matches: [{ file: 'a', lines: [text] }] },
+  );
+  expect(grep('foo', '1: foo bar')).toBe(true);
+  expect(grep('bar', '1: foo bar')).toBe(false);
+  expect(grep('foo', '1: foo baz')).toBe(true);
+  expect(turn.recordToolProgress({ name: 'grep', arguments: {} }, { success: false })).toBe(false);
+  for (const field of ['files', 'file_counts']) {
+    const call = { name: field === 'files' ? 'glob' : 'grep', arguments: {} };
+    for (const file of ['a', 'b']) {
+      expect(turn.recordToolProgress(call, { success: true, [field]: [file] })).toBe(true);
+    }
+  }
+});

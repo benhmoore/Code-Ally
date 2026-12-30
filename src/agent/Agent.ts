@@ -11,7 +11,6 @@ import { isApprovalDelay } from '../utils/toolStatus.js';
 import { route, slotEffort, withoutRoute } from '../config/modelConnections.js';
 import type { ThoroughnessLevel } from '../config/thoroughness.js';
 import { SessionRuntime } from '../services/SessionRuntime.js';
-import { createHash } from 'node:crypto';
 import { decideContinuation } from './ContinuationPolicy.js';
 import { ConversationInputQueue } from '../services/ConversationInputQueue.js';
 import { ConversationViewStore } from '../services/ConversationViewStore.js';
@@ -2500,13 +2499,8 @@ export class Agent {
         if (completed.length) this.loopDetector.recordToolCalls(completed, results?.filter(r => !isApprovalDelay(r.error_type)));
         this.turnController.recordToolCalls(toolCalls.length);
         const hasSuccessfulResult = results?.map((result, index) => {
-          if (!result.success) return false;
           const call = toolCalls[index];
-          const fingerprint = createHash('sha256').update(JSON.stringify({
-            tool: call?.function.name, arguments: call?.function.arguments,
-            content: result.content ?? result.result ?? result.output ?? '',
-          })).digest('hex');
-          return this.turnController.recordProgress(fingerprint);
+          return call && this.turnController.recordToolProgress(call.function, result);
         }).some(Boolean) === true;
         if (hasSuccessfulResult) {
           this.invocationState.unfinishedWorkContinuations = 0;
