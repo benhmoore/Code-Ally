@@ -96,7 +96,17 @@ function deletionTarget(text: string, cursor: number, to: Motion): number {
   return to === 'lineEnd' ? Math.min(text.length, cursor + 1) : end;
 }
 
+/** Edits can join previously separate characters, e.g. when inserting a joiner. */
+function snap(text: string, position: number): number {
+  const at = Math.max(0, Math.min(text.length, position));
+  if (!at || at === text.length || text.charCodeAt(at) < 128) return at;
+  const start = lineStart(text, at);
+  const part = graphemes.segment(text.slice(start, lineEnd(text, at))).containing(at - start);
+  return part && part.index + start !== at ? start + part.index + part.segment.length : at;
+}
+
 function change(state: EditorState, text: string, cursor: number, typing = false): EditorState {
+  cursor = snap(text, cursor);
   if (text === state.text) return cursor === state.cursor ? state : { ...state, cursor, typing: false };
   const before: Caret = { text: state.text, cursor: state.cursor };
   return {
@@ -112,8 +122,8 @@ const insert = (state: EditorState, text: string, typing = false): EditorState =
 export function edit(state: EditorState, action: EditAction): EditorState {
   const { text, cursor, undo, redo } = state;
   switch (action.type) {
-    case 'move': return { ...state, cursor: target(text, cursor, action.to), typing: false };
-    case 'moveTo': return { ...state, cursor: Math.max(0, Math.min(text.length, action.cursor)), typing: false };
+    case 'move': return { ...state, cursor: snap(text, target(text, cursor, action.to)), typing: false };
+    case 'moveTo': return { ...state, cursor: snap(text, action.cursor), typing: false };
     // A space ends the word that undo takes back.
     case 'type': return { ...insert(state, action.text, true), typing: /\S/.test(action.text) };
     case 'insert': return insert(state, action.text);
@@ -174,8 +184,11 @@ export function verticalTarget(text: string, rows: readonly Row[], cursor: numbe
   const current = rowOf(rows, cursor);
   const next = rows[current + step];
   if (!next) return undefined;
-  const at = Math.min(next.end, next.start + cursor - rows[current]!.start);
-  // The end of a wrapped row is where the next one begins, and a column can fall inside a character.
-  if (at === next.end) return rows[current + step + 1]?.start === at ? previousBoundary(text, at) : at;
-  return previousBoundary(text, nextBoundary(text, at));
+  let remaining = visibleLength(text.slice(rows[current]!.start, cursor));
+  for (const { segment, index } of graphemes.segment(text.slice(next.start, next.end))) {
+    remaining -= visibleLength(segment);
+    if (remaining < 0) return next.start + index;
+  }
+  // A wrapped row's end belongs to the row below.
+  return rows[current + step + 1]?.start === next.end ? previousBoundary(text, next.end) : next.end;
 }

@@ -10,6 +10,15 @@ const run = (state: EditorState, ...actions: EditAction[]) => actions.reduce(edi
 const type = (state: EditorState, text: string) => run(state, ...Array.from(text, character => ({ type: 'type' as const, text: character })));
 
 describe('moving', () => {
+  it('keeps edits and explicit positions on grapheme boundaries', () => {
+    const joined = edit(at('👩|💻'), { type: 'insert', text: '\u200d' });
+    expect(show(joined)).toBe('👩‍💻|');
+    for (let cursor = 1; cursor < joined.text.length; cursor++) {
+      const moved = edit(joined, { type: 'moveTo', cursor });
+      expect(edit(moved, { type: 'delete', to: 'left' }).text).toBe('');
+    }
+  });
+
   it.each([
     ['lineStart', 'one\ntw|o\nthree', 'one\n|two\nthree'],
     ['lineStart', 'one\n|two', 'one\n|two'],
@@ -133,6 +142,10 @@ describe('rows', () => {
     expect(vertical('on|e\nthree', 1)).toBe('one\nth|ree');
     expect(vertical('on|e\nthree', -1)).toBeUndefined();
     expect(vertical('one\nth|ree', 1)).toBeUndefined();
+    expect(vertical('界|x\nabc', 1)).toBe('界x\nab|c');
+    expect(vertical('👩‍💻|x\nabc', 1)).toBe('👩‍💻x\nab|c');
+    expect(vertical('ab|c\n👩‍💻x', 1)).toBe('abc\n👩‍💻|x');
+    expect(vertical('áx\na|bc', -1)).toBe('á|x\nabc');
     // Within one long line, and never into the middle of a character.
     expect(vertical('ab|cdefgh', 1, 4)).toBe('abcdef|gh');
     expect(vertical('a|bc\n👩‍💻x', 1)).toBe('abc\n|👩‍💻x');
