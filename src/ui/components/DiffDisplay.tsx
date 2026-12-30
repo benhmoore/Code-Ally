@@ -61,8 +61,8 @@ export interface DiffDisplayProps {
   syntaxTheme?: string;
   /** Maximum combined old/new content size to syntax-highlight */
   maxHighlightBytes?: number;
-  /** Columns consumed by parent indentation/padding outside this component */
-  reservedColumns?: number;
+  /** Available columns inside the parent, after indentation and padding */
+  width?: number;
   /** Added lines: `auto` follows the theme; else a color, or "on <color>" for the background. */
   addedColor?: string;
   /** Removed lines, as above. */
@@ -129,6 +129,8 @@ export function resolveDiffLayout(
   renderWidth: number,
   changes: { additions: number; deletions: number }
 ): 'unified' | 'side-by-side' {
+  // Each side needs a gutter and enough space to read a short identifier.
+  if (renderWidth < 2 * (LINE_NUMBER_COLUMN_WIDTH + PREFIX_WIDTH + 12) + COLUMN_SEPARATOR.length) return 'unified';
   if (layout === 'unified' || layout === 'side-by-side') {
     return layout;
   }
@@ -190,7 +192,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
   diffTheme = 'auto',
   syntaxTheme,
   maxHighlightBytes = DEFAULT_MAX_HIGHLIGHT_BYTES,
-  reservedColumns = 0,
+  width,
   addedColor = FOLLOW_THEME,
   removedColor = FOLLOW_THEME,
   modifiedColor = FOLLOW_THEME,
@@ -199,7 +201,7 @@ export const DiffDisplay: React.FC<DiffDisplayProps> = ({
 }) => {
   const theme = useTheme();
   const contentWidth = useContentWidth();
-  const renderWidth = Math.max(20, contentWidth - reservedColumns - RENDER_SAFETY_COLUMNS);
+  const renderWidth = Math.max(1, (width ?? contentWidth) - RENDER_SAFETY_COLUMNS);
   const resolvedSyntaxTheme = syntaxTheme ?? resolveDiffSyntaxTheme(diffTheme);
   const syntaxHighlightEnabled = syntaxHighlight && diffTheme !== 'minimal';
 
@@ -294,7 +296,7 @@ export function DiffList({ files, ...settings }: { files: readonly FileDiff[] } 
     <Box flexDirection="column" rowGap={1}>
       {files.map(({ path, before, after }) => before === after
         ? <Text key={path} {...theme.muted} wrap="truncate-end">No changes{SEPARATOR}{showControls(displayPath(path))}</Text>
-        : <DiffDisplay key={path} {...settings} oldContent={before} newContent={after} filePath={path} maxLinesPerHunk={0}/>)}
+        : <DiffDisplay key={path} {...settings} oldContent={before} newContent={after} filePath={path} maxLinesPerHunk={0} wrapLines/>)}
     </Box>
   );
 }
@@ -369,9 +371,9 @@ const DiffLineComponent: React.FC<{
 
 /** The rows that a line takes in a cell of `width`, and the room that its text has there. */
 function fitLine(line: DiffLine, width: number, wrap: boolean): { text: string; room: number; rows: string[] } {
-  const room = Math.max(20, line.type === 'header' ? width : width - LINE_NUMBER_COLUMN_WIDTH - PREFIX_WIDTH);
+  const room = Math.max(2, line.type === 'header' ? width : width - LINE_NUMBER_COLUMN_WIDTH - PREFIX_WIDTH);
   const text = line.highlightedContent ?? line.content;
-  return { text, room, rows: wrap ? wrapAnsiText(text, room) : [truncateAnsiToWidth(text, room)] };
+  return { text, room, rows: wrap ? wrapAnsiText(text, room, { preserveWhitespace: true }) : [truncateAnsiToWidth(text, room)] };
 }
 
 /**

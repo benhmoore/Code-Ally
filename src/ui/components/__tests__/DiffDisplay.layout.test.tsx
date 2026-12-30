@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { combineFileDiffs, createUnifiedDiff } from '@utils/diffUtils.js';
 import { stripAnsi } from '@utils/terminalText.js';
 import { boundToolCalls } from '../../../services/conversationBounds.js';
-import { DiffDisplay } from '../DiffDisplay.js';
+import { DiffDisplay, DiffList } from '../DiffDisplay.js';
 
 class FakeStdout extends EventEmitter {
   public readonly frames: string[] = [];
@@ -56,6 +56,20 @@ describe('DiffDisplay layout', () => {
     expect(removed).toBeDefined();
     expect(removed).not.toContain('const answer = 42;');
   });
+});
+
+it.each([40, 60, 120])('shows changed suffixes in scrollable review diffs at %i columns', width => {
+  const prefix = 'export const label = opts => opts.label ';
+  const files = [{ path: 'options.js', before: prefix + '|| OLD_VALUE;\n', after: prefix + '=== undefined ? NEW_VALUE : opts.label;\n' }];
+  for (const layout of ['auto', 'side-by-side', 'unified'] as const) {
+    const text = stripAnsi(renderToString(
+      <Box width={width}><DiffList files={files} layout={layout} syntaxHighlight={false} width={width - 2}/></Box>,
+      { columns: width },
+    ));
+    expect(text).toContain('OLD_VALUE');
+    expect(text).toContain('NEW_VALUE');
+    expect(text).not.toContain('…');
+  }
 });
 
 it('continues a long line below itself in its own column', () => {

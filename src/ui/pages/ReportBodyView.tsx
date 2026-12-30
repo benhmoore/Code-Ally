@@ -23,7 +23,7 @@ export function ReportBodyView({ body, config, width, named }: {
   named?: boolean;
 }) {
   if ('diffs' in body) {
-    return <DiffList files={body.diffs} {...diffSettings(config)} named={named} reservedColumns={2} hyperlinks={terminalHyperlinksEnabled(config)}/>;
+    return <DiffList files={body.diffs} {...diffSettings(config)} named={named} width={width} hyperlinks={terminalHyperlinksEnabled(config)}/>;
   }
   if ('markdown' in body) return <MarkdownText content={clean(body.markdown)} width={width} hyperlinks={terminalHyperlinksEnabled(config)}/>;
   if ('sections' in body) return <Sections sections={body.sections} width={width}/>;

@@ -6,7 +6,6 @@ import { isAgentDelegationTool } from '@config/constants.js';
 import { stripAnsi, truncateAnsiToWidth, visibleLength } from '@utils/terminalText.js';
 import { DiffDisplay, diffSettings } from '../components/DiffDisplay.js';
 import { useCopyMarks } from '../contexts/CopyMarksContext.js';
-import { useContentWidth } from '../hooks/useContentWidth.js';
 import { hint, hintText } from '../keys/KeyHints.js';
 import { plural, joined, SEPARATOR } from '@utils/format.js';
 import { checkFinding } from '@utils/toolResultContent.js';
@@ -54,7 +53,6 @@ function Details(props: CallViewProps) {
   const { call, width, config } = props;
   const theme = useTheme();
   const marks = useCopyMarks();
-  const contentWidth = useContentWidth();
   const open = isOpen(call, config);
   const agent = isAgentDelegationTool(call.toolName);
   // Commands the user ran have a preview even before they open the row.
@@ -80,7 +78,7 @@ function Details(props: CallViewProps) {
       <Box>
         <Box flexShrink={0}><Text>{marks.decoration(' '.repeat(GUTTER.length))}</Text></Box>
         <DiffDisplay {...diffSettings(config)} {...call.diffPreview} maxLinesPerHunk={preview ? PREVIEW_ROWS : 0} firstHunkOnly={preview} wrapLines={!preview}
-          reservedColumns={Math.max(0, contentWidth - width + GUTTER.length)} hyperlinks={terminalHyperlinksEnabled(config)}/>
+          width={width - GUTTER.length} hyperlinks={terminalHyperlinksEnabled(config)}/>
       </Box>
     )}
     {output && (preview ? <OutputPreview output={output} width={width}/> : line(output))}

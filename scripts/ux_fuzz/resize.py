@@ -85,6 +85,29 @@ def requests(ally):
     ally.answered()
     ally.check(not (ally.workspace / "permission-demo.txt").exists(), "wrote what was denied")
 
+    # Both lines start alike. A clipped suffix would hide the actual change.
+    file = ally.workspace / "review-demo.txt"
+    file.write_text("Deterministic bounded reviewer UX ORIGINAL.\n")
+    ally.ask("wide-edit")
+    ally.answerable("> Allow")
+    ally.resize(40, 12)
+    seen = set()
+    for _ in range(12):
+        page = ally.settled()
+        for word in ("ORIGINAL", "UPDATED"):
+            if word in page:
+                seen.add(word)
+        if len(seen) == 2:
+            break
+        ally.press("PageDown")
+    ally.check(len(seen) == 2, "a permission diff hid the changed text")
+    ally.resize(100, 36)
+    ally.settled()
+    ally.press("Escape")
+    ally.answered()
+    ally.check("ORIGINAL" in file.read_text(), "denied review changed the file")
+    file.unlink()
+
     ally.ask("review")
     ally.answerable("> Allow")
     ally.press("Enter")
