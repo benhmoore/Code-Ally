@@ -103,7 +103,7 @@ describe('behavior transport', () => {
       tool_calls: [{ function: { name: 'read' } }],
     });
   });
-  it.each(['', '{', 'null\n', '{"error":"overloaded"}\n'])(
+  it.each(['', '{', 'null\n', '{"message":{"content":{}},"done":true}\n', '{"error":"overloaded"}\n'])(
     'keeps partial evidence and flags incomplete streams ending in %j', async suffix => {
       const raw = '{"message":{"content":"partial"}}\n' + suffix;
       globalThis.fetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(raw));

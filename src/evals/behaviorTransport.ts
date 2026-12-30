@@ -1,5 +1,5 @@
 /** Observe actual Ollama transport traffic, including independently-created child clients. */
-import { OllamaRecords } from '../llm/ollamaRecords.js';
+import { ollamaMessage, OllamaRecords } from '../llm/ollamaRecords.js';
 import { createHash } from 'node:crypto';
 import { applyBehaviorVariant, type PromptVariant } from './behaviorPolicies.js';
 import type { Message } from '../types/index.js';
@@ -54,6 +54,7 @@ async function observe(response: Response, request: BehaviorTransportRequest, li
       remaining -= chunk?.length ?? 0;
       if (stream) {
         for (const record of decoder.read(chunk)) {
+          if (!record.error) ollamaMessage(record.message);
           records.push(record);
           if (record.done === true || record.error) {
             complete = true;
@@ -66,7 +67,12 @@ async function observe(response: Response, request: BehaviorTransportRequest, li
       if (done || request.responseTruncated) break;
     }
     if (stream && !complete && !request.responseTruncated) request.error = 'Incomplete provider response';
-    if (!stream && !request.responseTruncated) records.push(JSON.parse(raw));
+    if (!stream && !request.responseTruncated) {
+      const record = JSON.parse(raw);
+      if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('Invalid Ollama response');
+      if (!record.error) ollamaMessage(record.message);
+      records.push(record);
+    }
   } catch (error) {
     request.error = String(error);
   } finally {

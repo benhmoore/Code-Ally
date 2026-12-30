@@ -529,6 +529,24 @@ describe('OllamaClient', () => {
       expect(result.tool_calls?.map(call => call.function.arguments)).toEqual([{ path: 'a' }, { path: 'b' }, { path: 'c' }]);
     });
 
+    it('isolates bad UTF-8 at record boundaries even when the transport coalesces packets', async () => {
+      const bad = Uint8Array.of(0xff, 10);
+      const complete = bytes(last + '\n');
+      expect(await send(new Uint8Array([...complete, ...bad]))).toMatchObject({ content: '👩‍💻' });
+      expect(await send(new Uint8Array([...bytes(first), ...bad]))).toMatchObject({ error: true, partial: true, content: '界' });
+    });
+
+    it.each([[], 'wrong', { content: {} }, { thinking: true }, { tool_calls: {} }].map(value => [value]))(
+      'rejects malformed message fields in both modes (%j)', async message => {
+        const record = { done: true, message };
+        expect(await send(bytes(first + JSON.stringify(record)))).toMatchObject({ error: true, partial: true, content: '界' });
+        mockFetch.mockResolvedValueOnce(Response.json(record));
+        expect(await client.send([{ role: 'user', content: 'test' }], {
+          stream: false, signal: new AbortController().signal,
+        })).toMatchObject({ error: true });
+      }
+    );
+
     it('stops consuming at the done record regardless of packet boundaries', async () => {
       const extra = bytes(first);
       for (const parts of [[bytes(last + '\n' + first.trim())], [bytes(last + '\n'), extra]]) {

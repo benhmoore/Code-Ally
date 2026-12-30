@@ -12,7 +12,7 @@
  * Based on the Python implementation with TypeScript improvements.
  */
 
-import { OllamaRecords } from './ollamaRecords.js';
+import { ollamaMessage, OllamaRecords } from './ollamaRecords.js';
 import { clampEffort } from '../config/reasoningEffort.js';
 import {
   ModelClient,
@@ -606,7 +606,7 @@ export class OllamaClient extends ModelClient {
         const { done, value } = await readWithTimeout(reader, progressDeadline.nextReadTimeout());
         for (const chunkData of records.read(done ? undefined : value)) {
           if (chunkData.error) throw new Error(String(chunkData.error));
-          const message = (chunkData.message ?? {}) as Partial<Message>;
+          const message = ollamaMessage(chunkData.message);
 
           // Accumulate content
           const contentChunk = message.content || '';
@@ -664,7 +664,7 @@ export class OllamaClient extends ModelClient {
           }
 
           // Preserve distinct native calls emitted in separate stream chunks.
-          if (message.tool_calls) {
+          if (message.tool_calls?.length) {
             progressDeadline.progress();
             aggregatedMessage.tool_calls = mergeStreamedToolCalls(
               aggregatedMessage.tool_calls,
@@ -756,7 +756,7 @@ export class OllamaClient extends ModelClient {
    */
   private parseNonStreamingResponse(data: any, requestId: string, parentId?: string, suppressThinking?: boolean, eventStream: ActivityStream | undefined = this.activityStream): LLMResponse {
     if (data.error) throw new Error(String(data.error));
-    const message = data.message || {};
+    const message = ollamaMessage(data.message);
 
     const response: LLMResponse = {
       role: 'assistant',
