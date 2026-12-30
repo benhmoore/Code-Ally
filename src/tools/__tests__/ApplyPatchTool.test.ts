@@ -87,6 +87,15 @@ describe('ApplyPatchTool', () => {
     expect(await fs.readFile(file)).toEqual(Buffer.from(source));
   });
 
+  it('explains where to put a rewrite without accepting source as the snapshot token', async () => {
+    const file = await fixture('original');
+    const result = await tool.execute({ file_path: file, replace_snapshot: 'replacement text' });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('24-character');
+    expect(result.error).toContain('in patch');
+    expect(await fs.readFile(file, 'utf8')).toBe('original');
+  });
+
   it('binds full rewrites to an admitted complete read in the same scope and exact current bytes', async () => {
     registry.registerInstance('read_cache', new ReadCache());
     const file = await fixture('before\nsecond');
@@ -95,7 +104,7 @@ describe('ApplyPatchTool', () => {
     await read.execute({ file_path: file, limit: 1 });
     expect((await tool.execute(args)).success).toBe(false);
     const result = await read.execute({ file_path: file });
-    expect(result.content).toContain(args.replace_snapshot);
+    expect(result.content).toContain(`replace_snapshot="${args.replace_snapshot}"`);
     expect((await tool.execute({ ...args }, undefined, undefined, false, false, { agentId: 'other' })).success).toBe(false);
     await fs.writeFile(file, 'changed\nsecond');
     expect((await tool.execute({ ...args })).success).toBe(false);

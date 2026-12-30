@@ -94,7 +94,7 @@ export class ApplyPatchTool extends PreparedTextEditTool {
             },
             replace_snapshot: {
               type: 'string',
-              description: 'Only for a full rewrite. Copy the Snapshot ID from a complete read and put the exact new file text in patch instead of a diff.',
+              description: 'Only for a full rewrite. Copy only the 24-character ID from read. Put the entire new file in patch.',
             },
             show_updated_context: {
               type: 'boolean',
@@ -181,7 +181,7 @@ export class ApplyPatchTool extends PreparedTextEditTool {
     }
     if (args.replace_snapshot !== undefined &&
         (typeof args.replace_snapshot !== 'string' || !/^[0-9a-f]{24}$/.test(args.replace_snapshot)))
-      throw new TextEditInputError('Use the Snapshot ID from a complete read for a full rewrite.');
+      throw new TextEditInputError('replace_snapshot takes only the 24-character ID from a complete read. Put the new file text in patch, or omit replace_snapshot for a diff.');
     this.validateFileEdit(args);
   }
 

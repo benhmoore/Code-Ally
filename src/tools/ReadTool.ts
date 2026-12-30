@@ -26,6 +26,10 @@ import { plural, joined } from '../utils/format.js';
 
 const BINARY_DISPLAY = 'Binary file, not shown';
 
+function rewriteToken(snapshot?: string): string {
+  return snapshot ? '\n[replace_snapshot="' + snapshot + '"]' : '';
+}
+
 /** Most reasons name the file already. */
 function readFailure(filePath: string, error: unknown): string {
   const reason = formatError(error);
@@ -640,7 +644,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
           acceptRead(cachedStartLine - 1, cachedEndLine - cachedStartLine + 1, cached.totalLines, false);
         };
         return {
-          content: `=== ${absolutePath} ===\n[File unchanged since last read (previous read covered ${cached.lineCount} lines). Content already in conversation context.]${cached.snapshot ? " Snapshot " + cached.snapshot : ""}`,
+          content: `=== ${absolutePath} ===\n[File unchanged since last read (previous read covered ${cached.lineCount} lines). Content already in conversation context.]${rewriteToken(cached.snapshot)}`,
           display: 'Unchanged since it was last read',
           lineCount: 0,
           accept,
@@ -723,7 +727,7 @@ Parallelize only known-small, bounded reads whose combined output is modest; for
     const snapshot = readCache && startLine === 0 && selectedLines.length === totalLines
       && !columnOffset && !columnLimit ? snapshotId(content) : undefined;
     const page = this.fitLines(selectedLines, startLine, totalLines, absolutePath, selection, allowance,
-      snapshot ? '\n[Snapshot ' + snapshot + ']' : '');
+      rewriteToken(snapshot));
     const complete = page.lineCount === selectedLines.length;
     const accept = () => acceptRead(startLine, page.lineCount, totalLines, true, complete ? snapshot : undefined, page.selection);
 
