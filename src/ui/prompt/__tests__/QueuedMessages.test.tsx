@@ -26,9 +26,13 @@ it('says that it is paused, and what sends it', async () => {
   expect((await lines(queued(2, 'paused'), { promptEmpty: false }))[0]).toBe('2 queued messages · paused');
 });
 
-it('drops the hints that do not fit instead of cutting one short', async () => {
+it('keeps both sending and selection discoverable on a narrow screen', async () => {
   const [header] = await lines(queued(2, 'paused'), { rows: 16, columns: 44 });
-  expect(header).toMatch(/^2 queued messages · paused\s+enter sends$/);
+  expect(header).toMatch(/^2 paused\s+enter sends · ↑ select$/);
+  const press = mount(<><Owner scope="queued"/>
+    <QueuedMessages inputs={queued(3, 'paused')} promptEmpty selectedId="1"/></>, { rows: 12, columns: 40 });
+  await press();
+  expect(press.frame()).toContain('ctrl+c drop · enter edit · esc');
 });
 
 it('says when messages were never sent', async () => {

@@ -23,6 +23,7 @@ SMALL = (40, 12)
 def checks(seed, extended=False):
     """Name, size and what to do."""
     yield "damaged", (100, 34), work.damaged
+    yield "queue", (100, 34), work.queue
     yield "hangup", (100, 34), hangup.without_signal
     yield "crash", (100, 34), hangup.crash
     yield "resize-conversation", (100, 40), resize.conversation

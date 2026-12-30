@@ -24,7 +24,9 @@ export function QueuedMessages({ inputs, promptEmpty, selectedId }: {
   if (!inputs.length) return null;
   const { status } = inputs[0]!;
   const index = inputs.findIndex(input => input.id === selectedId);
+  const compact = width < 48;
   const state = index >= 0 ? `${index + 1}/${inputs.length}` : status === 'not_sent' ? `${plural(inputs.length, 'message')} not sent`
+    : compact && promptEmpty && status === 'paused' ? `${inputs.length} paused`
     : joined(plural(inputs.length, 'queued message'), status === 'paused' && 'paused');
   const size = rows >= 30 ? 4 : rows >= 16 ? 2 : 0;
   const start = Math.max(0, index + 1 - size);
@@ -34,10 +36,10 @@ export function QueuedMessages({ inputs, promptEmpty, selectedId }: {
       <Box columnGap={GAP}>
         <Box flexShrink={0}><Text {...(status ? theme.warning : theme.muted)}>{state}</Text></Box>
         {promptEmpty && <AmbientHints width={width - visibleLength(state) - GAP} hints={index >= 0 ? [
-          hint('queued', 'cancel'),
+          hint('queued', 'cancel', compact ? 'drop' : undefined),
           hint('queued', 'edit'),
           hint('queued', ['up', 'down']),
-          hint('queued', 'leave'),
+          hint('queued', 'leave', compact ? '' : undefined),
         ] : [
           ...(status === 'paused' ? [hint('composer', 'send', 'sends')] : []),
           hint('composer', 'up', 'select'),

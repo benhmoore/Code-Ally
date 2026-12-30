@@ -194,6 +194,8 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
 
   /** Do what a prompt says, once it is its turn. */
   const perform = (route: ConversationRoute): Execute => async (text, signal) => {
+    // A queued draft can still be edited or canceled. Record only what reaches its turn.
+    history?.addCommand(text);
     const prompt = parsePrompt(text);
     switch (prompt.mode) {
       case 'command': return runCommand(prompt.text.trim(), route);
@@ -203,9 +205,10 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
   };
 
   /** Hand a message to the turn in progress, or else to the next one. */
-  async function deliver(text: string, route: ConversationRoute, steer: boolean, execute: Execute): Promise<void> {
-    const { kind } = await route.agent.getSession().submit(text, { mode: steer ? 'auto' : 'follow_up', pausable: true, execute });
+  async function deliver(text: string, route: ConversationRoute, mode: 'auto' | 'follow_up' | 'queue', instruction?: Execute): Promise<void> {
+    const { kind } = await route.agent.getSession().submit(text, { mode, pausable: true, execute: instruction ?? perform(route) });
     if (kind !== 'steered') return;
+    if (!instruction) history?.addCommand(text);
     grantUserReferencedPaths(text);
     route.activityStream.emit({
       id: `interjection-${generateMessageId()}`,
@@ -231,11 +234,10 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
         notify(NO_MODEL, { failed: true });
         return undefined;
       }
-      // Its writing to disk is its own affair.
-      history?.addCommand(text);
       if (intent === 'background-and-send') registry.get('bash_process_manager')?.backgroundForeground(route.agent.getInstanceId());
 
       if (intent !== 'queue') {
+        if (prompt.mode !== 'chat') history?.addCommand(text);
         if (prompt.mode === 'command') return runCommand(text, route);
         if (prompt.mode === 'shell') return report(route.agent.getSession().runBeside(signal => runShell(prompt, route, signal)));
       }
@@ -244,9 +246,9 @@ export function createSubmitter({ registry, commands, history, terminal, notify 
       if (attachments && intent !== 'queue' && route.agent.canAcceptSteering()) {
         notify('Queued: a message with files is sent when the turn ends');
       }
-      return report(deliver(text, route, intent !== 'queue' && !attachments, perform(route)));
+      return report(deliver(text, route, intent === 'queue' ? 'queue' : attachments ? 'follow_up' : 'auto'));
     },
-    instruct: (text, route) => report(deliver(text, route, true, (message, signal) => converse(message, [], route, signal))),
+    instruct: (text, route) => report(deliver(text, route, 'auto', (message, signal) => converse(message, [], route, signal))),
     wake: (text, work, route) => route.agent.getSession().submit(text, {
       mode: 'internal', execute: (message, signal) => converse(message, [], route, signal, work),
     }).then(() => undefined),

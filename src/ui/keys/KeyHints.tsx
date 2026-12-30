@@ -54,7 +54,7 @@ export function footerHints(scope: keyof typeof FOOTERS, { move, enter, keys = [
   ];
 }
 
-export const hintText = (hint: Hint): string => `${hint.keys} ${hint.label}`;
+export const hintText = (hint: Hint): string => hint.label ? `${hint.keys} ${hint.label}` : hint.keys;
 const widthOf = (hints: readonly Hint[]): number => visibleLength(hints.map(hintText).join(SEPARATOR));
 const leaves = (hint: Hint): boolean => hint.keys === 'esc';
 
@@ -84,7 +84,7 @@ export const KeyHints = React.memo(function KeyHints({ hints, width, dimmed = fa
         <React.Fragment key={item.keys + item.label}>
           {index > 0 && <Text {...theme.muted}>{SEPARATOR}</Text>}
           {item.keys}
-          <Text {...theme.muted}> {item.label}</Text>
+          {item.label && <Text {...theme.muted}> {item.label}</Text>}
         </React.Fragment>
       ))}
     </Text>

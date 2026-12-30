@@ -81,7 +81,7 @@ function setup({ busy = false, model = 'fixture' as string | null, available = t
     commands: { handleCommand } as unknown as CommandHandler, history: history as never, terminal, notify,
   });
   return {
-    submitter, route, agent, session, done, recorded, events, handleCommand, history, terminal, notify,
+    submitter, route, agent, session, input, done, recorded, events, handleCommand, history, terminal, notify,
     submit: (text: string, intent: SubmitIntent = 'send') => submitter.submit(intent, parsePrompt(text), route),
     endTurn: async () => { busy = false; input.drain(); await session.whenIdle(); },
     conversation: () => session.getSnapshot().messages.map(({ role, content, metadata }) => [role, content, ...(metadata ? [metadata] : [])]),
@@ -118,6 +118,37 @@ describe('where a prompt goes', () => {
     const idle = setup();
     await idle.submit(fill(text), intent);
     expect(idle.done).toEqual([...during, ...after].map(step => fill(step.replace('steer', 'message'))));
+  });
+
+  it('records only delivered prompts after taking back and canceling duplicate queue entries', async () => {
+    const ui = setup({ busy: true });
+    const queued = ['same', 'edit me', 'same'].map(text => ui.submit(text, 'queue'));
+    const [, edit, cancel] = ui.input.getSnapshot();
+    ui.input.remove(cancel!.id);
+    ui.input.remove(edit!.id);
+    const replacement = ui.submit('edited', 'queue');
+    expect(ui.history.addCommand).not.toHaveBeenCalled();
+    await ui.endTurn();
+    await Promise.all([...queued, replacement]);
+    expect(ui.done).toEqual(['message same', 'message edited']);
+    expect(ui.history.addCommand.mock.calls).toEqual([['same'], ['edited']]);
+  });
+
+  it('queues edits behind paused messages until the user sends them', async () => {
+    const ui = setup({ busy: true });
+    const first = ui.submit('first', 'queue');
+    const second = ui.submit('original', 'queue');
+    ui.session.cancel();
+    await ui.endTurn();
+    ui.input.remove(ui.input.getSnapshot()[1]!.id);
+    const replacement = ui.submit('replacement', 'queue');
+    await tick();
+    expect(ui.input.getSnapshot().map(item => item.status)).toEqual(['paused', 'paused']);
+    expect(ui.done).toEqual([]);
+    ui.session.resumePending();
+    await Promise.all([first, second, replacement]);
+    expect(ui.done).toEqual(['message first', 'message replacement']);
+    expect(ui.history.addCommand.mock.calls).toEqual([['first'], ['replacement']]);
   });
 
   it('is said when a message has to wait although it was not meant to', async () => {

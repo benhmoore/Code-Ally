@@ -93,7 +93,10 @@ From an empty prompt, press `↑` to preview the newest queued message. Move wit
 `ctrl+c` to cancel just that message, `enter` to take it back for editing, or `esc` to leave it queued.
 
 `esc` pauses the messages you queued. They stay above the prompt until you press `enter` on an empty
-prompt, or until your next message is answered. `alt+↑` takes the last one back.
+prompt, or until your next message is answered. `alt+↑` takes the last one back. Taking a message
+back removes it from the queue. Use `alt+enter` to put the edited draft at the end, keeping a paused
+queue paused. Only prompts that start their turn or steer active work enter prompt history.
+Send or remove paused messages before using `/resume`, `/clear` or `/rewind`.
 
 While suggestions are open, `enter` sends what you typed if it is already a valid path or a shell
 command, and accepts the suggestion you moved to with the arrows. The hint below the list says which.

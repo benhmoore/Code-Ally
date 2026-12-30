@@ -13,6 +13,8 @@ export interface EnqueueOptions {
   internal?: boolean;
   /** An interrupt pauses it instead of discarding it. Only for a sender who can resume it. */
   pausable?: boolean;
+  /** Explicitly queued follow-ups join a paused queue without starting it. */
+  joinPaused?: boolean;
 }
 
 interface PendingOperation {
@@ -83,12 +85,14 @@ export class ConversationInputQueue {
   };
 
   enqueue(text: string, execute: (text: string, signal: AbortSignal) => Promise<void>,
-    { internal = false, pausable = false }: EnqueueOptions = {}): Promise<void> {
+    { internal = false, pausable = false, joinPaused = false }: EnqueueOptions = {}): Promise<void> {
     if (this.closed) return Promise.reject(new Error('Conversation is closed'));
     if (!text.trim()) return Promise.resolve();
+    const paused = joinPaused && pausable && this.pending.some(operation => operation.input.status === 'paused');
+    const input: PendingConversationInput = { id: generateMessageId(), text, ...(paused && { status: 'paused' }) };
     const completion = new Promise<void>((resolve, reject) => {
       this.pending.push({
-        input: { id: generateMessageId(), text }, execute, internal, pausable,
+        input, execute, internal, pausable,
         settle: error => error === undefined ? resolve() : reject(error),
       });
     });

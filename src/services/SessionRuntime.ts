@@ -76,7 +76,8 @@ export class SessionRuntime {
 
   /** A frontend may include preparation and result publication in the owned turn. */
   async submit<T = string>(text: string, options: {
-    mode?: 'auto' | 'follow_up' | 'internal';
+    /** A queue request joins even a paused queue. A follow-up only waits for running work. */
+    mode?: 'auto' | 'follow_up' | 'queue' | 'internal';
     images?: string[];
     /** Keep it after an interrupt until `resumePending`. Without it, an interrupt discards what waits. */
     pausable?: boolean;
@@ -96,7 +97,7 @@ export class SessionRuntime {
         ? await execute(input, signal)
         : await this.deps.execute(input, images) as T;
       result = { kind: 'completed', value };
-    }, { internal: options.mode === 'internal', pausable: options.pausable });
+    }, { internal: options.mode === 'internal', pausable: options.pausable || options.mode === 'queue', joinPaused: options.mode === 'queue' });
     return result;
   }
 
