@@ -527,6 +527,21 @@ describe('ConversationCompactor', () => {
     expect(result.checkpoint.source.digest).toBe(checkpointSourceDigest(messages));
   });
 
+  it('sends each new direction only in its own reducer chunk while archiving all of them', async () => {
+    const messages = Array.from({ length: 12 }, (_, index): Message => ({
+      id: 'user-' + index, role: 'user', content: 'Requirement ' + index + ' ' + 'details '.repeat(550),
+    }));
+    const manager = new ConversationManager({ initialMessages: messages });
+    const client = structuredClient();
+    const compactor = new ConversationCompactor(client, manager, new TokenManager(8192), new ActivityStream());
+    const result = await compactor.compactAndApply(context(), { forceNoRetainedTail: true });
+    expect(result.checkpoint.portability).toBe('model-validated');
+    const requests = client.send.mock.calls.map(([request]: [Message[]]) => JSON.parse(request[1]!.content));
+    expect(requests.length).toBeGreaterThan(1);
+    for (const request of requests) expect(request.previousState.userDirections).toEqual([]);
+    expect(result.checkpoint.semanticState.userDirections.map(fact => fact.text)).toEqual(messages.map(m => m.content));
+  });
+
   it('retains the observed objective when a structured reducer returns null', async () => {
     const manager = new ConversationManager({ initialMessages: history() });
     const client = structuredClient();

@@ -870,6 +870,12 @@ export class ConversationCompactor {
     }
     if (chunk.length) chunks.push(chunk);
 
+    // The deterministic floor already includes every direction from the
+    // entire delta, even messages in chunks the reducer hasn't seen yet.
+    // Replay only earlier generations here. The full archive stays in state.
+    const deltaIds = new Set(delta.map(message => message.id));
+    const priorDirections = previous?.userDirections.filter(direction =>
+      !direction.sourceMessageIds.some(id => deltaIds.has(id))) ?? [];
     let state = previous;
     for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
       const currentChunk = chunks[chunkIndex]!;
@@ -906,7 +912,7 @@ export class ConversationCompactor {
               // These fields are restored verbatim by the harness, never
               // authored by the reducer. Avoid duplicating their full text in
               // both the transcript and auxiliary previous-state input.
-              { ...state, objective: null, currentRequest: null },
+              { ...state, objective: null, currentRequest: null, userDirections: priorDirections },
               maxTokens, text => this.tokenManager.estimateTokens(text),
             ) : null,
             transcriptJsonLines: transcript,
