@@ -576,7 +576,6 @@ export class OllamaClient extends ModelClient {
     let contentWasStreamed = false;
     let hadThinking = false; // Track if we've seen thinking chunks
     let thinkingComplete = false; // Track if thinking block completed
-    let streamTimedOut = false; // Track if stream timeout occurred
     let finishReason: string | undefined;
     const progressDeadline = new StreamProgressDeadline();
 
@@ -693,52 +692,34 @@ export class OllamaClient extends ModelClient {
         return interruptedResponse();
       }
       if (isStreamTimeoutError(error)) {
-        // PHASE 3: Stream timeout retry - mark for retry instead of returning error
-        logger.warn('[OLLAMA_CLIENT] Stream read timeout on request', requestId);
-        logger.debug('[OLLAMA_CLIENT] Partial content before timeout:', aggregatedContent.length, 'chars');
-        streamTimedOut = true;
-        // Don't return here - let it fall through to retry logic below
-      } else {
-        // GAP 2: HTTP errors during streaming - check if we have partial response
-        // If we received any content or tool calls before the error, return partial response
-        const hasPartialResponse = aggregatedContent.trim().length > 0 || (aggregatedMessage.tool_calls && aggregatedMessage.tool_calls.length > 0);
-
-        if (hasPartialResponse) {
-          logger.debug('[OLLAMA_CLIENT] HTTP error during streaming with partial response - returning partial data');
-          logger.debug('[OLLAMA_CLIENT] Partial content length:', aggregatedContent.length, 'Tool calls:', aggregatedMessage.tool_calls?.length || 0);
-
-          return {
-            role: 'assistant',
-            content: aggregatedContent,
-            tool_calls: aggregatedMessage.tool_calls,
-            thinking: aggregatedThinking || undefined,
-            error: true,
-            partial: true,
-            error_message: brokenReply(error),
-            _content_was_streamed: contentWasStreamed,
-          } as LLMResponse;
-        }
-
-        // No partial response - re-throw for full retry
+        // End the entire attempt, including any observer reading a cloned body.
+        // The caller signal stays live so the retry policy can start a fresh fetch.
+        abortController.abort();
         throw error;
       }
+      if (!aggregatedContent.trim() && !aggregatedMessage.tool_calls?.length) throw error;
+      return {
+        role: 'assistant',
+        content: aggregatedContent,
+        tool_calls: aggregatedMessage.tool_calls,
+        thinking: aggregatedThinking || undefined,
+        error: true,
+        partial: true,
+        error_message: brokenReply(error),
+        _content_was_streamed: contentWasStreamed,
+      };
     } finally {
-      // A caller abort has already cancelled the fetch body. Calling cancel()
-      // again commonly throws AbortError and creates misleading failure logs.
+      // A tee's cancel promise can wait indefinitely for its other branch.
+      // Initiate cancellation before releasing the lock, without blocking retry.
       if (!callerSignal.aborted) {
+        const failed = (cause: unknown) => logger.debug('[OLLAMA_CLIENT] Stream reader cleanup failed:', cause);
         try {
-          await reader.cancel?.();
-        } catch (cleanupError) {
-          logger.debug('[OLLAMA_CLIENT] Stream reader cleanup failed:', cleanupError);
+          void reader.cancel?.()?.catch(failed);
+        } catch (cause) {
+          failed(cause);
         }
       }
       reader.releaseLock?.();
-    }
-
-    // PHASE 3: If stream timed out, throw error to trigger retry
-    if (streamTimedOut) {
-      // Throw a retryable error that will be caught by send() retry loop
-      throw new Error('Stream read timeout - retrying request');
     }
 
     // Set streaming flags

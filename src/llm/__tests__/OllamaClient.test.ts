@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { API_TIMEOUTS } from '../../config/constants.js';
 import { OllamaClient } from '../OllamaClient.js';
 import type { Message } from '@shared/index.js';
 import { ActivityEventType } from '@shared/index.js';
@@ -527,6 +528,26 @@ describe('OllamaClient', () => {
         JSON.stringify({ message: { tool_calls }, done: i === 1 }));
       const result = await send(bytes(records.join('\n')));
       expect(result.tool_calls?.map(call => call.function.arguments)).toEqual([{ path: 'a' }, { path: 'b' }, { path: 'c' }]);
+    });
+
+    it('aborts a stalled fetch and retries even when another reader holds the body open', async () => {
+      vi.useFakeTimers();
+      const owner = new AbortController();
+      const stalled = new Response(new ReadableStream<Uint8Array>());
+      const observer = stalled.clone();
+      mockFetch.mockResolvedValueOnce(stalled).mockResolvedValueOnce(new Response(last));
+      try {
+        const result = client.send([{ role: 'user', content: 'test' }], { stream: true, signal: owner.signal });
+        await vi.advanceTimersByTimeAsync(API_TIMEOUTS.LLM_STREAM_PROGRESS + 2000);
+        expect(mockFetch.mock.calls[0]![1].signal.aborted).toBe(true);
+        expect(owner.signal.aborted).toBe(false);
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        await expect(result).resolves.toMatchObject({ content: '👩‍💻' });
+      } finally {
+        owner.abort();
+        await observer.body?.cancel();
+        vi.useRealTimers();
+      }
     });
 
     it('isolates bad UTF-8 at record boundaries even when the transport coalesces packets', async () => {
