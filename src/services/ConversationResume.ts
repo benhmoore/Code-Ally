@@ -3,7 +3,7 @@ import type { Message } from '../types/index.js';
 import type { ServiceRegistry } from './ServiceRegistry.js';
 import type { SessionReplayData, SessionResume } from './SessionRestoreCoordinator.js';
 import type { SessionResumeState } from './SessionRuntime.js';
-import { recoverConversation } from '../utils/conversationRecovery.js';
+import { indexToolBatches, recoverConversation } from '../utils/conversationRecovery.js';
 import { isPersistentMessage } from '../utils/messagePersistence.js';
 
 /**
@@ -15,20 +15,23 @@ export function supplementTranscriptToolResults(
   transcriptMessages: Message[],
   recoveredMessages: Message[]
 ): Message[] {
-  const transcriptResultIds = new Set(
-    transcriptMessages
-      .filter(message => message.role === 'tool' && message.tool_call_id)
-      .map(message => message.tool_call_id as string)
-  );
-  const missingResults = recoveredMessages.filter(message => (
-    message.role === 'tool'
-    && !!message.tool_call_id
-    && !transcriptResultIds.has(message.tool_call_id)
-  ));
+  const { pending } = indexToolBatches(transcriptMessages);
+  if (!pending.size) return transcriptMessages;
 
-  return missingResults.length > 0
-    ? [...transcriptMessages, ...missingResults]
-    : transcriptMessages;
+  // The active window and the visible transcript can start at different turns.
+  // Match by the owning assistant message where possible. For legacy messages
+  // without IDs, the last occurrence is the one that can still be pending.
+  const missing = new Map<string, Message>();
+  for (const [index, results] of indexToolBatches(recoveredMessages).batches) {
+    for (const [id, result] of results) {
+      const owner = pending.get(id);
+      if (owner === undefined) continue;
+      const savedId = transcriptMessages[owner]?.id;
+      const activeId = recoveredMessages[index]?.id;
+      if (!savedId || !activeId || savedId === activeId) missing.set(id, result);
+    }
+  }
+  return missing.size ? [...transcriptMessages, ...missing.values()] : transcriptMessages;
 }
 
 /** Restore the same portable history and interrupted-tool outcomes in every frontend. */

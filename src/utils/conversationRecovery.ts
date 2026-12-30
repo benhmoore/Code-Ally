@@ -18,24 +18,7 @@ import { logger } from '../services/Logger.js';
 import { createToolResultMessage } from '../llm/FunctionCalling.js';
 import { INTERRUPTED_TOOL_RESULT } from '../config/constants.js';
 
-/**
- * Restore the tool_call/tool_result pairing invariant.
- *
- * Every id in an assistant `tool_calls` must have exactly one `role:'tool'`
- * message, and every tool message must belong to a preceding assistant call.
- * Providers reject message arrays that violate this, and several ordinary code
- * paths can break it — most commonly ephemeral read results, which are pruned at
- * end of turn while the assistant message that requested them survives.
- *
- * Unanswered calls are repaired by SYNTHESIS rather than by deleting the
- * assistant message: dropping it would rewrite earlier history and invalidate
- * the stable prompt prefix the agent deliberately engineers for KV-cache reuse.
- * A tool message with no parent is the one case where deletion is the only
- * option, since there is nothing to synthesize from.
- *
- * Pure and idempotent — running it twice changes nothing.
- */
-export function reconcileToolCallPairs(messages: Message[]): Message[] {
+export function indexToolBatches(messages: readonly Message[]) {
   // Scope each result to a preceding call occurrence. A global set of ids
   // lets an old result answer a later interrupted turn that reused the id.
   const pending = new Map<string, number>();
@@ -57,6 +40,28 @@ export function reconcileToolCallPairs(messages: Message[]): Message[] {
     pending.delete(id);
   }
 
+  return { pending, batches, dropped };
+}
+
+/**
+ * Restore the tool_call/tool_result pairing invariant.
+ *
+ * Every id in an assistant `tool_calls` must have exactly one `role:'tool'`
+ * message, and every tool message must belong to a preceding assistant call.
+ * Providers reject message arrays that violate this, and several ordinary code
+ * paths can break it — most commonly ephemeral read results, which are pruned at
+ * end of turn while the assistant message that requested them survives.
+ *
+ * Unanswered calls are repaired by SYNTHESIS rather than by deleting the
+ * assistant message: dropping it would rewrite earlier history and invalidate
+ * the stable prompt prefix the agent deliberately engineers for KV-cache reuse.
+ * A tool message with no parent is the one case where deletion is the only
+ * option, since there is nothing to synthesize from.
+ *
+ * Pure and idempotent — running it twice changes nothing.
+ */
+export function reconcileToolCallPairs(messages: Message[]): Message[] {
+  const { batches, dropped } = indexToolBatches(messages);
   const reconciled: Message[] = [];
   let synthesized = 0;
   for (const [index, msg] of messages.entries()) {

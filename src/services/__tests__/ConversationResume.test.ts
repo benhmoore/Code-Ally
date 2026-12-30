@@ -31,6 +31,21 @@ describe('portable session recovery', () => {
     expect(repeated.transcript).toEqual(state.transcript);
   });
 
+  it.each([true, false])('matches replayed results to the latest owner even when a tool ID recurs (compacted=%s)', compacted => {
+    const prior = { ...call, id: 'old' };
+    const result: Message = { role: 'tool', content: 'Earlier answer', tool_call_id: 'unfinished' };
+    const transcript = [prior, result, call];
+    const { state } = prepareConversationResume({ messages: compacted ? [call] : transcript, transcript });
+    expect(state.transcript).toEqual([...transcript, state.messages.at(-1)]);
+    expect(state.transcript.at(-1)).toMatchObject({ is_error: true });
+    expect(prepareConversationResume(state).state.transcript).toEqual(state.transcript);
+  });
+
+  it('does not copy results for unrelated calls outside the visible transcript', () => {
+    const transcript: Message[] = [{ id: 'u', role: 'user', content: 'Latest question' }];
+    expect(prepareConversationResume({ messages: [call], transcript }).state.transcript).toEqual(transcript);
+  });
+
   it('retains opaque replay when the corresponding wire history needs no repair', () => {
     const { state } = prepareConversationResume({ messages: [{ role: 'user', content: 'Continue' }], checkpoint });
     expect(state.providerState).toEqual(checkpoint.providerState);
