@@ -37,9 +37,9 @@ describe('hitTest', () => {
   const first = node({ left: 2, top: 1, width: 30, height: 1 }, panel);
   const second = node({ left: 2, top: 2, width: 30, height: 1 }, panel);
   const targets = [
-    { node: panel, value: 'panel' },
-    { node: first, value: 'first' },
-    { node: second, value: 'second' },
+    { box: absoluteLayout(panel)!, value: 'panel' },
+    { box: absoluteLayout(first)!, value: 'first' },
+    { box: absoluteLayout(second)!, value: 'second' },
   ];
 
   it('picks the innermost target under the point', () => {

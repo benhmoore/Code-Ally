@@ -62,7 +62,7 @@ export function liveRegionTop(cursorRow: number, regionHeight: number, terminalR
 }
 
 export interface PointerTarget<T> {
-  node: LayoutNode;
+  box: LayoutBox;
   value: T;
 }
 
@@ -73,8 +73,7 @@ export interface PointerTarget<T> {
 export function hitTest<T>(targets: Iterable<PointerTarget<T>>, row: number, column: number): T | undefined {
   let best: { value: T; area: number } | undefined;
   for (const target of targets) {
-    const box = absoluteLayout(target.node);
-    if (!box) continue;
+    const { box } = target;
     const inside = row >= box.top && row < box.top + box.height && column >= box.left && column < box.left + box.width;
     if (!inside) continue;
     const area = box.width * box.height;

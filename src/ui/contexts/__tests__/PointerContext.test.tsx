@@ -45,16 +45,15 @@ function mountRegion(tracking = true) {
   const second = vi.fn();
 
   // Handlers and settings are new on every render, as they are in the app.
-  const view = () => (
-    <PointerProvider input={input} tracking={tracking} write={sequence => write(sequence)} terminalRows={() => 30}>
+  const view = (enabled = tracking, reversed = false) => (
+    <PointerProvider input={input} tracking={enabled} write={sequence => write(sequence)} terminalRows={() => 30}>
       <Box flexDirection="column">
         <Text>Choose</Text>
-        <Clickable onPress={() => first()}>
-          <Text>first option</Text>
-        </Clickable>
-        <Clickable onPress={() => second()}>
-          <Text>second option</Text>
-        </Clickable>
+        {(reversed ? [second, first] : [first, second]).map(handler => (
+          <Clickable key={handler === first ? 'first' : 'second'} onPress={() => handler()}>
+            <Text>{handler === first ? 'first' : 'second'} option</Text>
+          </Clickable>
+        ))}
       </Box>
     </PointerProvider>
   );
@@ -72,7 +71,7 @@ function mountRegion(tracking = true) {
     source.emit('data', '\x1b[13;1R');
   };
 
-  return { written, first, second, click, source, redraw: () => instance.rerender(view()) };
+  return { written, first, second, click, source, redraw: (enabled = tracking, reversed = false) => instance.rerender(view(enabled, reversed)) };
 }
 
 describe('PointerProvider', () => {
@@ -145,6 +144,26 @@ describe('PointerProvider', () => {
     await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(1));
     // Tracking stayed on throughout.
     expect(written).not.toContain(MOUSE_TRACKING_DISABLE);
+  });
+
+  it.each(['tracking stops', 'rows reorder', 'rows reorder before release'] as const)('discards a click when %s', async change => {
+    const { first, second, written, source, redraw } = mountRegion();
+    await vi.waitFor(() => expect(written).toContain(MOUSE_TRACKING_ENABLE));
+    source.emit('data', '\x1b[<0;3;11M');
+    if (change === 'rows reorder before release') {
+      redraw(true, true);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    source.emit('data', '\x1b[<0;3;11m');
+    await vi.waitFor(() => expect(written).toContain('\x1b[6n'));
+    if (change !== 'rows reorder before release') {
+      redraw(change !== 'tracking stops', change === 'rows reorder');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    source.emit('data', '\x1b[13;1R');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
   });
 
   it('ignores clicks outside every target and buttons other than the left one', async () => {
