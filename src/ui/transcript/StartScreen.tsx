@@ -6,6 +6,7 @@ import type { Config } from '@shared/index.js';
 import { settings } from '@config/modelConnections.js';
 import { getGitBranch } from '@utils/gitUtils.js';
 import { visibleLength, truncateMiddle } from '@utils/terminalText.js';
+import { ProgressIndicator, useMotionEnabled } from '../components/ProgressIndicator.js';
 import { VERSION } from '@utils/version.js';
 import { useTerminalRows } from '../hooks/useTerminalRows.js';
 import type { ConnectionState } from '../hooks/useProviderDiagnostics.js';
@@ -34,7 +35,18 @@ export interface StartScreenProps {
   notices?: readonly string[];
 }
 
-import { ProgressIndicator } from '../components/ProgressIndicator.js';
+function WelcomeDuck() {
+  const [blink, setBlink] = useState(false);
+  const motion = useMotionEnabled();
+  React.useEffect(() => {
+    if (!motion) return undefined;
+    const close = setTimeout(() => setBlink(true), 1200);
+    const open = setTimeout(() => setBlink(false), 1400);
+    return () => { clearTimeout(close); clearTimeout(open); };
+  }, [motion]);
+  return <Text>{blink ? '( -)>' : '( o)>'}</Text>;
+}
+
 export function StartScreen({ width, config, connectionState, mcpServers, notices = [] }: StartScreenProps) {
   const theme = useTheme();
   const roomy = useTerminalRows() >= ROOMY_ROWS;
@@ -49,7 +61,7 @@ export function StartScreen({ width, config, connectionState, mcpServers, notice
   const explained = commands.reduce((sum, [command, what]) => sum + visibleLength(`${command} ${what}`), 4 * (commands.length - 1)) <= width - 1;
   return (
     <Box flexDirection="column" paddingLeft={1} width={width} marginTop={roomy ? 1 : 0}>
-      <Text wrap="truncate-end"><Text {...theme.accent} bold>( o)&gt;  Ally</Text><Text {...theme.muted}> {VERSION}</Text></Text>
+      <Text wrap="truncate-end"><Text {...theme.accent} bold><WelcomeDuck/>  Ally</Text><Text {...theme.muted}> {VERSION}</Text></Text>
       <Box marginTop={roomy ? 1 : 0}>
         <Text wrap="truncate-end">
           <Text bold>{basename(cwd) || cwd}</Text>{branch && <Text {...theme.muted}>{SEPARATOR}{branch}</Text>}
