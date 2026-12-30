@@ -231,18 +231,17 @@ describe('GrepTool', () => {
       expect(result.total_matches).toBeGreaterThan(0);
     });
 
-    it('should respect file_pattern filter', async () => {
+    it('filters all reported matches by the declared glob', async () => {
       const result = await grepTool.execute({
         pattern: 'test',
         path: tempDir,
-        file_pattern: '*.ts',
+        glob: '*.ts',
+        output_mode: 'content',
       });
 
       expect(result.success).toBe(true);
-      if (result.matches && result.matches.length > 0) {
-        const match = result.matches[0];
-        expect(match.file).toMatch(/\.ts$/);
-      }
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches[0].file).toMatch(/test1\.ts$/);
     });
 
     it('should respect max_results parameter', async () => {

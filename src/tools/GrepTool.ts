@@ -6,6 +6,7 @@
  */
 
 import { consumeAutoGrepRead } from '../security/GrepReadBoundary.js';
+import { validateSearchArguments } from './searchArguments.js';
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { ToolExecutionContext, ToolResult, FunctionDefinition } from '../types/index.js';
@@ -50,7 +51,9 @@ Content lines are prefixed "12:" for a match and "13-" for context.`;
    */
   validateArgs(
     args: Record<string, unknown>
-  ): { valid: boolean; error?: string; error_type?: string; suggestion?: string } | null {
+  ) {
+    const invalid = validateSearchArguments(this.getFunctionDefinition(), args, ['-i', '-A', '-B', '-C']);
+    if (invalid) return invalid;
     // Note: Regex pattern validation is deferred to ripgrep execution
     // since JS RegExp and Rust regex have different syntax rules.
     // Invalid patterns will be caught and reported by ripgrep.
@@ -157,6 +160,8 @@ Content lines are prefixed "12:" for a match and "13-" for context.`;
   ): Promise<ToolResult> {
     // Capture parameters
     this.captureParams(args);
+    const invalid = this.validateArgs(args);
+    if (invalid) return this.formatErrorResponse(invalid.error, 'validation_error', invalid.suggestion);
 
     // Extract and validate parameters
     const pattern = args.pattern as string;

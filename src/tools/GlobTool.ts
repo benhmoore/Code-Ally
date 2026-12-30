@@ -5,6 +5,7 @@
  * sorted by modification time.
  */
 
+import { validateSearchArguments } from './searchArguments.js';
 import { BaseTool } from './BaseTool.js';
 import { ToolCapability } from './ToolCapability.js';
 import { ToolResult, FunctionDefinition, ToolExecutionContext } from '../types/index.js';
@@ -33,6 +34,10 @@ export class GlobTool extends BaseTool {
 
   constructor(activityStream: ActivityStream) {
     super(activityStream);
+  }
+
+  validateArgs(args: Record<string, unknown>) {
+    return validateSearchArguments(this.getFunctionDefinition(), args);
   }
 
   /**
@@ -82,6 +87,8 @@ export class GlobTool extends BaseTool {
   ): Promise<ToolResult> {
     // Capture parameters
     this.captureParams(args);
+    const invalid = this.validateArgs(args);
+    if (invalid) return this.formatErrorResponse(invalid.error, 'validation_error', invalid.suggestion);
 
     // Extract and validate parameters
     const patterns: string[] = Array.isArray(args.patterns) ? args.patterns : [];
