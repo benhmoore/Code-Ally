@@ -488,6 +488,55 @@ describe('OllamaClient', () => {
     });
   });
 
+  describe('Ollama record framing', () => {
+    const send = (...pieces: Uint8Array[]) => {
+      mockFetch.mockResolvedValueOnce(new Response(new ReadableStream({
+        start(controller) {
+          for (const piece of pieces) controller.enqueue(piece);
+          controller.close();
+        },
+      })));
+      return client.send([{ role: 'user', content: 'test' }], { stream: true, signal: new AbortController().signal });
+    };
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const first = JSON.stringify({ message: { content: '界' }, done: false }) + '\r\n';
+    const last = JSON.stringify({ message: { content: '👩‍💻' }, done: true, done_reason: 'stop' });
+
+    it('produces the same result at every byte split including inside Unicode', async () => {
+      const data = bytes(first + last);
+      for (let split = 1; split < data.length; split++) {
+        expect(await send(data.slice(0, split), data.slice(split))).toMatchObject({
+          content: '界👩‍💻', finishReason: 'stop',
+        });
+      }
+    });
+
+    it.each(['', '{', 'garbage\n' + last, '{"error":"backend failed"}\n', '{"error":"backend failed"}'])(
+      'reports incomplete or broken streams as partial through EOF (%j)', async suffix => {
+        expect(await send(bytes(first + suffix))).toMatchObject({ error: true, partial: true, content: '界' });
+      }
+    );
+
+    it('retains distinct ids sharing an index and passes flat calls to shared repair', async () => {
+      const calls = [
+        { id: 'a', function: { index: 0, name: 'read', arguments: { path: 'a' } } },
+        { id: 'b', function: { index: 0, name: 'read', arguments: { path: 'b' } } },
+        { id: 'c', name: 'read', arguments: { path: 'c' } },
+      ];
+      const records = [calls.slice(0, 1), calls].map((tool_calls, i) =>
+        JSON.stringify({ message: { tool_calls }, done: i === 1 }));
+      const result = await send(bytes(records.join('\n')));
+      expect(result.tool_calls?.map(call => call.function.arguments)).toEqual([{ path: 'a' }, { path: 'b' }, { path: 'c' }]);
+    });
+
+    it('stops consuming at the done record regardless of packet boundaries', async () => {
+      const extra = bytes(first);
+      for (const parts of [[bytes(last + '\n' + first.trim())], [bytes(last + '\n'), extra]]) {
+        expect((await send(...parts)).content).toBe('👩‍💻');
+      }
+    });
+  });
+
   describe('Tool call validation', () => {
     it('accumulates distinct tool calls emitted in separate stream chunks', async () => {
       const chunks = [

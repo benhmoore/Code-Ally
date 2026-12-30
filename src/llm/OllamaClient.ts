@@ -88,11 +88,11 @@ function mergeStreamedToolCalls(current: ToolCall[] | undefined, incoming: ToolC
   const merged = current ? [...current] : [];
   for (const call of incoming) {
     const callWithIndex = call as ToolCall & { index?: number; function: ToolCall['function'] & { index?: number } };
-    const index = callWithIndex.function.index ?? callWithIndex.index;
+    const index = callWithIndex?.function?.index ?? callWithIndex?.index;
     const match = merged.findIndex(existing => {
-      if (call.id && existing.id === call.id) return true;
+      if (call?.id && existing?.id) return existing.id === call.id;
       const existingWithIndex = existing as ToolCall & { index?: number; function: ToolCall['function'] & { index?: number } };
-      const existingIndex = existingWithIndex.function.index ?? existingWithIndex.index;
+      const existingIndex = existingWithIndex?.function?.index ?? existingWithIndex?.index;
       return index !== undefined && existingIndex === index;
     });
     if (match >= 0) merged[match] = call;
@@ -559,7 +559,7 @@ export class OllamaClient extends ModelClient {
     }
 
     const reader = response.body.getReader();
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
 
     let aggregatedContent = '';
     let aggregatedThinking = '';
@@ -585,7 +585,7 @@ export class OllamaClient extends ModelClient {
     let lineBuffer = '';
 
     try {
-      while (true) {
+      records: while (true) {
         // Check for interruption via abort signal. Distinguish WHY we aborted:
         // an owner-initiated abort (the agent interrupting) is a real interruption;
         // any other internal abort is treated as a retryable stream timeout rather
@@ -600,122 +600,27 @@ export class OllamaClient extends ModelClient {
         // Timeout protection for stream reads: Ollama can start streaming and
         // then hang without closing the stream.
         const { done, value } = await readWithTimeout(reader, progressDeadline.nextReadTimeout());
-        if (done) break;
-
-        // Decode the chunk and prepend any buffered incomplete line from previous iteration
-        const chunk = decoder.decode(value, { stream: true });
-        lineBuffer += chunk;
-
-        // Split by newline - Ollama sends one JSON object per line (NDJSON format)
+        // EOF terminates the last record even without a newline. All records
+        // follow the same path for events, errors, tool calls and usage.
+        lineBuffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
         const lines = lineBuffer.split('\n');
-
-        // The last element may be incomplete (no trailing newline yet)
-        // Keep it in the buffer for the next iteration
-        lineBuffer = lines.pop() || '';
+        if (!done) lineBuffer = lines.pop()!;
 
         for (const line of lines) {
-          // Skip empty lines
           if (!line.trim()) continue;
-
-          try {
-            const chunkData: any = JSON.parse(line);
-            const message = chunkData.message || {};
-
-            // Accumulate content
-            const contentChunk = message.content || '';
-            if (contentChunk) {
-              progressDeadline.progress();
-              aggregatedContent += contentChunk;
-              aggregatedMessage.content = aggregatedContent;
-              contentWasStreamed = true;
-
-              // Emit assistant content chunk event for UI streaming
-              if (eventStream) {
-                eventStream.emit({
-                  id: `assistant-${requestId}-${Date.now()}`,
-                  type: ActivityEventType.ASSISTANT_CHUNK,
-                  timestamp: Date.now(),
-                  data: { chunk: contentChunk },
-                });
-              }
-            }
-
-            // Accumulate thinking
-            const thinkingChunk = message.thinking || '';
-            if (thinkingChunk) {
-              progressDeadline.progress();
-              hadThinking = true;
-              aggregatedThinking += thinkingChunk;
-              aggregatedMessage.thinking = aggregatedThinking;
-
-              // Emit thinking chunk event for UI streaming
-              if (eventStream) {
-                eventStream.emit({
-                  id: `thinking-${requestId}-${Date.now()}`,
-                  type: ActivityEventType.THOUGHT_CHUNK,
-                  timestamp: Date.now(),
-                  data: { chunk: thinkingChunk },
-                });
-              }
-            } else if (hadThinking && !thinkingComplete) {
-              // First chunk without thinking after having thinking = thinking block complete
-              thinkingComplete = true;
-
-              // Log complete thinking for debugging
-              logger.debug('[THINKING-COMPLETE]', `(${aggregatedThinking.length} chars)\n${aggregatedThinking}`);
-
-              // Only emit if thinking display is not suppressed
-              if (eventStream && aggregatedThinking && !suppressThinking) {
-                eventStream.emit({
-                  id: `thinking-complete-${requestId}`,
-                  type: ActivityEventType.THOUGHT_COMPLETE,
-                  timestamp: Date.now(),
-                  parentId: parentId, // Associate thinking with agent/tool call
-                  data: { thinking: aggregatedThinking },
-                });
-              }
-            }
-
-            // Preserve distinct native calls emitted in separate stream chunks.
-            if (message.tool_calls) {
-              progressDeadline.progress();
-              aggregatedMessage.tool_calls = mergeStreamedToolCalls(
-                aggregatedMessage.tool_calls,
-                message.tool_calls
-              );
-            }
-
-            // Check for completion
-            if (chunkData.done) {
-              progressDeadline.progress();
-              if (typeof chunkData.done_reason === 'string') finishReason = chunkData.done_reason;
-              const usage = extractOllamaUsage(chunkData);
-              if (usage) aggregatedMessage.usage = usage;
-              break;
-            }
-          } catch (parseError) {
-            // Log parse error with context for debugging
-            // This should now be rare since we properly buffer incomplete lines
-            logger.warn('Failed to parse stream chunk:', parseError);
-            logger.debug('[OLLAMA_CLIENT] Malformed line content:', line.substring(0, 200));
-          }
-        }
-      }
-
-      // Process any remaining content in the lineBuffer after stream ends
-      // This handles the case where the final JSON object didn't end with a newline
-      if (lineBuffer.trim()) {
-        try {
-          const chunkData: any = JSON.parse(lineBuffer);
+          const chunkData = JSON.parse(line);
+          if (chunkData.error) throw new Error(String(chunkData.error));
           const message = chunkData.message || {};
 
-          // Process final content chunk
+          // Accumulate content
           const contentChunk = message.content || '';
           if (contentChunk) {
+            progressDeadline.progress();
             aggregatedContent += contentChunk;
             aggregatedMessage.content = aggregatedContent;
             contentWasStreamed = true;
 
+            // Emit assistant content chunk event for UI streaming
             if (eventStream) {
               eventStream.emit({
                 id: `assistant-${requestId}-${Date.now()}`,
@@ -726,31 +631,61 @@ export class OllamaClient extends ModelClient {
             }
           }
 
-          // Process final thinking chunk
+          // Accumulate thinking
           const thinkingChunk = message.thinking || '';
           if (thinkingChunk) {
+            progressDeadline.progress();
             hadThinking = true;
             aggregatedThinking += thinkingChunk;
             aggregatedMessage.thinking = aggregatedThinking;
+
+            // Emit thinking chunk event for UI streaming
+            if (eventStream) {
+              eventStream.emit({
+                id: `thinking-${requestId}-${Date.now()}`,
+                type: ActivityEventType.THOUGHT_CHUNK,
+                timestamp: Date.now(),
+                data: { chunk: thinkingChunk },
+              });
+            }
+          } else if (hadThinking && !thinkingComplete) {
+            // First chunk without thinking after having thinking = thinking block complete
+            thinkingComplete = true;
+
+            // Log complete thinking for debugging
+            logger.debug('[THINKING-COMPLETE]', `(${aggregatedThinking.length} chars)\n${aggregatedThinking}`);
+
+            // Only emit if thinking display is not suppressed
+            if (eventStream && aggregatedThinking && !suppressThinking) {
+              eventStream.emit({
+                id: `thinking-complete-${requestId}`,
+                type: ActivityEventType.THOUGHT_COMPLETE,
+                timestamp: Date.now(),
+                parentId: parentId, // Associate thinking with agent/tool call
+                data: { thinking: aggregatedThinking },
+              });
+            }
           }
 
-          // Process final tool calls
+          // Preserve distinct native calls emitted in separate stream chunks.
           if (message.tool_calls) {
+            progressDeadline.progress();
             aggregatedMessage.tool_calls = mergeStreamedToolCalls(
               aggregatedMessage.tool_calls,
               message.tool_calls
             );
           }
 
-          // Capture server-reported token usage from the final chunk
-          const usage = extractOllamaUsage(chunkData);
-          if (usage) aggregatedMessage.usage = usage;
-          if (typeof chunkData.done_reason === 'string') finishReason = chunkData.done_reason;
-        } catch (parseError) {
-          // Final buffer wasn't valid JSON - log for debugging
-          logger.warn('[OLLAMA_CLIENT] Failed to parse final buffer content:', parseError);
-          logger.debug('[OLLAMA_CLIENT] Final buffer content:', lineBuffer.substring(0, 200));
+          // Check for completion
+          if (chunkData.done === true) {
+            progressDeadline.progress();
+            if (typeof chunkData.done_reason === 'string') finishReason = chunkData.done_reason;
+            const usage = extractOllamaUsage(chunkData);
+            if (usage) aggregatedMessage.usage = usage;
+            break records;
+          }
         }
+        if (done) throw new Error('Ollama stream ended without a completion record');
       }
     } catch (error: any) {
       // Aborting fetch rejects an already-pending reader.read() with AbortError,
@@ -824,6 +759,7 @@ export class OllamaClient extends ModelClient {
    * Parse non-streaming response from Ollama
    */
   private parseNonStreamingResponse(data: any, requestId: string, parentId?: string, suppressThinking?: boolean, eventStream: ActivityStream | undefined = this.activityStream): LLMResponse {
+    if (data.error) throw new Error(String(data.error));
     const message = data.message || {};
 
     const response: LLMResponse = {
