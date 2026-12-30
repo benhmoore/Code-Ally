@@ -7,6 +7,7 @@ import { Agent } from '../Agent.js';
 import { ToolManager } from '@tools/ToolManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { DEFAULT_CONFIG } from '@config/defaults.js';
+import { validateToolCalls } from '@llm/toolCalls.js';
 import type { ModelClient, LLMResponse, SendOptions } from '@llm/ModelClient.js';
 import { ActivityEventType, type Message, type Config, type ToolExecutionContext } from '@shared/index.js';
 import { AGENT_CONFIG } from '../../config/constants.js';
@@ -253,6 +254,34 @@ describe('Agent - Interruption Handling', () => {
     agent = new Agent(mockModelClient, toolManager, activityStream, {
       config: mockConfig,
       isDelegatedAgent: false,
+    });
+  });
+
+  describe('malformed tool batches', () => {
+    const invalid = (calls: unknown[]) => validateToolCalls({
+      role: 'assistant', content: 'Preparing a call', tool_calls: calls,
+    } as LLMResponse);
+
+    it('requests a correction without persisting an invalid call or inventing a result', async () => {
+      const send = vi.mocked(mockModelClient.send);
+      send.mockResolvedValueOnce(invalid([null]));
+      await expect(agent.sendMessage('Read a file')).resolves.toBe('Mock response');
+      expect(send).toHaveBeenCalledTimes(2);
+      const retry = send.mock.calls[1]![0];
+      expect(retry.some(message => message.content.includes('tool call validation errors'))).toBe(true);
+      for (const history of [retry, agent.getTranscript()]) {
+        expect(history.some(message => message.tool_calls?.length || message.role === 'tool')).toBe(false);
+      }
+    });
+
+    it('stops after one unsuccessful repair without dispatching a valid sibling', async () => {
+      const send = vi.mocked(mockModelClient.send);
+      const mixed = () => invalid([{ name: 'read', arguments: { file_path: 'unused' } }, { function: {} }]);
+      send.mockResolvedValueOnce(mixed()).mockResolvedValueOnce(mixed());
+      await expect(agent.sendMessage('Read a file')).rejects.toThrow(/invalid tool calls/i);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(agent.getTranscript().some(message => message.tool_calls?.length || message.role === 'tool')).toBe(false);
+      await expect(agent.sendMessage('Next turn')).resolves.toBe('Mock response');
     });
   });
 

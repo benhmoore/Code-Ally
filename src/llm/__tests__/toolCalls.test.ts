@@ -49,6 +49,15 @@ describe('repairSingleToolCall', () => {
     expect(result.repaired.arguments).toBeUndefined();
   });
 
+  it.each([false, 0, [], '[]', '42', 'null', 'false'].map(value => [value]))(
+    'rejects non-object arguments %j in nested and flat calls', value => {
+      const fn = { name: 'read', arguments: value };
+      for (const call of [fn, { function: fn }]) {
+        expect(repairSingleToolCall(call, 0).valid).toBe(false);
+      }
+    }
+  );
+
   it('rejects a call with no usable function name', () => {
     expect(repairSingleToolCall({ type: 'function', function: { arguments: {} } }, 0).valid).toBe(false);
     expect(repairSingleToolCall({ type: 'function' }, 1).errors[0]).toContain('Missing or invalid function object');

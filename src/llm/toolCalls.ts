@@ -49,7 +49,7 @@ export function normalizeToolCallsInMessage(message: ToolCallCarrier): Validatio
   }
 
   // Update message with repaired calls
-  if (validCalls.length > 0) {
+  if (errors.length === 0) {
     message.tool_calls = validCalls;
   }
 
@@ -84,7 +84,7 @@ export function repairSingleToolCall(
   if (repaired.name && !repaired.function) {
     repaired.function = {
       name: repaired.name,
-      arguments: repaired.arguments || {},
+      arguments: repaired.arguments,
     };
     delete repaired.name;
     delete repaired.arguments;
@@ -102,6 +102,9 @@ export function repairSingleToolCall(
     return { valid: false, errors };
   }
 
+  repaired.function = { ...repaired.function };
+  if (repaired.function.arguments === undefined) repaired.function.arguments = {};
+
   // Parse JSON string arguments. A blank/whitespace-only string is the wire
   // encoding for "no arguments" (streamed tool calls often accumulate nothing),
   // so it becomes {} rather than a JSON parse error.
@@ -118,9 +121,9 @@ export function repairSingleToolCall(
     }
   }
 
-  // Ensure arguments is an object
-  if (!repaired.function.arguments || typeof repaired.function.arguments !== 'object') {
-    repaired.function.arguments = {};
+  const args = repaired.function.arguments;
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return { valid: false, errors: [`Tool call ${index}: arguments must be an object`] };
   }
 
   return { valid: true, errors: [], repaired };

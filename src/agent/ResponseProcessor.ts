@@ -17,7 +17,6 @@ import { decideContinuation } from './ContinuationPolicy.js';
 import { LLMResponse } from '../llm/ModelClient.js';
 import { isOutputLimited } from '../llm/responseCompletion.js';
 import { ActivityStream } from '../services/ActivityStream.js';
-import { MessageValidator } from './MessageValidator.js';
 import { RequirementValidator } from './RequirementTracker.js';
 import { InterruptionManager } from './InterruptionManager.js';
 import type { CycleInfo } from './LoopDetector.js';
@@ -27,6 +26,7 @@ import { logger } from '../services/Logger.js';
 import { PERMISSION_MESSAGES } from '../config/constants.js';
 import {
   createHttpErrorReminder,
+  createValidationErrorReminder,
   createEmptyResponseReminder,
   createEmptyAfterToolsReminder,
   createOutputLimitReminder,
@@ -127,7 +127,6 @@ const historyOf = ({ thinking, thoughtTiming, repliedAt }: LLMResponse): Pick<Me
  */
 export class ResponseProcessor {
   constructor(
-    private messageValidator: MessageValidator,
     private activityStream: ActivityStream,
     private interruptionManager: InterruptionManager,
     private conversationManager: ConversationManager,
@@ -169,124 +168,33 @@ export class ResponseProcessor {
       return this.recordTextResponse({ role: 'assistant', content: terminalResponse! }, context);
     }
 
-    if (response.error && response.partial && isRetry) {
-      // Keep incomplete work inspectable, but never present a second broken
-      // stream as a successfully completed assistant response or execute its
-      // potentially incomplete tool calls.
+    // Only complete, validated batches belong in executable history. Even a valid
+    // sibling of a rejected call must wait for the model to issue a fresh batch.
+    if (response.error && (response.partial || response.tool_call_validation_failed)) {
       if (response.content || response.thinking) {
         this.conversationManager.addMessage({
           role: 'assistant', content: response.content || '', ...historyOf(response),
           metadata: { agentName: context.agentName, partial: true },
         });
       }
-      throw new ModelStreamRecoveryError(response.error_message || 'the connection was closed');
-    }
-
-    // GAP 2: Partial response due to HTTP error (mid-stream interruption)
-    // Detect partial responses that were interrupted by HTTP 500/503 errors
-    // If we have partial content/tool_calls, continue from where we left off
-    if (response.error && response.partial && !isRetry) {
-      const hasContent = response.content && response.content.trim().length > 0;
-      const hasToolCalls = response.tool_calls && response.tool_calls.length > 0;
-
-      if (hasContent || hasToolCalls) {
-        logger.debug(`[CONTINUATION] Gap 2: Partial response due to HTTP error - prodding model to continue (content=${hasContent}, toolCalls=${hasToolCalls})`);
-        logger.debug('[AGENT_RESPONSE]', context.instanceId, 'Partial response due to HTTP error - attempting continuation');
-        logger.debug(`[AGENT_RESPONSE] Partial response details: content=${hasContent}, toolCalls=${hasToolCalls}`);
-
-        // Add the partial assistant response to conversation history
-        const assistantMessage: Message = {
-          role: 'assistant',
-          content: response.content || '',
-          tool_calls: response.tool_calls?.map(tc => ({
-            id: tc.id,
-            type: 'function' as const,
-            function: {
-              name: tc.function.name,
-              arguments: tc.function.arguments,
-            },
-          })),
-          ...historyOf(response),
-          metadata: {
-            agentName: context.agentName,
-            partial: true,
-          },
-        };
-        this.conversationManager.addMessage(assistantMessage);
-
-        // Add continuation prompt mentioning the error
-        // PERSIST: false - Ephemeral, one-time continuation signal after HTTP error
-        const continuationPrompt = createHttpErrorReminder(response.error_message || 'Unknown error');
-        this.conversationManager.addMessage(continuationPrompt);
-
-        // Check for interruption before requesting continuation
-        const interruptMessage = this.checkForInterruption();
-        if (interruptMessage !== null) {
-          logger.debug('[AGENT_RESPONSE]', context.instanceId, 'Agent interrupted before partial HTTP error continuation - stopping');
-          return interruptMessage;
+      const errors = response.validation_errors ?? ['Invalid tool call'];
+      if (isRetry) {
+        if (response.tool_call_validation_failed) {
+          throw new Error(`The model returned invalid tool calls after a retry. No calls from this batch ran. ${errors.join(' ')}`);
         }
-
-        // Get continuation from LLM
-        logger.debug('[AGENT_RESPONSE]', context.instanceId, 'Requesting continuation after partial HTTP error response...');
-        const continuationResponse = await context.getLLMResponse();
-
-        // Process continuation (mark as retry to prevent infinite loop)
-        return await this.processLLMResponse(continuationResponse, context, true);
+        throw new ModelStreamRecoveryError(response.error_message || 'the connection was closed');
       }
-    }
 
-    // GAP 3: Tool call validation errors
-    // Detect validation errors where tool calls are malformed (missing function name, invalid JSON, etc.)
-    // Add assistant's response with malformed calls to history and request continuation with error details
-    const validationResult = this.messageValidator.validate(response, isRetry);
-
-    if (!validationResult.isValid && !isRetry) {
-      // Log the validation attempt
-      this.messageValidator.logAttempt(validationResult.errors);
-
-      // Add the assistant's response with malformed tool calls to conversation history
-      const assistantMessage: Message = {
-        role: 'assistant',
-        content: response.content || '',
-        tool_calls: response.tool_calls?.map(tc => ({
-          id: tc.id,
-          type: 'function' as const,
-          function: {
-            name: tc.function.name,
-            arguments: tc.function.arguments,
-          },
-        })),
-        ...historyOf(response),
-        metadata: {
-          agentName: context.agentName,
-        },
-      };
-      this.conversationManager.addMessage(assistantMessage);
-
-      // Ensure context room before adding retry message
       await context.ensureContextRoom();
-
-      // Add continuation prompt with validation error details
-      const continuationPrompt = this.messageValidator.createValidationRetryMessage(validationResult.errors);
-      this.conversationManager.addMessage(continuationPrompt);
-
-      // Check for interruption before requesting continuation
-      const interruptMessage = this.checkForInterruption();
-      if (interruptMessage !== null) {
-        logger.debug('[AGENT_RESPONSE]', context.instanceId, 'Agent interrupted before validation error continuation - stopping');
-        return interruptMessage;
-      }
-
-      // Get continuation from LLM
-      logger.debug('[AGENT_RESPONSE]', context.instanceId, 'Requesting continuation after validation errors...');
-      const continuationResponse = await context.getLLMResponse();
-
-      // Process continuation (mark as retry to prevent infinite loop)
-      return await this.processLLMResponse(continuationResponse, context, true);
+      const interrupted = this.checkForInterruption();
+      if (interrupted !== null) return interrupted;
+      this.conversationManager.addMessage(response.tool_call_validation_failed
+        ? createValidationErrorReminder(errors)
+        : createHttpErrorReminder(response.error_message || 'Unknown error'));
+      return this.processLLMResponse(await context.getLLMResponse(), context, true);
     }
 
-    // Check for error (non-partial, non-validation errors)
-    if (response.error && !response.partial && !response.tool_call_validation_failed) {
+    if (response.error) {
       const errorContent = response.content || 'An error occurred';
       logger.debug('[RESPONSE_PROCESSOR]', context.instanceId, 'Returning error response. Content length:', errorContent.length);
       logger.debug('[RESPONSE_PROCESSOR]', context.instanceId, 'Error content preview:', errorContent.substring(0, 200));
@@ -431,16 +339,9 @@ export class ResponseProcessor {
       if (interruptMessage !== null) {
         return interruptMessage;
       }
-      // Reset validation counter on successful response with tool calls
-      this.messageValidator.reset();
-      // Response contains tool calls
-      return await this.processToolResponse(response, toolCalls, context);
-    } else {
-      // Reset validation counter on successful text-only response
-      this.messageValidator.reset();
-      // Text-only response
-      return await this.processTextResponse(response, context, isRetry);
+      return this.processToolResponse(response, toolCalls, context);
     }
+    return this.processTextResponse(response, context, isRetry);
   }
 
   /**

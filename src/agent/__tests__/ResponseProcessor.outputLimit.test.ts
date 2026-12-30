@@ -15,12 +15,6 @@ function makeProcessor() {
     getLastMessage: vi.fn(() => messages[messages.length - 1]),
     getMessageCount: vi.fn(() => messages.length),
   };
-  const messageValidator = {
-    validate: vi.fn(() => ({ isValid: true, errors: [] })),
-    reset: vi.fn(),
-    logAttempt: vi.fn(),
-    createValidationRetryMessage: vi.fn(),
-  };
   const interruptionManager = {
     isInterrupted: vi.fn(() => false),
     getCause: vi.fn(() => null),
@@ -32,7 +26,6 @@ function makeProcessor() {
   const activityStream = { emit: vi.fn() };
 
   const processor = new ResponseProcessor(
-    messageValidator as any,
     activityStream as any,
     interruptionManager as any,
     conversationManager as any,

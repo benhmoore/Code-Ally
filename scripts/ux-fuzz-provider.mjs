@@ -2,7 +2,7 @@
 /** Deterministic loopback-only Ollama fixture. Never contacts a model or executes commands.
  * node scripts/ux-fuzz-provider.mjs --port 11435 --workdir /tmp/ally-ux --trace /tmp/ally-ux/trace.jsonl
  * Prompt markers: UX:markdown|thinking|slow|question|questions|freeform|permission|edit|wide-edit|review|late-permission|requests|plan|background|foreground|timeout|
- * command-error|tool-error|recover|delegate|delegate-permission|delegate-fail|parallel|message|failure|partial-error.
+ * command-error|tool-error|recover|delegate|delegate-permission|delegate-fail|parallel|message|failure|partial-error|invalid-batch.
  * edit changes the file that permission wrote. late-permission waits six seconds before asking; requests asks for two permissions and one answer in the same response.
  * Each marker produces at most one tool per user turn; subsequent tool results get a final answer.
  */
@@ -56,6 +56,9 @@ function response(body) {
       : JSON.stringify(messages[lastUser]?.content || '');
   const marker = /UX:([a-z0-9-]+)/i.exec(prompt)?.[1]?.toLowerCase() || 'markdown';
   const after = messages.slice(lastUser + 1);
+  if (marker === 'invalid-batch') {
+    return { marker, content: '', tool_calls: [call('read', { file_path: 'unused' }), null] };
+  }
   const previousCalls = after.flatMap(message => message.tool_calls || []);
   const used = name => previousCalls.some(c => c.function?.name === name);
   const names = (body.tools || []).map(tool => tool.function?.name);

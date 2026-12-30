@@ -151,6 +151,12 @@ def failures(ally):
     ally.ask("partial-error")
     ally.answered()
     ally.see("broke off twice")
+    ally.ask("invalid-batch")
+    ally.answered()
+    ally.see("invalid tool calls")
+    ally.check(len(ally.requests()) == ally.asked + 2, "malformed batch did not stop after one retry")
+    ally.check(not any(m.get("tool_calls") for m in ally.requests()[-1]["messages"]),
+               "replayed a malformed tool call in the repair request")
     ally.ask("tool-error")
     ally.answered()
     ally.see("File not found")

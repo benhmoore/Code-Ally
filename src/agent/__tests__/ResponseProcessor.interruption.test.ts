@@ -27,7 +27,6 @@ describe('ResponseProcessor interruption handoff', () => {
     const addMessage = vi.fn();
     const emit = vi.fn();
     const processor = new ResponseProcessor(
-      { reset: vi.fn() } as any,
       { emit } as any,
       { isInterrupted: () => false } as any,
       { addMessage, getMessageCount: () => addMessage.mock.calls.length } as any,
@@ -52,7 +51,6 @@ describe('ResponseProcessor interruption handoff', () => {
     const addMessage = vi.fn();
     const getLLMResponse = vi.fn(async () => ({ role: 'assistant' as const, content: 'unexpected retry' }));
     const processor = new ResponseProcessor(
-      { validate: vi.fn(), reset: vi.fn(), logAttempt: vi.fn(), createValidationRetryMessage: vi.fn() } as any,
       { emit: vi.fn() } as any,
       {
         isInterrupted: vi.fn(() => true),
@@ -77,7 +75,6 @@ describe('ResponseProcessor interruption handoff', () => {
     const addMessage = vi.fn();
     const markRequestAsInterrupted = vi.fn();
     const processor = new ResponseProcessor(
-      { validate: vi.fn() } as any,
       { emit: vi.fn() } as any,
       {
         isInterrupted: vi.fn(() => true),

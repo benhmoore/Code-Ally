@@ -60,7 +60,6 @@ import {
 } from './InterruptionManager.js';
 import { ActivityMonitor } from './ActivityMonitor.js';
 import { RequirementValidator } from './RequirementTracker.js';
-import { MessageValidator } from './MessageValidator.js';
 import { ConversationManager } from './ConversationManager.js';
 import { TurnManager } from './TurnManager.js';
 import { CheckpointTracker } from './CheckpointTracker.js';
@@ -266,9 +265,6 @@ export class Agent {
   // Requirement validation - delegated to RequirementValidator
   private requirementValidator: RequirementValidator;
 
-  // Message validation - delegated to MessageValidator
-  private messageValidator: MessageValidator;
-
   // Conversation management - delegated to ConversationManager
   private conversationManager: ConversationManager;
 
@@ -429,14 +425,8 @@ export class Agent {
       logger.debug('[REQUIREMENT_VALIDATOR]', this.instanceId, 'Agent configured with requirements:', config.requirements);
     }
 
-    // Create message validator
-    this.messageValidator = new MessageValidator({
-      instanceId: this.instanceId,
-    });
-
     // Create response processor
     this.responseProcessor = new ResponseProcessor(
-      this.messageValidator,
       this.activityStream,
       this.interruptionManager,
       this.conversationManager,
