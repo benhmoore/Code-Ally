@@ -130,7 +130,7 @@ interface Checkpoint {
 async function main(args = process.argv.slice(2)): Promise<void> {
   if (args.length === 1 && args[0] === '--help') {
     process.stdout.write(
-      'Usage: npm run eval:behavior -- --model NAME [--endpoint URL] [--runs 3] [--cases IDS] [--variants baseline,outcome,exact-edit] [--context-size 32768] [--max-tokens 4096] [--temperature 0] [--reasoning-effort low] [--timeout-ms 240000] [--output PATH] [--resume]\nDefault endpoint: http://localhost:11434; default variant: baseline. Runs are sequential.\n'
+      'Usage: npm run eval:behavior -- --model NAME [--endpoint URL] [--runs 3] [--cases IDS] [--variants LIST] [--context-size 32768] [--max-tokens 4096] [--temperature 0] [--reasoning-effort low] [--timeout-ms 240000] [--output PATH] [--resume]\nCases default to core. Additional groups are memory-tuned and memory-held-out.\nUse one variant (baseline, outcome or exact-edit) or compare baseline with one candidate, e.g. --variants baseline,outcome.\nRuns are sequential and default to baseline at http://localhost:11434.\n'
     );
     return;
   }
