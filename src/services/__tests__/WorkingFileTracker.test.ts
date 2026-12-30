@@ -96,3 +96,27 @@ it('names an undo by the user, once', async () => {
   await fs.writeFile(at('a.txt'), 'changed some other way');
   expect((await tracker.poll())?.content).not.toContain('undid');
 });
+
+it('attributes large files by size and modification time, only while the command version survives', async () => {
+  const file = at('a.txt');
+  const size = 5 * 1024 * 1024 + 1;
+  await fs.truncate(file, size);
+  await tracker.observe([file]);
+  await tracker.duringCommand('inspect', () => fs.stat(file));
+  expect(await tracker.poll()).toBeUndefined();
+
+  await tracker.duringCommand('grow', () => fs.appendFile(file, 'x'));
+  expect((await tracker.poll())?.content).toContain('command `grow`');
+  expect(await tracker.poll()).toBeUndefined();
+
+  await tracker.duringCommand('rewrite', () => fs.utimes(file, 1000, 1000));
+  expect((await tracker.poll())?.content).toContain('command `rewrite`');
+
+  await tracker.duringCommand('superseded', () => fs.utimes(file, 2000, 2000));
+  await fs.utimes(file, 3000, 3000);
+  expect((await tracker.poll())?.content).toContain('may have been the user');
+
+  await fs.truncate(file, size + 2);
+  await tracker.duringCommand('late', () => fs.truncate(file, size + 3));
+  expect((await tracker.poll())?.content).toContain('may have been the user');
+});

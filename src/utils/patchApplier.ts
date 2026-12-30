@@ -109,9 +109,9 @@ function normalizeModelPatchHunkCounts(diffContent: string): { text: string; bar
  * @param operation - Operation that failed
  * @returns PatchResult with error details
  */
-function createPatchError(message: string, operation: string): PatchResult {
+function createPatchError(message: string, operation: string) {
   return {
-    success: false,
+    success: false as const,
     error: message,
     error_details: {
       message,
@@ -173,19 +173,8 @@ export function applyUnifiedDiff(
   }
 }
 
-/**
- * Validate and apply a model-authored, single-file unified diff.
- *
- * Hunk headers may be provided without file headers. Every hunk that targets a
- * non-empty file must carry old-side context or removals. We locate that exact
- * text, including whitespace, before applying. Added text is never reindented
- * or otherwise inferred from the source. Callers can enforce read-before-write against the
- * lines the patch actually targets, even when a hunk's line-number hint drifted.
- */
-function applyModelPatchExact(
-  diffContent: string,
-  currentContent: string
-): AppliedModelPatch {
+/** Check one file diff before its headers can be discarded by a multi-entry edit. */
+export function parseModelPatch(diffContent: string) {
   if (!diffContent || !diffContent.trim()) {
     return createPatchError('Patch cannot be empty', 'applyModelPatch');
   }
@@ -220,6 +209,25 @@ function applyModelPatchExact(
     );
   }
 
+  return { patch, bareHunks };
+}
+
+/**
+ * Validate and apply a model-authored, single-file unified diff.
+ *
+ * Hunk headers may be provided without file headers. Every hunk that targets a
+ * non-empty file must carry old-side context or removals. We locate that exact
+ * text, including whitespace, before applying. Added text is never reindented
+ * or otherwise inferred from the source. Callers can enforce read-before-write against the
+ * lines the patch actually targets, even when a hunk's line-number hint drifted.
+ */
+function applyModelPatchExact(
+  diffContent: string,
+  currentContent: string
+): AppliedModelPatch {
+  const parsed = parseModelPatch(diffContent);
+  if (!('patch' in parsed)) return parsed;
+  const { patch, bareHunks } = parsed;
   const normalizedSource = currentContent.replace(/\r\n/g, '\n');
   const sourceLines = normalizedSource.split('\n');
   const contextualMatches: number[] = [];

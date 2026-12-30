@@ -67,6 +67,48 @@ it('joins entries that name the same file, in any order', async () => {
   expect(await text(a)).toBe('ONE\ntwo\nTHREE\n');
 });
 
+it.each([
+  ['empty', ''],
+  ['blank', '  \n'],
+  ['context only', '@@\n two'],
+  ['missing hunk header', '+stray addition'],
+  ['headers only', '--- a.txt\n+++ a.txt'],
+  ['creation', '--- /dev/null\n+++ a.txt\n@@\n-two\n+TWO'],
+  ['binary header', '--- a\0.txt\n+++ a.txt\n@@\n-two\n+TWO'],
+  ['oversized header', '--- ' + 'x'.repeat(999_970) + '\n+++ a.txt\n@@\n-two\n+TWO'],
+])('rejects a repeated entry with %s before writing any target', async (_, patch) => {
+  const a = await fixture('a.txt', 'one\ntwo\n');
+  const b = await fixture('b.txt', 'three\n');
+  const valid = change(a, 'one', 'ONE');
+  const invalid = { file_path: a, patch };
+  for (const pair of [[valid, invalid], [invalid, valid]]) {
+    const args = { files: [change(b, 'three', 'THREE'), ...pair] };
+    expect((await tool.validateBeforePermission(args))?.error).toBeTruthy();
+    expect((await tool.execute(args)).success).toBe(false);
+    expect(await text(a)).toBe('one\ntwo\n');
+    expect(await text(b)).toBe('three\n');
+  }
+});
+
+it('keeps merged hunk numbering stable through a correction and preview', async () => {
+  const a = await fixture('a.txt', 'one\ntwo\n');
+  const b = await fixture('b.txt', 'three\n');
+  const files = [change(a, 'one', 'ONE'), change(b, 'three', 'THREE'),
+    { file_path: a, patch: '--- a.txt\r\n+++ a.txt\r\n@@\r\n-wrong\r\n+TWO\r\n' }];
+  const original = structuredClone(files);
+  const rejected = await tool.validateBeforePermission({ files });
+  expect(rejected?.error).toContain('"file_index":1,"hunk_index":2');
+  const retry = { retry_id: retryId(rejected!), corrections: [
+    { file_index: 1, hunk_index: 2, patch: '@@\n-two\n+TWO' },
+  ] };
+  expect(await tool.runPreview(retry, 'retry')).toMatchObject({ edits: 3, files: [{ path: a }, { path: b }] });
+  expect(await text(a)).toBe('one\ntwo\n');
+  expect((await tool.execute(retry)).success).toBe(true);
+  expect(await text(a)).toBe('ONE\nTWO\n');
+  expect(await text(b)).toBe('THREE\n');
+  expect(files).toEqual(original);
+});
+
 it('changes nothing when one patch does not apply', async () => {
   const a = await fixture('a.txt', 'one\n');
   const b = await fixture('b.txt', 'two\n');

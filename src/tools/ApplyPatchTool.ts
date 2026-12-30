@@ -3,7 +3,7 @@ import { PreparedTextEditTool, TextEditInputError } from './PreparedTextEditTool
 import { snapshotId } from '../services/ReadCache.js';
 import type { FunctionDefinition, ToolExecutionContext } from '../types/index.js';
 import { assertTextEditContent } from '../utils/textEditContent.js';
-import { applyModelPatch } from '../utils/patchApplier.js';
+import { applyModelPatch, parseModelPatch } from '../utils/patchApplier.js';
 import { randomUUID } from 'node:crypto';
 import { correctHunks } from './patchRetry.js';
 import { resolvePath } from '../utils/pathUtils.js';
@@ -12,27 +12,34 @@ const MAX_PATCH_LENGTH = 1_000_000;
 
 type FileEdit = { file_path: string; patch: string };
 
-const isFileEdit = (value: unknown): value is FileEdit => !!value && typeof value === 'object'
-  && typeof (value as FileEdit).file_path === 'string' && typeof (value as FileEdit).patch === 'string'
-  && Object.keys(value).every(key => key === 'file_path' || key === 'patch');
-
 /**
- * Join the entries of `files` that name one file into one patch. Hunks all refer
- * to the original text, so this is what a single entry would have said. Anything
- * malformed is left for validation to report.
+ * Entries for the same file refer to its original text. Keep first-seen file
+ * order and hunk order so corrections address the same edits on retry.
  */
-function mergeRepeatedFiles(args: Record<string, unknown>): Record<string, unknown> {
-  if (!Array.isArray(args.files) || !args.files.every(isFileEdit)) return args;
-  const merged = new Map<string, FileEdit>();
-  for (const edit of args.files) {
+function mergeRepeatedFiles(files: FileEdit[]): FileEdit[] {
+  const groups = new Map<string, FileEdit[]>();
+  for (const edit of files) {
     const key = resolvePath(edit.file_path);
-    const first = merged.get(key);
-    // Only the first entry's file headers stay.
-    const start = edit.patch.search(/^@@/m);
-    if (!first) merged.set(key, { ...edit });
-    else first.patch = `${first.patch.replace(/\r?\n$/, '')}\n${edit.patch.slice(Math.max(0, start))}`;
+    const group = groups.get(key);
+    if (group) group.push(edit);
+    else groups.set(key, [edit]);
   }
-  return merged.size === args.files.length ? args : { ...args, files: [...merged.values()] };
+  if (groups.size === files.length) return files;
+  return Array.from(groups.values(), group => {
+    const first = group[0]!;
+    if (group.length === 1) return first;
+    const parts = group.map(({ patch }, index) => {
+      const parsed = parseModelPatch(patch);
+      if (!('patch' in parsed))
+        throw new TextEditInputError(`${first.file_path}: ${parsed.error} No files were changed.`);
+      if (!parsed.patch.hunks.some(hunk => hunk.lines.some(line => /^[+-]/.test(line))))
+        throw new TextEditInputError(`${first.file_path}: Patch makes no changes. No files were changed.`);
+      // Keep bare @@ headers so they still require a unique context match.
+      const part = index === 0 ? patch : patch.slice(patch.search(/^@@/m));
+      return index === group.length - 1 ? part : part.replace(/\r?\n$/, '');
+    });
+    return { file_path: first.file_path, patch: parts.join('\n') };
+  });
 }
 
 export class ApplyPatchTool extends PreparedTextEditTool {
@@ -123,7 +130,13 @@ export class ApplyPatchTool extends PreparedTextEditTool {
 
   override resolveRetry(args: Record<string, unknown>, context?: ToolExecutionContext): Record<string, unknown> {
     if (!args) return args;
-    if (args.retry_id === undefined && args.corrections === undefined) return mergeRepeatedFiles(args);
+    if (args.retry_id === undefined && args.corrections === undefined) {
+      if (!Array.isArray(args.files) || args.files.length < 2) return args;
+      // Enforce text and size limits on the original input, including every file header.
+      this.validateInput(args);
+      const files = mergeRepeatedFiles(args.files);
+      return files === args.files ? args : { ...args, files };
+    }
     if (typeof args.retry_id !== 'string' || Object.keys(args).some(key => !['retry_id', 'corrections'].includes(key)))
       throw new TextEditInputError('Use retry_id with optional corrections only.');
     const entry = this.retries.get(args.retry_id);

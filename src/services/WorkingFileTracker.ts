@@ -29,6 +29,8 @@ interface Tracked {
   version: Version | null;
   /** When this agent last knew the content. Later recorded edits are someone else's. */
   at: number;
+  /** The command and the version it left, valid only for this observation. */
+  during?: { command: string; version: Version | null };
 }
 
 const EDITOR_LABELS: Record<RecordedEditor, string> = {
@@ -39,8 +41,6 @@ const EDITOR_LABELS: Record<RecordedEditor, string> = {
 export class WorkingFileTracker {
   private readonly files = new Map<string, Tracked>();
   private readonly undone = new Set<string>();
-  /** Files that changed while a command ran, with the version it left. */
-  private readonly duringCommands = new Map<string, { command: string; version: Version | null }>();
 
   constructor(private readonly currentSession: () => string | null = () => null) {}
 
@@ -49,7 +49,6 @@ export class WorkingFileTracker {
     for (const value of filePaths) this.undone.add(path.normalize(resolvePath(value)));
   }
 
-  /** Record the content this agent just saw or wrote. */
   /**
    * Run a shell command and remember which tracked files changed meanwhile, so
    * their notice can name it. A file that had changed before is not credited to it.
@@ -67,18 +66,18 @@ export class WorkingFileTracker {
         const version = await readVersion(file, before);
         // Observed again meanwhile: this agent has seen the newer content.
         if (this.files.get(file) === tracked && !isSameContent(before, version)) {
-          this.duringCommands.set(file, { command: commandLabel(command), version });
+          tracked.during = { command: commandLabel(command), version };
         }
       }));
     }
   }
 
+  /** Record the content this agent just saw or wrote. */
   async observe(filePaths: readonly string[]): Promise<void> {
     await Promise.all(filePaths.map(async value => {
       const file = path.normalize(resolvePath(value));
       const version = await readVersion(file);
       this.files.delete(file);
-      this.duringCommands.delete(file);
       this.files.set(file, { version, at: Date.now() });
     }));
     for (const oldest of this.files.keys()) {
@@ -95,8 +94,7 @@ export class WorkingFileTracker {
       // An observation during the check is newer than what this compared.
       if (this.files.get(file) !== tracked || version === tracked.version) return;
       this.files.set(file, { version, at: Date.now() });
-      const during = this.duringCommands.get(file);
-      this.duringCommands.delete(file);
+      const { during } = tracked;
       if (isSameContent(tracked.version, version)) return;
       // Changed again since the command ended: its author is unknown.
       const command = during && isSameContent(during.version, version) ? during.command : undefined;
@@ -144,8 +142,11 @@ async function readVersion(file: string, previous?: Version | null): Promise<Ver
 }
 
 function isSameContent(left: Version | null, right: Version | null): boolean {
-  if (!left || !right) return left === right;
-  return left.hash !== undefined && left.hash === right.hash;
+  if (left === right) return true;
+  if (!left || !right || left.size !== right.size) return false;
+  return left.hash === undefined && right.hash === undefined
+    ? left.mtimeMs === right.mtimeMs
+    : left.hash === right.hash;
 }
 
 /** File names are untrusted text inside a system reminder. */
