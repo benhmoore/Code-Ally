@@ -68,6 +68,35 @@ describe('ReadHistoryTool', () => {
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
   });
 
+  it('recovers one original image on request without replaying prior recoveries or leaking bytes into text', async () => {
+    const messages: Message[] = [
+      { role: 'user', id: 'drawing', content: 'Design', images: ['original', 'alternative'] },
+      { role: 'tool', name: 'read', id: 'file', content: 'Preview', images: ['render'] },
+      { role: 'tool', name: 'read-history', id: 'copy', content: 'Recovered', images: ['alternative'] },
+    ];
+    const sessions = {
+      getCurrentSession: () => 'first',
+      getTranscriptPage: async (_id: string, before = messages.length) => ({
+        messages: messages.slice(0, before), nextCursor: null, totalMessages: messages.length,
+      }),
+    };
+    const scope = { get: (name: string) => name === 'session_manager' ? sessions : null };
+    const tool = new ReadHistoryTool(new ActivityStream());
+    const read = (args: Record<string, unknown>) => tool.execute(args, 'page', undefined, false, false, { registryScope: scope });
+    expect((await read({})).images).toBeUndefined();
+    const latest = await read({ role: 'image' });
+    expect(latest).toMatchObject({ message_id: 'file', images: ['render'], next_before: 1 });
+    const cursor = { role: 'image', before: latest.next_before, session_id: latest.session_id };
+    const drawing = await read(cursor);
+    expect(drawing).toMatchObject({ message_id: 'drawing', images: ['original'], image_count: 2 });
+    const other = await read({ ...cursor, image_index: 2, message_id: 'drawing' });
+    expect(other.images).toEqual(['alternative']);
+    expect(renderToolResult(other)).not.toContain('alternative');
+    expect((await read({ ...cursor, image_index: 3 })).success).toBe(false);
+    expect((await read({ ...cursor, image_index: 0 })).success).toBe(false);
+    expect((await read({ ...cursor, message_id: 'stale' })).success).toBe(false);
+  });
+
   it('rejects results if the active session changes while loading an archive page', async () => {
     let active = 'first';
     const sessions = {
