@@ -18,7 +18,15 @@ import { logger } from './Logger.js';
 export type Thumbnail =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'ready'; columns: number; /** Placeholder rows; print unchanged. */ text: string };
+  | { status: 'ready'; columns: number; rows: number; /** Placeholder rows; print unchanged. */ text: string };
+
+/** Cells an expanded image may fill. Without one an image is a preview. */
+export interface ImageBox {
+  columns: number;
+  rows: number;
+}
+
+const keyOf = (data: string, box?: ImageBox): string => box ? `${box.columns}x${box.rows}:${data}` : data;
 
 interface Entry {
   id: number;
@@ -52,21 +60,20 @@ export class TerminalImages {
     this.notify();
   }
 
-  get(data: string, scale = 1): Thumbnail {
-    if (scale !== 1) data = `${scale}:${data}`;
-    return this.entries.get(data)?.thumbnail ?? LOADING;
+  get(data: string, box?: ImageBox): Thumbnail {
+    return this.entries.get(keyOf(data, box))?.thumbnail ?? LOADING;
   }
 
   /** Keep an image available until the returned function is called. */
-  acquire(source: string, scale = 1): () => void {
-    const data = scale === 1 ? source : `${scale}:${source}`;
+  acquire(source: string, box?: ImageBox): () => void {
+    const data = keyOf(source, box);
     if (!this.isEnabled()) return () => undefined;
     let entry = this.entries.get(data);
     if (entry) {
       this.entries.delete(data);
     } else {
       entry = { id: this.nextId(), users: 0, thumbnail: LOADING };
-      void this.load(data, entry, source, scale);
+      void this.load(data, entry, source, box);
     }
     this.entries.set(data, entry);
     entry.users++;
@@ -90,17 +97,19 @@ export class TerminalImages {
     if (sequence) this.write(sequence);
   }
 
-  private async load(data: string, entry: Entry, source: string, scale: number): Promise<void> {
+  private async load(data: string, entry: Entry, source: string, box?: ImageBox): Promise<void> {
     let thumbnail = FAILED;
     let sequence = '';
     try {
-      const { png, width, height } = await renderThumbnail(source, scale);
+      const { png, width, height } = await renderThumbnail(source, box);
       const { MIN_COLUMNS, CELL_ASPECT } = IMAGE_PREVIEW;
-      const ROWS = IMAGE_PREVIEW.ROWS * scale;
-      const MAX_COLUMNS = IMAGE_PREVIEW.MAX_COLUMNS * scale;
-      const columns = Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, Math.round(ROWS * CELL_ASPECT * width / height)));
-      sequence = transmitImage(entry.id, png, columns, ROWS);
-      thumbnail = { status: 'ready', columns, text: imagePlaceholder(entry.id, columns, ROWS) };
+      const maxColumns = box?.columns ?? IMAGE_PREVIEW.MAX_COLUMNS;
+      let rows: number = box?.rows ?? IMAGE_PREVIEW.ROWS;
+      const columns = Math.min(maxColumns, Math.max(MIN_COLUMNS, Math.round(rows * CELL_ASPECT * width / height)));
+      // A wide image expands until it fills the width, and is then only as tall as it needs.
+      if (box) rows = Math.min(rows, Math.max(1, Math.round(columns * height / (width * CELL_ASPECT))));
+      sequence = transmitImage(entry.id, png, columns, rows);
+      thumbnail = { status: 'ready', columns, rows, text: imagePlaceholder(entry.id, columns, rows) };
     } catch (error) {
       logger.debug('[IMAGES] Could not render a preview:', error);
     }

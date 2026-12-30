@@ -42,7 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Image previews in iTerm2, kitty and Ghostty: attached images appear above the
   prompt and in your message, and images that Ally reads or tools return appear
   below the tool row, once per turn and limited in number. Other terminals are
-  unchanged. `show_image_previews` (default on) turns them off.
+  unchanged. `show_image_previews` (default on) turns them off. With mouse
+  support on, clicking an image in the conversation expands it to fill the width
+  or height of the view, and clicking again collapses it.
 - Files in the user's temporary directory (`$TMPDIR`) can be read without
   `/dirs add`. Auto mode still asks unless your message names the file.
 - Choose the model for a delegated task. `agent` accepts `model` and

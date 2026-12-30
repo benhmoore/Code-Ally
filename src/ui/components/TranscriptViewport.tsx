@@ -16,6 +16,7 @@ import { inverseText } from '@utils/terminal.js';
 import { typedOnto } from '../prompt/typedText.js';
 import { AmbientHints, hint } from '../keys/KeyHints.js';
 import { useTheme } from '../theme/ThemeProvider.js';
+import { EntryResizeContext } from '../contexts/EntryResizeContext.js';
 
 /** Part of the window kept above a match, so that it can be read in its place. */
 const MATCH_CONTEXT = 1 / 3;
@@ -86,6 +87,7 @@ export function TranscriptViewport<T extends { key: string }>({
   const matchIndex = Math.max(0, chosen ? matches.findIndex(match => sameMatch(match, chosen)) : 0);
   const match = query ? matches[matchIndex] : undefined;
   const [, remeasured] = useState(0);
+  const [resized] = useState(() => () => remeasured(value => value + 1));
   /** There is more than the window shows, at its latest end. */
   const [overflows, setOverflows] = useState(false);
   // Written only after layout, so a render sees the previous frame's facts.
@@ -369,7 +371,9 @@ export function TranscriptViewport<T extends { key: string }>({
           nodes.current.set(entry.key, node);
           return () => { nodes.current.delete(entry.key); };
         }}>
-        <EntryContent entry={entry} renderItem={renderItem}/>
+        <EntryResizeContext.Provider value={resized}>
+          <EntryContent entry={entry} renderItem={renderItem}/>
+        </EntryResizeContext.Provider>
         {spans?.map(span => <Highlight key={`${span.row}-${span.column}`} span={span}/>)}
       </Box>
     );

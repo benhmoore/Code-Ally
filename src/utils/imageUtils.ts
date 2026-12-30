@@ -159,10 +159,14 @@ export async function loadImageForModel(filePath: string, data?: Buffer): Promis
 }
 
 /** Scale an image to the preview box, keeping its aspect ratio, and frame it. */
-export async function renderThumbnail(base64: string, scale = 1): Promise<{ png: Buffer; width: number; height: number }> {
-  const { MAX_WIDTH_PX, HEIGHT_PX, FRAME_PX, FRAME_COLOR } = IMAGE_PREVIEW;
+export async function renderThumbnail(
+  base64: string,
+  box: { columns: number; rows: number } = { columns: IMAGE_PREVIEW.MAX_COLUMNS, rows: IMAGE_PREVIEW.ROWS },
+): Promise<{ png: Buffer; width: number; height: number }> {
+  const { MAX_WIDTH_PX, MAX_COLUMNS, HEIGHT_PX, ROWS, FRAME_PX, FRAME_COLOR } = IMAGE_PREVIEW;
   const { data, info } = await sharp(Buffer.from(base64, 'base64'))
-    .resize(MAX_WIDTH_PX * scale - FRAME_PX * 2, HEIGHT_PX * scale - FRAME_PX * 2, { fit: 'inside' })
+    .resize(Math.round(box.columns * MAX_WIDTH_PX / MAX_COLUMNS) - FRAME_PX * 2,
+      Math.round(box.rows * HEIGHT_PX / ROWS) - FRAME_PX * 2, { fit: 'inside' })
     .extend({ top: FRAME_PX, bottom: FRAME_PX, left: FRAME_PX, right: FRAME_PX, background: FRAME_COLOR })
     .png()
     .toBuffer({ resolveWithObject: true });

@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from 'react';
-import type { TerminalImages, Thumbnail } from '@services/TerminalImages.js';
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
+import type { ImageBox, TerminalImages, Thumbnail } from '@services/TerminalImages.js';
 
 /** Null when previews are turned off or there is no terminal to draw them. */
 export const TerminalImagesContext = createContext<TerminalImages | null>(null);
@@ -15,11 +15,14 @@ export function useTerminalImages(): TerminalImages | null {
 }
 
 /** Thumbnail for a base64 image, held while the caller is mounted. Undefined data is still loading. */
-export function useThumbnail(images: TerminalImages, data: string | undefined, scale = 1): Thumbnail {
+export function useThumbnail(images: TerminalImages, data: string | undefined, box?: ImageBox): Thumbnail {
+  const columns = box?.columns;
+  const rows = box?.rows;
+  const size = useMemo(() => columns && rows ? { columns, rows } : undefined, [columns, rows]);
   const thumbnail = useSyncExternalStore(
     images.subscribe,
-    useCallback(() => data === undefined ? undefined : images.get(data, scale), [images, data, scale]),
+    useCallback(() => data === undefined ? undefined : images.get(data, size), [images, data, size]),
   );
-  useEffect(() => data === undefined ? undefined : images.acquire(data, scale), [images, data, scale]);
+  useEffect(() => data === undefined ? undefined : images.acquire(data, size), [images, data, size]);
   return thumbnail ?? { status: 'loading' };
 }

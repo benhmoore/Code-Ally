@@ -1,6 +1,7 @@
 import React from 'react';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { stripVTControlCharacters } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -18,6 +19,9 @@ import { TerminalInputStream } from '@utils/terminalInput.js';
 import { PointerProvider } from '../../contexts/PointerContext.js';
 import { ImageStrip } from '../ImageStrip.js';
 import { ConversationView } from '../ConversationView.js';
+import { BottomAlignedLayout } from '../BottomAlignedLayout.js';
+import { TerminalProvider } from '../../contexts/TerminalContext.js';
+import { Text } from 'ink';
 import { Prompt } from './helpers/prompt.js';
 
 class Stdout extends EventEmitter {
@@ -79,10 +83,45 @@ describe('conversation previews', () => {
     const widths = () => stdout.frame.split('\n').map(line => line.split('\u{10EEEE}').length - 1).filter(Boolean);
     await vi.waitFor(() => expect(widths()).toEqual(Array(4).fill(16)));
     click(1);
-    await vi.waitFor(() => expect(widths()).toEqual(Array(16).fill(64)));
-    expect(stdout.frame).toContain('\u{10EEEE}\u0357\u0658');
-    click(64);
+    // The full width, which this wide image reaches before the screen's height.
+    await vi.waitFor(() => expect(widths()).toEqual(Array(17).fill(100)));
+    click(100);
     await vi.waitFor(() => expect(widths()).toEqual(Array(4).fill(16)));
+  });
+
+  it('scrolls through an expanded image', async () => {
+    const source = new Stdin();
+    const input = new TerminalInputStream(source as unknown as NodeJS.ReadStream);
+    const data = (await sharp({ create: { width: 10, height: 40, channels: 3, background: 'red' } })
+      .png().toBuffer()).toString('base64');
+    // Fits the window beside the preview, but not beside the expanded image.
+    const reply: Message = { id: 'reply', role: 'assistant', content: Array(20).fill('line').join('\n\n'), timestamp: 2 };
+    let cursorRow = 0;
+    const { stdout } = show(
+      <TerminalProvider>
+        <PointerProvider input={input} tracking terminalRows={() => 60} write={sequence => {
+          if (sequence === '\x1b[6n') source.emit('data', `\x1b[${cursorRow};1R`);
+        }}>
+          <BottomAlignedLayout historyKey={0} mouseInput={input} footer={<Text>footer</Text>}>
+            {conversation([user([data]), reply], [])}
+          </BottomAlignedLayout>
+        </PointerProvider>
+      </TerminalProvider>
+    );
+    const wheel = (button: number) => source.emit('data', `\x1b[<${button};1;1M`);
+    const rows = () => stdout.frame.split('\n');
+    const imageRow = () => rows().findIndex(line => line.includes(CELL));
+    await vi.waitFor(() => expect(imageRow()).toBeGreaterThanOrEqual(0));
+    cursorRow = rows().length + 1;
+    const row = imageRow() + 1;
+    const column = stripVTControlCharacters(rows()[row - 1]!).indexOf('\u{10EEEE}') + 1;
+    source.emit('data', `\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`);
+    const imageRows = () => rows().filter(line => line.includes('\u{10EEEE}')).length;
+    await vi.waitFor(() => expect(imageRows()).toBeGreaterThan(10));
+    // The top is above the window until it is scrolled to.
+    expect(stdout.frame).not.toContain(CELL);
+    for (let i = 0; i < 40; i++) wheel(64);
+    await vi.waitFor(() => expect(stdout.frame).toContain(CELL));
   });
 
   it('shows the message image above its text and new images from grouped reads below them', async () => {

@@ -12,17 +12,20 @@ import type { TerminalInputStream } from './terminalInput.js';
 
 const PLACEHOLDER = '\u{10EEEE}';
 
-/** First 64 entries of Kitty's rowcolumn-diacritics.txt, covering a 4× expanded preview. */
-const DIACRITICS = [
-  0x0305, 0x030d, 0x030e, 0x0310, 0x0312, 0x033d, 0x033e, 0x033f,
-  0x0346, 0x034a, 0x034b, 0x034c, 0x0350, 0x0351, 0x0352, 0x0357,
-  0x035b, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369,
-  0x036a, 0x036b, 0x036c, 0x036d, 0x036e, 0x036f, 0x0483, 0x0484,
-  0x0485, 0x0486, 0x0487, 0x0592, 0x0593, 0x0594, 0x0595, 0x0597,
-  0x0598, 0x0599, 0x059c, 0x059d, 0x059e, 0x059f, 0x05a0, 0x05a1,
-  0x05a8, 0x05a9, 0x05ab, 0x05ac, 0x05af, 0x05c4, 0x0610, 0x0611,
-  0x0612, 0x0613, 0x0614, 0x0615, 0x0616, 0x0617, 0x0657, 0x0658,
-].map(code => String.fromCodePoint(code));
+/** Kitty's rowcolumn-diacritics.txt, in order, as inclusive runs of code points. */
+const DIACRITICS = ('305 30d-30e 310 312 33d-33f 346 34a-34c 350-352 357 35b 363-36f 483-487 592-595 597-599 '
+  + '59c-5a1 5a8-5a9 5ab-5ac 5af 5c4 610-617 657-65b 65d-65e 6d6-6dc 6df-6e2 6e4 6e7-6e8 6eb-6ec 730 732-733 '
+  + '735-736 73a 73d 73f-741 743 745 747 749-74a 7eb-7f1 7f3 816-819 81b-823 825-827 829-82d 951 953-954 '
+  + 'f82-f83 f86-f87 135d-135f 17dd 193a 1a17 1a75-1a7c 1b6b 1b6d-1b73 1cd0-1cd2 1cda-1cdb 1ce0 1dc0-1dc1 '
+  + '1dc3-1dc9 1dcb-1dcc 1dd1-1de6 1dfe 20d0-20d1 20d4-20d7 20db-20dc 20e1 20e7 20e9 20f0 2cef-2cf1 2de0-2dff '
+  + 'a66f a67c-a67d a6f0-a6f1 a8e0-a8f1 aab0 aab2-aab3 aab7-aab8 aabe-aabf aac1 fe20-fe26 10a0f 10a38 '
+  + '1d185-1d189 1d1aa-1d1ad 1d242-1d244').split(' ').flatMap(run => {
+  const [first, last = first] = run.split('-').map(hex => Number.parseInt(hex, 16));
+  return Array.from({ length: last! - first! + 1 }, (_, index) => String.fromCodePoint(first! + index));
+});
+
+/** The most rows or columns a placeholder can address. */
+export const MAX_PLACEHOLDER_CELLS = DIACRITICS.length;
 
 /** Image IDs travel in a 24-bit foreground colour. */
 export const MAX_IMAGE_ID = 0xffffff;
