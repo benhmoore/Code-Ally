@@ -24,9 +24,23 @@ describe('stream-json tool receipts', () => {
     expect(mapActivityEvent({
       type: ActivityEventType.TOOL_CALL_END, id: 'tool', timestamp: 1,
       data: { toolName: 'bash', success: false, result: {
-        success: false, error: 'Exit 1', display_content: 'Expected 5 disks',
+        success: false, error: 'Exit 1', return_code: 1, display_content: 'Expected 5 disks',
       } },
-    }, 'session')).toMatchObject({ is_error: true, content: 'Exit 1\nExpected 5 disks' });
+    }, 'session')).toMatchObject({ is_error: true, return_code: 1, content: 'Exit 1\nExpected 5 disks' });
+  });
+
+  it('keeps a successful edit distinct from a failed file check without exposing source', () => {
+    const receipt = mapActivityEvent({
+      type: ActivityEventType.TOOL_CALL_END, id: 'edit', timestamp: 1,
+      data: { toolName: 'apply-patch', success: true, result: {
+        success: true, error: '', display_content: 'Updated file',
+        file_check: { passed: false, errors: [{ message: 'Invalid syntax', source: 'private text' }] },
+      } },
+    }, 'session');
+    expect(receipt).toMatchObject({
+      is_error: false, file_check: { passed: false, errors: [{ message: 'Invalid syntax' }] },
+    });
+    expect(JSON.stringify(receipt)).not.toContain('private text');
   });
 
   it.each([
