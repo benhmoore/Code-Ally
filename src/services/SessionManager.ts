@@ -25,7 +25,7 @@ import { TEXT_LIMITS, BUFFER_SIZES } from '../config/constants.js';
 import { atomicWriteFile } from '../utils/atomicFile.js';
 import { formatError } from '../utils/errorUtils.js';
 import { JsonFile } from '../utils/jsonFile.js';
-import { parseSession } from './sessionFile.js';
+import { isSessionMessage, parseSession } from './sessionFile.js';
 import { ProcessLock } from '../utils/ProcessLock.js';
 import { markRecord, marksOf } from '../utils/conversationMarks.js';
 import type { ConversationCheckpoint, ProviderCheckpointState } from '../agent/compaction/types.js';
@@ -284,7 +284,8 @@ export class SessionManager implements IService {
     const raw = await fs.readFile(join(this.getSessionDirectory(sessionName), 'transcript-segments', `${ref.hash}.json`), 'utf8');
     const parsed = JSON.parse(raw) as { hash?: string; messages?: Message[] };
     if (parsed.hash !== ref.hash || !Array.isArray(parsed.messages)
-      || parsed.messages.length !== ref.message_count || this.transcriptHash(parsed.messages) !== ref.hash) {
+      || parsed.messages.length !== ref.message_count || !parsed.messages.every(isSessionMessage)
+      || this.transcriptHash(parsed.messages) !== ref.hash) {
       throw new Error(`Transcript segment failed integrity validation: ${ref.hash}`);
     }
     return parsed.messages;

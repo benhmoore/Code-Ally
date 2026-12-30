@@ -62,6 +62,16 @@ describe('a session file', () => {
     ['no transcript', withoutTail, /"transcript_tail" is not the list it should be/],
     ['the whole transcript in one field', { ...withoutTail, transcript: said }, /"transcript" does not belong/],
     ['a message that is none', { ...session, messages: ['hello'] }, /"messages"/],
+    ['a broken tool call', { ...session, messages: [{ role: 'assistant', content: '', tool_calls: [null] }] }, /"messages"/],
+    ['a malformed thought', { ...session, transcript_tail: [{ ...said[0], thinking: {} }] }, /"transcript_tail"/],
+    ['an invalid submitted prompt', { ...session, messages: [{ ...said[0], metadata: { submittedContent: [] } }] }, /"messages"/],
+    ['a damaged direction', { ...session, conversation_checkpoint: {
+      ...checkpoint, semanticState: { ...checkpoint.semanticState, userDirections: [{ text: 'hello', sourceMessageIds: null }] },
+    } }, /"conversation_checkpoint"/],
+    ['a damaged artifact', { ...session, conversation_checkpoint: {
+      ...checkpoint, semanticState: { ...checkpoint.semanticState, artifacts: [null] },
+    } }, /"conversation_checkpoint"/],
+    ['a broken replay', { ...session, provider_state: { kind: 'openai-responses', items: null } }, /"provider_state"/],
     ['a summary without the directions of the user',
       { ...session, conversation_checkpoint: { ...checkpoint, semanticState: withoutDirections } }, /"conversation_checkpoint" is incomplete/],
     ['a transcript beside the one it refers to', { ...session, transcript: said }, /"transcript" does not belong/],
