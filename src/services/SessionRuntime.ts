@@ -1,3 +1,4 @@
+import { UserError } from '../utils/UserError.js';
 import type { Message } from '../types/index.js';
 import type { ConversationCheckpoint, ProviderCheckpointState } from '../agent/compaction/types.js';
 import type { ConversationViewStore, ConversationViewSnapshot } from './ConversationViewStore.js';
@@ -119,7 +120,7 @@ export class SessionRuntime {
   resume(state: SessionResumeState): void {
     if (this.closed) throw new Error('Session is closed');
     if (this.deps.isProcessing() || this.deps.input.isExecuting() || this.deps.input.hasPending()) {
-      throw new Error('Wait for active and queued work to finish before resuming another conversation');
+      throw new UserError('Wait for active and queued work to finish before resuming another conversation');
     }
     this.deps.resume(structuredClone(state));
     this.refresh();
@@ -128,7 +129,7 @@ export class SessionRuntime {
   /** Own the complete session/patch rebind while new input waits in the normal queue. */
   async withIdleMutation<T>(operation: (resume: (state: SessionResumeState) => void) => Promise<T>): Promise<T> {
     if (this.closed) throw new Error('Session is closed');
-    if (this.deps.isProcessing()) throw new Error('Wait for active and queued work to finish before changing conversation state');
+    if (this.deps.isProcessing()) throw new UserError('Wait for active and queued work to finish before changing conversation state');
     const releaseInput = this.deps.input.holdWhileIdle();
     let settle!: () => void;
     const completion = new Promise<void>(resolve => { settle = resolve; });

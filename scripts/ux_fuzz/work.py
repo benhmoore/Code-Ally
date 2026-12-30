@@ -1,6 +1,9 @@
 """What an agent asks for, and what it leaves running."""
 
 
+import json
+
+
 def questions(ally):
     ally.ask("question")
     ally.answerable("> Blue")
@@ -91,7 +94,7 @@ def sessions(ally):
     """What a command left running has to say waits for the conversation that started it."""
     ally.ask("markdown")
     ally.answered()
-    [first] = ally.saved("Fixture")
+    [first] = ally.saved("UX:markdown")
     first.with_name("other.json").write_text(first.read_text())
 
     ally.ask("foreground")
@@ -156,3 +159,29 @@ def failures(ally):
     ally.ask("thinking")
     ally.answered()
     ally.see("Fixture complete.")
+
+
+def damaged(ally):
+    """A failed switch must leave the original conversation writable and the broken one untouched."""
+    ally.ask("markdown", "BEFORE_DAMAGE")
+    ally.answered()
+    [first] = ally.saved("BEFORE_DAMAGE")
+    broken = first.with_name("damaged.json")
+    manifest = json.loads(first.read_text())
+    manifest.update(id="damaged", name="damaged")
+    manifest["messages"].append({"role": "assistant", "content": "", "tool_calls": [None]})
+    original = json.dumps(manifest)
+    broken.write_text(original)
+    ally.ask("slow")
+    ally.see("Streaming fixture progress")
+    ally.send("/resume damaged")
+    ally.see("Wait for active")
+    ally.press("Escape")
+    ally.see("Interrupted")
+    ally.see("○ Ready")
+    ally.send("/resume damaged")
+    ally.see("cannot be read")
+    ally.ask("markdown", "AFTER_DAMAGE")
+    ally.answered()
+    ally.check(ally.saved("AFTER_DAMAGE") == [first], "failed resume changed the active session")
+    ally.check(broken.read_text() == original, "failed resume rewrote the damaged session")

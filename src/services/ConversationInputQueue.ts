@@ -1,3 +1,4 @@
+import { UserError } from '../utils/UserError.js';
 import { generateMessageId } from '../utils/id.js';
 
 export interface PendingConversationInput {
@@ -47,7 +48,7 @@ export class ConversationInputQueue {
   holdWhileIdle(): () => void {
     if (this.closed) throw new Error('Conversation is closed');
     if (this.isExecuting() || this.hasPending() || this.isBusy()) {
-      throw new Error('Wait for active and queued work to finish before changing conversation state');
+      throw new UserError('Wait for active and queued work to finish before changing conversation state');
     }
     this.held = true;
     let released = false;

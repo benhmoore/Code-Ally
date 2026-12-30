@@ -226,7 +226,8 @@ class Ally:
     def saved(self, text):
         """The files of the sessions with this text, once there are any. Ally saves a moment after a turn."""
         def files():
-            return [path for path in self.data.glob("projects/*/sessions/*.json") if text in path.read_text()]
+            return [path for path in self.data.glob("projects/*/sessions/*.json")
+                    if path.name != "history.json" and text in path.read_text()]
 
         self.see(lambda _: files(), f"a saved session with {text!r}")
         return files()

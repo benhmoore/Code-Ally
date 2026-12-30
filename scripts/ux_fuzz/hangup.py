@@ -4,6 +4,7 @@ import fcntl
 import os
 import pty
 import select
+import signal
 import struct
 import subprocess
 import termios
@@ -47,3 +48,22 @@ def without_signal(ally):
         if child is not None and child.poll() is None:
             child.kill()
             child.communicate()
+
+
+def crash(ally):
+    """A prompt must be durable by the time a reply starts streaming."""
+    # A separate pane runs only this node process. The original Ally stays alive to reopen its session.
+    pid = ally._tmux("new-window", "-P", "-F", "#{pane_pid}", "-c", str(ally.workspace), "node", str(CLI))
+    ally.see("Type a message")
+    ally.ask("slow", "CRASH_WINDOW")
+    ally.see("Streaming fixture progress")
+    os.kill(int(pid), signal.SIGKILL)
+    ally.see(lambda _: ally._tmux("list-windows").count("\n") == 1, "the crashed window to close")
+    [session] = ally.saved("CRASH_WINDOW")
+    ally.send(f"/resume {session.stem}")
+    ally.see("CRASH_WINDOW")
+    ally.ask("markdown", "RECOVERED_WINDOW")
+    ally.answered()
+    ally.check(ally.saved("RECOVERED_WINDOW") == [session], "resumed into a different session")
+    prompts = [m["content"] for m in ally.requests()[-1]["messages"] if m["role"] == "user"]
+    ally.check(sum("CRASH_WINDOW" in prompt for prompt in prompts) == 1, "lost or duplicated the interrupted prompt")

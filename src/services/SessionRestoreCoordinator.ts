@@ -10,6 +10,7 @@
  * services exist and never touches ServiceRegistry itself.
  */
 
+import { UserError } from '../utils/UserError.js';
 import type { SessionManager } from './SessionManager.js';
 import type { SessionResumeState } from './SessionRuntime.js';
 import type { SessionInfo } from '../types/index.js';
@@ -159,7 +160,7 @@ export class SessionRestoreCoordinator {
         if (restoreQueues.get(manager) === tail) restoreQueues.delete(manager);
       }
     } catch (error) {
-      logger.error('[ACTIVITY] Failed to load selected session:', error);
+      if (!(error instanceof UserError)) logger.error('[ACTIVITY] Failed to load selected session:', error);
       return { status: 'error', message: `Failed to load session: ${describeError(error)}`, sessionSwitched };
     }
   }
