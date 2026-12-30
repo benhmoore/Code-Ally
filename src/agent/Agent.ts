@@ -593,6 +593,10 @@ export class Agent {
     return this.workingFiles.observe(filePaths);
   }
 
+  public duringCommand<T>(command: string, run: () => Promise<T>): Promise<T> {
+    return this.workingFiles.duringCommand(command, run);
+  }
+
   /**
    * Get the current context usage as a percentage (0-100)
    * Used by delegation tools to report context usage in AGENT_END events.

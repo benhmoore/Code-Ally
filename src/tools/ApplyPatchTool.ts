@@ -10,6 +10,31 @@ import { resolvePath } from '../utils/pathUtils.js';
 
 const MAX_PATCH_LENGTH = 1_000_000;
 
+type FileEdit = { file_path: string; patch: string };
+
+const isFileEdit = (value: unknown): value is FileEdit => !!value && typeof value === 'object'
+  && typeof (value as FileEdit).file_path === 'string' && typeof (value as FileEdit).patch === 'string'
+  && Object.keys(value).every(key => key === 'file_path' || key === 'patch');
+
+/**
+ * Join the entries of `files` that name one file into one patch. Hunks all refer
+ * to the original text, so this is what a single entry would have said. Anything
+ * malformed is left for validation to report.
+ */
+function mergeRepeatedFiles(args: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(args.files) || !args.files.every(isFileEdit)) return args;
+  const merged = new Map<string, FileEdit>();
+  for (const edit of args.files) {
+    const key = resolvePath(edit.file_path);
+    const first = merged.get(key);
+    // Only the first entry's file headers stay.
+    const start = edit.patch.search(/^@@/m);
+    if (!first) merged.set(key, { ...edit });
+    else first.patch = `${first.patch.replace(/\r?\n$/, '')}\n${edit.patch.slice(Math.max(0, start))}`;
+  }
+  return merged.size === args.files.length ? args : { ...args, files: [...merged.values()] };
+}
+
 export class ApplyPatchTool extends PreparedTextEditTool {
   readonly description =
     'Modify existing text files. Prefer focused unified-diff hunks. Send related changes to several files in one call with files, which applies all of them or none. Use replace_snapshot only for a complete rewrite. Read targets first unless each hunk quotes distinctive original lines exactly and matches uniquely. Your own edits do not require a re-read. Use write only to create new files.';
@@ -97,7 +122,8 @@ export class ApplyPatchTool extends PreparedTextEditTool {
   }
 
   override resolveRetry(args: Record<string, unknown>, context?: ToolExecutionContext): Record<string, unknown> {
-    if (!args || (args.retry_id === undefined && args.corrections === undefined)) return args;
+    if (!args) return args;
+    if (args.retry_id === undefined && args.corrections === undefined) return mergeRepeatedFiles(args);
     if (typeof args.retry_id !== 'string' || Object.keys(args).some(key => !['retry_id', 'corrections'].includes(key)))
       throw new TextEditInputError('Use retry_id with optional corrections only.');
     const entry = this.retries.get(args.retry_id);

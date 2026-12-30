@@ -25,7 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and edits in the workspace offer it. Sensitive commands and protected files
   still ask each time.
 - Ally is told when a file it read or edited changes some other way, and whether
-  another Ally session or agent made the change when that is recorded.
+  another Ally session or agent made the change when that is recorded. A file
+  that changed while one of Ally's shell commands ran is reported with that
+  command.
+- `apply-patch` joins entries that name the same file instead of rejecting them,
+  refusals for paths outside the project say how to grant access, and the `bash`
+  guidance now allows shell edits for mechanical or bulk changes.
 - `stage-changes` stages only the edits this session made, even in files that
   others are changing too. It does not cover changes made by shell commands.
 - Limit which files a delegated agent may edit (`write_paths`). Two running

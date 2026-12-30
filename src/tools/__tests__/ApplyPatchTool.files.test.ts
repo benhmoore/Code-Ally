@@ -57,6 +57,16 @@ it('applies related edits together and reports each file', async () => {
   expect(await text(b)).toBe('TWO\n');
 });
 
+it('joins entries that name the same file, in any order', async () => {
+  const a = await fixture('a.txt', 'one\ntwo\nthree\n');
+  const result = await tool.execute({ files: [
+    change(a, 'three', 'THREE'),
+    { file_path: path.relative(process.cwd(), a), patch: '--- a.txt\n+++ a.txt\n@@\n-one\n+ONE\n' },
+  ] });
+  expect(result.success).toBe(true);
+  expect(await text(a)).toBe('ONE\ntwo\nTHREE\n');
+});
+
 it('changes nothing when one patch does not apply', async () => {
   const a = await fixture('a.txt', 'one\n');
   const b = await fixture('b.txt', 'two\n');

@@ -34,7 +34,7 @@ describe('createBuiltInTools', () => {
 
     const bashDescription = definitions.find(definition => definition.function.name === 'bash')
       ?.function.description;
-    expect(bashDescription).toContain('Do not create, delete, overwrite, or rewrite project source files');
+    expect(bashDescription).toContain('Prefer write and apply-patch for changing project source files');
   });
 
   it('lets the main assistant and delegates reach search validation directly', async () => {

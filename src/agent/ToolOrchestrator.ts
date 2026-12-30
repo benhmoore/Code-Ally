@@ -107,6 +107,7 @@ export interface IAgentForOrchestrator {
   getInstanceId?(): string;
   /** Files this agent now knows the current content of. */
   observeFiles?(filePaths: readonly string[]): Promise<void>;
+  duringCommand?<T>(command: string, run: () => Promise<T>): Promise<T>;
   getAgentName(): string | undefined;
   getAgentDepth(): number;
   getScopedRegistry?(): any;
@@ -1145,7 +1146,7 @@ export class ToolOrchestrator {
 
       // Execute tool via tool manager (pass ID for streaming output and agent name for duplicate detection)
       // Pass scoped registry in execution context to prevent race conditions in parallel execution
-      result = await this.toolManager.executeTool(
+      const execute = () => this.toolManager.executeTool(
         toolName,
         args,
         id,
@@ -1156,6 +1157,8 @@ export class ToolOrchestrator {
         this.agent.getAgentName(), // scope duplicate detection by agent
         executionContext
       );
+      const command = this.agent.duringCommand && tool?.getShellCommand(args);
+      result = command ? await this.agent.duringCommand!(command, execute) : await execute();
       if (tool) this.activateTools(tool.companionTools(result));
 
       // PostToolUse hooks cannot undo the call. Whatever they say, block

@@ -64,6 +64,28 @@ it('does not guess who made an unrecorded change', async () => {
   expect(notice?.content).toContain('may have been the user or a shell command');
 });
 
+it('names the command that was running when a file changed, and only then', async () => {
+  await tracker.observe([at('a.txt'), at('b.txt'), at('c.txt')]);
+  await fs.writeFile(at('b.txt'), 'changed before the command');
+  const result = await tracker.duringCommand('sed -i `x`\n  <a.txt>', async () => {
+    await fs.writeFile(at('a.txt'), 'changed by the command');
+    await fs.writeFile(at('b.txt'), 'changed again during it');
+    return 'done';
+  });
+  expect(result).toBe('done');
+  const notice = (await tracker.poll())?.content;
+  expect(notice).toContain('a.txt (changed while your command `sed -i \'x\' a.txt` ran)');
+  expect(notice).toMatch(/b\.txt\n/);
+  expect(notice).toContain('most likely');
+
+  await expect(tracker.duringCommand('false', async () => {
+    await fs.writeFile(at('c.txt'), 'changed by a failing command');
+    throw new Error('failed');
+  })).rejects.toThrow('failed');
+  await fs.writeFile(at('c.txt'), 'changed again afterwards');
+  expect((await tracker.poll())?.content).not.toContain('your command `false`');
+});
+
 it('names an undo by the user, once', async () => {
   await tracker.observe([at('a.txt')]);
   tracker.noteUndone([at('a.txt')]);

@@ -122,7 +122,8 @@ export async function assertPathWithinAllowedDirectories(
 ): Promise<void> {
   if (!await isPathWithinAllowedDirectories(checkPath, options)) {
     throw new DirectoryTraversalError(
-      `Access denied: '${checkPath}' resolves outside the allowed project directories.`
+      `Access denied: '${checkPath}' resolves outside the allowed project directories. Only the user can grant access: `
+      + ((options.access === 'read' ? 'by naming the path in a message, or ' : '') + 'with /dirs add <folder>.')
     );
   }
 }
