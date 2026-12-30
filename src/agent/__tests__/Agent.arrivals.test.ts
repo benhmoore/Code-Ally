@@ -253,6 +253,14 @@ describe('marks in the conversation', () => {
     expect(resumed.agent.getContextMessages().some(message => message.metadata?.marks)).toBe(false);
   });
 
+  it('admits the first autosave before shutdown flushes the session', async () => {
+    const { agent } = setup();
+    await agent.recordTogether([{ role: 'user', content: 'Last message', timestamp: 9 }]);
+    await agent.stopAndDrain();
+    expect(sessions.getCurrentSession()).toBeTruthy();
+    expect((await saved()).transcript).toContainEqual(expect.objectContaining({ content: 'Last message' }));
+  });
+
   it('leave out the end of work that another conversation started', async () => {
     const { agent } = setup();
     await agent.recordTogether([{ role: 'user', content: 'Go', timestamp: 9 }]);

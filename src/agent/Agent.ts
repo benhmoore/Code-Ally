@@ -3342,5 +3342,6 @@ export class Agent {
     await this.conversationOperations.close();
     await this.turnCompletion;
     await this.inputQueue.whenIdle();
+    await this.sessionPersistence.drain();
   }
 }

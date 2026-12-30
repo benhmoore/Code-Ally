@@ -21,6 +21,8 @@ import type { ConversationCheckpoint, ProviderCheckpointState } from './compacti
  * Coordinates automatic session saving with multiple data sources
  */
 export class SessionPersistence {
+  private readonly admissions = new Set<Promise<void>>();
+
   constructor(
     private conversationManager: ConversationManager,
     private instanceId: string,
@@ -46,11 +48,21 @@ export class SessionPersistence {
    * overwrite the main session.
    */
   async autoSave(): Promise<void> {
+    const admission = this.queueSave();
+    this.admissions.add(admission);
     try {
-      await this.queueSave();
+      await admission;
     } catch (error) {
       logger.error('[AGENT_SESSION]', this.instanceId, 'Failed to prepare auto-save session:', error);
+    } finally {
+      this.admissions.delete(admission);
     }
+  }
+
+  /** SessionManager can only flush snapshots it has received. First-session
+   * creation and patch rebinding may still be preparing those snapshots. */
+  async drain(): Promise<void> {
+    while (this.admissions.size) await Promise.allSettled(this.admissions);
   }
 
   /** Note how work ended in the sessions that started it, but for the open one if its conversation already did. */
