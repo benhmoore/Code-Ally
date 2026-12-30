@@ -112,7 +112,7 @@ describe('conversation previews', () => {
     const rows = () => stdout.frame.split('\n');
     const imageRow = () => rows().findIndex(line => line.includes(CELL));
     await vi.waitFor(() => expect(imageRow()).toBeGreaterThanOrEqual(0));
-    cursorRow = rows().length + 1;
+    cursorRow = stdout.rows; // A full-screen frame leaves the cursor on the last row.
     const row = imageRow() + 1;
     const column = stripVTControlCharacters(rows()[row - 1]!).indexOf('\u{10EEEE}') + 1;
     source.emit('data', `\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`);
