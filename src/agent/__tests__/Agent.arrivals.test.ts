@@ -8,6 +8,7 @@ import type { LLMResponse, ModelClient } from '../../llm/ModelClient.js';
 import { ActivityStream } from '../../services/ActivityStream.js';
 import { prepareConversationResume } from '../../services/ConversationResume.js';
 import { ServiceRegistry } from '../../services/ServiceRegistry.js';
+import { ToolActivationRegistry } from '../../services/ToolActivationRegistry.js';
 import { SessionManager } from '../../services/SessionManager.js';
 import { ToolManager } from '../../tools/ToolManager.js';
 import { ActivityEventType, type Message } from '../../types/index.js';
@@ -279,4 +280,28 @@ describe('marks in the conversation', () => {
     agent.getSession().resume({ messages: transcript.slice(0, 1), transcript } as never);
     expect(marks()).toEqual([{ kind: 'interrupted', text: 'Stopped' }]);
   });
+});
+
+it('leaves interruption reminders and activated tools behind when switching sessions', async () => {
+  const registry = ServiceRegistry.getInstance();
+  const tools = new ToolActivationRegistry();
+  registry.registerInstance('tool_activation_registry', tools);
+  try {
+    const { agent, request } = setup();
+    const turn = agent.sendMessage('Start a task');
+    await request(0);
+    tools.activate(agent.instanceId, ['agent']);
+    agent.interrupt({ kind: 'user_cancel' });
+    await turn;
+    agent.getSession().resume({ messages: [], transcript: [] } as never);
+    const next = agent.sendMessage('Hello');
+    const response = await request(1);
+    response.stream('Hi');
+    response.finish();
+    await next;
+    expect.soft(contents(response).join()).not.toContain('User interrupted');
+    expect(tools.get(agent.instanceId)).toEqual([]);
+  } finally {
+    registry['_services'].delete('tool_activation_registry');
+  }
 });

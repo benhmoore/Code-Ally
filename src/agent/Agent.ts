@@ -391,6 +391,13 @@ export class Agent {
     });
     this.conversationManager.setTranscriptReplacedObserver(() => {
       this.promptCacheKeeper.disarm(); // clear/rewind/restore: the cached prefix is gone
+      // Even uncheckpointed sessions with the same model have distinct prompt prefixes.
+      this.systemPromptLatch.reset();
+      this.toolSurfaceStabilizer.reset();
+      this.lastRequestFunctions = [];
+      ServiceRegistry.getInstance().get('tool_activation_registry')?.clear(this.instanceId);
+      this.interruptionManager.clearWasInterrupted();
+      this.tokenManager.resetContextTracking(this.conversationManager.getMessages());
       // The paths a user names are open to every agent, but only the conversation with the user decides which they are.
       if (this.agentDepth === 0) {
         resetUserReferencedPaths(this.conversationManager.getTranscript().filter(isSubmittedPrompt).map(message => withSubmittedContent(message).content));
@@ -862,8 +869,6 @@ export class Agent {
     void this.peerInbox()?.reset();
     this.conversationManager.clearMessages();
     this.checkpointTracker.reset();
-    // Reset all active-window references, not only the numeric token count.
-    this.tokenManager.resetContextTracking(this.conversationManager.getMessages());
     logger.debug(`[AGENT] Cleared conversation history for agent ${this.instanceId}`);
   }
 
@@ -892,7 +897,6 @@ export class Agent {
   resetForReuse(): void {
     if (this.turnAdmissionActive || this.conversationOperations.hasWork || this.closing) throw new Error('Cannot reuse an active or closing agent');
     this.sessionRuntime?.dispose();
-    ServiceRegistry.getInstance().get('tool_activation_registry')?.clear(this.instanceId);
     this.sessionRuntime = undefined;
     this.inputQueue.close();
     this.inputQueue = new ConversationInputQueue(() => this.isProcessing());
@@ -2711,7 +2715,6 @@ export class Agent {
     this.conversationManager.setMessages(nextMessages);
     this.conversationManager.setCheckpoint(null);
     this.conversationManager.setProviderState(nextProviderState);
-    this.tokenManager.resetContextTracking(nextMessages);
   }
 
   /** Restore independently persisted transcript, active window, and checkpoint. */
@@ -2753,7 +2756,6 @@ export class Agent {
       canonicalMessages,
     );
     this.agentCompactor.synchronizeCheckpointState();
-    this.tokenManager.updateTokenCount(this.conversationManager.getMessages());
   }
 
   /**
@@ -2969,9 +2971,6 @@ export class Agent {
     }
 
     this.conversationManager.loadConversation(nextMessages, nextTranscript);
-
-    // Recalculate token count after rewind
-    this.tokenManager.updateTokenCount(this.conversationManager.getMessages());
 
     logger.debug('[AGENT_CONTEXT]', this.instanceId, 'Rewound to message', userMessageIndex, '- Total messages now:', this.conversationManager.getMessageCount());
 
