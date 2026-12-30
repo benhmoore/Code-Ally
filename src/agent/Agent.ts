@@ -2690,6 +2690,10 @@ export class Agent {
 
   /** Clear the root conversation and durably remove its persisted transcript. */
   async clearConversation(): Promise<void> {
+    return this.getSession().withIdleMutation(() => this.replaceWithEmptyConversation());
+  }
+
+  private async replaceWithEmptyConversation(): Promise<void> {
     const systemMessage = this.conversationManager.getSystemMessage();
     const nextMessages = systemMessage ? [systemMessage] : [];
     const nextProviderState = { kind: 'chat' } as const;

@@ -128,6 +128,25 @@ describe('SessionRuntime', () => {
     expect(await kept).toEqual({ kind: 'completed', value: 'kept' });
   });
 
+  it('keeps paused prompts in their original conversation without blocking shutdown', async () => {
+    const { runtime, setBusy, input, execute, resume } = setup();
+    setBusy(true);
+    const kept = runtime.submit('private draft', { mode: 'follow_up', pausable: true });
+    runtime.cancel();
+    setBusy(false);
+    await runtime.whenIdle();
+    const state = { messages: [] };
+    expect(() => runtime.resume(state)).toThrow(/paused/);
+    await expect(runtime.withIdleMutation(async replace => replace(state))).rejects.toThrow(/paused/);
+    expect(resume).not.toHaveBeenCalled();
+    const [draft] = runtime.getSnapshot().pendingInputs;
+    expect(input.remove(draft!.id)?.text).toBe('private draft');
+    await expect(kept).resolves.toEqual({ kind: 'not_sent' });
+    await runtime.withIdleMutation(async replace => replace(state));
+    await runtime.submit('new session');
+    expect(execute).toHaveBeenCalledExactlyOnceWith('new session', undefined);
+  });
+
   it('counts a command of the user as running, and cancels it', async () => {
     const { runtime } = setup();
     const command = runtime.runBeside(signal =>

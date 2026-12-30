@@ -50,6 +50,11 @@ export class ConversationInputQueue {
     if (this.isExecuting() || this.hasPending() || this.isBusy()) {
       throw new UserError('Wait for active and queued work to finish before changing conversation state');
     }
+    // Paused submissions are idle for shutdown, but sending the next message
+    // automatically resumes them. They must stay with their original history.
+    if (this.pending.some(operation => operation.input.status === 'paused')) {
+      throw new UserError('Send or remove paused messages before changing conversation state');
+    }
     this.held = true;
     let released = false;
     return () => {

@@ -78,7 +78,7 @@ async function performRewind(context: SurfaceContext, undo: UndoCoordinator, id:
   const { actions, insert } = context;
   // A finished background command can have woken Ally since the page was opened.
   requireIdle(context, undo);
-  const message = await undo.performRewind(id, restoreFiles);
+  const message = await context.agent.getSession().withIdleMutation(() => undo.performRewind(id, restoreFiles));
   undo.clearTodos();
   actions.resetTranscriptView();
   const contextUsage = undo.refreshContextUsage();

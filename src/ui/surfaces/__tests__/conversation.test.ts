@@ -115,7 +115,10 @@ describe('rewind', () => {
     };
     const agent = {
       getMessages: () => messages,
-      getSession: () => ({ getSnapshot: () => ({ ...work, activeToolCalls: [] }) }),
+      getSession: () => ({
+        getSnapshot: () => ({ ...work, activeToolCalls: [] }),
+        withIdleMutation: (operation: () => Promise<string>) => operation(),
+      }),
       rewindToMessage: vi.fn(async () => 'First'),
       noteUndoneFiles: vi.fn(),
     };

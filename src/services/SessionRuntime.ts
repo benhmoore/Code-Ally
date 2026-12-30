@@ -119,18 +119,24 @@ export class SessionRuntime {
 
   resume(state: SessionResumeState): void {
     if (this.closed) throw new Error('Session is closed');
-    if (this.deps.isProcessing() || this.deps.input.isExecuting() || this.deps.input.hasPending()) {
-      throw new UserError('Wait for active and queued work to finish before resuming another conversation');
+    const release = this.holdIdleInput();
+    try {
+      this.deps.resume(structuredClone(state));
+      this.refresh();
+    } finally {
+      release();
     }
-    this.deps.resume(structuredClone(state));
-    this.refresh();
+  }
+
+  private holdIdleInput(): () => void {
+    if (this.deps.isProcessing()) throw new UserError('Wait for active and queued work to finish before changing conversation state');
+    return this.deps.input.holdWhileIdle();
   }
 
   /** Own the complete session/patch rebind while new input waits in the normal queue. */
   async withIdleMutation<T>(operation: (resume: (state: SessionResumeState) => void) => Promise<T>): Promise<T> {
     if (this.closed) throw new Error('Session is closed');
-    if (this.deps.isProcessing()) throw new UserError('Wait for active and queued work to finish before changing conversation state');
-    const releaseInput = this.deps.input.holdWhileIdle();
+    const releaseInput = this.holdIdleInput();
     let settle!: () => void;
     const completion = new Promise<void>(resolve => { settle = resolve; });
     this.idleMutation = completion;
