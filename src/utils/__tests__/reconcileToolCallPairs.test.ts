@@ -187,3 +187,16 @@ describe('recoverConversation change tracking', () => {
     expect(result.messages.find(message => message.role === 'tool')?.tool_call_id).toBe('c1');
   });
 });
+
+describe('interruption at the end of a tool batch', () => {
+  it('detects an incomplete batch even after some tools returned', () => {
+    const batch = [assistantCalling('a', 'b'), toolResult('b')];
+    expect(recoverConversation(batch).interruption).toBe('interrupted_turn');
+    expect(recoverConversation([...batch, toolResult('a')]).interruption).toBeNull();
+  });
+
+  it('does not count a result from an earlier use of the same id', () => {
+    const prior = [assistantCalling('a'), toolResult('a')];
+    expect(recoverConversation([...prior, assistantCalling('a')]).interruption).toBe('interrupted_turn');
+  });
+});

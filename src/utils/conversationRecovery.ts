@@ -195,18 +195,16 @@ function detectTurnInterruption(
     return 'interrupted_prompt';
   }
 
-  // If last message is assistant with tool calls, check if all resolved
-  if (last?.role === 'assistant' && last.tool_calls && last.tool_calls.length > 0) {
-    const resolvedIds = new Set<string>();
-    for (const msg of messages) {
-      if (msg.role === 'tool' && msg.tool_call_id) {
-        resolvedIds.add(msg.tool_call_id);
-      }
-    }
-    const allResolved = last.tool_calls.every(tc => resolvedIds.has(tc.id));
-    if (!allResolved) {
-      return 'interrupted_turn';
-    }
+  // Call IDs can recur in later turns. Only trailing results can complete the final batch.
+  const resolvedIds = new Set<string>();
+  let index = messages.length - 1;
+  while (messages[index]?.role === 'tool') {
+    const id = messages[index--]?.tool_call_id;
+    if (id) resolvedIds.add(id);
+  }
+  const batch = messages[index];
+  if (batch?.role === 'assistant' && batch.tool_calls?.some(call => !resolvedIds.has(call.id))) {
+    return 'interrupted_turn';
   }
 
   return null;
