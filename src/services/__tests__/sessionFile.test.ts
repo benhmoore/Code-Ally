@@ -42,6 +42,13 @@ describe('a session file', () => {
     });
   });
 
+  it('keeps earlier provider calls with JSON-encoded object arguments readable', async () => {
+    const call = { id: 'c1', type: 'function', function: { name: 'read', arguments: '{"path":"a"}' } };
+    const messages = [...said, { role: 'assistant', content: '', tool_calls: [call] }];
+    await write({ ...session, messages, transcript_tail: messages });
+    expect((await sessions.loadSession('kept'))!.transcript).toEqual(messages);
+  });
+
   it('is known by the name of its file, also when that is a copy', async () => {
     await write(session);
     await fs.copyFile(path(), join(dir, 'copy.json'));
@@ -63,6 +70,8 @@ describe('a session file', () => {
     ['the whole transcript in one field', { ...withoutTail, transcript: said }, /"transcript" does not belong/],
     ['a message that is none', { ...session, messages: ['hello'] }, /"messages"/],
     ['a broken tool call', { ...session, messages: [{ role: 'assistant', content: '', tool_calls: [null] }] }, /"messages"/],
+    ['a call with non-object JSON arguments', { ...session, messages: [{ role: 'assistant', content: '',
+      tool_calls: [{ id: 'c1', function: { name: 'read', arguments: '[]' } }] }] }, /"messages"/],
     ['a malformed thought', { ...session, transcript_tail: [{ ...said[0], thinking: {} }] }, /"transcript_tail"/],
     ['an invalid submitted prompt', { ...session, messages: [{ ...said[0], metadata: { submittedContent: [] } }] }, /"messages"/],
     ['a damaged direction', { ...session, conversation_checkpoint: {

@@ -10,8 +10,16 @@ const isTexts = (value: unknown): boolean => Array.isArray(value) && value.every
 const optionalText = (value: unknown): boolean => value === undefined || isText(value);
 
 function isToolCall(call: unknown): boolean {
-  return isObject(call) && isText(call.id) && isObject(call.function)
-    && isText(call.function.name) && isObject(call.function.arguments);
+  if (!isObject(call) || !isText(call.id) || !isObject(call.function) || !isText(call.function.name)) return false;
+  const args = call.function.arguments;
+  if (typeof args !== 'string') return isObject(args);
+  // Older providers encoded arguments as JSON text. Preserve the stored bytes
+  // so archived segment hashes and provider replay still agree.
+  try {
+    return isObject(JSON.parse(args));
+  } catch {
+    return false;
+  }
 }
 
 /** Shared by the active window, transcript tail, and archived segments. */
@@ -34,7 +42,6 @@ function isProviderState(state: unknown): boolean {
     || (state.kind === 'anthropic-messages' && Array.isArray(state.messages)
       && (state.betas === undefined || isTexts(state.betas)));
 }
-
 
 const isCount = (value: unknown, least: number): boolean => Number.isSafeInteger(value) && value as number >= least;
 /** The hash names the file that is read, and a list of sessions is told from the discussion alone. */
