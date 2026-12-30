@@ -242,3 +242,20 @@ describe('work beside a turn', () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 });
+
+it.each(['interrupt', 'close'] as const)('honors %s from a subscriber as an entry leaves the queue', async stop => {
+  const queue = new ConversationInputQueue(() => false);
+  const execute = vi.fn(async () => {});
+  const unsubscribe = queue.subscribe(() => {
+    if (!queue.isExecuting()) return;
+    unsubscribe();
+    queue[stop]();
+  });
+  const done = queue.enqueue('waiting', execute, { pausable: true });
+  await queue.whenIdle();
+  expect(execute).not.toHaveBeenCalled();
+  const [entry] = queue.getSnapshot();
+  expect(entry).toMatchObject({ text: 'waiting', status: stop === 'close' ? 'not_sent' : 'paused' });
+  queue.remove(entry!.id);
+  await done;
+});

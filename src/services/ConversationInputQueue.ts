@@ -187,11 +187,13 @@ export class ConversationInputQueue {
     if (index < 0) return;
     const [operation] = this.pending.splice(index, 1) as [PendingOperation];
     this.active = true;
-    this.publish();
     const controller = new AbortController();
     this.activeController = controller;
     this.activeOperation = operation;
     this.activeStarted = false;
+    // A subscriber can synchronously stop the turn as soon as the row disappears.
+    // Publish only after the operation can be canceled or put back.
+    this.publish();
     // Give the previous turn's caller a chance to finish publication and release.
     void new Promise<void>(resolve => setImmediate(resolve))
       .then(() => {
