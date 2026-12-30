@@ -7,6 +7,7 @@
 
 import { ActivityEventType, type ActivityEvent } from '../types/index.js';
 import { matchesAnyToolGlob } from '../tools/toolNameAliases.js';
+import { isModelOnlyToolOutput, resolveDisplayContent } from '../utils/toolResultContent.js';
 import type { RunOutcome } from '../services/RunSupervisor.js';
 
 export interface WireSystemInit {
@@ -103,12 +104,17 @@ const WIRE_EVENT_MAP: Partial<Record<ActivityEventType, WireMapper>> = {
   [ActivityEventType.TOOL_CALL_END]: (event, sessionId) => {
     if (event.data.groupExecution) return null;
     const success = event.data.success === true;
+    const { toolName, result, output, error } = event.data;
+    const hidden = typeof toolName === 'string' && isModelOnlyToolOutput(toolName);
+    const text = hidden ? '' : result ? resolveDisplayContent(result) : String(output ?? '');
+    const reason = error || result?.error;
+    // A failed check can have both an exit status and actionable diagnostics.
     return {
       type: 'tool_result',
       session_id: sessionId,
       tool_use_id: event.id,
       is_error: !success,
-      content: String(event.data.error ?? event.data.output ?? ''),
+      content: reason && !text.includes(reason) ? [reason, text].filter(Boolean).join('\n') : text,
     };
   },
 };

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { advertisedToolNames } from '../wire.js';
+import { ActivityEventType } from '../../types/index.js';
+import { advertisedToolNames, mapActivityEvent } from '../wire.js';
 
 describe('advertisedToolNames', () => {
   const TOOLS = ['bash', 'read', 'write', 'mcp-github-create-issue'];
@@ -15,5 +16,33 @@ describe('advertisedToolNames', () => {
   it('matches the spellings and globs the deny list accepts', () => {
     expect(advertisedToolNames(TOOLS, ['Bash'])).toEqual(['read', 'write', 'mcp-github-create-issue']);
     expect(advertisedToolNames(TOOLS, ['mcp__github__*'])).toEqual(['bash', 'read', 'write']);
+  });
+});
+
+describe('stream-json tool receipts', () => {
+  it('keeps diagnostics alongside a command failure', () => {
+    expect(mapActivityEvent({
+      type: ActivityEventType.TOOL_CALL_END, id: 'tool', timestamp: 1,
+      data: { toolName: 'bash', success: false, result: {
+        success: false, error: 'Exit 1', display_content: 'Expected 5 disks',
+      } },
+    }, 'session')).toMatchObject({ is_error: true, content: 'Exit 1\nExpected 5 disks' });
+  });
+
+  it.each([
+    ['bash', undefined, 'stdout'],
+    ['read', '640x480 png', '640x480 png'],
+    ['read', '', ''],
+    ['read-history', undefined, ''],
+    ['read-checkpoint', undefined, ''],
+  ])('publishes only display content for %s (%s)', (toolName, display, expected) => {
+    const receipt = mapActivityEvent({
+      type: ActivityEventType.TOOL_CALL_END, id: 'tool', timestamp: 1,
+      data: { toolName, success: true, result: {
+        success: true, error: '', content: 'stdout', display_content: display, images: ['binary'],
+      } },
+    }, 'session');
+    expect(receipt).toMatchObject({ type: 'tool_result', is_error: false, content: expected });
+    expect(JSON.stringify(receipt)).not.toContain('binary');
   });
 });
