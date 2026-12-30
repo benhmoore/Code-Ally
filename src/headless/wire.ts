@@ -40,6 +40,7 @@ export interface WireToolResult {
   is_error: boolean;
   content: string;
   return_code?: number | null;
+  warning?: string;
   file_check?: ReturnType<typeof checkFinding>;
 }
 
@@ -119,6 +120,7 @@ const WIRE_EVENT_MAP: Partial<Record<ActivityEventType, WireMapper>> = {
       tool_use_id: event.id,
       is_error: !success,
       ...(toolName === 'bash' && result?.return_code !== undefined && { return_code: result.return_code }),
+      ...(toolName === 'bash' && typeof result?.warning === 'string' && { warning: result.warning }),
       ...(finding && { file_check: finding }),
       content: reason && !text.includes(reason) ? [reason, text].filter(Boolean).join('\n') : text,
     };

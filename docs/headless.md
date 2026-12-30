@@ -43,7 +43,8 @@ Every turn ends with exactly one `result`.
 
 - `tools` on the init event lists what this run can call, so a tool withheld
   by `--disallowed-tools` is absent from it.
-- A `tool_result` can include Bash's `return_code` when available. A successful
+- A `tool_result` can include Bash's `return_code` and a `warning` when an
+  earlier step failed before a successful exit. A successful
   write or patch can also carry a `file_check` with the first new error or
   the reason checking was skipped. The edit itself still succeeded. Absence
   of a finding does not establish that a check ran.

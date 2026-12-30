@@ -29,6 +29,14 @@ describe('stream-json tool receipts', () => {
     }, 'session')).toMatchObject({ is_error: true, return_code: 1, content: 'Exit 1\nExpected 5 disks' });
   });
 
+  it('preserves intermediate failure warnings when a later command exits zero', () => {
+    const warning = 'An earlier step returned nonzero';
+    expect(mapActivityEvent({
+      type: ActivityEventType.TOOL_CALL_END, id: 'command', timestamp: 1,
+      data: { toolName: 'bash', success: true, result: { success: true, error: '', return_code: 0, warning } },
+    }, 'session')).toMatchObject({ is_error: false, return_code: 0, warning });
+  });
+
   it('keeps a successful edit distinct from a failed file check without exposing source', () => {
     const receipt = mapActivityEvent({
       type: ActivityEventType.TOOL_CALL_END, id: 'edit', timestamp: 1,
