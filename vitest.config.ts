@@ -16,7 +16,8 @@ export default defineConfig({
     // Agent worktrees hold whole checkouts of this repo. Without this the
     // runner collects their tests too and reports another branch's state as
     // this one's.
-    exclude: ['**/node_modules/**', '**/dist/**', '.claude/worktrees/**'],
+    // Evaluation artifacts can also contain model-generated test suites.
+    exclude: ['**/node_modules/**', '**/dist/**', '.claude/worktrees/**', 'model-eval-results/**'],
 
     // Prevent resource leaks
     pool: 'forks',
