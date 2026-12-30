@@ -331,6 +331,25 @@ describe('LoopDetector', () => {
     });
 
     describe('Similar Call Detection', () => {
+      it('recognizes a growing search filter and suggests a different strategy', () => {
+        const query = (terms: string) => createToolCall('bash', {
+          command: `rg 'id:' generators | grep -vE "${terms}" | head -20`,
+        });
+        for (const terms of ['one', 'one|two', 'one|two|three']) {
+          detector.recordToolCalls([query(terms)], [{ success: true }]);
+        }
+        const next = query('one|two|three|four');
+        expect(detector.detectCycles([next]).get(next.id)?.customMessage).toContain('filter');
+      });
+
+      it('does not mistake pipes inside one argument for matching parameters', () => {
+        const call = (path: string) => createToolCall('bash', {
+          command: `rg label ${path} | sort | uniq | head | cat | wc -l`,
+        });
+        for (const path of ['alpha', 'bravo', 'charlie']) detector.recordToolCalls([call(path)]);
+        expect(detector.detectCycles([call('delta')]).size).toBe(0);
+      });
+
       it('accepts related searches with fresh evidence and clears empty-search guidance on a hit', () => {
         for (let index = 0; index < 8; index++) {
           const call = createToolCall('grep', { pattern: 'query' + index, path: '/src', type: 'ts', limit: 30, context: 2 });

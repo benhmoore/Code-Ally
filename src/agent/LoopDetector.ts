@@ -231,6 +231,7 @@ class TextLoopDetector {
  */
 interface ToolCallHistoryEntry {
   signature: string;
+  searchCommand?: string;
   targetSignature?: string;
   toolName: string;
   timestamp: number;
@@ -285,6 +286,12 @@ export function searchOutcome(name: string, result?: { success: boolean; [key: s
   return found ? 'hit' : 'empty';
 }
 
+function searchCommandOf(call: { name: string; arguments: Record<string, unknown> }): string | undefined {
+  const command = call.arguments?.command;
+  return call.name === 'bash' && typeof command === 'string' && /^\s*(?:grep|rg)\s/.test(command)
+    ? command : undefined;
+}
+
 /**
  * ToolCycleDetector tracks repetitive tool call patterns
  *
@@ -312,15 +319,16 @@ class ToolCycleDetector {
     function: { name: string; arguments: Record<string, any> };
   }): string {
     const { name, arguments: args } = toolCall.function;
-    let signature = name;
+    const fields: string[] = [name];
 
     const sortedKeys = Object.keys(args || {}).sort();
     for (const key of sortedKeys) {
       if (key === 'description' && name.toLowerCase() === 'bash') continue;
-      signature += `|${JSON.stringify(key)}:${this.stableArgumentValue(args[key])}`;
+      fields.push(`${JSON.stringify(key)}:${this.stableArgumentValue(args[key])}`);
     }
 
-    return signature;
+    // Argument strings can themselves contain pipes, e.g. shell pipelines and regexes.
+    return JSON.stringify(fields);
   }
 
   /**
@@ -491,7 +499,7 @@ class ToolCycleDetector {
   }
 
   private parseSignature(signature: string): { toolName: string; params: Set<string> } {
-    const parts = signature.split('|');
+    const parts: string[] = JSON.parse(signature);
     const toolName = parts[0] || '';
     const params = new Set(parts.slice(1));
     return { toolName, params };
@@ -512,12 +520,32 @@ class ToolCycleDetector {
     return similarity >= 0.6;
   }
 
+  /** Advisory only. A search that grows by one insertion per call can
+   * consume an entire turn enumerating exclusions. Different paths with
+   * the same output pipeline are independent queries. */
+  private growingSearchCount(command: string): number {
+    let count = 1;
+    for (let i = this.toolCallHistory.length - 1; i >= 0; i--) {
+      const earlier = this.toolCallHistory[i]?.searchCommand;
+      if (!earlier) break;
+      if (earlier.length >= command.length) continue;
+      let offset = 0;
+      while (offset < earlier.length && earlier[offset] === command[offset]) offset++;
+      if (command[offset] !== '|' || !command.endsWith(earlier.slice(offset))) continue;
+      command = earlier;
+      count++;
+    }
+    return count;
+  }
+
   private detectSimilarCalls(toolCall: {
     function: { name: string; arguments: Record<string, any> };
   }): CycleInfo | null {
+    const search = searchCommandOf(toolCall.function);
+    const growing = search ? this.growingSearchCount(search) : 0;
     const signature = this.createToolCallSignature(toolCall);
-    const similarCalls = this.toolCallHistory.filter(entry => this.areSimilarSignatures(entry.signature, signature));
-    const count = similarCalls.length;
+    const similar = this.toolCallHistory.filter(entry => this.areSimilarSignatures(entry.signature, signature));
+    const count = Math.max(growing - 1, similar.length);
 
     if (count >= AGENT_CONFIG.SIMILAR_CALL_THRESHOLD) {
       return {
@@ -526,7 +554,9 @@ class ToolCycleDetector {
         isValidRepeat: false,
         issueType: 'similar_calls',
         severity: 'medium',
-        customMessage: `Similar ${toolCall.function.name} calls detected ${count + 1} times. Consider if you're making progress or stuck in a pattern.`,
+        customMessage: growing > AGENT_CONFIG.SIMILAR_CALL_THRESHOLD
+          ? `You have extended the same search filter ${growing - 1} times. Stop enumerating terms. Inspect a representative definition or the code that consumes it, then proceed using the evidence you have.`
+          : `Similar ${toolCall.function.name} calls detected ${count + 1} times. Consider if you're making progress or stuck in a pattern.`,
         metadata: {
           similarCallCount: count + 1,
         },
@@ -740,6 +770,7 @@ class ToolCycleDetector {
 
       this.toolCallHistory.push({
         signature,
+        searchCommand: searchCommandOf(toolCall.function),
         targetSignature,
         toolName: toolCall.function.name,
         timestamp: Date.now(),
