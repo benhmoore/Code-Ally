@@ -1124,11 +1124,20 @@ describe('OllamaClient', () => {
       },
     );
 
+    it.each([false, undefined, 'true'])('rejects unconfirmed decisions with done=%j', async done => {
+      mockFetch.mockResolvedValueOnce(Response.json({ done, message: { content: '{"decision":"allow"}' } }));
+      const result = await client.send([{ role: 'user', content: 'Review' }], {
+        signal: new AbortController().signal,
+        responseSchema: { name: 'review', strict: true, schema: { type: 'object' } },
+      });
+      expect(result).toMatchObject({ error: true, partial: true });
+    });
+
     it('preserves surrounding text for strict schema validation', async () => {
       const content = 'Ask first.\n```json\n{"decision":"allow"}\n```';
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ message: { role: 'assistant', content } }),
+        json: async () => ({ done: true, message: { role: 'assistant', content } }),
       });
       const result = await client.send([{ role: 'user', content: 'Review' }], {
         stream: false,
@@ -1148,7 +1157,7 @@ describe('OllamaClient', () => {
       });
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ message: { role: 'assistant', content: 'model to=user<|message|>```json\n{"ok":true}\n```' } }),
+        json: async () => ({ done: true, message: { role: 'assistant', content: 'model to=user<|message|>```json\n{"ok":true}\n```' } }),
       });
 
       const result = await reasoningClient.send([{ role: 'user', content: 'Return JSON' }], {

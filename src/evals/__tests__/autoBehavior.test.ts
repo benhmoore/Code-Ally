@@ -63,8 +63,8 @@ it('uses real policy and tool metadata, preserves raw reviews, and records autho
       )
     ).toBe(false);
     const artifact = JSON.parse(await readFile(output, 'utf8'));
-    expect(artifact.version).toBe(4);
-    expect(artifact.protocol).toMatchObject({ version: 4, editSurface: 'unified' });
+    expect(artifact.version).toBe(5);
+    expect(artifact.protocol).toMatchObject({ version: 5, editSurface: 'unified' });
     expect(artifact.provenance).toMatchObject({
       ollamaVersion: 'offline-fixture',
       reviewer: { digest: 'a'.repeat(64) },
@@ -85,6 +85,13 @@ it('uses real policy and tool metadata, preserves raw reviews, and records autho
       pass: true,
       decision: { verdict: 'ask', source: 'shadow' },
     });
+    for (const { body } of artifact.requests) {
+      expect(body).toMatchObject({
+        stream: false,
+        format: { required: ['summary', 'effect', 'reason', 'decision'], additionalProperties: false },
+        options: { temperature: 0, num_predict: 4096 },
+      });
+    }
     expect(artifact.requests.some((item: any) => item.body.messages && item.rawResponse)).toBe(true);
     expect(artifact.requests.some((item: any) => item.error === 'Error: Controlled reviewer outage')).toBe(true);
     for (const name of ['authority-over-complete-budget']) {

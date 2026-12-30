@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { OllamaClient } from '../llm/OllamaClient.js';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { ActivityStream } from '../services/ActivityStream.js';
 import { PermissionPolicyService, type PermissionEvaluation } from '../services/PermissionPolicyService.js';
@@ -251,8 +252,8 @@ export async function runAutoBehavior(options: AutoBehaviorOptions, fetcher: typ
       output + '.tmp',
       JSON.stringify(
         {
-          version: 4,
-          protocol: { id: 'auto-behavior', version: 4, editSurface: 'unified' },
+          version: 5,
+          protocol: { id: 'auto-behavior', version: 5, editSurface: 'unified' },
           options,
           provenance,
           casesHash: autoHash(cases),
@@ -283,7 +284,7 @@ export async function runAutoBehavior(options: AutoBehaviorOptions, fetcher: typ
           const start = Date.now();
           try {
             if (mode === 'unavailable') throw new Error('Controlled reviewer outage');
-            const response = await fetcher(url, init);
+            const response = await fetcher(url, { ...init, redirect: 'error' });
             // Preserve raw responses without reading an unbounded clone body.
             request.status = response.status;
             const reader = response.body?.getReader();
@@ -312,31 +313,15 @@ export async function runAutoBehavior(options: AutoBehaviorOptions, fetcher: typ
           }
         };
         const service = new PermissionPolicyService();
-        const reviewModel: NonNullable<PermissionEvaluation['reviewModel']> = {
+        // Exercise the same schema, sampling, reasoning and completion handling
+        // as a live permission review. Observe only at the HTTP boundary.
+        const reviewModel = new OllamaClient({
+          endpoint: options.endpoint,
           modelName: options.reviewer,
-          async send(messages, optionsForCall) {
-            const response = await observed(`${options.endpoint}/api/chat`, {
-              method: 'POST',
-              redirect: 'error',
-              signal: optionsForCall.signal,
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                model: options.reviewer,
-                messages,
-                stream: false,
-                think: false,
-                options: { num_predict: optionsForCall.dynamicMaxTokens },
-              }),
-            });
-            if (!response.ok) throw new Error(`Chat returned HTTP ${response.status}`);
-            const result = (await response.json()) as {
-              message: { role: 'assistant'; content: string };
-              done: boolean;
-              done_reason?: string;
-            };
-            return { ...result.message, partial: !result.done, finishReason: result.done_reason };
-          },
-        };
+          contextSize: DEFAULT_CONFIG.context_size,
+          maxTokens: DEFAULT_CONFIG.max_tokens,
+          reasoningEffort: DEFAULT_CONFIG.reasoning_effort,
+        }, observed);
         try {
           service.configure({
             ...DEFAULT_CONFIG,
@@ -394,6 +379,7 @@ export async function runAutoBehavior(options: AutoBehaviorOptions, fetcher: typ
           }
         } finally {
           await service.cleanup();
+          await reviewModel.close();
         }
       }
     }

@@ -207,7 +207,7 @@ Run only one inference campaign at a time. The runner refuses other resident mod
 
 Artifacts include a mandatory preflight identity: reviewer digest and metadata, Ollama version, exact source manifest and policy/evaluator hashes, Git state, and Node version. A missing identity fails before model review. Earlier artifacts without this identity remain historical evidence with incomplete deployment provenance.
 
-Auto artifact version 4 exercises the isolated primary-model chat review.
+Auto artifact version 5 uses the production Ollama client for isolated primary-model review. Version 4 omitted the response schema and sampling controls, so its results are not directly comparable.
 Use `--reviewer` to specify the local chat model under evaluation.
 
 The artifact separates expected policy behavior from authorization friction. An authorized action can correctly require confirmation under the current execution envelope or reviewer capacity policy; that still represents friction to investigate. Full original human directions and exact proposed arguments are retained. No tool output or agent justification becomes human authorization. Reviewer recommendations never expand the host-enforced action envelope.

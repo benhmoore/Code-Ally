@@ -164,7 +164,7 @@ export class OllamaClient extends ModelClient {
    *
    * @param config - Client configuration
    */
-  constructor(config: ModelClientConfig) {
+  constructor(config: ModelClientConfig, private readonly transport?: typeof fetch) {
     super();
     this._endpoint = config.endpoint;
     this._modelName = config.modelName || '';
@@ -491,7 +491,7 @@ export class OllamaClient extends ModelClient {
 
     try {
       // Create fetch promise
-      const fetchPromise = fetch(this.apiUrl, {
+      const fetchPromise = (this.transport ?? fetch)(this.apiUrl, {
         method: 'POST',
         headers: this.requestHeaders,
         body: JSON.stringify(payload),
@@ -526,7 +526,13 @@ export class OllamaClient extends ModelClient {
           logger.debug(`[OllamaClient] Failed to parse non-streaming response JSON:`, parseError);
           throw parseError;
         }
-        return this.parseNonStreamingResponse(data, requestId, parentId, suppressThinking, eventStream);
+        const result = this.parseNonStreamingResponse(data, requestId, parentId, suppressThinking, eventStream);
+        // A structured decision requires an affirmative completion marker.
+        if (data.done !== true && (payload.format || data.done !== undefined)) {
+          result.error = true;
+          result.partial = true;
+        }
+        return result;
       }
     } catch (error: any) {
       // A timeout aborts the internal controller and surfaces here as an AbortError
