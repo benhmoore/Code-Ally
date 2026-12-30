@@ -526,9 +526,11 @@ export class OllamaClient extends ModelClient {
           logger.debug(`[OllamaClient] Failed to parse non-streaming response JSON:`, parseError);
           throw parseError;
         }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid Ollama response');
         const result = this.parseNonStreamingResponse(data, requestId, parentId, suppressThinking, eventStream);
         // A structured decision requires an affirmative completion marker.
-        if (data.done !== true && (payload.format || data.done !== undefined)) {
+        const done = 'done' in data ? data.done : undefined;
+        if (done !== true && (payload.format || done !== undefined)) {
           result.error = true;
           result.partial = true;
         }
