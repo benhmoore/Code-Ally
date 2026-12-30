@@ -33,6 +33,8 @@ export class ConversationInputQueue {
   private active = false;
   private held = false;
   private closed = false;
+  // Taking back the last paused row temporarily leaves no row carrying its status.
+  private editingPaused = false;
   private activeController?: AbortController;
   private activeOperation?: PendingOperation;
   private activeStarted = false;
@@ -57,6 +59,7 @@ export class ConversationInputQueue {
     if (this.pending.some(operation => operation.input.status === 'paused')) {
       throw new UserError('Send or remove paused messages before changing conversation state');
     }
+    this.editingPaused = false;
     this.held = true;
     let released = false;
     return () => {
@@ -88,7 +91,9 @@ export class ConversationInputQueue {
     { internal = false, pausable = false, joinPaused = false }: EnqueueOptions = {}): Promise<void> {
     if (this.closed) return Promise.reject(new Error('Conversation is closed'));
     if (!text.trim()) return Promise.resolve();
-    const paused = joinPaused && pausable && this.pending.some(operation => operation.input.status === 'paused');
+    const paused = joinPaused && pausable && (this.editingPaused ||
+      this.pending.some(operation => operation.input.status === 'paused'));
+    if (!internal) this.editingPaused = false;
     const input: PendingConversationInput = { id: generateMessageId(), text, ...(paused && { status: 'paused' }) };
     const completion = new Promise<void>((resolve, reject) => {
       this.pending.push({
@@ -101,7 +106,9 @@ export class ConversationInputQueue {
     return completion;
   }
 
-  remove(id: string): PendingConversationInput | undefined {
+  discardEdit(): void { this.editingPaused = false; }
+
+  remove(id: string, intent: 'cancel' | 'edit' = 'cancel'): PendingConversationInput | undefined {
     if (this.closed) {
       const input = this.snapshot.find(item => item.id === id);
       this.snapshot = this.snapshot.filter(item => item.id !== id);
@@ -111,6 +118,7 @@ export class ConversationInputQueue {
     const index = this.pending.findIndex(item => item.input.id === id);
     if (index < 0) return undefined;
     const [operation] = this.pending.splice(index, 1);
+    this.editingPaused = intent === 'edit' && operation!.input.status === 'paused';
     operation!.settle();
     this.publish();
     return operation!.input;
@@ -170,6 +178,7 @@ export class ConversationInputQueue {
   }
 
   private setPaused(paused: boolean): void {
+    if (!paused) this.editingPaused = false;
     for (const operation of this.pending) {
       const { id, text, status } = operation.input;
       if (status === 'not_sent') continue;

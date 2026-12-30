@@ -185,7 +185,7 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     pending: prompt.isEmpty && !fleet.fleetFocused && !dialogOpen ? pendingInput : [],
     cancel: id => queue.remove(id),
     recall: id => {
-      const text = queue.remove(id)?.text;
+      const text = queue.remove(id, 'edit')?.text;
       if (!text) return;
       fleet.handleExitFleet();
       // Nobody is left to send it to here, and the main prompt can hold a draft.
@@ -201,7 +201,10 @@ const AppContentComponent: React.FC<AppContentProps> = ({
     settling: displayed.isCancelling,
     isRunning,
     interrupt,
-    clearDraft: () => prompt.drafts.replace(state.activeAgentId, ''),
+    clearDraft: () => {
+      queue.discardEdit();
+      prompt.drafts.replace(state.activeAgentId, '');
+    },
   });
 
   useOpening({

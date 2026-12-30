@@ -110,6 +110,26 @@ describe('an interrupt', () => {
     expect(shown(queue)).toEqual([]);
   });
 
+  it.each(['edit', 'discard', 'cancel'] as const)('handles the only paused row on %s', async intent => {
+    const { queue, order, turn, execute } = running();
+    const old = queue.enqueue('original', execute, pausable);
+    await tick();
+    queue.interrupt();
+    await turn;
+    queue.remove(queue.getSnapshot()[0]!.id, intent === 'cancel' ? 'cancel' : 'edit');
+    await old;
+    if (intent === 'discard') queue.discardEdit();
+    const replacement = queue.enqueue('replacement', execute, { ...pausable, joinPaused: true });
+    if (intent === 'edit') {
+      await tick();
+      expect(shown(queue)).toEqual([['replacement', 'paused']]);
+      expect(order).toEqual(['turn']);
+      queue.resume();
+    }
+    await replacement;
+    expect(order).toEqual(['turn', 'replacement']);
+  });
+
   it('leaves what is paused unsent when the conversation ends there, to be taken back but never run', async () => {
     const { queue, order, turn, execute } = running();
     const one = queue.enqueue('one', execute, pausable);

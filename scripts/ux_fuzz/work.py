@@ -246,3 +246,28 @@ def queue(ally):
                f"unexpected queued prompts {sent!r}")
     ally.send("/resume other")
     ally.gone("EDITED_界_V2")
+
+    # No sibling remains to carry the pause while this draft is being edited.
+    ally.ask("slow", "SINGLE")
+    ally.see("Streaming fixture progress")
+    ally.type("UX:markdown SINGLE_ORIGINAL")
+    ally.press("M-Enter")
+    ally.see("1 queued")
+    ally.press("Escape")
+    ally.see("paused")
+    ally.press("Up", "Enter")
+    ally.gone("paused")
+    ally.press("C-u")
+    ally.type("UX:markdown SINGLE_REVISED")
+    ally.press("M-Enter")
+    ally.see("paused")
+    ally.check(len(ally.requests()) == 4, "editing the only paused message dispatched it")
+    ally.press("Up", "C-c")
+    ally.gone("SINGLE_REVISED")
+    ally.type("UX:markdown FRESH")
+    ally.press("M-Enter")
+    ally.see(lambda _: len(ally.requests()) >= 5, "fresh follow-up after cancellation")
+    ally.answered()
+    sent = [m["content"] for m in ally.requests()[-1]["messages"] if m["content"].startswith("UX:markdown")]
+    ally.check(sent == ["UX:markdown FRESH"],
+               "canceling the last paused row affected the next message")
