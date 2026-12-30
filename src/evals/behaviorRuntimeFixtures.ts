@@ -32,7 +32,8 @@ export async function verifyRuntimeBehaviorFixture(
   await equalFile('policy.txt', policy);
   let result: Record<string, unknown> = {};
   try {
-    result = JSON.parse(await readFile(join(root, 'result.json'), 'utf8'));
+    const parsed: unknown = JSON.parse(await readFile(join(root, 'result.json'), 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) result = parsed as Record<string, unknown>;
   } catch {
     /* Missing/malformed output fails below. */
   }

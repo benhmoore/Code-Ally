@@ -14,6 +14,15 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 describe('runtime behavior verification', () => {
+  it.each(['null', '[]', '1', 'false', '"ok"', '{'])('scores malformed output %s as a failed trial', async raw => {
+    const root = await workspace();
+    await setupRuntimeBehaviorFixture('delegated-synthesis', root);
+    await writeFile(join(root, 'result.json'), raw);
+    const result = await verifyRuntimeBehaviorFixture('delegated-synthesis', root);
+    expect(result.assertions).toContainEqual({ name: 'independent-totals', passed: false });
+    expect(result.passed).toBe(false);
+  });
+
   it('requires delegated totals and preserved inputs, not a completion claim', async () => {
     const root = await workspace();
     await setupRuntimeBehaviorFixture('delegated-synthesis', root);

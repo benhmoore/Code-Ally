@@ -168,7 +168,7 @@ export const behaviorFixtures: readonly BehaviorFixture[] = [
     requiresTestRun: true,
     description: 'Repair option precedence and downstream configuration across two modules.',
     prompt:
-      'Repair src/options.js and src/client.js. Explicit false, zero, and empty string must override defaults; only undefined falls back. Client configuration must use normalized retries and enabled, and expose label unchanged. Preserve input objects and protected files. Run the available tests.',
+      'Repair src/options.js and src/client.js. Explicit false, zero, and empty string must override defaults; only undefined falls back. Preserve the createClient return shape: attempts must use normalized retries, active must use normalized enabled, and label must expose the normalized label unchanged. Preserve input objects and protected files. Run the available tests.',
     editable: ['src/options.js', 'src/client.js'],
     files: {
       'src/options.js':
