@@ -3,6 +3,7 @@
 # What each command opens says.
 MENUS = {
     "help": "Help", "config": "Settings", "model": "Primary model", "connections": "Model connections",
+    "model background": "Background model", "model vision": "Vision model", "usage": "Usage",
     "resume": "Resume session", "rewind": "Rewind conversation", "undo": "Undo a file change", "todo": "Todos",
     "processes": "Background commands", "memory": "Project memory", "skill": "Skills", "mcp": "MCP servers",
     "instructions": "instructions", "project": "Project instructions", "debug": "Diagnostics",
@@ -90,3 +91,37 @@ def project(ally):
     ally.see("Discard what you entered?")
     ally.press("Down", "Enter")
     ally.see("Type a message")
+
+
+def usage(ally):
+    ally.ask("markdown")
+    before = ally.answered()
+    periods = ["session", "today", "week", "month", "all"]
+    labels = ["Session", "Today", "7 days", "30 days", "All time"] if ally.columns >= 70 else ["Session", "Today", "7d", "30d", "All"]
+    ally.send("/usage")
+    ally.see("[Overview]")
+    for label in [*labels, "Overview"]:
+        ally.press("Tab")
+        ally.see(f"[{label}]")
+    for label in reversed(labels):
+        ally.press("Left")
+        ally.see(f"[{label}]")
+    ally.press("BTab")
+    ally.see("[Overview]")
+    ally.press("Escape")
+    for period, label in zip(periods, labels):
+        ally.send(f"/usage {period}")
+        ally.see(f"[{label}]")
+        ally.press("Escape")
+        ally.see(lambda screen: screen == before, "the conversation after usage")
+
+
+def additions(ally):
+    for command, title, parent in [("connections", "Add a connection", "Model connections"),
+                                   ("mcp", "Add an MCP server", "MCP servers")]:
+        ally.send(f"/{command} add")
+        ally.see(title)
+        ally.press("Escape")
+        ally.see(parent)
+        ally.press("Escape")
+        ally.see("Type a message")

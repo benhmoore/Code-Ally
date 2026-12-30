@@ -20,18 +20,22 @@ SIZES = [(100, 34), (44, 16)]
 SMALL = (40, 12)
 
 
-def checks(seed):
+def checks(seed, extended=False):
     """Name, size and what to do."""
     yield "hangup", (100, 34), hangup.without_signal
     yield "resize-conversation", (100, 40), resize.conversation
     yield "resize-requests", (100, 36), resize.requests
-    for size in [*SIZES, SMALL]:
+    sizes = [*SIZES, (80, 24), (132, 42)] if extended else SIZES
+    for size in [*sizes, SMALL]:
         yield "menus", size, menus.menus
-    for size in SIZES:
+        yield "usage", size, menus.usage
+        yield "additions", size, menus.additions
+        yield "columns", size, keys.columns
+    for size in sizes:
         for check in [menus.settings, menus.questions, menus.setup, menus.project,
                       work.questions, work.permissions, work.plans, work.commands, work.sessions, work.agents, work.failures]:
             yield f"{check.__module__.split('.')[-1]}-{check.__name__}", size, check
-    for each in [seed, seed + 1]:
+    for each in range(seed, seed + (10 if extended else 2)):
         yield f"keys-{each}", (80, 24), lambda ally, seed=each: keys.random_keys(ally, seed)
 
 
@@ -40,6 +44,7 @@ def main():
     parser.add_argument("only", nargs="*", help="run only the checks whose name contains one of these")
     parser.add_argument("--output", type=Path, help="keep every screen that was checked in this folder")
     parser.add_argument("--seed", type=int, default=1, help="for the random keys (default: %(default)s)")
+    parser.add_argument("--extended", action="store_true", help="also check 80x24 and 132x42 and run ten key seeds")
     parser.add_argument("--jobs", type=int, default=4, help="checks at the same time (default: %(default)s)")
     args = parser.parse_args()
     if not CLI.is_file():
@@ -67,7 +72,7 @@ def main():
             print(problem, flush=True)
         return problem is None
 
-    chosen = [check for check in checks(args.seed) if not args.only or any(part in check[0] for part in args.only)]
+    chosen = [check for check in checks(args.seed, args.extended) if not args.only or any(part in check[0] for part in args.only)]
     if not chosen:
         parser.error("no check has such a name")
     with ThreadPoolExecutor(args.jobs) as pool:

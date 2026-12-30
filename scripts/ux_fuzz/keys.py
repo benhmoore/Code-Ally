@@ -26,3 +26,12 @@ def random_keys(ally, seed, events=240):
         ally.press("Escape" if "esc " in screen else "C-c")
     ally.type("STILL HERE")
     ally.clear()
+
+
+def columns(ally):
+    for text, expected in [("界", "ab!cd"), ("👩‍💻", "ab!cd"), ("é", "a!bcd")]:
+        ally.paste(f"{text}\nabcd")
+        ally.see("abcd")
+        ally.press("Home", "Up", "End", "Down", "!")
+        ally.see(expected)
+        ally.clear()
