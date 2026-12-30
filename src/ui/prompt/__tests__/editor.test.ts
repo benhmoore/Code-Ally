@@ -42,6 +42,21 @@ describe('moving', () => {
     expect(performance.now() - start).toBeLessThan(500);
   });
 
+  it('keeps row edges, word cuts and explicit offsets on whole characters', () => {
+    const clusters = ['界', '👩‍'.repeat(30) + '💻', '\u0600a', ' \u0301', '🇩🇪', 'é'];
+    for (const cluster of clusters) {
+      const state = editorState(cluster);
+      for (const width of [1, 2, 3, 8]) {
+        expect(layoutRows(state, width)[0]).toEqual({ start: 0, end: cluster.length });
+      }
+      for (let cursor = 1; cursor < cluster.length; cursor++) {
+        expect(edit(state, { type: 'moveTo', cursor }).cursor).toBe(cluster.length);
+      }
+      expect(edit(state, { type: 'cut', to: 'wordLeft' }).kill).toBe(cluster);
+      expect(edit({ ...state, cursor: 0 }, { type: 'cut', to: 'wordRight' }).kill).toBe(cluster);
+    }
+  });
+
   it('never stops inside a character', () => {
     const family = '👩‍👩‍👧';
     expect(show(edit(at(`a${family}|b`), { type: 'move', to: 'left' }))).toBe(`a|${family}b`);

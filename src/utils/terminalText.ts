@@ -272,7 +272,7 @@ function wrapVisualLine(line: string, width: number, preserveWhitespace: boolean
       currentWidth = visibleLength(current);
     } else {
       // No break opportunity: hard-break the over-long word.
-      out.push(current);
+      if (current) out.push(current);
       current = char;
       currentWidth = charWidth;
     }
@@ -296,11 +296,13 @@ function getCharacterWidth(char: string): number {
 /** What the reader sees as one character. An emoji can be several code points. */
 function readCharacter(text: string, index: number): string | undefined {
   if (index >= text.length) return undefined;
-  // Only later code points attach to the one before them.
-  const alone = !(text.charCodeAt(index + 1) >= 0x300);
-  if (alone) return text[index];
-  const [first] = graphemes.segment(text.slice(index, index + 64));
-  return first!.segment;
+  if (text.charCodeAt(index) < 128 && !(text.charCodeAt(index + 1) >= 0x300)) return text[index];
+  // Bound ordinary lookahead, but grow it for long clusters. A final high
+  // surrogate in the sample may still join the preceding character.
+  for (let size = 64; ; size *= 2) {
+    const [first] = graphemes.segment(text.slice(index, index + size));
+    if (index + size >= text.length || first!.segment.length < size - 1) return first!.segment;
+  }
 }
 
 const HYPERLINK_SEQUENCE = /^\x1b\]8;/;

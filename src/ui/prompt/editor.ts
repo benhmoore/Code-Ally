@@ -61,7 +61,7 @@ const lineEnd = (text: string, cursor: number): number => {
 export function previousBoundary(text: string, cursor: number): number {
   const start = lineStart(text, cursor);
   if (start === cursor) return Math.max(0, cursor - 1);
-  return start + [...graphemes.segment(text.slice(start, cursor))].at(-1)!.index;
+  return start + graphemes.segment(text.slice(start, cursor)).containing(cursor - start - 1)!.index;
 }
 
 /** Where the character after a place ends. */
@@ -80,9 +80,10 @@ function target(text: string, cursor: number, to: Motion): number {
       // Step by step: a pattern for the end of a text is tried from every place in it.
       let start = text.slice(0, cursor).trimEnd().length;
       while (start > 0 && /\S/.test(text[start - 1]!)) start--;
-      return start;
+      const boundary = snap(text, start);
+      return boundary === cursor && start < cursor ? previousBoundary(text, cursor) : boundary;
     }
-    case 'wordRight': return cursor + /^\S*\s*/.exec(text.slice(cursor))![0].length;
+    case 'wordRight': return snap(text, cursor + /^\S*\s*/.exec(text.slice(cursor))![0].length);
     case 'lineStart': return lineStart(text, cursor);
     case 'lineEnd': return lineEnd(text, cursor);
   }
@@ -99,7 +100,7 @@ function deletionTarget(text: string, cursor: number, to: Motion): number {
 /** Edits can join previously separate characters, e.g. when inserting a joiner. */
 function snap(text: string, position: number): number {
   const at = Math.max(0, Math.min(text.length, position));
-  if (!at || at === text.length || text.charCodeAt(at) < 128) return at;
+  if (!at || at === text.length || (text.charCodeAt(at - 1) < 128 && text.charCodeAt(at) < 128)) return at;
   const start = lineStart(text, at);
   const part = graphemes.segment(text.slice(start, lineEnd(text, at))).containing(at - start);
   return part && part.index + start !== at ? start + part.index + part.segment.length : at;
@@ -122,7 +123,7 @@ const insert = (state: EditorState, text: string, typing = false): EditorState =
 export function edit(state: EditorState, action: EditAction): EditorState {
   const { text, cursor, undo, redo } = state;
   switch (action.type) {
-    case 'move': return { ...state, cursor: snap(text, target(text, cursor, action.to)), typing: false };
+    case 'move': return { ...state, cursor: target(text, cursor, action.to), typing: false };
     case 'moveTo': return { ...state, cursor: snap(text, action.cursor), typing: false };
     // A space ends the word that undo takes back.
     case 'type': return { ...insert(state, action.text, true), typing: /\S/.test(action.text) };
