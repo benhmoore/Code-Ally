@@ -131,6 +131,34 @@ describe('reconcileToolCallPairs', () => {
     expect(result.find(m => m.role === 'tool')?.tool_call_id).toBe('c1');
   });
 
+  it('never pairs a result with a future call or replays a duplicate', () => {
+    const call = assistantCalling('a', 'b');
+    const valid = toolResult('b');
+    const result = reconcileToolCallPairs([
+      toolResult('a'), call, valid, toolResult('b'), { role: 'tool', content: 'no id' }, user('next'),
+    ]);
+    expect(isWellPaired(result)).toBe(true);
+    expect(result[0]).toBe(call);
+    expect(result.find(m => m.tool_call_id === 'a')?.is_error).toBe(true);
+    expect(result.find(m => m.tool_call_id === 'b')).toBe(valid);
+    expect(result.filter(m => m.role === 'tool')).toHaveLength(2);
+  });
+
+  it('groups late results with the original batch without reordering ordinary messages', () => {
+    const first = assistantCalling('a', 'b');
+    const second = assistantCalling('c');
+    const steer = user('change course');
+    const a = toolResult('a'), b = toolResult('b'), c = toolResult('c');
+    const result = reconcileToolCallPairs([first, b, steer, second, c, a]);
+    expect(result).toEqual([first, b, a, steer, second, c]);
+    expect(reconcileToolCallPairs(result)).toEqual(result);
+  });
+
+  it('does not let a previous turn answer a repeated id in an interrupted turn', () => {
+    const result = reconcileToolCallPairs([assistantCalling('a'), toolResult('a'), user('again'), assistantCalling('a')]);
+    expect(result.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'a', is_error: true });
+  });
+
   it('handles an empty conversation', () => {
     expect(reconcileToolCallPairs([])).toEqual([]);
   });

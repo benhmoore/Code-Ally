@@ -36,35 +36,39 @@ import { INTERRUPTED_TOOL_RESULT } from '../config/constants.js';
  * Pure and idempotent — running it twice changes nothing.
  */
 export function reconcileToolCallPairs(messages: Message[]): Message[] {
-  const answeredIds = new Set<string>();
-  const calledIds = new Set<string>();
-
-  for (const msg of messages) {
-    if (msg.role === 'tool' && msg.tool_call_id) answeredIds.add(msg.tool_call_id);
-    if (msg.role === 'assistant' && msg.tool_calls) {
-      for (const tc of msg.tool_calls) calledIds.add(tc.id);
+  // Scope each result to a preceding call occurrence. A global set of ids
+  // lets an old result answer a later interrupted turn that reused the id.
+  const pending = new Map<string, number>();
+  const batches = new Map<number, Map<string, Message>>();
+  let dropped = 0;
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'assistant' && message.tool_calls?.length) {
+      batches.set(index, new Map());
+      for (const call of message.tool_calls) pending.set(call.id, index);
     }
+    if (message.role !== 'tool') continue;
+    const id = message.tool_call_id;
+    const owner = id && pending.get(id);
+    if (!id || typeof owner !== 'number') {
+      dropped++;
+      continue;
+    }
+    batches.get(owner)!.set(id, message);
+    pending.delete(id);
   }
 
   const reconciled: Message[] = [];
   let synthesized = 0;
-  let dropped = 0;
-
-  for (const msg of messages) {
-    // Drop a result whose parent call is gone — unsynthesizable.
-    if (msg.role === 'tool' && msg.tool_call_id && !calledIds.has(msg.tool_call_id)) {
-      dropped++;
-      continue;
-    }
-
+  for (const [index, msg] of messages.entries()) {
+    if (msg.role === 'tool') continue;
     reconciled.push(msg);
-
-    if (msg.role !== 'assistant' || !msg.tool_calls?.length) continue;
-
-    // Answer any of this message's calls that nothing else answered, keeping the
-    // synthetic result adjacent to the call it belongs to.
-    for (const toolCall of msg.tool_calls) {
-      if (answeredIds.has(toolCall.id)) continue;
+    const batch = batches.get(index);
+    if (!batch) continue;
+    // Keep completion order within parallel batches. A steering message
+    // between calls and results must never split the batch on the wire.
+    for (const result of batch.values()) reconciled.push(result);
+    for (const toolCall of msg.tool_calls!) {
+      if (batch.has(toolCall.id)) continue;
 
       const syntheticResult = createToolResultMessage(
         toolCall.id,
@@ -84,7 +88,7 @@ export function reconcileToolCallPairs(messages: Message[]): Message[] {
       };
       syntheticResult.timestamp = Date.now();
       reconciled.push(syntheticResult);
-      answeredIds.add(toolCall.id);
+      batch.set(toolCall.id, syntheticResult);
       synthesized++;
     }
   }
