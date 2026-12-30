@@ -1,4 +1,5 @@
 /** Observe actual Ollama transport traffic, including independently-created child clients. */
+import { OllamaRecords } from '../llm/ollamaRecords.js';
 import { createHash } from 'node:crypto';
 import { applyBehaviorVariant, type PromptVariant } from './behaviorPolicies.js';
 import type { Message } from '../types/index.js';
@@ -38,45 +39,41 @@ function owner(payload: Record<string, unknown>): BehaviorTransportRequest['owne
 async function observe(response: Response, request: BehaviorTransportRequest, limit: number): Promise<void> {
   const reader = response.body?.getReader();
   if (!reader) return;
-  let size = 0;
-  const chunks: Uint8Array[] = [];
-  try {
-    while (true) {
-      const item = await reader.read();
-      if (item.done) break;
-      const remaining = limit - size;
-      if (item.value.byteLength > remaining) {
-        chunks.push(item.value.subarray(0, remaining));
-        request.responseTruncated = true;
-        // Cancelling a tee branch can await the original branch; never await it here.
-        void reader.cancel().catch(() => undefined);
-        break;
-      }
-      chunks.push(item.value);
-      size += item.value.byteLength;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  const raw = new TextDecoder().decode(bytes);
+  let remaining = limit;
   const records: Record<string, unknown>[] = [];
+  const stream = request.payload.stream === true;
+  const decoder = new OllamaRecords();
+  let complete = false;
+  let raw = '';
+  const text = new TextDecoder();
   try {
-    records.push(JSON.parse(raw) as Record<string, unknown>);
-  } catch {
-    for (const line of raw.split('\n')) {
-      if (!line.trim()) continue;
-      try {
-        records.push(JSON.parse(line) as Record<string, unknown>);
-      } catch {
-        if (!request.responseTruncated) request.error = 'Malformed provider response';
+    while (!complete) {
+      const { done, value } = await reader.read();
+      const chunk = value?.subarray(0, remaining);
+      if (value && value.length > remaining) request.responseTruncated = true;
+      remaining -= chunk?.length ?? 0;
+      if (stream) {
+        for (const record of decoder.read(chunk)) {
+          records.push(record);
+          if (record.done === true || record.error) {
+            complete = true;
+            break;
+          }
+        }
+      } else {
+        raw += text.decode(chunk, { stream: !done });
       }
+      if (done || request.responseTruncated) break;
     }
+    if (stream && !complete && !request.responseTruncated) request.error = 'Incomplete provider response';
+    if (!stream && !request.responseTruncated) records.push(JSON.parse(raw));
+  } catch (error) {
+    request.error = String(error);
+  } finally {
+    // A tee branch can await the other reader. Release ours as soon as the
+    // protocol finishes, even when the server keeps the HTTP body open.
+    void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
   let content = '';
   let thinking = '';

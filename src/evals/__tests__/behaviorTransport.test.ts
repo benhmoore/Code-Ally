@@ -9,6 +9,7 @@ const body = JSON.stringify({
   stream: false,
   options: { temperature: 0 },
 });
+const streamingBody = JSON.stringify({ ...JSON.parse(body), stream: true });
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -85,12 +86,14 @@ describe('behavior transport', () => {
         )
     );
     const observer = installBehaviorTransport({ endpoint, variant: 'baseline' });
-    const response = await fetch(`${endpoint}/api/chat`, { method: 'POST', body });
+    const response = await fetch(`${endpoint}/api/chat`, { method: 'POST', body: streamingBody });
     expect(observer.requests[0]?.response).toBeUndefined();
     streamController!.enqueue(encoder.encode('{"message":{"content":"a","thinking":"h"}}\n'));
     streamController!.enqueue(
-      encoder.encode('{"message":{"content":"b","tool_calls":[{"function":{"name":"read"}}]},"eval_count":2}\n')
+      encoder.encode('{"message":{"content":"b","tool_calls":[{"function":{"name":"read"}}]},"eval_count":2,"done":true}\n')
     );
+    await observer.drain();
+    expect(observer.requests[0]?.error).toBeUndefined();
     streamController!.close();
     expect(await response.text()).toContain('content');
     await observer.drain();
@@ -100,6 +103,19 @@ describe('behavior transport', () => {
       tool_calls: [{ function: { name: 'read' } }],
     });
   });
+  it.each(['', '{', 'null\n', '{"error":"overloaded"}\n'])(
+    'keeps partial evidence and flags incomplete streams ending in %j', async suffix => {
+      const raw = '{"message":{"content":"partial"}}\n' + suffix;
+      globalThis.fetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(raw));
+      const observer = installBehaviorTransport({ endpoint, variant: 'baseline' });
+      const response = await fetch(`${endpoint}/api/chat`, { method: 'POST', body: streamingBody });
+      await observer.drain();
+      expect(await response.text()).toBe(raw);
+      expect(observer.requests[0]?.error).toBeTruthy();
+      expect(observer.requests[0]?.response?.content).toBe('partial');
+    }
+  );
+
   it('ignores other endpoints and enforces request ceilings', async () => {
     const fake = vi.fn<typeof fetch>().mockImplementation(async () => new Response('{}'));
     globalThis.fetch = fake;

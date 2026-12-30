@@ -5,13 +5,14 @@
  * - Streaming and non-streaming responses
  * - Function calling
  * - Tool call validation and repair
- * - Infinite retry with capped exponential backoff (network errors, HTTP 500/503, JSON errors, stream timeouts)
+ * - Bounded retry with capped exponential backoff (network errors, HTTP 500/503, JSON errors, stream timeouts)
  * - Backoff capped at 60 seconds, timeout capped at 10 minutes
  * - Request cancellation via AbortController
  *
  * Based on the Python implementation with TypeScript improvements.
  */
 
+import { OllamaRecords } from './ollamaRecords.js';
 import { clampEffort } from '../config/reasoningEffort.js';
 import {
   ModelClient,
@@ -559,7 +560,7 @@ export class OllamaClient extends ModelClient {
     }
 
     const reader = response.body.getReader();
-    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const records = new OllamaRecords();
 
     let aggregatedContent = '';
     let aggregatedThinking = '';
@@ -579,13 +580,8 @@ export class OllamaClient extends ModelClient {
       _content_was_streamed: contentWasStreamed,
     });
 
-    // Line buffer to handle JSON objects that span multiple network chunks
-    // Network chunks are determined by TCP packet sizes (~1500 bytes MTU), not JSON boundaries
-    // A large JSON object (e.g., tool call with code) can span multiple packets
-    let lineBuffer = '';
-
     try {
-      records: while (true) {
+      stream: while (true) {
         // Check for interruption via abort signal. Distinguish WHY we aborted:
         // an owner-initiated abort (the agent interrupting) is a real interruption;
         // any other internal abort is treated as a retryable stream timeout rather
@@ -600,17 +596,9 @@ export class OllamaClient extends ModelClient {
         // Timeout protection for stream reads: Ollama can start streaming and
         // then hang without closing the stream.
         const { done, value } = await readWithTimeout(reader, progressDeadline.nextReadTimeout());
-        // EOF terminates the last record even without a newline. All records
-        // follow the same path for events, errors, tool calls and usage.
-        lineBuffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-        const lines = lineBuffer.split('\n');
-        if (!done) lineBuffer = lines.pop()!;
-
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const chunkData = JSON.parse(line);
+        for (const chunkData of records.read(done ? undefined : value)) {
           if (chunkData.error) throw new Error(String(chunkData.error));
-          const message = chunkData.message || {};
+          const message = (chunkData.message ?? {}) as Partial<Message>;
 
           // Accumulate content
           const contentChunk = message.content || '';
@@ -682,7 +670,7 @@ export class OllamaClient extends ModelClient {
             if (typeof chunkData.done_reason === 'string') finishReason = chunkData.done_reason;
             const usage = extractOllamaUsage(chunkData);
             if (usage) aggregatedMessage.usage = usage;
-            break records;
+            break stream;
           }
         }
         if (done) throw new Error('Ollama stream ended without a completion record');
