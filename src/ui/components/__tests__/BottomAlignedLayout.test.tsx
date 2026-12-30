@@ -57,12 +57,12 @@ describe('bottom interaction layout', () => {
     const { stdout, instance } = mount(surface());
     await settle();
     const idle = strip(stdout.frames.findLast(frame => strip(frame).trim().length > 0)!).split('\n');
-    expect(idle.findIndex(line => line.includes('MODEL'))).toBe(22);
+    expect(idle.findIndex(line => line.includes('MODEL'))).toBe(stdout.rows - 1);
     instance.rerender(surface([{ id: 'one', role: 'user', content: 'FIRST MESSAGE' }]));
     await settle();
     const committed = strip(stdout.frames.findLast(frame => strip(frame).trim().length > 0)!).split('\n');
     expect(committed.filter(line => line.includes('FIRST MESSAGE'))).toHaveLength(1);
-    expect(committed.findIndex(line => line.includes('MODEL'))).toBe(22);
+    expect(committed.findIndex(line => line.includes('MODEL'))).toBe(stdout.rows - 1);
   });
 
   it('keeps live frames bounded and omits offscreen history during streaming', async () => {
@@ -90,12 +90,12 @@ describe('bottom interaction layout', () => {
     instance.rerender(surface([], { rows: 12, columns: 40, draft: 'draft\n'.repeat(100) }));
     await settle();
     const small = strip(stdout.frames.findLast(frame => strip(frame).trim().length > 0)!).split('\n');
-    expect(small.findIndex(line => line.includes('MODEL'))).toBe(10);
+    expect(small.findIndex(line => line.includes('MODEL'))).toBe(11);
     instance.rerender(surface([], { rows: 12, columns: 40,
       footer: <Box flexDirection="column"><Text>{'Modal\n'.repeat(6)}</Text><Text>APPROVE / CANCEL</Text></Box> }));
     await settle();
     const modal = strip(stdout.frames.findLast(frame => strip(frame).trim().length > 0)!).split('\n');
-    expect(modal.findIndex(line => line.includes('APPROVE / CANCEL'))).toBe(10);
+    expect(modal.findIndex(line => line.includes('APPROVE / CANCEL'))).toBe(11);
   });
 
   it('remeasures locally opened completion menus without moving the footer offscreen', async () => {
@@ -112,12 +112,12 @@ describe('bottom interaction layout', () => {
     await new Promise(resolve => setTimeout(resolve, 250));
     const opened = strip(stdout.frames.findLast(frame => strip(frame).trim().length > 0)!);
     expect(opened).toContain('command0');
-    expect(opened.split('\n').findIndex(line => line.includes('MODEL'))).toBe(12);
+    expect(opened.split('\n').findIndex(line => line.includes('MODEL'))).toBe(13);
     stdin.write('\u001b');
     await settle();
     const closed = strip(stdout.frames.findLast(frame => strip(frame).trim().length > 0)!);
     expect(closed).not.toContain('command0');
-    expect(closed.split('\n').findIndex(line => line.includes('MODEL'))).toBe(12);
+    expect(closed.split('\n').findIndex(line => line.includes('MODEL'))).toBe(13);
   });
 
   it('pins the prompt for the turn being read even with a newer prompt below', async () => {

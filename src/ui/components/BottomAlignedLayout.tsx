@@ -38,8 +38,8 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
   mouseInput?: TerminalInputStream;
   onSelect?: SelectionHandler;
 }) {
-  const { rows: rawRows, width } = useTerminalDimensions();
-  const rows = Math.max(1, rawRows - 1); // Ink's trailing newline
+  // Ink omits the trailing newline when the frame fills the terminal.
+  const { rows, width } = useTerminalDimensions();
   const root = useSettledFrames();
   const footerRef = useRef<DOMElement>(null);
   const { height: footerHeight } = useBoxMetrics(footerRef);
@@ -83,7 +83,7 @@ export function BottomAlignedLayout({ children, footer, historyKey, mouseInput, 
         </Box>
         <Box flexGrow={1} />
         <Box flexDirection="column" flexShrink={0} maxHeight={rows}
-          justifyContent="flex-end" overflow="hidden">
+          justifyContent="flex-end" overflowY="hidden">
           <Box ref={footerRef} flexDirection="column" flexShrink={0}>{footer}</Box>
         </Box>
       </Box>

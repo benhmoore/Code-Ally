@@ -1,10 +1,15 @@
 import React from 'react';
 import { Text } from 'ink';
+import chalk from 'chalk';
+import { BottomAlignedLayout } from '../../components/BottomAlignedLayout.js';
+import { stripAnsi } from '@utils/terminalText.js';
+import { ThemeProvider } from '../../theme/ThemeProvider.js';
+import { deriveWidths, TerminalContext } from '../../contexts/TerminalContext.js';
 import { describe, expect, it, vi } from 'vitest';
 import { PermissionChoice, SensitivityTier } from '@agent/TrustManager.js';
 import { ActivityStream } from '@services/ActivityStream.js';
 import { ActivityEventType as E, type ActivityEvent } from '@shared/index.js';
-import { KEY, mount, settle } from '../../components/__tests__/helpers/keys.js';
+import { KEY, mount, renderToString, settle } from '../../components/__tests__/helpers/keys.js';
 import { Field, Prompt } from '../../components/__tests__/helpers/prompt.js';
 import { ActivityProvider } from '../../contexts/ActivityContext.js';
 import { useKeys } from '../../keys/KeyRouter.js';
@@ -62,6 +67,37 @@ function setup({ surface = false, notice, agents }: { surface?: boolean; notice?
     }),
   };
 }
+
+it.each([['dark', 100, 30], ['light', 36, 10]] as const)('keeps the composer on the terminal background on %s terminals', (background, columns, rows) => {
+  const level = chalk.level;
+  try {
+    chalk.level = 3;
+    const frame = renderToString(
+      <ThemeProvider setting={background}>
+        <TerminalContext.Provider value={deriveWidths(columns, rows)}>
+          <BottomAlignedLayout historyKey={0} footer={
+            <DialogHost dialogs={{ requests: [], open: vi.fn(), close: vi.fn(), next: vi.fn(), answer: vi.fn() }} status={<Text>Status</Text>}>
+              <Prompt text="Draft"/>
+              <Text>Metrics</Text>
+            </DialogHost>
+          }>{null}</BottomAlignedLayout>
+        </TerminalContext.Provider>
+      </ThemeProvider>, { columns });
+    expect(frame).not.toContain('\x1b[48;');
+    const lines = stripAnsi(frame).split('\n');
+    expect(lines).toHaveLength(rows);
+    expect(lines.at(-1)).toContain('Metrics');
+    if (rows >= 14) {
+      const rule = ' ' + '─'.repeat(columns - 2);
+      expect(lines.slice(-4, -1).map(line => line.trimEnd())).toEqual([rule, '  > Draft', rule]);
+    } else {
+      expect(lines.at(-2)).toContain('  > Draft');
+      expect(frame).not.toContain('─');
+    }
+  } finally {
+    chalk.level = level;
+  }
+});
 
 describe('what is shown', () => {
   it('shows one thing at a time and gives back what a request covered, text included', async () => {

@@ -69,10 +69,12 @@ export function Footer({ requestedMode, onModeCycle, armed, notice, ...metrics }
     <Box flexDirection="column" paddingLeft={1}>
       <Box justifyContent="space-between" columnGap={2}>
         <Clickable onPress={onModeCycle} flexShrink={0} maxWidth={Math.max(1, width - 1)}>
-          <Text wrap="truncate-end" {...(unrestricted && theme.danger)}>
+          <Text wrap="truncate-end">
             {planning && <Text {...theme.info} bold>Plan mode<Text {...theme.muted} bold={false}>{SEPARATOR}</Text></Text>}
-            <Text bold={unrestricted}>{PERMISSION_MODE_LABELS[permission.requestedMode]}</Text>
-            {permission.requestedMode !== permission.effectiveMode && ` → ${PERMISSION_MODE_LABELS[permission.effectiveMode]}`}
+            <Text bold={unrestricted} {...(unrestricted && theme.danger)}>
+              {PERMISSION_MODE_LABELS[permission.requestedMode]}
+              {permission.requestedMode !== permission.effectiveMode && ` → ${PERMISSION_MODE_LABELS[permission.effectiveMode]}`}
+            </Text>
             {width >= (planning ? 60 : 48) && <Text {...theme.muted}>{SEPARATOR}{MODE_HINT}</Text>}
           </Text>
         </Clickable>

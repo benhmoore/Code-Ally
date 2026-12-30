@@ -23,8 +23,8 @@ import { TextInput } from './TextInput.js';
 import { useCompletions } from './useCompletions.js';
 import { usePromptHistory } from './usePromptHistory.js';
 
-/** Terminals shorter than this have no rows to spare for a border. */
-const BORDER_ROWS = 14;
+/** Short terminals omit the rows framing the draft. */
+const FRAME_ROWS = 14;
 /** The status and the footer around the prompt, the end of the conversation, and the last row of the terminal. */
 const ROWS_AROUND = 7;
 
@@ -133,14 +133,16 @@ export function Composer({
     : inserted ? theme.accent
       : mode === 'shell' ? theme.info : undefined;
 
+  const framed = rows >= FRAME_ROWS;
   if (finished && !draft.text) return null;
   return (
     <Box flexDirection="column" width="100%">
-      {/* Above the text that names them, aligned with it inside the border */}
+      {/* Above the text that names them, aligned with it in the editor */}
       {rows >= IMAGE_PREVIEW.MIN_PROMPT_TERMINAL_ROWS && (
-        <ImageStrip expandable={false} images={attachedImages} width={innerWidth} paddingLeft={2} marginTop={1}/>
+        <ImageStrip expandable={false} images={attachedImages} width={innerWidth} paddingLeft={3} marginTop={1}/>
       )}
-      <Box ref={input}>
+      <Box ref={input} paddingLeft={1} borderStyle={framed ? 'single' : undefined}
+        borderLeft={false} borderRight={false} borderDimColor>
         <TextInput
           value={draft}
           onChange={onDraftChange}
@@ -150,7 +152,6 @@ export function Composer({
           showCursor={focused}
           multiline
           placeholder={queuedPreview?.replace(/\s+/g, ' ') ?? 'Type a message…'}
-          bordered={rows >= BORDER_ROWS}
           tone={tone}
           maxVisibleRows={Math.max(1, Math.floor(rows / 3))}
           showPrompt
